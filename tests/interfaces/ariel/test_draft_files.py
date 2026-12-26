@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import time
 from pathlib import Path
@@ -20,36 +19,15 @@ from osprey.interfaces.ariel.api.drafts import (
 )
 from osprey.interfaces.common_middleware import OWNER_STATE_KEY
 from osprey.services.ariel_search.screen_record import MAX_RECORDS, parse_record, write_record_list
+from tests.services.ariel_search.test_screen_record import _bytes
+from tests.services.ariel_search.test_screen_record import _record as record_document
 
 PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + b"\x00" * 24
 DRAFT = "draft-0123456789ab"
 
 
 def _record(title: str = "RF overview") -> bytes:
-    """A valid screen record without widgets."""
-    record = {
-        "format": "canopy-screen-record",
-        "version": 1,
-        "origin": "window",
-        "status": "drawn",
-        "valueSource": "live",
-        "target": {"label": "Production", "binding": "prod"},
-        "screen": {
-            "category": "library",
-            "id": "sr/rf-overview",
-            "rev": "3f2a9c1",
-            "title": title,
-            "macros": {},
-            "source": {"type": "bob-converter"},
-        },
-        "openedAt": "2026-12-21T16:00:00.000Z",
-        "capturedAt": "2026-12-21T16:05:12.345Z",
-        "view": {"tabs": {}},
-        "widgets": [],
-        "writes": [],
-        "truncated": None,
-    }
-    data = json.dumps(record, separators=(",", ":")).encode()
+    data = _bytes(record_document(screen=record_document()["screen"] | {"title": title}))
     assert parse_record(data) is not None
     return data
 

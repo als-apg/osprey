@@ -233,10 +233,10 @@ def test_baseline_pinned_tools_say_the_login_has_no_target(monkeypatch):
     situation = target_banner.resolve_target_situation()
 
     assert situation.switched
-    refusal = target_banner.baseline_refusal("Phoebus", "Opening a display", situation)
+    refusal = target_banner.baseline_refusal("The plan lane", "Starting a plan", situation)
     assert refusal is not None
     message, _ = refusal
-    assert message.startswith("Opening a display is refused. Phoebus is not available")
+    assert message.startswith("Starting a plan is refused. The plan lane is not available")
     assert "no control target" in message and "operator_ack_missing" in message
 
 

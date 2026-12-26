@@ -260,6 +260,9 @@ def join_channels(
             if name == "address":
                 if inputs:
                     record[INPUTS] = inputs
+                if len(inputs) > 1:
+                    # The summing setpoint stays the quantity's own.
+                    record["setpoint"] = inputs[0]["address"]
                 if read_entries:
                     record[READS] = read_entries
             elif name not in ("also", "sum", "calibration"):

@@ -315,7 +315,6 @@ GRANT_PREDICATES = [
     lambda c, r: roster.renders_needing_ariel_password(c, r),
     lambda c, r: roster.renders_needing_facility_bundle(c, r),
     lambda c, r: roster.renders_needing_ariel_mirror(c, r),
-    lambda c, r: roster.renders_needing_phoebus_handles(c, r),
     lambda c, r: roster.renders_needing_launch_token_by_lane(c, r),
     lambda c, r: roster.renders_needing_graphdb_password(c, r),
     lambda c, r: roster.renders_needing_archiver_credentials(c, r),

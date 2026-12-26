@@ -28,7 +28,7 @@ from osprey_facility.errors import FacilityFileError
 __all__ = ["READS", "REBUILD", "check_header", "load_facility"]
 
 #: The facility-document headers this reader reads, compared as exact strings.
-READS: frozenset[str] = frozenset({"osprey.facility.facility/6"})
+READS: frozenset[str] = frozenset({"osprey.facility.facility/7"})
 
 #: The sentence every refusal ends with; a framework reader that words its own
 #: refusal of the facility document ends it with this too.

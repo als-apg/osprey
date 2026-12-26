@@ -3525,7 +3525,7 @@
             }
           ],
           "default": null,
-          "description": "The written channels the quantity is set from: its value is the sum of each input's written value times its weight. Every input is a served, written channel of the model, in one unit. An input may feed several records of one model.",
+          "description": "The written channels the quantity is set from: its value is the sum of each input's written value times its weight. Every input is a served, written channel of the model, in one unit. An input may feed several records of one model. One input of weight 1 is the quantity's own setpoint; of several, the one `setpoint` names.",
           "title": "Inputs"
         },
         "marks": {
@@ -3606,6 +3606,19 @@
           ],
           "default": null,
           "description": "Computed; when the engine recomputes the record's value."
+        },
+        "setpoint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Stated on every record of several inputs: the address of the input that is the quantity's own setpoint, an input of weight 1, or null for none. The quantity is written by that channel's name and the other inputs add to it; with null the record has no setpoint of its own and is set from its inputs alone.",
+          "title": "Setpoint"
         },
         "slices": {
           "anyOf": [
@@ -3803,7 +3816,7 @@
       "type": "object"
     }
   },
-  "$id": "https://als-apg.github.io/osprey/latest/schemas/facility/6.schema.json",
+  "$id": "https://als-apg.github.io/osprey/latest/schemas/facility/7.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "The whole facility file.",
   "properties": {
@@ -3966,7 +3979,7 @@
       "title": "Scenarios"
     },
     "schema": {
-      "const": "osprey.facility.facility/6",
+      "const": "osprey.facility.facility/7",
       "description": "The file header, `osprey.facility.<doc>/<version>`.",
       "title": "Schema",
       "type": "string"

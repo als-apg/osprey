@@ -315,8 +315,8 @@ class HealthRuntime:
 
         The sentence comes from
         :func:`osprey.mcp_server.control_system.target_banner.baseline_pinned_line`,
-        the same helper the Phoebus tools render their label from, so the two
-        pinned holders cannot word the same fact two ways. ``None`` on the
+        the same helper the plan lane's refusal opens with, so the two pinned
+        holders cannot word the same fact two ways. ``None`` on the
         baseline keeps an unswitched report byte-identical to what it was before
         this row existed.
 

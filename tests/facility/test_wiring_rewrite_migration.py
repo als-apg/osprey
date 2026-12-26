@@ -194,6 +194,9 @@ def test_a_sum_with_an_address_weight_becomes_the_records_inputs(tmp_path: Path)
         ("TRIM:SP", None),
         ("FF:SP", "FF:GAIN"),
     ]
+    # the summing setpoint stays the quantity's own
+    assert record["setpoint"] == "QD:SP"
+    assert all("setpoint" not in other for other in records if other is not record)
     served = _served(document, "SR")
     assert sorted(served) == sorted(record["address"] for record in (QF, summing, *held, BPM))
     for record in (QF, BPM):

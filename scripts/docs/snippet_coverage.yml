@@ -342,7 +342,7 @@ tested:
     kind: checks
     what: postMessage types and stylesheet links are ones the terminal defines or serves
   - test: tests/docs/test_web_terminal_quoted_strings.py
-    pages: [how-to/web-terminal/panels.rst, how-to/web-terminal/theming.rst, how-to/web-terminal/canopy.rst]
+    pages: [how-to/web-terminal/panels.rst, how-to/web-terminal/theming.rst, how-to/canopy/set-up.rst]
     languages: [yaml]
     kind: checks
     what: theme names are known themes; preset stanzas are subsets of the preset
@@ -406,12 +406,6 @@ tested:
     kind: pins
     contains: "jlab-archiver-client>=4.0.1"
     what: the version floor equals the connector's _REQUIRED_CLIENT
-  - test: tests/docs/test_howto_quoted_facts.py
-    pages: [how-to/control-systems/phoebus-bridge.rst]
-    languages: [bash]
-    kind: pins
-    contains: "curl http://127.0.0.1:7979/displays"
-    what: the curl line equals the bridge tool's hint
   - test: tests/docs/test_howto_quoted_facts.py
     pages: [how-to/agent-interfaces/cli-agent.rst]
     languages: [json]
@@ -596,6 +590,12 @@ tested:
     kind: runs
     contains: "synthetic_deployment"
     what: runs both example tests against a scaffold copy named corrector-trim, through the plugin's fixture
+  - test: tests/docs/test_prompt_lists_example.py
+    pages: [how-to/apps/build-your-own-app.rst]
+    languages: [text]
+    kind: runs
+    contains: "input.values (2):"
+    what: renders the section's own prompt over its example call; the card must equal the block
 
 not_counted:
   - test: tests/docs/test_no_model_tier_words.py
@@ -696,17 +696,17 @@ not_testable:
     contains: "podman machine init"
     reason: third-party-tool
     why: creates and boots Podman's Linux VM on macOS or Windows
-  - pages: [how-to/web-terminal/canopy-library.rst]
+  - pages: [how-to/canopy/share-screens.rst]
     languages: [bash]
     contains: "python3 -m venv ~/canopy-dev/venv"
     reason: third-party-tool
     why: builds a venv from the Canopy and pydmconverter wheels (not in this repository) and installs Playwright's Chromium
-  - pages: [how-to/web-terminal/canopy-library.rst]
+  - pages: [how-to/canopy/share-screens.rst]
     languages: [bash]
     contains: "canopy_mcp.skill install"
     reason: third-party-tool
     why: runs the Canopy wheel's skill installer and writes an access key; the module comes from the Canopy wheel, not OSPREY
-  - pages: [how-to/web-terminal/canopy-library.rst]
+  - pages: [how-to/canopy/share-screens.rst]
     languages: [bash]
     contains: "canopy_mcp.report"
     reason: third-party-tool

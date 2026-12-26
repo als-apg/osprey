@@ -25,6 +25,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -1048,12 +1049,14 @@ class TestIndexAnswersAreReadOnce:
 
         assert len(calls) == 2
 
-    def test_another_index_is_read_for_itself(self, client, monkeypatch, tmp_path):
+    def test_another_index_is_read_for_itself(self, client, tmp_path):
         install_graph_paradigm(client, demo_context())
         demo = client.get("/api/graph/ontology").json()
 
-        with _index_over(corpora.DEEP_CHAIN, tmp_path) as other:
-            monkeypatch.setattr(client.app.state, "graph_index", other)
+        with (
+            _index_over(corpora.DEEP_CHAIN, tmp_path) as other,
+            patch.object(client.app.state, "graph_index", other),
+        ):
             resp = client.get("/api/graph/ontology")
 
         assert resp.status_code == 200

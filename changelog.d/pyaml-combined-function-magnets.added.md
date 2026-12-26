@@ -1,0 +1,1 @@
+`osprey facility import pyaml` now imports skew magnets and combined-function magnets whose channels hold their strengths, each strength a device `part_of` a `CombinedFunctionMagnet`, and the pyAML view writes them back as `cfm_magnet` sections.

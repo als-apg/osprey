@@ -20,7 +20,6 @@ from osprey import bluesky_tool_names as bsky
 from osprey.agent_runner.build_artifacts.catalog import BuildArtifactCatalog
 from osprey.audit.posture import OSPREY_AGENT_DATA_ROOT, POSTURE_ENV_VAR
 from osprey.build.modes import VALID_CHANNEL_FINDER_MODES
-from osprey.phoebus_agent_access import DRIVE_TOOL, READ, READ_WRITE, SERVER_TEMPLATE
 
 # The leaf, not ``osprey.profiles.web_panels``: that module loads starlette and
 # the web credential module, which a registry every build imports must not.
@@ -64,16 +63,10 @@ class HookEntry:
 
 @dataclass
 class HookRule:
-    """A matcher + list of hooks for PreToolUse / PostToolUse.
-
-    ``keeps_policy`` takes a rule that carries both write hooks out of the
-    governed set (:func:`governed_write_tools`): its tool follows the switch
-    only as armed or not, and its ``approval.*`` policy still decides the prompt.
-    """
+    """A matcher + list of hooks for PreToolUse / PostToolUse."""
 
     matcher: str
     hooks: list[HookEntry] = field(default_factory=list)
-    keeps_policy: bool = False
 
 
 @dataclass(frozen=True)
@@ -357,63 +350,6 @@ _SPELLED_SERVERS: dict[str, ServerDefinition] = {
         hooks_post=[_post_error("mcp__controls__.*")],
         audited_reads=["channel_read", "archiver_read"],
     ),
-    "phoebus": ServerDefinition(
-        name="phoebus",
-        module="osprey.mcp_server.phoebus",
-        # Off by default: only profiles that opt in (claude_code.servers.phoebus.enabled
-        # = true) get the native-Phoebus tools. A second live instance is declared in
-        # config as claude_code.servers.<name>.extends: phoebus — see build_extended_server().
-        default_enabled=False,
-        env={
-            "OSPREY_CONFIG": RENDERED_CONFIG_ENV_VALUE,
-            "CONFIG_FILE": RENDERED_CONFIG_ENV_VALUE,
-            # Full-URL override of the in-JVM bridge. The host env var wins;
-            # the fallback resolves at render time from the deployment's own
-            # phoebus.host/phoebus.port (default 127.0.0.1:7979). A literal
-            # default here would materialize the env var on every launch and —
-            # because the env var wins outright in phoebus_bridge_url() — pin
-            # the client to 7979 while the backend renders onto the configured
-            # port (osprey #829).
-            "PHOEBUS_BRIDGE_URL": "${PHOEBUS_BRIDGE_URL:-{phoebus_bridge_default}}",
-            # Instance identity — tools tag UI signals with it (open_panel →
-            # panel_focus targets the matching web-terminal tab). extends
-            # clones get this auto-rewritten to their own name.
-            "OSPREY_SERVER_NAME": "phoebus",
-            # PHOEBUS_REQUIRE_HANDLE is deliberately absent: an entry here would
-            # materialize on every launch and override phoebus.require_handle,
-            # so only the multi-user render sets it, on the containers that
-            # share one product.
-        },
-        permissions_allow=[
-            "phoebus_list_displays",
-            "phoebus_perceive",
-            "phoebus_perceive_region",
-            "phoebus_snapshot",
-            # Opening a display or a Data Browser plot touches no PVs and
-            # actuates nothing — allow.
-            "phoebus_open_panel",
-            "phoebus_open_databrowser",
-            # Asking whether a display path is registered for this terminal
-            # reads the panel registry and reaches no bridge — allow.
-            "phoebus_panel_lookup",
-        ],
-        # Driving a live panel actuates hardware-facing controls — a widget
-        # write is a control-system write, so it carries the writes kill
-        # switch ahead of the approval gate, like every other write path.
-        # The panel itself carries no target binding, so the check is keyed
-        # the same way channel_write's is: the control-context record.
-        # The drive is offered only under ``phoebus.agent_access: read_write``;
-        # resolve_servers withholds it otherwise.
-        permissions_ask=[DRIVE_TOOL],
-        hooks_pre=[
-            HookRule(
-                matcher=f"mcp__{SERVER_TEMPLATE}__{DRIVE_TOOL}",
-                hooks=[_WRITES_CHECK, _APPROVAL],
-                keeps_policy=True,
-            ),
-        ],
-        hooks_post=[_post_error("mcp__phoebus__.*")],
-    ),
     "python": ServerDefinition(
         name="python",
         module="osprey.mcp_server.python_executor",
@@ -438,15 +374,16 @@ _SPELLED_SERVERS: dict[str, ServerDefinition] = {
         # tool. A row that followed the view would make the write floor, the
         # deny list and the approval set depend on it, and a server that
         # registers the tool while the render left its row out would serve an
-        # ungated write. model_response_matrix only reads the model and
-        # pyaml_correct runs read-only, so their allow rows follow the view
-        # like their registration.
-        permissions_allow=["model_response_matrix", "pyaml_correct"],
+        # ungated write. model_response_matrix only reads the model, and
+        # pyaml_correct and pyaml_measure_preview run read-only, so their allow
+        # rows follow the view like their registration.
+        permissions_allow=["model_response_matrix", "pyaml_correct", "pyaml_measure_preview"],
         permissions_ask=["execute", "execute_file", "pyaml_measure", "pyaml_apply"],
         optional_tools={
             "pyaml_measure": OptionalTool("pyaml_view_present"),
             "pyaml_apply": OptionalTool("pyaml_view_present"),
             "pyaml_correct": OptionalTool("pyaml_view_present"),
+            "pyaml_measure_preview": OptionalTool("pyaml_view_present"),
             "model_response_matrix": OptionalTool("pyaml_view_present"),
         },
         hooks_pre=[
@@ -626,7 +563,7 @@ _SPELLED_SERVERS: dict[str, ServerDefinition] = {
         module="osprey.mcp_server.bluesky",
         # Off by default: only profiles that opt in (claude_code.servers.bluesky.enabled
         # = true) get the Bluesky bridge client tools — running them requires a live
-        # facility-side Bluesky bridge process (mirrors phoebus's opt-in reasoning).
+        # facility-side Bluesky bridge process.
         default_enabled=False,
         env={
             "OSPREY_CONFIG": RENDERED_CONFIG_ENV_VALUE,
@@ -789,7 +726,7 @@ _SPELLED_SERVERS: dict[str, ServerDefinition] = {
         name="health",
         module="osprey.mcp_server.health",
         # Off by default: only profiles that opt in (claude_code.servers.health.enabled
-        # = true) get the system-health tools (mirrors phoebus's opt-in reasoning).
+        # = true) get the system-health tools.
         #
         # Read-only posture — no _WRITES_CHECK / approval hooks. The health tools take
         # ONLY a categories filter; they accept no channel, URL, or probe parameters, so
@@ -1339,8 +1276,7 @@ def governed_write_tools(servers: list[dict]) -> list[str]:
     The only producer of the governed set: the rendered hook config, the
     approval hook, ``ask_capable`` and the posture floor all take it from here.
     A tool is governed exactly when its rule carries both write hooks
-    (:func:`rule_carries_both_write_hooks`) and is not flagged ``keeps_policy``,
-    so a facility tool's membership follows its server's own rule, and an
+    (:func:`rule_carries_both_write_hooks`), so a facility tool's membership follows its server's own rule, and an
     ``extends`` clone's tools are governed under the clone's name.
 
     Args:
@@ -1356,11 +1292,7 @@ def governed_write_tools(servers: list[dict]) -> list[str]:
         if not server.get("enabled"):
             continue
         for rule in server.get("hooks_pre", []):
-            if (
-                rule_carries_both_write_hooks(rule["hooks"])
-                and not rule.get("keeps_policy")
-                and rule["matcher"] not in tools
-            ):
+            if rule_carries_both_write_hooks(rule["hooks"]) and rule["matcher"] not in tools:
                 tools.append(rule["matcher"])
     return tools
 
@@ -1750,9 +1682,9 @@ def agent_brief(agent: Mapping[str, Any], render: Callable[[str], str]) -> str:
 #: Env marker naming the server's own ``mcp__<name>__`` tool-prefix identity.
 #:
 #: An MCP server process cannot work out which server it *is*: fastmcp reports
-#: bare tool names (``phoebus_drive``), while every gate list, hook matcher and
+#: bare tool names (``queue_start``), while every gate list, hook matcher and
 #: permission string in the render is spelled fully-qualified
-#: (``mcp__phoebus2__phoebus_drive``). In-process consumers — the audit
+#: (``mcp__bluesky2__queue_start``). In-process consumers — the audit
 #: middleware first — qualify what they see by reading this marker.
 #:
 #: Distinct from two identities it resembles, and deliberately so:
@@ -2108,9 +2040,7 @@ def resolve_servers(claude_code_config: dict, ctx: dict) -> list[dict]:
         for stdio), command, args, env, permissions_allow, permissions_ask,
         fixed_allow, hooks_pre, hooks_post, is_custom.
 
-    A context without ``phoebus_agent_access`` resolves as ``read``: the
-    ``phoebus`` server and its ``extends`` clones come back without
-    ``phoebus_drive`` in their permission lists. An optional tool's allow row
+    An optional tool's allow row
     renders only when its ctx key, or the declared default when the key is
     absent, is truthy (:attr:`ServerDefinition.optional_tools`).
     """
@@ -2189,7 +2119,7 @@ def resolve_servers(claude_code_config: dict, ctx: dict) -> list[dict]:
                 else:
                     servers[name].default_enabled = True
         elif "extends" in spec:
-            # Second instance of a framework server (e.g. phoebus2 → phoebus).
+            # Second instance of a framework server (e.g. bluesky2 → bluesky).
             # Declared ⇒ enabled unless the spec says enabled: false (matches
             # the declared-custom-server convention below).
             if spec.get("enabled") is False:
@@ -2201,7 +2131,7 @@ def resolve_servers(claude_code_config: dict, ctx: dict) -> list[dict]:
             # Custom server
             if not spec.get("command") and not spec.get("url"):
                 # Never emit a broken {"command": ""} entry into .mcp.json —
-                # e.g. a 'phoebus2: {enabled: true}' spec naming a server no
+                # e.g. a 'bluesky2: {enabled: true}' spec naming a server no
                 # framework entry defines.
                 logger.warning(
                     "Server %r has none of 'extends'/'command'/'url' — skipping "
@@ -2217,8 +2147,6 @@ def resolve_servers(claude_code_config: dict, ctx: dict) -> list[dict]:
                 _warn_writes_without_live_target(custom, ctx)
                 servers[name] = custom
 
-    # ── Phoebus agent access ──────────────────────────────────
-    _withhold_phoebus_drive(servers, ctx.get("phoebus_agent_access", READ))
     _withhold_optional_tools(servers, ctx)
 
     # ── Build output dicts ────────────────────────────────────
@@ -2278,30 +2206,6 @@ def _withhold_optional_tools(servers: dict[str, ServerDefinition], ctx: dict) ->
                 sdef.permissions_allow.remove(tool)
 
 
-def _withhold_phoebus_drive(servers: dict[str, ServerDefinition], access: str) -> None:
-    """Remove ``phoebus_drive`` from the phoebus permission lists unless access is read_write.
-
-    Applies to the ``phoebus`` server and every ``extends: phoebus`` clone.
-    It works on ``resolve_servers``'s deep copies, never on
-    ``FRAMEWORK_SERVERS``, because the headless read-only floor reads the
-    pristine template. The drive's ``hooks_pre`` rule stays: a matcher offers
-    nothing, and ``hook_config.json``'s ``write_tools`` must keep matching the
-    registry floor. It runs after clones are built because
-    ``build_extended_server``'s ask-union guard re-adds the tool to every clone.
-
-    Args:
-        servers: Resolved server definitions, keyed by name; edited in place.
-        access: The ``phoebus_agent_access`` context value.
-    """
-    if access == READ_WRITE:
-        return
-    for name, sdef in servers.items():
-        if (sdef.extends_of or name) != SERVER_TEMPLATE:
-            continue
-        sdef.permissions_ask = [t for t in sdef.permissions_ask if t != DRIVE_TOOL]
-        sdef.permissions_allow = [t for t in sdef.permissions_allow if t != DRIVE_TOOL]
-
-
 def build_extended_server(name: str, spec: dict) -> ServerDefinition | None:
     """Clone a framework ServerDefinition per an ``extends`` config spec.
 
@@ -2310,10 +2214,10 @@ def build_extended_server(name: str, spec: dict) -> ServerDefinition | None:
 
         claude_code:
           servers:
-            phoebus2:
-              extends: phoebus
+            bluesky2:
+              extends: bluesky
               env:
-                PHOEBUS_BRIDGE_URL: "${PHOEBUS2_BRIDGE_URL:-http://127.0.0.1:7980}"
+                BLUESKY_BRIDGE_URL: "${BLUESKY2_BRIDGE_URL:-}"
 
     Semantics:
 
@@ -2322,10 +2226,10 @@ def build_extended_server(name: str, spec: dict) -> ServerDefinition | None:
       template's own ``enabled`` override).
     * Enablement comes ONLY from the spec: declared ⇒ enabled unless
       ``enabled: false`` (the template's ``default_enabled`` must not leak
-      through the copy — phoebus ships ``default_enabled=False``).
+      through the copy — bluesky ships ``default_enabled=False``).
     * Rewrites every hook matcher that starts with the anchored prefix
       ``mcp__<template>__`` to ``mcp__<name>__`` (prefix splice only — a bare
-      name replace would corrupt tool names like ``phoebus_drive``). Bare tool
+      name replace would corrupt a tool name that contains the server's). Bare tool
       names in permission lists are left untouched.
     * Merges spec ``env`` over the template env (spec keys win; ``${...}``
       values pass through for runtime expansion, as everywhere else).
@@ -2333,7 +2237,7 @@ def build_extended_server(name: str, spec: dict) -> ServerDefinition | None:
       when given, EXCEPT that the template's ``permissions_ask`` members can
       only be added to, never removed: the ask set doubles as the headless
       side-effect classifier (server_side_effect_tools), so an override that
-      promoted e.g. ``phoebus_drive`` into ``allow`` would silently ungate it
+      promoted e.g. ``queue_start`` into ``allow`` would silently ungate it
       under ``bypassPermissions``.
 
     Since ``is_external`` stays False, the clone renders exactly like the
@@ -2363,7 +2267,7 @@ def build_extended_server(name: str, spec: dict) -> ServerDefinition | None:
         )
         return None
     # isinstance BEFORE the membership test: a non-string target (e.g.
-    # ``extends: [phoebus]``) would TypeError on the unhashable dict lookup.
+    # ``extends: [bluesky]``) would TypeError on the unhashable dict lookup.
     if not isinstance(target, str) or target not in FRAMEWORK_SERVERS:
         logger.warning(
             "Unknown extends target %r for server %r — must name a framework server "
@@ -2413,7 +2317,7 @@ def build_extended_server(name: str, spec: dict) -> ServerDefinition | None:
     # Instance identity follows the clone, like the matcher rewrite: unless the
     # spec pins OSPREY_SERVER_NAME explicitly, the clone advertises its OWN
     # name (inheriting the template's would make every instance signal the
-    # template's web-terminal panel, e.g. phoebus2 focusing the phoebus tab).
+    # template's web-terminal panel, e.g. bluesky2 focusing the bluesky tab).
     if "OSPREY_SERVER_NAME" not in spec_env:
         merged_env["OSPREY_SERVER_NAME"] = name
     clone.env = merged_env
@@ -2802,7 +2706,6 @@ def _hook_rule_to_dict(rule: HookRule) -> dict:
     return {
         "matcher": rule.matcher,
         "hooks": [{"type": h.type, "command": h.command, "timeout": h.timeout} for h in rule.hooks],
-        "keeps_policy": rule.keeps_policy,
     }
 
 
@@ -2813,18 +2716,8 @@ def _resolve_placeholder(value: str, ctx: dict) -> str:
     - ``{project_root}`` → ctx["project_root"]
     - ``{current_python_env}`` → ctx["current_python_env"]
     - ``{channel_finder_pipeline}`` → ctx["channel_finder_pipeline"]
-    - ``{phoebus_bridge_default}`` → ctx["phoebus_bridge_default"], the
-      render-time bridge URL derived from ``phoebus.host``/``phoebus.port``
-      (``http://127.0.0.1:7979`` when the context carries none — a caller
-      that skips config_derived_context keeps the stock default)
     - ``${...}`` env-var references are left untouched (resolved at runtime)
     """
-    if "{phoebus_bridge_default}" in value:
-        value = value.replace(
-            "{phoebus_bridge_default}",
-            str(ctx.get("phoebus_bridge_default", "http://127.0.0.1:7979")),
-        )
-
     if "{channel_finder_pipeline}" in value:
         value = value.replace(
             "{channel_finder_pipeline}",

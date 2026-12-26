@@ -43,7 +43,7 @@ from osprey.services.ariel_search.attachments import (
 from osprey.services.ariel_search.screen_record import (
     ScreenRecord,
     parse_record,
-    parse_record_list,
+    records_in,
     write_record_list,
 )
 from osprey.utils.owner_header import owner_from_header
@@ -432,15 +432,9 @@ def _caller(request: Request) -> str | None:
     return owner_from_header(getattr(request.state, OWNER_STATE_KEY, None))
 
 
-def _records_in(contents: Iterable[bytes]) -> list[ScreenRecord]:
-    """Every screen record among some files, single or in a list file. Slow: use a thread."""
-    records: list[ScreenRecord] = []
-    for data in contents:
-        if (record := parse_record(data)) is not None:
-            records.append(record)
-        else:
-            records.extend(parse_record_list(data) or [])
-    return records
+def _records_among(contents: Iterable[bytes]) -> list[ScreenRecord]:
+    """Every screen record among some files. Slow: use a thread."""
+    return [record for data in contents for record in records_in(data)]
 
 
 def _records_on_disk(paths: Sequence[str]) -> list[ScreenRecord]:
@@ -450,7 +444,7 @@ def _records_on_disk(paths: Sequence[str]) -> list[ScreenRecord]:
             contents.append(Path(path).read_bytes())
         except OSError:
             continue  # a file that is gone brings no record to the entry either
-    return _records_in(contents)
+    return _records_among(contents)
 
 
 def _check_records_fit(records: Sequence[ScreenRecord]) -> None:
@@ -480,7 +474,7 @@ async def _read_form_files(
         if is_record and await asyncio.to_thread(parse_record, data) is None:
             raise _DraftRefusal(422, "invalid_record", f"'{name}' is not a valid screen record")
         files.append((name, data))
-    return files, await asyncio.to_thread(_records_in, [data for _, data in files])
+    return files, await asyncio.to_thread(_records_among, [data for _, data in files])
 
 
 def _callers_draft(draft_id: str, caller: str | None) -> dict[str, Any]:

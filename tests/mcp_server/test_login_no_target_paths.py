@@ -220,26 +220,6 @@ def test_the_kernel_names_the_refusal_without_the_re_run_hint():
 # -- baseline-pinned holders -------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("module", "tool", "kwargs"),
-    [
-        ("bridge_tools", "phoebus_perceive", {}),
-        ("bridge_tools", "phoebus_perceive_region", {"x": 0, "y": 0, "w": 10, "h": 10}),
-        ("bridge_tools", "phoebus_snapshot", {"widget": "any"}),
-        ("bridge_tools", "phoebus_open_panel", {"name": "anything"}),
-        ("databrowser_tools", "phoebus_open_databrowser", {"channels": ["SR:DCCT"]}),
-    ],
-    ids=["perceive", "perceive-region", "snapshot", "open-panel", "databrowser"],
-)
-async def test_phoebus_shows_no_target_s_screens(module, tool, kwargs):
-    import importlib
-
-    found = getattr(importlib.import_module(f"osprey.mcp_server.phoebus.tools.{module}"), tool)
-
-    with assert_raises_error(error_type=NO_TARGET):
-        await get_tool_fn(found)(**kwargs)
-
-
 @pytest.mark.parametrize("handed", [False, True], ids=["section-only", "with-project-config"])
 async def test_the_health_run_reads_no_channel_and_no_archive(handed):
     from osprey.health.runtime import HealthRuntime

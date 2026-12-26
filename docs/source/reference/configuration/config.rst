@@ -18,10 +18,8 @@ links from an answer to a
 logbook entry (``ariel.entry_url_template``), the login the agent's SQL tool
 uses on a logbook database you run yourself (``ariel.database.readonly_uri``),
 how much of each logbook entry the agent reads (``ariel.entry_text``), whether
-the agent shows its thinking (``claude_code.thinking.display``), the Phoebus
-display bridge
-(``phoebus:``), where channel records, alarms and put history come from
-(``channel_directory:``), and the deployment keys that decide which container image each
+the agent shows its thinking (``claude_code.thinking.display``), where channel
+records, alarms and put history come from (``channel_directory:``), and the deployment keys that decide which container image each
 service runs and how ``${VAR}`` placeholders in the compose files are filled
 in. Settings that only
 ever arrive from the environment are in :doc:`environment-variables`. A closing
@@ -779,7 +777,7 @@ watcher that can go blind without saying so.
 
 The SCREENS tab is the built-in CANOPY panel that each web terminal serves from
 two processes of its own, one CANOPY per user
-(:doc:`/how-to/web-terminal/canopy`).
+(:doc:`/how-to/canopy/set-up`).
 Besides the ``enabled`` switch every built-in panel has, its block carries the
 settings the terminal hands to those processes. The terminal reads them each
 time it starts the panel's processes, so an edit takes effect at the next
@@ -854,7 +852,7 @@ tools on or off, because those follow the panel.
 The panel's other properties are fixed in OSPREY's panel registry
 (``osprey.profiles.sidecar_panels``), not set in configuration: which of its
 agent tools run without a prompt and which ask on every call (see
-:doc:`/how-to/web-terminal/canopy`), the two library checks an image build runs,
+:doc:`/how-to/canopy/set-up`), the two library checks an image build runs,
 and the 34 s a stopping terminal gives a write already sent.
 
 .. _config-dangerously-allow-bash:
@@ -994,7 +992,8 @@ up to 200, and a configured value above 200 is capped there.
 
 ``python_executor.execution_timeout_seconds`` is the wall-clock ceiling on a
 single agent Python run. It defaults to ``600`` — ten minutes — and a run that
-reaches it is killed and reported as a **timeout**, which the response
+reaches it is interrupted, killed if still alive 30 seconds later, and
+reported as a **timeout**, which the response
 deliberately classes as the sandbox's decision rather than as a failure of the
 submitted script:
 
@@ -1160,65 +1159,6 @@ agent CLI to 2.1.228 or later under ``config:`` in ``profile.yml`` and run
 
 The key changes only how thinking is shown. Whether the model thinks, and how
 much, is unchanged.
-
-.. _config-phoebus:
-
-``phoebus:`` — the Phoebus display bridge
------------------------------------------
-
-These keys configure the ``phoebus`` MCP server, which is off until
-``claude_code.servers.phoebus.enabled`` is ``true``; setting it up is covered in
-:doc:`/how-to/control-systems/phoebus-bridge`.
-
-.. list-table::
-   :header-rows: 1
-   :widths: 30 70
-
-   * - Key
-     - What it does
-   * - ``phoebus.host``
-     - Host of the Phoebus agent bridge. Default ``127.0.0.1``.
-   * - ``phoebus.port``
-     - Port of the agent bridge. Default ``7979``; it must match the bridge's
-       own port.
-   * - ``phoebus.panels``
-     - Panel name to ``.bob`` path, one dotted line per display. A relative
-       path resolves against the directory of ``config.yml``. A parameterised
-       display is written in the long form instead:
-       ``phoebus.panels.<name>.file`` is the path and
-       ``phoebus.panels.<name>.macros`` the list of macro names
-       ``phoebus_open_panel`` may pass to it. A panel that lists none, and
-       every panel in the short form, takes no macros.
-   * - ``phoebus.require_handle``
-     - ``true`` refuses the implicit ``"active"`` display, so callers pass a
-       handle or a display name. A multi-user web-terminal deployment stamps
-       ``PHOEBUS_REQUIRE_HANDLE=1`` on every terminal whose project runs a
-       Phoebus server. Elsewhere the default is ``false``, turned on with
-       ``true`` or ``PHOEBUS_REQUIRE_HANDLE=1``. ``false`` keeps ``"active"``
-       in a multi-user deployment too.
-   * - ``phoebus.agent_access``
-     - What the agent may do through the Phoebus bridge. ``read`` (default)
-       offers the reading tools only: ``phoebus_drive`` is left out of the
-       agent's tool list and permissions, and the server refuses a drive.
-       ``read_write`` offers ``phoebus_drive``, which still asks for approval
-       and still stops where the write verdict refuses
-       (:ref:`write-safety-config`).
-       Any other value is refused by name. The switch is all or nothing: a
-       panel runs whatever its widgets are wired to, so finer control belongs
-       to the EPICS gateway or access security the Phoebus product connects
-       through.
-   * - ``phoebus.archiver_url``
-     - The archiver bound into generated Data Browser plots. Unset, plots show
-       live values only.
-   * - ``phoebus.plot_dir``
-     - Where Data Browser ``.plt`` files are written. Default ``plots/`` under
-       ``agent_data.base_dir``.
-   * - ``phoebus.snapshot_dir``
-     - Where PNG snapshots are written. Default ``screenshots/`` under
-       ``agent_data.base_dir``.
-
-``PHOEBUS_BRIDGE_URL``, ``PHOEBUS_REQUIRE_HANDLE`` and ``PHOEBUS_ARCHIVER_URL``
-outrank their keys; see :doc:`environment-variables`.
 
 .. _config-channel-directory:
 

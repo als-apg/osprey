@@ -10,10 +10,12 @@ tag's tree and from the working tree, without importing it, and fails on:
   does not, or the other way round;
 - a breaking change griffe finds in what both have: an object of another kind,
   a parameter removed, moved, made required or given another default, a return
-  type or a public attribute's value changed, a base class removed. It does not
-  see a value changed inside a ``Literal`` annotation, nor a public attribute's
-  annotation changed: such a change is recorded by hand in
-  ``ACCEPTED_UNSEEN_CHANGES``.
+  type changed, a base class removed;
+- a public attribute's value changed, which griffe does not count as breaking.
+
+It does not see a value changed inside a ``Literal`` annotation, nor a public
+attribute's annotation changed: such a change is recorded by hand in
+``ACCEPTED_UNSEEN_CHANGES``.
 
 The V2 API, ``osprey_connectors.v2``, is built beside V1 and is not part of
 what is frozen: a name under it is no departure.
@@ -347,18 +349,18 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
     # and an `unreachable` channel fault in place of stopped servers (schema 5).
     # The fourth channel fault word: an `unreachable` channel gives no answer.
     "osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS": (
-        "Attribute value was changed: MappingProxyType({STUCK: ChannelFault(roles=("
-        "frozenset({SETPOINT})), write=True, read=None, severity=None), _FROZEN: "
-        "ChannelFault(roles=(frozenset({READBACK, _NONE})), write=False, read=_snapshot, "
-        "severity=None), _DISCONNECTED: ChannelFault(roles=(frozenset({SETPOINT, READBACK, "
-        "_NONE})), write=True, read=_not_a_number, severity=_UNDEFINED)}) -> "
-        "MappingProxyType({STUCK: ChannelFault(roles=(frozenset({SETPOINT})), write=True, "
-        "read=None, severity=None), _FROZEN: ChannelFault(roles=(frozenset({READBACK, "
-        "_NONE})), write=False, read=_snapshot, severity=None), _DISCONNECTED: "
-        "ChannelFault(roles=(frozenset({SETPOINT, READBACK, _NONE})), write=True, "
-        "read=_not_a_number, severity=_UNDEFINED), _UNREACHABLE: ChannelFault(roles=("
-        "frozenset({SETPOINT, READBACK, _NONE})), write=False, read=None, severity=None, "
-        "answers=False)})",
+        "Attribute value was changed: MappingProxyType({STUCK: "
+        "ChannelFault(roles=frozenset({SETPOINT}), write=True, read=None, severity=None), "
+        "_FROZEN: ChannelFault(roles=frozenset({READBACK, _NONE}), write=False, read=_snapshot, "
+        "severity=None), _DISCONNECTED: ChannelFault(roles=frozenset({SETPOINT, READBACK, "
+        "_NONE}), write=True, read=_not_a_number, severity=_UNDEFINED)}) -> "
+        "MappingProxyType({STUCK: ChannelFault(roles=frozenset({SETPOINT}), write=True, "
+        "read=None, severity=None), _FROZEN: ChannelFault(roles=frozenset({READBACK, _NONE}), "
+        "write=False, read=_snapshot, severity=None), _DISCONNECTED: "
+        "ChannelFault(roles=frozenset({SETPOINT, READBACK, _NONE}), write=True, "
+        "read=_not_a_number, severity=_UNDEFINED), _UNREACHABLE: "
+        "ChannelFault(roles=frozenset({SETPOINT, READBACK, _NONE}), write=False, read=None, "
+        "severity=None, answers=False)})",
     ),
     "osprey_connectors.simulation.view.SCENARIOS_SCHEMA": (
         "Attribute value was changed: 'osprey.facility.scenarios/3' -> "
@@ -428,10 +430,11 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
         "Parameter was removed: [positional or keyword] anchor: float = None -> None",
         "Parameter was added as required: None -> [positional or keyword] applied_at: float = None",
     ),
-    # The view's wiring records are one per quantity of a node.
+    # The view's wiring records are one per quantity of a node (/5), and a
+    # record of several inputs states its own setpoint as `setpoint` (/6).
     "osprey_connectors.simulation.view.VARIABLES_SCHEMA": (
         "Attribute value was changed: 'osprey.facility.simulator/4' -> "
-        "'osprey.facility.simulator/5'",
+        "'osprey.facility.simulator/6'",
     ),
 }
 
@@ -487,13 +490,14 @@ def has_tag(repo: Path, tag: str) -> bool:
     return found.returncode == 0
 
 
-def public_paths(package: griffe.Object | griffe.Alias) -> set[str]:
-    """The path of every public object of *package*, class members included.
+def public_objects(package: griffe.Object | griffe.Alias) -> dict[str, griffe.Object | None]:
+    """Every public object of *package* by its path, class members included.
 
     A name re-exported from another module counts under the path it is exported
-    at; a re-exported module is not walked again under it.
+    at; a re-exported module is not walked again under it. A re-export of
+    something outside the package has no object here.
     """
-    paths: set[str] = set()
+    objects: dict[str, griffe.Object | None] = {}
     walked: set[str] = set()
 
     def walk(obj: griffe.Object | griffe.Alias, path: str) -> None:
@@ -504,10 +508,10 @@ def public_paths(package: griffe.Object | griffe.Alias) -> set[str]:
                 target = member.final_target if member.is_alias else member
             except (griffe.AliasResolutionError, griffe.CyclicAliasError):
                 # A re-export of something outside the package: the name is public.
-                paths.add(f"{path}.{name}")
+                objects[f"{path}.{name}"] = None
                 continue
             here = f"{path}.{name}"
-            paths.add(here)
+            objects[here] = target
             if target.is_module:
                 if member.is_alias or target.path in walked:
                     continue
@@ -517,7 +521,26 @@ def public_paths(package: griffe.Object | griffe.Alias) -> set[str]:
                 walk(target, here)
 
     walk(package, package.path)
-    return {path for path in paths if path != V2 and not path.startswith(f"{V2}.")}
+    return {
+        path: obj for path, obj in objects.items() if path != V2 and not path.startswith(f"{V2}.")
+    }
+
+
+def _changed_values(
+    was: dict[str, griffe.Object | None], now: dict[str, griffe.Object | None]
+) -> dict[str, str]:
+    """Each public attribute whose value changed, by the path it is defined at.
+
+    griffe does not count a changed value as breaking; the freeze does.
+    """
+    changes: dict[str, str] = {}
+    for path in sorted(was.keys() & now.keys()):
+        old, new = was[path], now[path]
+        if not (isinstance(old, griffe.Attribute) and isinstance(new, griffe.Attribute)):
+            continue
+        if str(old.value) != str(new.value):
+            changes[new.path] = f"Attribute value was changed: {old.value} -> {new.value}"
+    return changes
 
 
 def _load(repo: Path, tag: str | None) -> griffe.Object | griffe.Alias:
@@ -543,17 +566,20 @@ def departures(repo: Path, tag: str) -> dict[str, list[str]] | None:
     if not has_tag(repo, tag):
         return None
     old, new = _load(repo, tag), _load(repo, None)
+    old_objects, new_objects = public_objects(old), public_objects(new)
+    # Removals come from the public paths below: griffe misses a name dropped
+    # from ``__all__`` whose object stays, and names a re-export by its definition.
+    changes = [
+        (item.obj.path, f"{item.kind.value}: {item.old_value} -> {item.new_value}")
+        for item in griffe.find_breaking_changes(old, new)
+        if item.kind is not griffe.BreakageKind.OBJECT_REMOVED
+    ]
+    changes += _changed_values(old_objects, new_objects).items()
     found: dict[str, list[str]] = {}
-    for breakage in griffe.find_breaking_changes(old, new):
-        # Removals come from the public paths below: griffe misses a name dropped
-        # from ``__all__`` whose object stays, and names a re-export by its definition.
-        if breakage.kind is griffe.BreakageKind.OBJECT_REMOVED:
-            continue
-        change = f"{breakage.kind.value}: {breakage.old_value} -> {breakage.new_value}"
-        if change in ACCEPTED_CHANGES.get(breakage.obj.path, ()):
-            continue
-        found.setdefault(breakage.obj.path, []).append(change)
-    was, now = public_paths(old), public_paths(new) - ACCEPTED_NAMES
+    for path, change in changes:
+        if change not in ACCEPTED_CHANGES.get(path, ()):
+            found.setdefault(path, []).append(change)
+    was, now = old_objects.keys(), new_objects.keys() - ACCEPTED_NAMES
     # A module or class brings its members; the outermost object is the departure,
     # and an accepted removal takes its members with it.
     for paths, change, accepted in (

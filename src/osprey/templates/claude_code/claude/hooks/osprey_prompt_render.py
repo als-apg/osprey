@@ -7,16 +7,23 @@ filter, ``{{ state.x | default("..") }}``. Anything else — a block tag, a
 comment, another filter, a call, an index, arithmetic, a root other than
 ``input`` or ``state``, or a dotted walk into something that is not a mapping —
 refuses the whole template with :class:`PromptTemplateError`. No loops and no
-conditionals: per-item detail arrives as display lines the application computed,
-which :func:`render_display_lines` escapes and caps.
+conditionals: per-item detail of the state arrives as display lines the
+application computed, which :func:`render_display_lines` escapes and caps.
+
+A list or a mapping of the call's own ``input`` is listed under the prompt's
+text, one entry per line: a list of single values, a flat mapping, or a list of
+flat mappings. It is listed in full or the prompt is refused, never cut: the
+person approves what the call carries, so nothing of it may go unshown. Text
+that is not a plain name is quoted there, so a value cannot pass for another
+field.
 
 Every substituted value and every display line is escaped twice: a character
 that is invisible or reshapes the text around it (a control, a format character
 such as a bidi override or a zero-width space, a line or paragraph separator, a
-private-use or unassigned code point) becomes a visible ``\\x`` token carrying
-its codepoint (:func:`escape_control`), so a value can never forge a line or
-reorder what the approver reads, and HTML specials become entities
-(:func:`escape_html`). Each value and each display line is capped on its own,
+private-use code point or one that is never drawn) becomes a visible ``\\x``
+token carrying its codepoint (:func:`escape_control`), so a value can never forge
+a line or reorder what the approver reads, and HTML specials but ``>`` become
+entities (:func:`escape_html`). Each value and each display line is capped on its own,
 never mid-escape, so the template's own text always shows; a prompt still over
 :data:`MAX_OUTPUT_CHARS` is refused rather than cut. The number of display lines
 is capped too.
@@ -35,12 +42,13 @@ import hashlib
 import html
 import json
 import re
-import unicodedata
 from collections.abc import Iterable, Mapping
 
 __all__ = [
     "MAX_DISPLAY_LINES",
     "MAX_DISPLAY_LINE_CHARS",
+    "MAX_LISTED_CHARS",
+    "MAX_LISTED_ENTRIES",
     "MAX_OUTPUT_CHARS",
     "MAX_VALUE_CHARS",
     "PromptTemplateError",
@@ -53,7 +61,7 @@ __all__ = [
     "render_prompt",
 ]
 
-#: Longest rendered prompt; a longer one is refused.
+#: Longest rendered prompt, listed input apart; a longer one is refused.
 MAX_OUTPUT_CHARS = 4000
 #: Longest single substituted value once escaped, marker included.
 MAX_VALUE_CHARS = 500
@@ -61,14 +69,36 @@ MAX_VALUE_CHARS = 500
 MAX_DISPLAY_LINE_CHARS = 200
 #: Most display lines shown; the rest are counted on one closing line.
 MAX_DISPLAY_LINES = 20
+#: Most entries of the input's lists and mappings one prompt lists; more are refused.
+MAX_LISTED_ENTRIES = 200
+#: Most characters those entries take once escaped; more are refused.
+MAX_LISTED_CHARS = 12000
 #: Appended where a cap cut text short.
 TRUNCATION_MARK = " …[truncated]"
 
-#: Unicode categories escaped to a visible token: controls (C0 and C1), format
+#: The characters escaped to a visible token: controls (C0 and C1), format
 #: characters (bidi overrides, zero-width marks), line and paragraph separators,
-#: private-use and unassigned code points.
-_ESCAPED_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp", "Co", "Cn"})
+#: private-use code points, and the unassigned ones that Unicode never assigns or
+#: reserves to be drawn as nothing. Listed and not looked up, since each Python
+#: knows another version of Unicode and a prompt must read the same under all.
+_ESCAPED = re.compile(
+    "[\x00-\x1f\x7f-\x9f"
+    "\xad\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u180e\u200b-\u200f\u202a-\u202e"
+    "\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\U000110bd\U000110cd\U00013430-\U0001343f"
+    "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0001\U000e0020-\U000e007f"
+    "\u2028\u2029"
+    "\ue000-\uf8ff\U000f0000-\U000ffffd\U00100000-\U0010fffd"
+    "\u2065\ufff0-\ufff8\U000e0000\U000e0002-\U000e001f\U000e0080-\U000e00ff\U000e01f0-\U000e0fff"
+    "\ufdd0-\ufdef"
+    + "".join(f"{chr(p + 0xFFFE)}{chr(p + 0xFFFF)}" for p in range(0, 0x110000, 0x10000))
+    + "]"
+)
 _ROOTS = ("input", "state")
+
+#: Text shown bare in a listed entry; any other text is quoted, and so are the
+#: words a null, a truth value or a number prints as.
+_PLAIN_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.:/-]*")
+_VALUE_WORDS = frozenset({"null", "none", "true", "false", "nan", "inf", "infinity"})
 
 _PLACEHOLDER = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
 _EXPRESSION = re.compile(
@@ -85,30 +115,48 @@ class PromptTemplateError(ValueError):
     """The template uses a construct the renderer refuses, or a value it cannot show."""
 
 
-def _control_token(ch: str) -> str:
-    if unicodedata.category(ch) in _ESCAPED_CATEGORIES:
-        return f"\\x{ord(ch):02x}"
-    return ch
+#: A backslash that would read as the start of a spelled-out character, on its own
+#: or with the text put after the value.
+_SPELLING_BACKSLASH = re.compile(r"\\(?=x|\Z)")
+
+
+def _control_tokens(text: str) -> list[str]:
+    """The characters of *text*, each as it is shown."""
+    literal = {match.start() for match in _SPELLING_BACKSLASH.finditer(text)}
+    return [
+        (f"\\x{ord(ch):02x}" if ord(ch) < 0x100 else f"\\x{{{ord(ch):x}}}")
+        if i in literal or _ESCAPED.match(ch)
+        else ch
+        for i, ch in enumerate(text)
+    ]
 
 
 def escape_control(text: object) -> str:
     """Escape every invisible or text-reshaping character to a visible ``\\x`` token.
 
-    The token carries the full codepoint (``\\x0a``, ``\\x85``, ``\\x202e``). Keeps
-    every value on one line, in the order it was written, and makes tampering
-    legible to the approver rather than silently dropped.
+    The token carries the full codepoint: ``\\x0a``, ``\\x85``, and ``\\x{202e}`` past
+    two digits. A backslash of the text that would read as a token is escaped as
+    well, so different texts never read alike. Keeps every value on one line, in
+    the order it was written, and makes tampering legible to the approver rather
+    than silently dropped.
     """
-    return "".join(_control_token(ch) for ch in str(text))
+    return "".join(_control_tokens(str(text)))
 
 
 def escape_html(text: object) -> str:
-    """Escape HTML specials, quotes included."""
-    return html.escape(str(text), quote=True)
+    """Escape HTML specials, quotes included, but for ``>``.
+
+    Every surface shows the text as text, so an entity is read as it is spelled
+    and the escaping only holds a value inert should one ever parse it. A ``>``
+    opens nothing while every ``<`` is escaped, and an arrow is what most display
+    lines carry.
+    """
+    return html.escape(str(text), quote=True).replace("&gt;", ">")
 
 
 def _escaped_capped(text: str, limit: int) -> str:
     """Escape *text* and cap it at *limit* characters, never splitting an escape."""
-    tokens = [escape_html(_control_token(ch)) for ch in text]
+    tokens = [escape_html(token) for token in _control_tokens(text)]
     if sum(len(token) for token in tokens) <= limit:
         return "".join(tokens)
     budget = limit - len(TRUNCATION_MARK)
@@ -127,6 +175,65 @@ def _scalar_text(value: object, where: str) -> str:
     ):
         raise PromptTemplateError(f"{where} is a {type(value).__name__}, not a scalar")
     return str(value)
+
+
+def _entry_text(value: object, where: str) -> str:
+    """One key or value of a listed entry, escaped and never cut."""
+    if value is None:
+        return "null"
+    text = _scalar_text(value, where)
+    shown = escape_html(escape_control(text))
+    if isinstance(value, str) and (
+        _PLAIN_NAME.fullmatch(text) is None or text.lower() in _VALUE_WORDS
+    ):
+        return f'"{shown}"'
+    return shown
+
+
+def _pair_texts(mapping: Mapping[object, object], where: str) -> list[str]:
+    return [
+        f"{_entry_text(key, where)}: {_entry_text(value, f'{where}[{key!r}]')}"
+        for key, value in mapping.items()
+    ]
+
+
+def _listed_entries(value: Mapping[object, object] | list[object], where: str) -> list[str]:
+    """The lines of an input list or mapping, one per entry, refusing a deeper one."""
+    if isinstance(value, Mapping):
+        entries = _pair_texts(value, where)
+    else:
+        entries = [
+            (", ".join(_pair_texts(item, f"{where}[{i}]")) or "(empty mapping)")
+            if isinstance(item, Mapping)
+            else _entry_text(item, f"{where}[{i}]")
+            for i, item in enumerate(value)
+        ]
+    return [f"  - {entry}" for entry in entries]
+
+
+def _list_input(
+    value: Mapping[object, object] | list[object], path: str, listed: dict[str, list[str]]
+) -> str:
+    """Add *value* to *listed* under *path*; return what stands for it in the text.
+
+    Raises :class:`PromptTemplateError` when *listed* then holds more than
+    :data:`MAX_LISTED_ENTRIES` entries or :data:`MAX_LISTED_CHARS` characters.
+    """
+    if not value:
+        return "(empty mapping)" if isinstance(value, Mapping) else "(empty list)"
+    if path not in listed:
+        count = len(value) + sum(len(entries) for entries in listed.values())
+        if count > MAX_LISTED_ENTRIES:
+            raise PromptTemplateError(
+                f"{path!r} takes the prompt to {count} entries listed, over {MAX_LISTED_ENTRIES}"
+            )
+        listed[path] = _listed_entries(value, path)
+        size = sum(len(entry) for entries in listed.values() for entry in entries)
+        if size > MAX_LISTED_CHARS:
+            raise PromptTemplateError(
+                f"{path!r} takes the prompt's lists to {size} characters, over {MAX_LISTED_CHARS}"
+            )
+    return f"({path}, listed below)"
 
 
 def _lookup(path: str, roots: Mapping[str, object]) -> tuple[bool, object]:
@@ -166,13 +273,17 @@ def render_prompt(
 
     A value that is missing or null, or sits under a null, takes the
     placeholder's ``default``; without one, it refuses. Each value is escaped and capped at :data:`MAX_VALUE_CHARS`.
-    Raises :class:`PromptTemplateError` for any refused construct and for a
-    prompt longer than :data:`MAX_OUTPUT_CHARS`.
+    A list or a mapping of *input* is listed in full under the text, and the
+    text says so where the placeholder stands.
+    Raises :class:`PromptTemplateError` for any refused construct, for a
+    text longer than :data:`MAX_OUTPUT_CHARS`, and for an input structure that
+    is deeper than a list of flat mappings or over the listing caps.
     """
     if "{%" in template or "{#" in template:
         raise PromptTemplateError("block tags and comments are refused")
     roots = {"input": input or {}, "state": state or {}}
     parts: list[str] = []
+    listed: dict[str, list[str]] = {}
     pos = 0
     for match in _PLACEHOLDER.finditer(template):
         parts.append(_literal(template[pos : match.start()]))
@@ -188,6 +299,9 @@ def render_prompt(
                 raise PromptTemplateError(f"{path!r} has no value and no default")
             parts.append(_escaped_capped(default, MAX_VALUE_CHARS))
             continue
+        if path.startswith("input.") and isinstance(value, (Mapping, list)):
+            parts.append(_list_input(value, path, listed))
+            continue
         parts.append(_escaped_capped(_scalar_text(value, path), MAX_VALUE_CHARS))
     parts.append(_literal(template[pos:]))
     rendered = "".join(parts)
@@ -195,7 +309,10 @@ def render_prompt(
         raise PromptTemplateError(
             f"the rendered prompt is {len(rendered)} characters, over {MAX_OUTPUT_CHARS}"
         )
-    return rendered
+    lines = [rendered]
+    for path, entries in listed.items():
+        lines += [f"{path} ({len(entries)}):", *entries]
+    return "\n".join(lines)
 
 
 def render_display_lines(lines: object) -> list[str]:

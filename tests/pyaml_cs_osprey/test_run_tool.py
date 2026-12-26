@@ -327,6 +327,20 @@ class TestOutcomes:
 
         assert run_tool(tool).restored == ("A",)
 
+    def test_a_setpoint_at_zero_written_back_within_rounding_is_restored(
+        self, machine: _Machine
+    ) -> None:
+        """Rounding is of the step's size where the value before the call is zero."""
+        machine.values.update({"A": 0.0, "B": 0.0})
+
+        def tool() -> None:
+            machine.set("A", 5.0e-3)
+            machine.set("A", 1.0e-18)
+            machine.set("B", 5.0e-3)
+            machine.set("B", 5.0e-9)
+
+        assert run_tool(tool).restored == ("A",)
+
     def test_a_setpoint_moved_again_after_it_was_put_back_is_not_restored(
         self, machine: _Machine
     ) -> None:

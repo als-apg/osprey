@@ -2568,6 +2568,7 @@ def test_search_route_filters_a_third_party_mode_that_ignores_the_filter():
 # ---------------------------------------------------------------------------
 
 _CREATE_ROUTES = ["json", "upload"]
+_EMPTY_FIELD_ERRORS = [("json", "string_too_short"), ("upload", "missing")]
 
 
 def _create_result(*, attachment_count=0, attachments_published=False):
@@ -2732,26 +2733,16 @@ def test_create_refuses_attachment_ids(client, mock_ariel_service, route, value)
 
 
 @pytest.mark.parametrize("route", _CREATE_ROUTES)
-@pytest.mark.parametrize(
-    ("fields", "loc", "type_"),
-    [
-        pytest.param(
-            {"subject": "s", "details": "d", "subjet": "typo"},
-            "subjet",
-            "extra_forbidden",
-            id="unknown-field",
-        ),
-        pytest.param(
-            {"subject": "", "details": "d"}, "subject", "string_too_short", id="empty-subject"
-        ),
-        pytest.param(
-            {"subject": "s", "details": ""}, "details", "string_too_short", id="empty-details"
-        ),
-    ],
-)
-def test_create_refuses_a_bad_field(client, mock_ariel_service, route, fields, loc, type_):
-    """A misspelt key or an empty text is the same 422, naming the field, on both creates."""
-    _assert_create_refuses(client, mock_ariel_service, route, fields, loc=loc, type_=type_)
+def test_create_refuses_an_unknown_field(client, mock_ariel_service, route):
+    """A misspelt key is named back as a 422, not silently dropped."""
+    _assert_create_refuses(
+        client,
+        mock_ariel_service,
+        route,
+        {"subject": "s", "details": "d", "subjet": "typo"},
+        loc="subjet",
+        type_="extra_forbidden",
+    )
 
 
 def test_upload_refuses_an_unknown_field_beside_files(client, mock_ariel_service):
@@ -2764,6 +2755,32 @@ def test_upload_refuses_an_unknown_field_beside_files(client, mock_ariel_service
         loc="attachment_ids",
         type_="extra_forbidden",
         files=[("files", ("a.txt", b"hello", "text/plain"))],
+    )
+
+
+@pytest.mark.parametrize(("route", "type_"), _EMPTY_FIELD_ERRORS, ids=_CREATE_ROUTES)
+def test_create_refuses_an_empty_subject(client, mock_ariel_service, route, type_):
+    """An empty subject is refused on both creates; in a form an empty field is a missing one."""
+    _assert_create_refuses(
+        client,
+        mock_ariel_service,
+        route,
+        {"subject": "", "details": "d"},
+        loc="subject",
+        type_=type_,
+    )
+
+
+@pytest.mark.parametrize(("route", "type_"), _EMPTY_FIELD_ERRORS, ids=_CREATE_ROUTES)
+def test_create_refuses_empty_details(client, mock_ariel_service, route, type_):
+    """Empty details are refused on both creates; in a form an empty field is a missing one."""
+    _assert_create_refuses(
+        client,
+        mock_ariel_service,
+        route,
+        {"subject": "s", "details": ""},
+        loc="details",
+        type_=type_,
     )
 
 

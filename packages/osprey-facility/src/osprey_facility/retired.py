@@ -4,9 +4,9 @@
 that still holds a source (:class:`Move`), each same-named file at a retired
 path and its successor (:class:`Clash`), each authored ``deck:`` value that
 still names the retired decks directory (:class:`LineEdit`), each file that
-still writes a behaviour key under its retired name (:class:`KeyRename`), and
-each scenario that still states a key whose successor has another shape
-(:class:`KeyReshape`), which no command rewrites. The retired paths
+still writes a behaviour key under its retired name (:class:`KeyRename`). A
+scenario of the earlier form is
+:mod:`osprey_facility.scenario_rewrite`'s to find. The retired paths
 come from :func:`osprey_facility.source_tree.retired_moves`; nothing here names
 a path of its own. It neither runs git nor prints, so a refusal and a migration
 can both act on one result.
@@ -52,7 +52,6 @@ __all__ = [
     "Clash",
     "LineDelete",
     "KeyRename",
-    "KeyReshape",
     "LineEdit",
     "Move",
     "RetiredLayout",
@@ -147,23 +146,6 @@ class KeyRename:
 
 
 @dataclass(frozen=True)
-class KeyReshape:
-    """One retired key a file still states, whose successor takes another shape.
-
-    No command rewrites it; it is left to do by hand.
-
-    Attributes:
-        file: The file, at the path where it lies once the moves are done.
-        key: The retired key.
-        remedy: What to write in its place.
-    """
-
-    file: Path
-    key: str
-    remedy: str
-
-
-@dataclass(frozen=True)
 class LineDelete:
     """One whole line to remove from a file.
 
@@ -210,17 +192,12 @@ class RetiredLayout:
         key_edits: Each behaviour key an authored or imported file still
             writes under its retired name, once per file and key; *file*
             names the file at its successor path.
-        reshapes: Each retired key a scenario still states, once per file and
-            key; *file* names the scenario at its successor path. The reader
-            refuses each with its own remedy, so these do not count in
-            :attr:`empty`.
     """
 
     moves: tuple[Move, ...]
     deck_edits: tuple[LineEdit, ...]
     clashes: tuple[Clash, ...]
     key_edits: tuple[KeyRename, ...] = ()
-    reshapes: tuple[KeyReshape, ...] = ()
 
     @property
     def empty(self) -> bool:
@@ -248,7 +225,6 @@ def find_retired(machine_dir: Path, content_dir: Path | None = None) -> RetiredL
         deck_edits=_deck_edits(machine_dir),
         clashes=tuple(clashes),
         key_edits=_key_edits(machine_dir),
-        reshapes=_reshapes(machine_dir),
     )
 
 
@@ -562,43 +538,6 @@ def _key_edits(machine_dir: Path) -> tuple[KeyRename, ...]:
     )
 
 
-#: Scenario keys whose successor takes another shape, each with what to write
-#: in its place.
-_RESHAPED_SCENARIO_KEYS = {
-    "faults": "state its errors under `errors`, by where each sits",
-    "stopped_servers": "list the channels that give no answer under `channel_faults.unreachable`",
-    "start": "remove it and list the scenario under `simulation.default_scenarios` "
-    "in the deployment's profile",
-    "start_on": "remove it and list the scenario under each target's "
-    "`simulation.default_scenarios` list in the deployment's profile",
-}
-
-
-def _reshapes(machine_dir: Path) -> tuple[KeyReshape, ...]:
-    """Each retired key a scenario still states, once per file and key.
-
-    A scenario is read at its successor directory and at each retired one,
-    and named at its successor path. A file that does not parse yields
-    nothing here; reading it reports what is wrong.
-    """
-    slot = source_tree.slot("scenarios")
-    pattern = Path(source_tree.keyed_file("scenarios", "*")).name
-    found: dict[tuple[Path, str], None] = {}
-    for directory in (source_tree.path("scenarios"), *slot.retired):
-        for path in sorted((machine_dir / directory).glob(pattern)):
-            document = _compose(path) if path.is_file() else None
-            if not isinstance(document, yaml.MappingNode):
-                continue
-            file = machine_dir / source_tree.keyed_file("scenarios", path.stem)
-            for key, _value in document.value:
-                if isinstance(key, yaml.ScalarNode) and key.value in _RESHAPED_SCENARIO_KEYS:
-                    found[(file, key.value)] = None
-    return tuple(
-        KeyReshape(file=file, key=key, remedy=_RESHAPED_SCENARIO_KEYS[key])
-        for (file, key) in sorted(found, key=lambda pair: (str(pair[0]), pair[1]))
-    )
-
-
 def refuse_retired(
     machine_dir: Path, content_dir: Path | None = None, *, repo: Path | None = None
 ) -> None:
@@ -629,17 +568,24 @@ def refuse_retired(
 
 
 def refuse_retired_wiring(
-    facility_dir: Path, files: Sequence[str], *, repo: Path | None = None
+    facility_dir: Path,
+    files: Sequence[str],
+    *,
+    repo: Path | None = None,
+    setpoints: Sequence[str] = (),
 ) -> None:
-    """Stop when a facility directory still states wiring one record per address.
+    """Stop when a facility directory still states wiring in an earlier form.
 
     Args:
         facility_dir: The ``facility`` directory.
-        files: The files the reader found the retired form in, relative to
-            the directory: a models file with a wiring record keyed by
-            ``address``, the fixes file with such a wiring fix.
+        files: The files the earlier form was found in, relative to the
+            directory: a models file with a wiring record keyed by
+            ``address``, the fixes file with such a wiring fix, or a file
+            that states the inputs of a record named in ``setpoints``.
         repo: The deployment repo the refusal's closing command migrates;
             ``None`` means the one :func:`_deployment_of` finds.
+        setpoints: Each record of several inputs that states no ``setpoint``
+            as ``<file>: <record id>``.
 
     Raises:
         RetiredWiringRefused: ``files`` names a file.
@@ -649,6 +595,7 @@ def refuse_retired_wiring(
             facility_dir.resolve(),
             files,
             (repo if repo is not None else _deployment_of(facility_dir)).resolve(),
+            setpoints=setpoints,
         )
 
 

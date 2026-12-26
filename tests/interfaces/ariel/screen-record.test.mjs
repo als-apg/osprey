@@ -5,7 +5,9 @@
  *
  * One card per `screen_records` digest, in order, shown at once from the
  * digest; the writes come from `/entries/{id}/screen-records/{n}` afterwards.
- * An entry without a digest shows nothing and requests nothing.
+ * An entry without a digest shows nothing and requests nothing. Inside the web
+ * terminal the card also shows what `/screen-status/{n}-{id}` says about
+ * opening the screen again.
  */
 
 import { test, expect, describe, beforeEach, afterEach, vi } from 'vitest';
@@ -19,7 +21,7 @@ vi.mock('../../../src/osprey/interfaces/ariel/static/js/api.js', async (importOr
   };
 });
 
-import { api, entriesApi } from '../../../src/osprey/interfaces/ariel/static/js/api.js';
+import { api, ApiError, entriesApi } from '../../../src/osprey/interfaces/ariel/static/js/api.js';
 import { formatTimestamp } from '../../../src/osprey/interfaces/ariel/static/js/components.js';
 import { showInReader } from '../../../src/osprey/interfaces/ariel/static/js/reader.js';
 import {
@@ -207,6 +209,159 @@ describe('in the reader', () => {
       expect(api.get).not.toHaveBeenCalled();
     }
   );
+});
+
+describe('inside the web terminal', () => {
+  const REOPEN = '/u/alice/panel/canopy/embed/library/screen-1?_canopyView=%7B%7D';
+  const RESTORE = `${REOPEN}&_canopyRestore=1-e%2F1`;
+  const post = vi.fn();
+
+  beforeEach(() => {
+    post.mockClear();
+    vi.spyOn(window, 'parent', 'get').mockReturnValue(/** @type {any} */ ({ postMessage: post }));
+  });
+
+  /**
+   * @param {any} [over]
+   * @returns {any}
+   */
+  const status = (over = {}) => ({
+    source: '1-e/1',
+    panel: true,
+    screen: 'library',
+    changed: false,
+    sameTarget: true,
+    reopenUrl: REOPEN,
+    restoreUrl: RESTORE,
+    ...over,
+  });
+
+  /**
+   * Open an entry whose records answer with `statuses`, by record number, and
+   * wait until its last card is complete.
+   * @param {any[]} digests
+   * @param {any[]} statuses - A status, or the error the request fails with
+   */
+  async function open(digests, statuses) {
+    vi.mocked(entriesApi.get).mockResolvedValue(entry({ screen_records: digests }));
+    vi.mocked(api.get).mockImplementation(async (url) => {
+      const asked = /^\/screen-status\/(\d+)-e%2F1$/.exec(String(url));
+      if (!asked) return { writes: [], truncated: null };
+      const answer = statuses[Number(asked[1]) - 1];
+      if (answer instanceof Error) throw answer;
+      return answer;
+    });
+    await showInReader(container, 'e/1');
+    await vi.waitFor(() =>
+      expect(texts(/** @type {any} */ (cards().at(-1)), '[data-record-writes]')).toEqual([
+        'No writes recorded',
+      ])
+    );
+  }
+
+  /** @param {ParentNode} [root] */
+  const actions = (root = container) => texts(root, '[data-record-action]');
+  /** @param {ParentNode} [root] */
+  const shown = (root = container) => texts(root, '[data-record-notice]');
+  /** @param {ParentNode} root @param {string} action */
+  const press = (root, action) =>
+    /** @type {HTMLElement} */ (root.querySelector(`[data-record-action="${action}"]`)).click();
+  /** @param {string} url */
+  const navigate = (url) => [
+    { type: 'osprey:navigate', panel: 'canopy', url },
+    window.location.origin,
+  ];
+
+  test('an unchanged screen on the current target can be reopened and restored', async () => {
+    await open([digest(1)], [status()]);
+    expect(actions()).toEqual(['Reopen screen', 'Restore setpoints']);
+    expect(shown()).toEqual([]);
+    expect(post).not.toHaveBeenCalled();
+    press(container, 'reopen');
+    press(container, 'restore');
+    expect(post.mock.calls).toEqual([navigate(REOPEN), navigate(RESTORE)]);
+  });
+
+  test('two cards each act on their own record', async () => {
+    const own = { reopenUrl: '/panel/canopy/two', restoreUrl: '/panel/canopy/two?r=2-e%2F1' };
+    await open([digest(1), digest(2)], [status(), status({ ...own, changed: true })]);
+    const [first, second] = cards();
+    expect([shown(first), shown(second)]).toEqual([[], ['Screen changed since capture']]);
+    press(second, 'restore');
+    press(first, 'restore');
+    press(second, 'reopen');
+    expect(post.mock.calls).toEqual([
+      navigate(own.restoreUrl),
+      navigate(RESTORE),
+      navigate(own.reopenUrl),
+    ]);
+  });
+
+  test('a changed screen says so and keeps both actions', async () => {
+    await open([digest(1)], [status({ changed: true })]);
+    expect(shown()).toEqual(['Screen changed since capture']);
+    expect(actions()).toEqual(['Reopen screen', 'Restore setpoints']);
+  });
+
+  test('a record from another target names it and can only be reopened', async () => {
+    await open([digest(1)], [status({ sameTarget: false, restoreUrl: null })]);
+    expect(shown()).toEqual(['Recorded on Simulator, not the current control target']);
+    expect(actions()).toEqual(['Reopen screen']);
+  });
+
+  test.each([null, { label: 'Simulator', binding: null }])(
+    'a record whose target is not known says so and can only be reopened (%j)',
+    async (target) => {
+      await open([digest(1, { target })], [status({ sameTarget: false, restoreUrl: null })]);
+      expect(shown()).toEqual(['Recorded without a known control target']);
+      expect(actions()).toEqual(['Reopen screen']);
+    }
+  );
+
+  test('a record whose values were not live can only be reopened', async () => {
+    await open([digest(1, { valueSource: 'mock' })], [status({ restoreUrl: null })]);
+    expect(shown()).toEqual(['Values not live: mock']);
+    expect(actions()).toEqual(['Reopen screen']);
+  });
+
+  test('a screen no longer in the library says so and offers no action', async () => {
+    const gone = { screen: 'missing', changed: null, reopenUrl: null, restoreUrl: null };
+    await open([digest(1)], [status({ ...gone, sameTarget: false })]);
+    expect(shown()).toEqual(['Screen no longer in the library']);
+    expect(actions()).toEqual([]);
+  });
+
+  test('a draft screen says so and offers no action', async () => {
+    const screen = { category: 'drafts', id: 'd', rev: null, title: 'D' };
+    await open([digest(1, { screen })], [new Error('not asked')]);
+    expect(shown()).toEqual(['Personal draft screen']);
+    expect(actions()).toEqual([]);
+    expect(vi.mocked(api.get).mock.calls).toEqual([['/entries/e%2F1/screen-records/1']]);
+  });
+
+  test('a caller without the CANOPY panel is offered no action', async () => {
+    const none = { panel: false, screen: null, changed: null, reopenUrl: null, restoreUrl: null };
+    await open([digest(1)], [status({ ...none, sameTarget: false })]);
+    expect(shown()).toEqual([]);
+    expect(actions()).toEqual([]);
+  });
+
+  test('a failed check says so, and does not stop the writes or the next card', async () => {
+    await open([digest(1), digest(2)], [new ApiError(502, 'HTTP 502'), status()]);
+    const [first, second] = cards();
+    expect(texts(first, '[data-record-status-failed]')).toEqual([
+      'Could not check whether the screen can be reopened',
+    ]);
+    expect(actions(first)).toEqual([]);
+    expect(texts(first, '[data-record-writes]')).toEqual(['No writes recorded']);
+    expect(actions(second)).toEqual(['Reopen screen', 'Restore setpoints']);
+  });
+
+  test('a host without the status route adds nothing to the card', async () => {
+    await open([digest(1)], [new ApiError(404, 'HTTP 404')]);
+    expect(container.querySelector('[data-record-status-failed]')).toBeNull();
+    expect(actions()).toEqual([]);
+  });
 });
 
 describe('the card', () => {

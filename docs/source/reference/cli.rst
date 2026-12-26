@@ -197,7 +197,10 @@ output. Retired write keys are rewritten to the tier key
 ``control_system.writes`` in every layer (:ref:`write-safety-upgrade`), and
 retired per-tool policies for switch-governed tools are removed. The retired
 scaffold gallery write switch is deleted from every file, and the output names
-each file. Prints a diff to review and commit.
+each file. So are the keys of the removed Phoebus bridge: the ``phoebus:``
+section, the bridge's server entry, a server declared with ``extends: phoebus``
+and an ``approval.tools`` policy for a ``phoebus_*`` tool. Prints a diff to
+review and commit.
 
 A repository at a retired layout is moved to the current one (``git mv`` where
 tracked), and the lines that name a moved path are rewritten. What stays with
@@ -213,6 +216,16 @@ build refuses, is rewritten to one record per quantity
 ``provenance/fixes.yaml``. Text outside the rewritten records and fixes is
 left as it was. A calibration or an ``also`` that one file states for an
 address another file wires becomes a wiring fix.
+
+A record of several inputs that states no ``setpoint``, which the build
+refuses too, is given the key on a line after its ``inputs``: the address of
+its first input where that input has weight 1 and no earlier record of the
+model had it, which is the setpoint the record had, and ``null`` otherwise.
+The key is written where the record's inputs are stated, a fix included, and
+the output lists each record with what it now states. Where a later record
+has that first input as its one input, the two now have one setpoint: the
+output names the pair, the build stops at it with ``wiring-conflict``, and
+you settle it by hand.
 
 Comments are kept where the line they belong to is kept:
 
@@ -1519,12 +1532,26 @@ The operator screens drawn from the built facility are written by
 ``osprey facility import pyaml CONFIGURATION [--allow-partial] [--repo DIRECTORY]``
    Write a pyAML configuration as the pyaml layer's sources under
    ``facility/imported/pyaml/`` and seed the limit, identity and measurement
-   files that do not exist yet. Each magnet is a device named as the configuration
-   names it, magnets on one setpoint share its wiring record, a setpoint and
-   its readback are one record, and every array
-   is a group. ``CONFIGURATION`` is the configuration's top
+   files that do not exist yet. ``CONFIGURATION`` is the configuration's top
    file (``.yaml``, ``.yml`` or ``.json``); pyAML reads the files it includes
-   and the lattice its simulator names relative to it. The import prints three
+   and the lattice its simulator names relative to it. What it writes:
+
+   - Each magnet is a device named as the configuration names it. Magnets on
+     one setpoint share its wiring record, and a setpoint and its readback
+     are one record.
+   - Every array is a group.
+   - A combined-function magnet whose channels hold its strengths
+     (``identity_cfm_model`` on ``physics``) is one device of class
+     ``CombinedFunctionMagnet`` and one device per strength, named as its
+     ``mapping`` names it and ``part_of`` the magnet.
+   - One whose strengths share its supplies (``linear_cfm_model``) is the
+     same devices, with the supplies as setpoints of the magnet and one
+     wiring record per strength that sums them, each weighted by the
+     strength's matrix row over its pseudo factor. It is listed under
+     ``could not express`` when it states pseudo offsets or when its supplies
+     at zero do not give the strength its lattice element holds.
+
+   The import prints three
    groups: ``mapped:``, ``left empty:`` (what the facility file holds that
    pyAML does not state) and ``could not express: <n>``, each element, key or
    value with its reason. A non-zero count prints ``import pyaml: not-expressed: ...``,
@@ -1532,8 +1559,8 @@ The operator screens drawn from the built facility are written by
    and the group stays printed. A configuration pyAML cannot read, or one
    that names no simulator, exits 1 with nothing written. Before it writes,
    the import runs the same step as the mml import under the prefix
-   ``import pyaml:``. The pyaml format writes channel, device, group, model,
-   deck, limit, identity and measurement records.
+   ``import pyaml:``. The pyaml format writes channel, device, relation, group,
+   model, deck, limit, identity and measurement records.
 
 ``osprey facility import list FILE [--repo DIRECTORY]``
    Write a CSV channel list as the list layer's sources,

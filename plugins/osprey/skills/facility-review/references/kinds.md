@@ -37,6 +37,20 @@ Two layers state the same record with different values for one field. The detail
 `` `<field>` differs: <layer>=<value>; <layer>=<value> `` and the remedy asks for a `set`
 fix for that field.
 
+A wiring record's `inputs` and `reads` are joined across layers, so a layer that adds a
+channel is no conflict. Two shapes are:
+
+- `` `reads` states <address> differently: <layer>=<entry>; <layer>=<entry> `` (or
+  `inputs`): two layers state one channel of the record with a different `calibration`,
+  `weight` or `also`. Ask which entry is right; correct the other source, or write a
+  `set` fix for the field.
+- `` `inputs` starts with different addresses: <layer>=<address>; <layer>=<address> ``:
+  a layer that adds an input restates the inputs the record has first. Usually the
+  hand-kept layer meant to add an input and left the setpoint out: restate the setpoint
+  first and the added input after it, and state it as `setpoint`, which every record of
+  several inputs carries (`setpoint: null` for none). If the layers really name different
+  setpoints, ask which is right.
+
 Look at: both layers' files for the record; the same field on sibling records in both
 layers. Conflicts from one import pair usually come in families (every setpoint listed
 as a monitor, every length in millimetres on one side).

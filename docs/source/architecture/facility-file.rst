@@ -337,13 +337,24 @@ The views
 **pyAML.** One configuration per measured model: its arrays, magnets, BPMs,
 RF plant and tools, read from the facility file and the model's measurement
 file, beside the deck its design simulator runs on; a model solved
-``single_pass`` has none. Each corrector, quadrupole, sextupole, octupole and
-BPM the model wires is an element, named after its device id with each run of
+``single_pass`` has none. Each corrector, quadrupole, sextupole, octupole,
+upright or skew, and BPM the model wires is an element, named after its device
+id with each run of
 characters pyAML does not take replaced by ``_`` (``SR/QF1`` is ``SR_QF1``),
 and typed by its class. A device with one steering setpoint per plane is two
 magnets, ``<id>_h`` and ``<id>_v``; a setpoint several devices share is one
 magnet per device; any other device with several strength setpoints stops the
-build. Every group holding an element is one array, named after the group; the
+build. Magnets whose devices are ``part_of`` one ``CombinedFunctionMagnet``, by
+the accepted claim, are written as one ``cfm_magnet`` named after that device,
+each strength under the name its own magnet would have, so arrays and tools
+name it as before; a contested claim stops the build. pyAML finds such a magnet
+by its name and holds one channel per strength only where the channel is the
+integrated strength, so the view writes it when every strength drives the one
+lattice element named as the magnet and each channel holds its strength as is.
+Otherwise each strength stays a magnet of its own on the shared element. A
+magnet whose strengths are set from shared supplies is written with pyAML's
+matrix model where the calibration of each strength is a strictly monotone
+table and no other magnet is set from one of its supplies, and left out otherwise. The build notes either on stderr. Every group holding an element is one array, named after the group; the
 array of a group one role names holds the role's members alone, a group both
 corrector roles name also gives ``<group>_h`` and ``<group>_v``, and a role
 naming several groups is one array named after the role. A periodic model whose

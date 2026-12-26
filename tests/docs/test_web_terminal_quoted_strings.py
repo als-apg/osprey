@@ -28,7 +28,7 @@ _SRC = _REPO / "src" / "osprey"
 _NOTEBOOKS = _PAGES / "notebooks.rst"
 _PANELS = _PAGES / "panels.rst"
 _THEMING = _PAGES / "theming.rst"
-_CANOPY = _PAGES / "canopy.rst"
+_CANOPY = _PAGES.parent / "canopy" / "set-up.rst"
 _MULTI_USER = _PAGES / "multi-user" / "index.rst"
 _LOGIN = _PAGES / "multi-user" / "login.rst"
 

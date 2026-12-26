@@ -417,7 +417,14 @@ tool server's ``writes:``, so every call is judged as a write, in this order:
       The card's text. ``{{ input.<arg> }}`` is a call argument;
       ``{{ state.<key> }}`` a value of the backend's state, fetched from
       ``state_path`` when the card is built. The card also always carries the
-      app, the tool, the machine and the switch position.
+      app, the tool, the machine and the switch position. Those take two rows,
+      and a terminal shows only the first ten, so open with what the person
+      decides on. Each line of the prompt is shown behind a ``>``, and one too
+      long for a row goes on behind ``> ↳``. A letter outside the scripts named
+      under :ref:`approval prompts <control-target-in-prompts>` is shown by its
+      code point, and so is the invisible selector that colours a symbol: write
+      ``⚠`` without it. An argument that is a list or a mapping is listed under the
+      text (:ref:`how-to-apps-prompt-lists`).
    ``state_path``
       The backend route whose answer is ``state``. The scaffold uses its
       state route. An app that prepares a write in steps is better served by a
@@ -426,7 +433,9 @@ tool server's ``writes:``, so every call is judged as a write, in this order:
    ``display_lines_key``
       A key of that state holding lines to show under the prompt — one per
       channel for a write of several setpoints — so the operator sees every
-      setpoint the write will make.
+      setpoint the write will make. The card shows the first 20 and counts the
+      rest. This is the one way to show a list of the state: a
+      ``{{ state.<key> }}`` placeholder takes a single value.
    ``bind.state_fields``
       Values of the state copied into the call as ``approved_*`` fields: the
       readback the person saw, the plan id, a digest of the setpoints. The
@@ -460,6 +469,53 @@ bound values against its state. Three checks, one declaration.
 a card to. A write tool that binds the backend's state never runs in such a
 job, a ``confirm`` tool never does, and ``deny_in_jobs: true`` under ``tools``
 keeps a job from running any of the app's tools. Set it where every use of the app is an operator's decision.
+
+.. _how-to-apps-prompt-lists:
+
+Lists and mappings in the prompt
+--------------------------------
+
+Name the argument in the prompt as any other. This is a tool that writes a set
+of recorded values back:
+
+.. code-block:: yaml
+
+   prompt: >-
+     Put these values back on {{ state.target }}: {{ input.values }}.
+     Leave out: {{ input.skip | default("nothing") }}.
+   bind:
+     input_digests:
+       - {field: approved_values, over: [values, skip]}
+   require:
+     all_of: [approved_target, approved_values]
+
+The text says where the list is, and every entry follows under it, one per
+line:
+
+.. code-block:: text
+
+   Put these values back on va: (input.values, listed below). Leave out: nothing.
+   input.values (2):
+     - name: QF1, before: 1.25
+     - name: "QF 2", before: null
+
+- **What can be listed.** A list of single values, a mapping of single values,
+  or a list of such mappings. Text other than a plain name is quoted, so a
+  value cannot pass for another field. An empty argument reads *(empty list)*
+  or *(empty mapping)*.
+- **All of it or nothing.** An argument nested deeper, more than 200 entries on
+  one card or more than 12,000 characters of them refuse the call before
+  anyone is asked, and the refusal names the argument. This holds at *allowed*
+  too. Have the tool take a larger write in parts.
+- **null.** An argument that may be ``null`` needs a ``default("..")``; without
+  one the call is refused. An argument under ``over`` must be in the call even
+  when it is ``null``.
+
+.. warning::
+
+   Showing an argument does not bind it. Name every argument the prompt shows
+   under ``bind.input_digests``, or the tool does not check that it runs with
+   the values on the card.
 
 .. _how-to-apps-confirm:
 
@@ -505,10 +561,10 @@ Every call of a confirm tool is put to the person at the terminal:
   approval does, with ``approver: human``.
 
 ``prompt``
-   The card's text, over the call's arguments (``{{ input.<arg> }}``). There
+   The card's text, over the call's arguments (``{{ input.<arg> }}``), a list
+   or a mapping among them listed as for a write tool. There
    is no ``state``: the card is built from what the agent sent. It always
-   carries the app, the tool and the line *This call acts outside the control
-   system*.
+   carries the app, the tool and the words *Acts outside the control system*.
 ``route``
    The one write route of the panel's backend the tool calls. The agent
    reaches it on every login that shows the app, with no launch token, and the

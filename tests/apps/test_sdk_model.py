@@ -106,7 +106,7 @@ def _ring_render(root: Path) -> Path:
         },
         "simulated_models.json": {"schema": "osprey.facility.simulated_models/1", "models": [RING]},
         "variables.json": {
-            "schema": "osprey.facility.simulator/5",
+            "schema": "osprey.facility.simulator/6",
             "code": "TEST",
             "models": [
                 {

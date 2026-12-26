@@ -247,13 +247,13 @@ dependencies = [
     # release satisfies the floor, pip *and* uv under its default policy
     # (`if-necessary`) silently take a pre-release — which is why the floor
     # names only a stable connectors release already on PyPI.
-    "osprey-connectors>=2026.12.4",
+    "osprey-connectors>=2026.12.5",
     # The facility description (facility.json, its schema, the layers that build
     # it). Versions on its own osprey-facility-v* tags (see its pyproject.toml)
     # and stays backward-compatible, so a floor and no ceiling, as for
     # osprey-connectors: the floor names a stable release already on PyPI whose
     # tag is reachable from main.
-    "osprey-facility>=2026.12.5",
+    "osprey-facility>=2026.12.6",
     # pyAML control-system backend over the connector; versions with this repo's
     # own calendar stream (same v-tags, same describe), so the floor is the last
     # stable framework release tag, which any same-checkout build satisfies.
@@ -291,7 +291,7 @@ dev = [
     "osprey-optimizer>=2026.6.2",
     # Reads osprey-connectors' public API from source for the V1 freeze guard
     # (scripts/check_connectors_v1_freeze.py).
-    "griffelib>=2.1",
+    "griffelib>=2.5",
     "pytest",
     "setuptools-scm",  # The build backend under hatch-vcs, called directly by the version-parity test
     "pytest-asyncio",
@@ -1440,6 +1440,7 @@ name = "The framework reaches the facility description only through its public m
 #   `osprey_facility.roots` | framework job: `osprey.cli`, `osprey.facility.bundled`
 #   `osprey_facility.scenario_channels` | framework job: `osprey.facility.settings`, `osprey.facility.views`
 #   `osprey_facility.scenario_errors` | framework job: `osprey.facility.views`
+#   `osprey_facility.scenario_rewrite` | framework job: `osprey.cli.init_revalidate`
 #   `osprey_facility.scenarios` | framework job: `osprey.facility.views`, `osprey.simulation.apply`
 #   `osprey_facility.schema` | fork/tool
 #   `osprey_facility.behaviour_files` | framework job: `osprey.facility.views`
@@ -1465,6 +1466,7 @@ protected_modules = [
     "osprey_facility.provenance",
     "osprey_facility.scenario_requests",
     "osprey_facility.wiring",
+    "osprey_facility.wiring_setpoints",
     "osprey_facility.layers.mml",
     "osprey_facility.layers.mml.decks",
     "osprey_facility.layers.mml.directions",

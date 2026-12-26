@@ -1275,9 +1275,12 @@ assembles ``build/data/`` from ``facility/`` and ``web/`` alone. A ``deck:``
 value that begins ``decks/`` is rewritten to begin ``simulation/decks/``, and a
 behaviour's ``nominal`` and ``nominal_file`` become ``start`` and ``start_file``,
 in the behaviours file and in the channel records of ``records/`` and of every
-imported layer. A scenario's ``faults``, ``stopped_servers``, ``start`` and
-``start_on`` take another shape and are not rewritten: each is listed, with its
-file, as a step to do by hand.
+imported layer. ``osprey init --revalidate`` also rewrites a scenario's
+``faults`` and ``stopped_servers``, a ``channel_faults`` keyed by address and a
+``still`` selection that names a model. A scenario marked ``start: true`` is
+listed under ``simulation.default_scenarios`` in ``profile.yml`` instead. A
+``start_on``, or an entry that the facility and the profile do not decide,
+leaves its scenario as it was and is listed as a step to do by hand.
 
 Every command that reads the sources, ``osprey build``, ``osprey up`` and
 ``osprey validate`` among them, stops before it reads or writes anything and

@@ -30,9 +30,93 @@
       "dispatch": false, "switch": "on", "expected": "ask"
     },
     {
-      "id": "tool-name-false-positive-pinned",
+      "id": "tool-name-is-not-the-store",
       "tool": "execute",
       "code": "print('switch machines with mcp__controls__control_target first')\n",
+      "policy": "selective", "enabled": true, "execution_mode": "readonly",
+      "dispatch": false, "switch": "on", "expected": "unchanged"
+    },
+    {
+      "id": "dict-key-is-not-the-store",
+      "tool": "execute",
+      "code": "summary = {'run_id': 'r1', 'control_target': 'va (virtual accelerator)'}\nprint(summary)\n",
+      "policy": "selective", "enabled": true, "execution_mode": "readonly",
+      "dispatch": false, "switch": "on", "expected": "unchanged"
+    },
+    {
+      "id": "subscript-key-is-not-the-store",
+      "tool": "execute",
+      "code": "result = {}\nprint(result['control_target'])\n",
+      "policy": "selective", "enabled": true, "execution_mode": "readonly",
+      "dispatch": false, "switch": "on", "expected": "unchanged"
+    },
+    {
+      "id": "get-key-is-not-the-store",
+      "tool": "execute",
+      "code": "result = {}\nprint(result.get('control_target'))\n",
+      "policy": "selective", "enabled": true, "execution_mode": "readonly",
+      "dispatch": false, "switch": "on", "expected": "unchanged"
+    },
+    {
+      "id": "get-default-is-the-store",
+      "tool": "execute",
+      "code": "result = {}\nprint(result.get('dir', 'control_target'))\n",
+      "policy": "selective", "enabled": true, "execution_mode": "readonly",
+      "dispatch": false, "switch": "on", "expected": "ask"
+    },
+    {
+      "id": "keyword-argument-is-not-the-store",
+      "tool": "execute",
+      "code": "def switch(control_target):\n    return control_target\nprint(switch(control_target='va'))\n",
+      "policy": "selective", "enabled": true, "execution_mode": "readonly",
+      "dispatch": false, "switch": "on", "expected": "unchanged"
+    },
+    {
+      "id": "dir-joined-with-the-path-operator",
+      "tool": "execute",
+      "code": "from pathlib import Path\nprint(list((Path('_agent_data') / 'control_target').iterdir()))\n",
+      "policy": "selective", "enabled": true, "execution_mode": "readonly",
+      "dispatch": false, "switch": "on", "expected": "ask"
+    },
+    {
+      "id": "dir-joined-by-a-call",
+      "tool": "execute",
+      "code": "import os\nprint(os.listdir(os.path.join('_agent_data', 'control_target')))\n",
+      "policy": "selective", "enabled": true, "execution_mode": "readonly",
+      "dispatch": false, "switch": "on", "expected": "ask"
+    },
+    {
+      "id": "dir-in-an-f-string",
+      "tool": "execute",
+      "code": "root = '_agent_data'\nprint(open(f'{root}/control_target/default/state').read())\n",
+      "policy": "selective", "enabled": true, "execution_mode": "readonly",
+      "dispatch": false, "switch": "on", "expected": "ask"
+    },
+    {
+      "id": "dir-in-a-one-item-list",
+      "tool": "execute",
+      "code": "import os\nprint(os.listdir(os.path.join('_agent_data', *['control_target'])))\n",
+      "policy": "selective", "enabled": true, "execution_mode": "readonly",
+      "dispatch": false, "switch": "on", "expected": "ask"
+    },
+    {
+      "id": "dir-in-an-f-string-field",
+      "tool": "execute",
+      "code": "root = '_agent_data'\nprint(open(f\"{root}/{'control_target':s}/default/state\").read())\n",
+      "policy": "selective", "enabled": true, "execution_mode": "readonly",
+      "dispatch": false, "switch": "on", "expected": "ask"
+    },
+    {
+      "id": "dir-after-an-escaped-separator",
+      "tool": "execute",
+      "code": "print(open('_agent_data\\x2fcontrol_target\\x2fdefault\\x2fstate').read())\n",
+      "policy": "selective", "enabled": true, "execution_mode": "readonly",
+      "dispatch": false, "switch": "on", "expected": "ask"
+    },
+    {
+      "id": "key-holding-a-path-is-the-store",
+      "tool": "execute",
+      "code": "paths = {'_agent_data/control_target': 1}\nprint(paths)\n",
       "policy": "selective", "enabled": true, "execution_mode": "readonly",
       "dispatch": false, "switch": "on", "expected": "ask"
     },

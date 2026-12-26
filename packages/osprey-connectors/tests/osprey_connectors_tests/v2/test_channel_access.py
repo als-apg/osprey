@@ -13,7 +13,7 @@ import signal
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from concurrent.futures import ProcessPoolExecutor
 from datetime import UTC, datetime, timedelta
 from multiprocessing import get_context
@@ -92,7 +92,7 @@ def _begin(tcp: bool) -> None:
 
 
 def _run(work: Callable[..., object], *args: object) -> object:
-    return asyncio.run(work(*args))
+    return asyncio.run(asyncio.wait_for(work(*args), 50))
 
 
 def _end() -> None:
@@ -289,9 +289,21 @@ def _said(update: Update) -> tuple[object, int]:
     return (now if isinstance(now, Unavailable) else now.value, update.skipped)
 
 
+async def _first(updates: AsyncIterator[Update], channel: str) -> Update:
+    """The first update, once the server follows the channel too.
+
+    An EPICS server sends a new watch the present value and only then starts to follow
+    the channel, so it never tells a change made in between. It answers a connection's
+    requests in turn: once it answers a read, it follows.
+    """
+    first = await anext(updates)
+    await _read(channel)
+    return first
+
+
 async def _follow() -> list[object]:
     async with _channels.watch("WATCHED1") as updates:
-        first = await anext(updates)
+        first = await _first(updates, "WATCHED1")
         _ioc.shell("dbpf WATCHED1 7")
         second = await anext(updates)
         _ioc.shell("dbpf WATCHED1.HIGH 8")
@@ -305,7 +317,7 @@ def test_a_watch_tells_the_present_value_then_each_change_of_value_or_alarm(here
 
 async def _fall_behind() -> list[object]:
     async with _channels.watch("WATCHED2") as updates:
-        said = [_said(await anext(updates))]
+        said = [_said(await _first(updates, "WATCHED2"))]
         for value in (2, 3, 4):
             _ioc.shell(f"dbpf WATCHED2 {value}")
         while updates._reading is None or updates._reading.value != 4:
@@ -321,7 +333,7 @@ def test_a_slow_reader_gets_the_newest_and_how_many_it_skipped(here):
 
 async def _lose() -> list[object]:
     async with _channels.watch("TURNED") as updates:
-        said = [_said(await anext(updates))]
+        said = [_said(await _first(updates, "TURNED"))]
         _ioc.shell("dbpf TURNED 2")
         while updates._reading is None:
             await asyncio.sleep(0.02)

@@ -155,13 +155,9 @@ class _DriverThatWillNotStart:
 
     def __init__(self, error: BaseException) -> None:
         self.error = error
-        self.exited = False
 
     def start(self):
         raise self.error
-
-    def __exit__(self, *exc_info) -> None:
-        self.exited = True
 
 
 @pytest.mark.parametrize(
@@ -170,9 +166,7 @@ class _DriverThatWillNotStart:
     ids=["no-node-options", "node-options"],
 )
 def test_driver_that_exits_before_its_handshake_is_a_skip(monkeypatch, node_options) -> None:
-    error = AttributeError(
-        "'PlaywrightContextManager' object has no attribute '_playwright'", name="_playwright"
-    )
+    error = Exception("Connection closed while reading from the driver")
     stub = _DriverThatWillNotStart(error)
     monkeypatch.setattr("playwright.sync_api.sync_playwright", lambda: stub)
     if node_options is None:
@@ -185,7 +179,6 @@ def test_driver_that_exits_before_its_handshake_is_a_skip(monkeypatch, node_opti
             pytest.fail("no browser should be yielded")
 
     assert info.value.__cause__ is error
-    assert stub.exited is True
     if node_options is None:
         assert "NODE_OPTIONS" not in str(info.value)
     else:
@@ -205,17 +198,16 @@ def test_driver_that_cannot_be_spawned_is_a_skip(monkeypatch) -> None:
     assert "/gone/node" in str(info.value)
     assert "NODE_OPTIONS" not in str(info.value)
     assert info.value.__cause__ is error
-    assert stub.exited is True
 
 
 @pytest.mark.parametrize(
     "error",
     [
-        AttributeError("boom", name="_connection"),
+        AttributeError("boom"),
         PlaywrightError("It looks like you are using Playwright Sync API inside the asyncio loop."),
         RuntimeError("boom"),
     ],
-    ids=["other-attribute", "sync-api-in-loop", "runtime-error"],
+    ids=["attribute-error", "sync-api-in-loop", "runtime-error"],
 )
 def test_other_start_failures_are_not_a_skip(monkeypatch, error) -> None:
     stub = _DriverThatWillNotStart(error)

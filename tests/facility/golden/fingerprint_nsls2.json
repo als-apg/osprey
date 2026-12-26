@@ -11,7 +11,7 @@
     "name": "demo"
   },
   "counts": {
-    "classes": 2,
+    "classes": 1,
     "devices": 1084,
     "channels": 4227,
     "groups": 25,
@@ -26,7 +26,6 @@
   },
   "records": {
     "classes": {
-      "SkewQuadrupole": "f2e4d6082c5851c1",
       "TuneMonitor": "7d41c91c21407314"
     },
     "devices": {

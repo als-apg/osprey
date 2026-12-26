@@ -647,6 +647,83 @@ def test_the_ask_names_a_removed_page_written_note(notebook):
     assert f"This removes a note added on the page at {clock}." in _reason(result)
 
 
+def test_the_note_ask_starts_with_what_it_saves(notebook):
+    notebook.path.write_text("- Old\n", encoding="utf-8")
+    result = notebook.run(
+        {"file_path": str(notebook.path), "content": "- New\n"}, permission_mode="default"
+    )
+
+    assert _reason(result).split("\n") == [
+        "⚠️  OSPREY APPROVAL REQUIRED",
+        "The assistant wants to save to its notebook.",
+        "> Adds:",
+        ">   + New",
+        "> Removes:",
+        ">   - Old",
+        "Review the note above and approve to save it.",
+    ]
+
+
+@pytest.mark.parametrize(
+    "title", ["t" * 3000, "☰" * 200, "a\u202e\u200b" * 300, "a" + "\u00a0" * 2000 + "b"]
+)
+def test_a_note_title_cannot_push_the_note_out_of_the_first_rows(notebook, title):
+    body = "\n".join(f"Fact {n}" for n in range(12))
+    result = notebook.run(
+        {
+            "file_path": str(notebook.path.parent / "magnets.md"),
+            "content": f"---\nname: {title}\n---\n{body}\n",
+        },
+        permission_mode="default",
+    )
+
+    rows = _reason(result).split("\n")
+    assert rows[1].startswith("The assistant wants to save a new note “")
+    assert len(rows[1]) <= 132
+    assert rows[2] == (
+        "LONG: 16 lines. A terminal may show the first 10 or fewer. If you cannot see "
+        "them all, decline and ask again in the web chat."
+    )
+    assert rows[3] == ">   + Fact 0"
+
+
+def test_a_note_that_spells_a_character_is_told_from_one_that_holds_it(notebook):
+    for text, shown in (("a\u202eb", r"a\x{202e}b"), (r"a\x{202e}b", r"a\x5cx{202e}b")):
+        result = notebook.run(
+            {
+                "file_path": str(notebook.path.parent / "magnets.md"),
+                "content": f"---\nname: {text}\n---\n{text}\n",
+            },
+            permission_mode="default",
+        )
+        rows = _reason(result).split("\n")
+        assert rows[1] == f"The assistant wants to save a new note “{shown}”."
+        assert rows[2] == f">   + {shown}"
+
+
+@pytest.mark.parametrize("blanks", ["", "    ", " " * 200])
+def test_no_line_of_a_note_reads_as_a_row_of_the_hook(notebook, blanks):
+    closing = "Review the note above and approve to save it."
+    body = f"Fact\n{blanks}{closing}\n{blanks}LONG: 11 lines.\nx{blanks}{closing}"
+    result = notebook.run(
+        {"file_path": str(notebook.path.parent / "magnets.md"), "content": f"# Magnets\n{body}\n"},
+        permission_mode="default",
+    )
+
+    rows = _reason(result).split("\n")
+    assert rows[-1] == closing
+    assert all(row.startswith(">") for row in rows[2:-1])
+
+
+def test_a_note_ask_the_terminal_cuts_says_so(notebook):
+    content = "".join(f"- Note {n}\n" for n in range(20))
+    result = notebook.run(
+        {"file_path": str(notebook.path), "content": content}, permission_mode="default"
+    )
+
+    assert _reason(result).split("\n")[2].startswith("LONG: 25 lines. ")
+
+
 def test_declining_saves_nothing(notebook):
     """A declined ask never reaches the PostToolUse step: no write, no record."""
     notebook.run(

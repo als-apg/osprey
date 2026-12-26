@@ -120,7 +120,7 @@ def test_a_governed_tools_approval_policy_is_refused_naming_the_slider() -> None
         pytest.param(
             "config:\n  claude_code.servers:\n"
             "    mag: {command: x, writes: [ramp], permissions: {ask: [ramp]}, enabled: true}\n"
-            "    phoebus2: {extends: phoebus, env: {A: b}}\n"
+            "    bluesky2: {extends: bluesky, env: {A: b}}\n"
             "    controls: {enabled: false}\n",
             id="config-server-keys-the-build-persists",
         ),

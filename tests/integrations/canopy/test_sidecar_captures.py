@@ -5,18 +5,15 @@ The agent tools (FRONT) keep each capture of a screen record as files under
 beside the drafts and push directories, so a capture path the agent is handed
 is one the logbook tools can attach.
 
-The two children here are a Python process that sleeps; nothing needs CANOPY
-installed.
+The two children here are stubs; nothing needs CANOPY installed.
 """
 
 from __future__ import annotations
 
-import os
-import sys
 from pathlib import Path
 
 import pytest
-import yaml
+from tests.integrations.canopy.test_sidecar import deployment  # noqa: F401 - fixture used by name
 
 from osprey.integrations.canopy import (
     CAPTURES_SUBPATH,
@@ -25,58 +22,12 @@ from osprey.integrations.canopy import (
     PERSONAL_SUBPATH,
     PUSH_SUBPATH,
 )
-from osprey.integrations.canopy.sidecar import CanopySidecar
-from osprey_connectors import control_context, posture_store
-from osprey_connectors.identity import AUDIT_IDENTITY_ENV
-
-_SLEEP = [sys.executable, "-S", "-c", "import time; time.sleep(120)"]
-
-
-class _Sleeping(CanopySidecar):
-    """A sidecar whose two children only sleep."""
-
-    def _front_command(self, _fd):
-        return list(_SLEEP)
-
-    def _data_command(self, _fd):
-        return list(_SLEEP)
 
 
 @pytest.fixture
-def make_sidecar(tmp_path, monkeypatch):
+def make_sidecar(deployment):  # noqa: F811
     """Build sidecars for named users under one deployment in ``tmp_path``."""
-    for name in list(os.environ):
-        if name.startswith(("CANOPY_", "OSPREY_CANOPY_", "OSPREY_CONTROL_TARGET")):
-            monkeypatch.delenv(name)
-    for name in (
-        posture_store.CONTROL_CONTEXT_TREE_ENV_VAR,
-        posture_store.CONTROL_OWNER_ENV_VAR,
-        posture_store.LAUNCH_POSTURE_ENV_VAR,
-    ):
-        monkeypatch.delenv(name, raising=False)
-    config = tmp_path / "config.yml"
-    config.write_text(yaml.safe_dump({}), encoding="utf-8")
-    state_dir = tmp_path / "control_target"
-    state_dir.mkdir()
-    payload = tmp_path / "canopy_payload"
-    (payload / "viewer").mkdir(parents=True)
-    (payload / "viewer" / "index.html").write_text("<html></html>", encoding="utf-8")
-    monkeypatch.setenv("OSPREY_CONFIG", str(config))
-    monkeypatch.setenv(posture_store.CONTROL_CONTEXT_DIR_ENV_VAR, str(state_dir))
-    monkeypatch.setenv(AUDIT_IDENTITY_ENV, "test-operator")
-    monkeypatch.chdir(tmp_path)
-    control_context.invalidate_cache()
-    built: list[CanopySidecar] = []
-
-    def make(user: str = "alice") -> CanopySidecar:
-        sidecar = _Sleeping(tmp_path / "agent-data" / user, "", None, payload_dir=payload)
-        built.append(sidecar)
-        return sidecar
-
-    yield make
-    for sidecar in built:
-        sidecar.stop()
-    control_context.invalidate_cache()
+    return deployment.sidecar
 
 
 def test_the_captures_subpath_is_a_sibling_of_drafts_and_push():

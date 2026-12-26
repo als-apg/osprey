@@ -5,7 +5,7 @@ name: Human Approval Gate
 description: Requires human approval for dangerous operations based on per-tool policy
 summary: Requires human approval for dangerous operations
 event: PreToolUse, PostToolUse, PostToolUseFailure, Stop, StopFailure
-tools: channel_write, control_target_set, channel_read, archiver_read, phoebus_drive, execute, execute_file, pyaml_measure, pyaml_apply, setup_patch, add_panel_to_rail, remove_panel_from_rail, register_panel, entry_create, entry_publish, draft_concept, queue_add, queue_start, queue_stop, queue_remove, stop_run, write_plan, validate_plan, manual_fire, pause_job, cancel_job, mcp__canopy__new_screen, mcp__canopy__patch_node, mcp__canopy__add_node, mcp__canopy__remove_node, mcp__canopy__convert_legacy, mcp__canopy__delete_draft, mcp__canopy__request_push
+tools: channel_write, control_target_set, channel_read, archiver_read, execute, execute_file, pyaml_measure, pyaml_apply, setup_patch, add_panel_to_rail, remove_panel_from_rail, register_panel, entry_create, entry_publish, draft_concept, queue_add, queue_start, queue_stop, queue_remove, stop_run, write_plan, validate_plan, manual_fire, pause_job, cancel_job, mcp__canopy__new_screen, mcp__canopy__patch_node, mcp__canopy__add_node, mcp__canopy__remove_node, mcp__canopy__convert_legacy, mcp__canopy__delete_draft, mcp__canopy__request_push
 safety_layer: 2
 ---
 
@@ -216,6 +216,7 @@ blocks; the control target still comes only from the record. A single-lane
 deployment has nothing to address and renders exactly what it always did.
 """
 
+import ast
 import contextlib
 import hashlib
 import io
@@ -234,8 +235,10 @@ from osprey_hook_log import (
     AUDIT_DECISION_ASK,
     AUDIT_DECISION_DENIED,
     AUDIT_DECISION_REFUSED,
+    approval_text,
     builtin_tool_name,
     emit_audit,
+    escape_backslashes,
     get_hook_input,
     get_project_dir,
     get_repo_root,
@@ -247,6 +250,7 @@ from osprey_hook_log import (
     locate_osprey_config,
     log_hook,
     short_tool_name,
+    spelled_out,
     write_tools,
 )
 
@@ -394,16 +398,21 @@ except ImportError:
 
 
 def build_approval_output(
-    reason_detail: str, hook_input=None, read_record=None, updated_input=None
+    detail: str, hook_input=None, read_record=None, updated_input=None, header=((), ())
 ) -> dict:
-    """The ask envelope, with the target identity line above every detail.
+    """The ask envelope, with the target identity line in every text's first row.
 
     Every ask this hook emits goes out through here, which is why the identity
     line is added here and not at the three call sites: a line that is assembled
     per branch is a line that eventually goes missing from one of them, and the
     absence of a `Target:` line is indistinguishable from a target that is not
-    the machine. It sits directly under the headline so a long enrichment block
-    (a full queue listing, a plan's source) cannot push it out of view.
+    the machine. It shares the headline's row so a long enrichment block (a full
+    queue listing, a plan's source) cannot push it out of view.
+
+    *header* is the second row, a pair: the names the call goes by, which are cut
+    where the row has no room, and the facts of it, such as the switch's position
+    or the policy, which never are. *detail* is what the person decides on and
+    starts in the third (:func:`osprey_hook_log.approval_text`).
 
     The record is read ONCE here and handed to both consumers: the line the
     human reads and the stamp the server later cross-checks have to be the same
@@ -425,19 +434,19 @@ def build_approval_output(
     record = (read_record or _record_reader(hook_input))()
     _stamp_write_approval(hook_input, record)
     _record_ask(hook_input)
-    return _ask_envelope(reason_detail, hook_input, record, updated_input)
+    return _ask_envelope(header, detail, hook_input, record, updated_input)
 
 
-def _ask_envelope(reason_detail, hook_input, record, updated_input=None) -> dict:
+def _ask_envelope(header, detail, hook_input, record, updated_input=None) -> dict:
     """The ask envelope alone: no stamp, no audit entry."""
     specific: dict = {
         "hookEventName": "PreToolUse",
         "permissionDecision": "ask",
-        "permissionDecisionReason": (
-            "\u26a0\ufe0f  OSPREY APPROVAL REQUIRED\n\n"
-            f"{_target_line(hook_input, record=record)}\n\n"
-            f"{reason_detail}\n\n"
-            "Review the operation above and approve to proceed."
+        "permissionDecisionReason": approval_text(
+            header,
+            detail,
+            "Review the operation above and approve to proceed.",
+            target_line=_target_line(hook_input, record=record),
         ),
     }
     if updated_input is not None:
@@ -755,12 +764,12 @@ def _sanitize_label(text) -> str:
     constraint. An embedded newline would otherwise forge a fake enrichment line
     (e.g. a spoofed "Validation status: PASSED") on the human approval prompt.
     The prompt renderer's control-character escaper turns every control, format
-    character (a bidi override, a zero-width mark), line or paragraph separator,
-    private-use and unassigned code point into a visible ``\\x`` token carrying
-    its codepoint, which keeps every label on one line, in the order it was
+    character (a bidi override, a zero-width mark), line or paragraph separator
+    and private-use code point into a visible ``\\x`` token carrying its
+    codepoint, which keeps every label on one line, in the order it was
     written, and makes any tampering legible to the approver rather than silently
-    dropped. Without the renderer beside this hook, every character Python does
-    not call printable is escaped instead — stricter, never weaker. The `Plan
+    dropped. Without the renderer beside this hook, every character outside
+    printable ASCII is escaped instead — stricter, never weaker. The `Plan
     source` block is deliberately NOT run through this — it is rendered verbatim
     (and clearly delimited) so the approver sees the real, possibly multi-line,
     plan body.
@@ -768,7 +777,7 @@ def _sanitize_label(text) -> str:
     if _prompt_render is not None:
         return str(_prompt_render.escape_control(text))
     return "".join(
-        ch if (ch == " " or ch.isprintable()) else f"\\x{ord(ch):02x}" for ch in str(text)
+        ch if " " <= ch <= "~" else spelled_out(ch) for ch in escape_backslashes(str(text))
     )
 
 
@@ -807,7 +816,7 @@ _KIND_WORDS = {
 #: The warning a switch toward the real machine carries, in the real machine's
 #: words: every write approved after it moves hardware.
 _REAL_SWITCH_WARNING = (
-    "⚠️  THIS SWITCH POINTS THE SESSION AT THE REAL MACHINE — every write "
+    "⚠  THIS SWITCH POINTS THE SESSION AT THE REAL MACHINE — every write "
     "approved afterwards moves real hardware."
 )
 
@@ -966,7 +975,10 @@ def _channel_write_summary(tool_input) -> str:
         val = tool_input.get("value")
         if ch is not None:
             channels = [{"channel": ch, "value": val}]
-    return ", ".join(f"{op.get('channel')}={op.get('value')}" for op in channels)
+    return ", ".join(
+        f"{_sanitize_label(op.get('channel'))}={_sanitize_label(op.get('value'))}"
+        for op in channels
+    )
 
 
 def _stamp_binding(record):
@@ -1576,7 +1588,7 @@ def _revision_match_line(pinned, current_revision) -> str:
     if pinned is not None and current_revision == pinned:
         return f"Draft revision {current_revision} — matches pinned revision {pinned}."
     return (
-        f"⚠️  DRAFT CHANGED since the agent pinned revision {pinned} "
+        f"⚠  DRAFT CHANGED since the agent pinned revision {pinned} "
         f"— the shared draft is now at revision {current_revision}. What follows "
         f"is the CURRENT draft, not necessarily what the agent staged."
     )
@@ -1959,7 +1971,7 @@ def _describe_plan_provenance(base_url: str, plan_name: str) -> list[str]:
     if provenance in ("session", "unreviewed"):
         lines.append(f"Provenance: {provenance.upper()} — AGENT-AUTHORED, NOT REVIEWED BY A HUMAN")
     elif provenance:
-        lines.append(f"Provenance: {provenance} (operator-supplied)")
+        lines.append(f"Provenance: {_sanitize_label(provenance)} (operator-supplied)")
     else:
         lines.append("Provenance: unknown")
 
@@ -1978,7 +1990,7 @@ def _describe_plan_provenance(base_url: str, plan_name: str) -> list[str]:
         source_text = source_info.get("source", "")
         if source_text:
             note = " (truncated)" if source_info.get("truncated") else ""
-            lines.append(f"\nPlan source{note}:\n{source_text}")
+            lines.append(f"\nPlan source{note}:\n{escape_backslashes(str(source_text))}")
 
     return lines
 
@@ -2045,17 +2057,17 @@ def _queue_activity_lines(snapshot) -> list[str]:
 
     if isinstance(running, dict) and running:
         headline = (
-            f"⚠️  A PLAN IS ALREADY RUNNING (manager state: {state}) — the queue is "
+            f"⚠  A PLAN IS ALREADY RUNNING (manager state: {state}) — the queue is "
             f"draining, so an item added now executes with no further approval."
         )
     elif status.get("queue_autostart_enabled"):
         headline = (
-            f"⚠️  THE QUEUE IS STARTED (autostart on, manager state: {state}) — an item "
+            f"⚠  THE QUEUE IS STARTED (autostart on, manager state: {state}) — an item "
             f"added now runs as soon as the queue reaches it, with no further approval."
         )
     elif raw_state != _IDLE_MANAGER_STATE:
         headline = (
-            f"⚠️  THE QUEUE IS NOT IDLE (manager state: {state}) — it may already be "
+            f"⚠  THE QUEUE IS NOT IDLE (manager state: {state}) — it may already be "
             f"draining; an item added now may execute with no further approval."
         )
     else:
@@ -2214,7 +2226,7 @@ def _queue_item_lines(snapshot, base_url: str) -> list[str]:
     queued_untrusted = sorted({item.get("name") for item in items if item.get("name") in untrusted})
     if queued_untrusted:
         names = ", ".join(_sanitize_label(name) for name in queued_untrusted)
-        lines.append(f"⚠️  AGENT-AUTHORED, NOT REVIEWED BY A HUMAN — this start would run: {names}")
+        lines.append(f"⚠  AGENT-AUTHORED, NOT REVIEWED BY A HUMAN — this start would run: {names}")
     return lines
 
 
@@ -2457,7 +2469,7 @@ def _unresolved_lane_lines(situation: _LaneSituation, action: str) -> list[str]:
             f"({_lane_roster_text(situation)})."
         ]
     return [
-        f"⚠️  NO ACTIVE BLUESKY PLAN LANE — this login is on the "
+        f"⚠  NO ACTIVE BLUESKY PLAN LANE — this login is on the "
         f"{_sanitize_label(situation['control_target'])} target, which no single rendered lane "
         f"serves (rendered lanes: {_lane_roster_text(situation)}). {action} will be "
         f"REFUSED."
@@ -2630,7 +2642,7 @@ def _lane_start_lines(situation: _LaneSituation, tool_input: dict) -> tuple[list
 
     if requested is None:
         lines = [
-            f"⚠️  NO LANE NAMED — this deployment renders {len(situation['lanes'])} Bluesky "
+            f"⚠  NO LANE NAMED — this deployment renders {len(situation['lanes'])} Bluesky "
             f"PLAN lanes ({_lane_roster_text(situation)}), so a start has to name which "
             f"one (lane=<the lane id queue_add returned>). Starting will be REFUSED."
         ]
@@ -2644,7 +2656,7 @@ def _lane_start_lines(situation: _LaneSituation, tool_input: dict) -> tuple[list
     shown = _sanitize_label(requested)
     if all(key != requested for key, _ in situation["lanes"]):
         return [
-            f"⚠️  UNKNOWN LANE — this deployment renders no {shown!r} Bluesky PLAN lane "
+            f"⚠  UNKNOWN LANE — this deployment renders no {shown!r} Bluesky PLAN lane "
             f"(rendered lanes: {_lane_roster_text(situation)}). Starting will be REFUSED."
         ], None
 
@@ -2666,7 +2678,7 @@ def _lane_start_lines(situation: _LaneSituation, tool_input: dict) -> tuple[list
         ], requested
 
     lines = [
-        f"⚠️  LANE MISMATCH — the {shown!r} lane serves {bound_phrase}; this login "
+        f"⚠  LANE MISMATCH — the {shown!r} lane serves {bound_phrase}; this login "
         f"is on the {_control_target_phrase(situation)} target. Starting will be REFUSED."
     ]
     if active:
@@ -2905,7 +2917,7 @@ def _describe_queue_stop(
     snapshot = _queue_snapshot(base_url)
     if tool_input.get("cancel"):
         lines = [
-            "⚠️  WITHDRAWS A PENDING STOP — this does not halt anything. It cancels a "
+            "⚠  WITHDRAWS A PENDING STOP — this does not halt anything. It cancels a "
             "halt someone already requested and lets the queue keep draining toward "
             "hardware."
         ]
@@ -2939,6 +2951,7 @@ def _describe_queue_remove(
     base_url = _resolve_bridge_url(config)
     snapshot = _queue_snapshot(base_url)
     if isinstance(snapshot, dict) and uid:
+        shown_uid = _sanitize_label(uid)
         for item in snapshot.get("items") or []:
             if isinstance(item, dict) and item.get("item_uid") == uid:
                 name = item.get("name") or "?"
@@ -2946,17 +2959,19 @@ def _describe_queue_remove(
                 exit_status = result.get("exit_status") if isinstance(result, dict) else None
                 if exit_status:
                     lines.append(
-                        f"Item: {_sanitize_label(name)} (uid {uid}) — already ran and "
+                        f"Item: {_sanitize_label(name)} (uid {shown_uid}) — already ran and "
                         f"ended {exit_status!r}; the queue server re-queued it for "
                         f"exactly this decision, and removing it is what unblocks "
                         f"every refused start."
                     )
                 else:
-                    lines.append(f"Item: {_sanitize_label(name)} (uid {uid}) — pending, never ran.")
+                    lines.append(
+                        f"Item: {_sanitize_label(name)} (uid {shown_uid}) — pending, never ran."
+                    )
                 break
         else:
             lines.append(
-                f"Item uid {uid} is not in the pending queue right now — the removal "
+                f"Item uid {shown_uid} is not in the pending queue right now — the removal "
                 f"will be refused by the manager unless the queue changes first."
             )
     return lines
@@ -2977,7 +2992,7 @@ def _describe_stop_run(
     base_url = _resolve_bridge_url(config)
     snapshot = _queue_snapshot(base_url)
     lines = [
-        "⚠️  ABORTS THE PLAN THAT IS RUNNING NOW — this is the emergency stop, not a "
+        "⚠  ABORTS THE PLAN THAT IS RUNNING NOW — this is the emergency stop, not a "
         "queue halt. The running plan's remaining points are discarded, the data "
         "already collected is kept, and an abort returns nothing to a starting "
         "position. A device with a stop command is sent it; one without keeps moving "
@@ -3646,8 +3661,8 @@ _APPROVAL_CONFIG_INVALID_AUDIT_REASON = "approval_config_invalid"
 # ---------------------------------------------------------------------------
 # Store-naming code: executor code that spells the posture store's path
 # ---------------------------------------------------------------------------
-# Executor code whose text contains a path spelling of the posture store runs
-# only on a person's approval. The python executor applies the same rule again
+# Executor code whose text spells a path of the posture store (``_names_store``)
+# runs only on a person's approval. The python executor applies the same rule again
 # before it spawns (``executor._check_store_path``); both read the one marker
 # tuple, ``refusals.STORE_PATH_MARKERS``, which the twin restates.
 
@@ -3689,12 +3704,57 @@ def _store_path_markers():
 def _names_store(code) -> bool:
     """Whether *code* spells a path of the posture store, anywhere in its text.
 
-    A plain, case-sensitive substring match: a marker in a string literal or a
-    comment counts, and a path assembled at run time does not.
+    Case-sensitive. The record's file name counts wherever it stands. The
+    directory's name counts as a whole word in a string literal, as Python
+    reads it, or in a comment, so a path joined by a call or by ``/`` counts.
+    It does not count as an identifier (a variable, a keyword argument),
+    inside a longer name (a tool's name), or as the whole of a dict key, a
+    subscript key or the key of a ``.get()`` call. Code that is not valid Python counts when the word is in
+    it. A path assembled at run time is not caught.
     """
     if not isinstance(code, str) or not code:
         return False
-    return any(marker in code for marker in _store_path_markers())
+    directory, record = _store_path_markers()
+    if record in code:
+        return True
+    if directory not in code:
+        return False
+    word = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(directory)}(?![A-Za-z0-9_])")
+    try:
+        tree = ast.parse(code)
+        comments = [
+            tok.string
+            for tok in tokenize.generate_tokens(io.StringIO(code).readline)
+            if tok.type == tokenize.COMMENT
+        ]
+    except (tokenize.TokenError, SyntaxError, ValueError):
+        return True
+    if any(word.search(comment) for comment in comments):
+        return True
+    keys: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Dict):
+            keys.update(id(key) for key in node.keys)
+        elif isinstance(node, ast.Subscript):
+            keys.add(id(node.slice))
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "get"
+            and node.args
+        ):
+            keys.add(id(node.args[0]))
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Constant):
+            continue
+        value = node.value
+        if isinstance(value, bytes):
+            value = value.decode("latin-1")
+        if not isinstance(value, str) or (id(node) in keys and value == directory):
+            continue
+        if word.search(value):
+            return True
+    return False
 
 
 def _deny_store_path(hook_input, tool_name):
@@ -4225,8 +4285,29 @@ def _app_requirement_unmet(entry, binding) -> str | None:
     return None
 
 
-def _app_prompt(entry, tool_name, tool_input, state, target, hook_input, position) -> str:
-    """The prompt detail: the header the declaration cannot suppress, then its text."""
+def _app_header(entry, tool_name, target, hook_input, record, position) -> tuple:
+    """The header the declaration cannot suppress.
+
+    The machine's words stand in it only where the target line has none for the
+    machine, so every ask says once what the write lands on.
+    """
+    words = _KIND_WORDS[_target_kind(target, hook_input)]
+    named = words in _target_line(hook_input, record=record)
+    facts = [_APP_WRITES_LINE, f"Write switch: {position}"]
+    return _app_names(entry, tool_name), facts if named else [words, *facts]
+
+
+def _app_names(entry, tool_name) -> list[str]:
+    """The names an application's call goes by; beside the application, its tool's own."""
+    prefixes = load_hook_config().get("server_prefixes")
+    return [
+        f"Application: {_sanitize_label(entry.get('app') or '')}",
+        f"Tool: {_sanitize_label(short_tool_name(tool_name, prefixes))}",
+    ]
+
+
+def _app_prompt(entry, tool_input, state) -> str:
+    """The declaration's text, then the application's display lines."""
     template = entry.get("prompt")
     if not isinstance(template, str):
         raise _AppRefused("refused", "the declaration has no prompt")
@@ -4236,15 +4317,7 @@ def _app_prompt(entry, tool_name, tool_input, state, target, hook_input, positio
         lines = _prompt_render.render_display_lines(state.get(lines_key)) if lines_key else []
     except Exception as exc:
         raise _AppRefused("refused", f"the prompt cannot be rendered: {exc}") from exc
-    app = _sanitize_label(entry.get("app") or "")
-    header = [
-        f"Application: {app}",
-        f"Tool: {_sanitize_label(tool_name)}",
-        _KIND_WORDS[_target_kind(target, hook_input)],
-        _APP_WRITES_LINE,
-        f"Write switch: {position}",
-    ]
-    return "\n".join([*header, "", rendered, *lines])
+    return "\n".join([rendered, *lines])
 
 
 def _app_approval(hook_input, tool_name, short_name, tool_input, config, entry):
@@ -4300,7 +4373,8 @@ def _app_approval(hook_input, tool_name, short_name, tool_input, config, entry):
         unmet = _app_requirement_unmet(entry, binding)
         if unmet is not None:
             raise _AppRefused("refused", unmet)
-        reason = _app_prompt(entry, tool_name, kept, state, target, hook_input, position)
+        header = _app_header(entry, tool_name, target, hook_input, read_record(), position)
+        detail = _app_prompt(entry, kept, state)
     except _AppRefused as refused:
         _deny_app_call(
             hook_input,
@@ -4318,10 +4392,12 @@ def _app_approval(hook_input, tool_name, short_name, tool_input, config, entry):
 
     bound = _bound_input(kept, binding)
     if position == _POSITION_ALLOWED:
-        _allow_switch(hook_input, tool_name, short_name, read_record(), bound, binding, reason)
+        _allow_switch(
+            hook_input, tool_name, short_name, read_record(), bound, binding, header, detail
+        )
     log_hook("approval", hook_input, status="ask", detail=f"position=asked tool={tool_name}")
     _emit_ask(
-        build_approval_output(reason, hook_input, read_record, bound),
+        build_approval_output(detail, hook_input, read_record, bound, header),
         hook_input,
         binding,
         position=_POSITION_ASKED,
@@ -4342,29 +4418,21 @@ def _app_approval(hook_input, tool_name, short_name, tool_input, config, entry):
 APP_CONFIRMS_KEY = "app_confirms"
 
 #: What the header says of every confirm call; the declaration cannot suppress it.
-_APP_OUTSIDE_LINE = (
-    "This call acts outside the control system. The write switch does not decide it."
-)
+_APP_OUTSIDE_LINE = "Acts outside the control system; the write switch does not decide it."
 
 #: Audit reason of a confirm call refused because no person can be asked.
 _APP_CONFIRM_UNPROMPTED = "app_confirm_unprompted"
 
 
-def _app_confirm_prompt(entry, tool_name, tool_input) -> str:
-    """The prompt detail of a confirm call: the fixed header, then the declared text."""
+def _app_confirm_prompt(entry, tool_input) -> str:
+    """The declared text of a confirm call."""
     template = entry.get("prompt")
     if not isinstance(template, str):
         raise _AppRefused("refused", "the declaration has no prompt")
     try:
-        rendered = _prompt_render.render_prompt(template, input=tool_input, state={})
+        return _prompt_render.render_prompt(template, input=tool_input, state={})
     except Exception as exc:
         raise _AppRefused("refused", f"the prompt cannot be rendered: {exc}") from exc
-    header = [
-        f"Application: {_sanitize_label(entry.get('app') or '')}",
-        f"Tool: {_sanitize_label(tool_name)}",
-        _APP_OUTSIDE_LINE,
-    ]
-    return "\n".join([*header, "", rendered])
 
 
 def _app_confirm(hook_input, tool_name, tool_input, entry):
@@ -4409,7 +4477,8 @@ def _app_confirm(hook_input, tool_name, tool_input, entry):
         kept = _bound_input(tool_input, {})
         binding: dict = {}
         _bind_input_digests(bind, kept, binding)
-        reason = _app_confirm_prompt(entry, tool_name, kept)
+        detail = _app_confirm_prompt(entry, kept)
+        header = _app_names(entry, tool_name), [_APP_OUTSIDE_LINE]
     except _AppRefused as refused:
         _deny_app_call(
             hook_input,
@@ -4427,7 +4496,7 @@ def _app_confirm(hook_input, tool_name, tool_input, entry):
 
     log_hook("approval", hook_input, status="ask", detail=f"confirm tool={tool_name}")
     _emit_ask(
-        build_approval_output(reason, hook_input, None, _bound_input(kept, binding)),
+        build_approval_output(detail, hook_input, None, _bound_input(kept, binding), header),
         hook_input,
         binding,
     )
@@ -4454,7 +4523,7 @@ _PYAML_RF = "rf"
 
 #: The request values an omitted argument takes; ``by`` ``group`` steps once
 #: from the present setting, so an omitted modulation is unipolar there. Which
-#: kinds take ``by`` and whose setpoints ``correctors`` may name are the
+#: kinds take ``by`` and whose devices ``correctors`` may name are the
 #: measurement block's ``by_kinds`` and ``corrector_roles``, which the build
 #: writes from the model's kind block.
 _PYAML_DEFAULT_MODULATION = "bipolar"
@@ -4504,6 +4573,115 @@ def _checked_view(hook_input, tool, model, block) -> tuple[str, str]:
     return relative, digest
 
 
+#: The directory of the state directory ``pyaml_correct`` stores correction
+#: records in, named by the sha256 of their bytes. Restates
+#: ``osprey.mcp_server.python_executor.tools._pyaml_correction.CORRECTIONS_DIR``.
+_PYAML_CORRECTIONS_DIR = "pyaml_corrections"
+
+#: Audit reason of a correction refused for its record.
+_PYAML_RECORD_AUDIT_REASON = "pyaml_record_refused"
+
+#: A record's name: the sha256 of its bytes, in lowercase hex.
+_PYAML_RECORD_NAME = re.compile(r"[0-9a-f]{64}")
+
+#: The rows of a preview record, which ``pyaml_measure_preview`` stores in the
+#: same directory: each shared supply a measurement writes, with the setpoint it
+#: holds (``before``) and the one the first step's split gives it (``after``).
+_PYAML_PREVIEW_ROWS = "shared_supplies"
+
+#: A unit the prompt shows as written: letters, digits and the signs units use.
+_PYAML_PLAIN_UNIT = re.compile(r"[A-Za-z0-9/%.^*-]{1,16}")
+
+
+def _correction_record(hook_input, name, rows="setpoints") -> dict:
+    """The record stored under *name*, its bytes hashing to it.
+
+    A correction record, which ``pyaml_correct`` stored and ``pyaml_apply``
+    names, lists its ``setpoints``; with *rows* ``shared_supplies``, the preview
+    record ``pyaml_measure_preview`` stored and ``pyaml_measure`` names.
+
+    Raises:
+        _MeasureRefused: *name* is no record name, or no such record whose
+            bytes hash to it is stored.
+    """
+    preview = rows == _PYAML_PREVIEW_ROWS
+    tool, what, source = (
+        ("pyaml_measure", "preview", "pyaml_measure_preview")
+        if preview
+        else ("pyaml_apply", "correction", "pyaml_correct")
+    )
+
+    def refused(why):
+        return _MeasureRefused(f"{tool}: {why}", _PYAML_RECORD_AUDIT_REASON)
+
+    if not isinstance(name, str) or not _PYAML_RECORD_NAME.fullmatch(name):
+        raise refused(f"record {_prompt_text(name)} is not a {what} record's name")
+    directory = _approval_state_dir(hook_input)
+    if not directory:
+        raise refused(f"no state directory holds {what} records")
+    try:
+        with open(os.path.join(str(directory), _PYAML_CORRECTIONS_DIR, f"{name}.json"), "rb") as f:
+            data = f.read()
+    except OSError:
+        raise refused(f"no {what} record {name} is stored") from None
+    if hashlib.sha256(data).hexdigest() != name:
+        raise refused(f"{what} record {name} differs from the one {source} stored")
+    try:
+        record = json.loads(data)
+    except ValueError:
+        raise refused(f"{what} record {name} is not JSON") from None
+    if not isinstance(record, dict) or not isinstance(record.get(rows), list):
+        raise refused(f"{what} record {name} is not a {what} record")
+    return record
+
+
+def _preview_rows(tool_input, hook_input, model, kind, digest, written) -> dict:
+    """``address -> (before, after, unit)`` of the preview record a measurement names.
+
+    A measurement that writes shared supplies runs only on a preview record:
+    the prompt shows the record's numbers, and the run starts only while each
+    supply still holds the record's ``before``.
+
+    Raises:
+        _MeasureRefused: The call names no record, or one that cannot be read,
+            is of another model, kind or view, or does not list exactly the
+            shared supplies in *written*.
+    """
+    name = tool_input.get("record")
+    if name is None:
+        raise _MeasureRefused(
+            f"pyaml_measure: {kind} on {model} writes {len(written)} shared supplies; "
+            "run pyaml_measure_preview with the same arguments and pass its record",
+            _PYAML_RECORD_AUDIT_REASON,
+        )
+    record = _correction_record(hook_input, name, _PYAML_PREVIEW_ROWS)
+    if record.get("model") != model or record.get("kind") != kind:
+        raise _MeasureRefused(
+            f"pyaml_measure: preview record {name} is of "
+            f"{_prompt_text(record.get('kind'))} on {_prompt_text(record.get('model'))}, "
+            f"not {kind} on {model}",
+            _PYAML_RECORD_AUDIT_REASON,
+        )
+    if record.get("view_sha256") != digest:
+        raise _MeasureRefused(
+            f"pyaml_measure: preview record {name} was computed on another pyAML view of "
+            f"{model} than the one the build recorded",
+            _PYAML_VIEW_AUDIT_REASON,
+        )
+    rows = {
+        str(row.get("address")): (row.get("before"), row.get("after"), row.get("unit"))
+        for row in record[_PYAML_PREVIEW_ROWS]
+        if isinstance(row, dict)
+    }
+    if sorted(rows) != sorted(written):
+        raise _MeasureRefused(
+            f"pyaml_measure: preview record {name} is of other shared supplies than "
+            f"{kind} on {model} writes",
+            _PYAML_RECORD_AUDIT_REASON,
+        )
+    return rows
+
+
 def _pyaml_measure_lines(tool_input, hook_input) -> tuple[list[str], str] | None:
     """The prompt lines of a measurement and the view digest its call is bound to.
 
@@ -4513,8 +4691,10 @@ def _pyaml_measure_lines(tool_input, hook_input) -> tuple[list[str], str] | None
 
     Raises:
         _MeasureRefused: The view's bytes differ from the digest the
-            build recorded, or the call steps more setpoints than a prompt
-            lists.
+            build recorded, the call names a corrector that is no device of
+            the kind's corrector groups, it steps more setpoints than a
+            prompt lists, or it writes shared supplies and names no preview
+            record of them.
     """
     measurement = load_hook_config().get("measurement") or {}
     models = sorted(measurement)
@@ -4532,6 +4712,20 @@ def _pyaml_measure_lines(tool_input, hook_input) -> tuple[list[str], str] | None
     groups = block.get("groups") or {}
     corrector_roles = (block.get("corrector_roles") or {}).get(kind) or []
     correctors = tool_input.get("correctors")
+    owned = block.get("devices") or {}
+    if correctors and corrector_roles:
+        held = {str(device) for role in corrector_roles for device in owned.get(role) or {}}
+        strangers = (
+            [str(device) for device in correctors if str(device) not in held]
+            if isinstance(correctors, list)
+            else [str(correctors)]
+        )
+        if strangers:
+            raise _MeasureRefused(
+                f"pyaml_measure: {_prompt_text(strangers[0])} is no corrector device of "
+                f"{model}; correctors are device ids",
+                _PYAML_VIEW_AUDIT_REASON,
+            )
     setpoints: list[str] = []
     for role in sorted(stepped):
         if role == _PYAML_RF:
@@ -4544,13 +4738,15 @@ def _pyaml_measure_lines(tool_input, hook_input) -> tuple[list[str], str] | None
                 )
             setpoints.extend(rf)
         elif correctors and role in corrector_roles:
-            named = (str(address) for address in correctors)
-            setpoints.extend(address for address in named if address not in setpoints)
+            members = owned.get(role) or {}
+            for device in correctors:
+                written = members.get(str(device)) or []
+                setpoints.extend(str(a) for a in written if str(a) not in setpoints)
         else:
             setpoints.extend(str(address) for address in groups.get(role) or [])
     if len(setpoints) > _PROMPT_MAX_LISTED:
         raise _MeasureRefused(
-            f"pyaml_measure: {kind} on {model} steps {len(setpoints)} setpoints, "
+            f"pyaml_measure: {kind} on {model} writes {len(setpoints)} setpoints, "
             "more than an approval prompt lists",
             _PYAML_VIEW_AUDIT_REASON,
         )
@@ -4574,8 +4770,29 @@ def _pyaml_measure_lines(tool_input, hook_input) -> tuple[list[str], str] | None
                 lines.append(f"  group {array} steps {count} setpoints as one knob")
     lines.append(f"pyAML view: {relative}")
     lines.append(f"  sha256 {digest}")
-    lines.append(f"Setpoints stepped: {len(setpoints)}")
-    lines.extend(f"  {_prompt_text(address)}" for address in setpoints)
+    shared = {str(address) for address in block.get("shared_supplies") or []}
+    written = [address for address in setpoints if address in shared]
+    resplit = _preview_rows(tool_input, hook_input, model, kind, digest, written) if written else {}
+    lines.append(f"Setpoints written: {len(setpoints)}")
+    for address in setpoints:
+        line = f"  {_prompt_text(address)}"
+        if address in resplit:
+            before, after, unit = resplit[address]
+            shown = ""
+            if isinstance(unit, str) and unit:
+                # A unit of plain unit characters is shown bare; any other text quoted.
+                plain = _PYAML_PLAIN_UNIT.fullmatch(unit)
+                shown = f" {unit if plain else _prompt_text(unit)}"
+            line += f": {_prompt_text(before)} -> {_prompt_text(after)}{shown} (shared supply)"
+        lines.append(line)
+    if written:
+        lines.append(f"Record: {tool_input.get('record')}")
+        lines.append(
+            "Shared supplies: the first step moves each from the setpoint it holds to "
+            "pyAML's split of its magnet's strengths, as shown, and steps from there. "
+            "The run writes each back when it completes, stops or fails; a killed run "
+            "leaves each where it stopped."
+        )
     return lines, digest
 
 
@@ -4595,50 +4812,6 @@ def _measure_call(hook_input, tool_name, tool_input, read_record):
     lines, digest = described
     binding = {**_guarded_run_binding(hook_input, read_record), _APPROVED_VIEW_KEY: digest}
     return lines, _bound_input(tool_input, binding), binding
-
-
-#: The directory of the state directory ``pyaml_correct`` stores correction
-#: records in, named by the sha256 of their bytes. Restates
-#: ``osprey.mcp_server.python_executor.tools._pyaml_correction.CORRECTIONS_DIR``.
-_PYAML_CORRECTIONS_DIR = "pyaml_corrections"
-
-#: Audit reason of a correction refused for its record.
-_PYAML_RECORD_AUDIT_REASON = "pyaml_record_refused"
-
-#: A correction record's name: the sha256 of its bytes, in lowercase hex.
-_PYAML_RECORD_NAME = re.compile(r"[0-9a-f]{64}")
-
-
-def _correction_record(hook_input, name) -> dict:
-    """The correction record stored under *name*, its bytes hashing to it.
-
-    Raises:
-        _MeasureRefused: *name* is no record name, or no record whose bytes hash
-            to it is stored.
-    """
-
-    def refused(why):
-        return _MeasureRefused(f"pyaml_apply: {why}", _PYAML_RECORD_AUDIT_REASON)
-
-    if not isinstance(name, str) or not _PYAML_RECORD_NAME.fullmatch(name):
-        raise refused(f"record {_prompt_text(name)} is not a correction record's name")
-    directory = _approval_state_dir(hook_input)
-    if not directory:
-        raise refused("no state directory holds correction records")
-    try:
-        with open(os.path.join(str(directory), _PYAML_CORRECTIONS_DIR, f"{name}.json"), "rb") as f:
-            data = f.read()
-    except OSError:
-        raise refused(f"no correction record {name} is stored") from None
-    if hashlib.sha256(data).hexdigest() != name:
-        raise refused(f"correction record {name} differs from the one pyaml_correct stored")
-    try:
-        record = json.loads(data)
-    except ValueError:
-        raise refused(f"correction record {name} is not JSON") from None
-    if not isinstance(record, dict) or not isinstance(record.get("setpoints"), list):
-        raise refused(f"correction record {name} is not a correction record")
-    return record
 
 
 def _pyaml_apply_lines(tool_input, hook_input) -> tuple[list[str], str]:
@@ -4777,7 +4950,7 @@ def _describe_ask(hook_input, tool_name, short_name, tool_input, config, read_re
                 hook_input.get("session_id"),
             )
             if gallery_link:
-                lines.append(f"\nApproval preview: {gallery_link}")
+                lines.append(f"Approval preview: {gallery_link}")
     elif builtin == "channel_write":
         channel_list = _channel_write_summary(tool_input)
         if channel_list:
@@ -4794,11 +4967,13 @@ def _describe_ask(hook_input, tool_name, short_name, tool_input, config, read_re
 def _ask_governed(hook_input, tool_name, short_name, tool_input, config, *, store_naming):
     """Put a governed call to a person, whatever the approval policy says. Does not return."""
     read_record = _record_reader(hook_input)
-    reason_parts = [f"Tool: {short_name}", f"Write switch: {_POSITION_ASKED}"]
+    header = [f"Tool: {short_name}"], [f"Write switch: {_POSITION_ASKED}"]
+    reason_parts = []
     if builtin_tool_name(tool_name) == "execute":
         code = tool_input.get("code")
         reason_parts.append(
-            f"Python execution (mode: {tool_input.get('execution_mode') or 'unspecified'})"
+            "Python execution (mode: "
+            f"{_sanitize_label(tool_input.get('execution_mode') or 'unspecified')})"
         )
         if isinstance(code, str) and has_write_patterns(code, config):
             reason_parts.append("Code contains control system write patterns.")
@@ -4810,7 +4985,9 @@ def _ask_governed(hook_input, tool_name, short_name, tool_input, config, *, stor
     reason_parts.extend(lines)
     log_hook("approval", hook_input, status="ask", detail=f"position=asked tool={short_name}")
     _emit_ask(
-        build_approval_output("\n".join(reason_parts), hook_input, read_record, updated_input),
+        build_approval_output(
+            "\n".join(reason_parts), hook_input, read_record, updated_input, header
+        ),
         hook_input,
         binding,
         review_id=review_id,
@@ -4837,11 +5014,13 @@ def _allow_governed(hook_input, tool_name, short_name, tool_input):
     _allow_switch(hook_input, tool_name, short_name, read_record(), updated_input, binding)
 
 
-def _allow_switch(hook_input, tool_name, short_name, record, updated_input, binding, reason=None):
+def _allow_switch(
+    hook_input, tool_name, short_name, record, updated_input, binding, header=None, detail=""
+):
     """Run a call the switch approved, with the records an ask leaves. Does not return.
 
-    *reason* is the ask envelope's text in a dispatch run; the framework's names
-    the tool and the position, an application's is its prompt.
+    *header* and *detail* are the ask envelope's text in a dispatch run; the
+    framework's names the tool and the position, an application's is its prompt.
     """
     _stamp_write_approval(hook_input, record)
     if builtin_tool_name(tool_name) == _LANE_ADDRESSED_TOOL:
@@ -4860,9 +5039,9 @@ def _allow_switch(hook_input, tool_name, short_name, record, updated_input, bind
     _stamp_ask(hook_input, approved=binding, position=_POSITION_ALLOWED)
     log_hook("approval", hook_input, status="allow", detail=f"position=allowed tool={short_name}")
     if os.environ.get("OSPREY_DISPATCH_RUN") == "1":
-        if reason is None:
-            reason = f"Tool: {short_name}\nWrite switch: {_POSITION_ALLOWED}"
-        output = _ask_envelope(reason, hook_input, record, updated_input)
+        if header is None:
+            header = [f"Tool: {short_name}"], [f"Write switch: {_POSITION_ALLOWED}"]
+        output = _ask_envelope(header, detail, hook_input, record, updated_input)
     else:
         output = build_allow_output()
         if updated_input is not None:
@@ -5090,6 +5269,8 @@ def main():
         json.dump(build_allow_output(), sys.stdout)
         sys.exit(0)
 
+    header = [f"Tool: {short_name}"], [f"Approval policy: {policy}"]
+
     # Selective policy — content-aware analysis
     if policy == "selective":
         if builtin == "execute":
@@ -5103,7 +5284,9 @@ def main():
             if needs_approval:
                 read_record = _record_reader(hook_input)
                 updated_input, binding = _guarded_call(hook_input, tool_input, read_record)
-                reason_parts = [f"Python execution (mode: {exec_mode or 'unspecified'})"]
+                reason_parts = [
+                    f"Python execution (mode: {_sanitize_label(exec_mode or 'unspecified')})"
+                ]
                 if writes_detected:
                     reason_parts.append("Code contains control system write patterns.")
                 if store_naming:
@@ -5123,11 +5306,11 @@ def main():
                         hook_input.get("session_id"),
                     )
                     if gallery_link:
-                        reason_parts.append(f"\nApproval preview: {gallery_link}")
+                        reason_parts.append(f"Approval preview: {gallery_link}")
                 reason = "\n".join(reason_parts)
                 log_hook("approval", hook_input, status="ask", detail="execute_selective")
                 _emit_ask(
-                    build_approval_output(reason, hook_input, read_record, updated_input),
+                    build_approval_output(reason, hook_input, read_record, updated_input, header),
                     hook_input,
                     binding,
                     review_id=review_id,
@@ -5145,17 +5328,13 @@ def main():
             channel_list = _channel_write_summary(tool_input)
             reason = f"Channel write: {channel_list or 'unknown'}"
             log_hook("approval", hook_input, status="ask", detail="channel_write_selective")
-            _emit_ask(build_approval_output(reason, hook_input), hook_input)
+            _emit_ask(build_approval_output(reason, hook_input, header=header), hook_input)
             sys.exit(0)
 
         # Other tools under selective: treat as always (conservative)
         # Falls through to "always" handling below
 
     # Always policy (explicit or fallback from selective for non-execute/write tools)
-    reason_parts = [
-        f"Tool: {short_name}",
-        f"Approval policy: {policy}",
-    ]
     # One reader for this whole prompt: whatever a describer learns about the
     # recorded control target, the `Target:` line and the write-approval stamp below are
     # rendered from the same read. It resolves nothing until something asks, so a
@@ -5164,9 +5343,6 @@ def main():
     lines, updated_input, binding, review_id, review_stamp = _describe_ask(
         hook_input, tool_name, short_name, tool_input, config, read_record
     )
-    reason_parts.extend(lines)
-
-    reason = "\n".join(reason_parts)
     log_hook(
         "approval",
         hook_input,
@@ -5174,7 +5350,7 @@ def main():
         detail=f"policy={policy} tool={short_name}",
     )
     _emit_ask(
-        build_approval_output(reason, hook_input, read_record, updated_input),
+        build_approval_output("\n".join(lines), hook_input, read_record, updated_input, header),
         hook_input,
         binding,
         review_id=review_id,

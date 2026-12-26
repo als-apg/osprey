@@ -18,15 +18,19 @@ derive ``sys.executable`` so ``osprey`` stays importable, while agent code runs
 in whatever environment the project installed for it.
 """
 
+import ast
 import asyncio
 import contextlib
+import io
 import json
 import logging
 import math
 import os
+import re
 import signal
 import sys
 import time
+import tokenize
 import traceback
 import uuid
 from collections.abc import Iterable, Mapping
@@ -222,6 +226,12 @@ NOT_STARTED_FAILURE_KINDS = frozenset(
 #: clean exit shorter than the timeout that run was granted; a cancel that lands
 #: at or after that deadline has no time left, and its child is killed at once.
 CANCEL_DRAIN_CAP_S = 30.0
+
+#: Seconds a run that reached its timeout gets to end on its own after
+#: ``SIGINT`` before it is killed. The interrupt is the one a cancel sends: the
+#: script's own handlers run (a measurement writes its setpoints back), the
+#: wrapper records the run and releases the run lock.
+TIMEOUT_INTERRUPT_GRACE_S = 30.0
 
 #: Seconds a cancelled run's pipes get, after its child has exited, to deliver
 #: what is still in them. A child's pipes normally close with it; this bounds
@@ -979,13 +989,63 @@ STORE_PATH_REFUSAL = (
 def names_store(code: str) -> bool:
     """Whether *code* spells a path of the posture store, anywhere in its text.
 
-    A plain, case-sensitive substring match on
-    :data:`~osprey_connectors.refusals.STORE_PATH_MARKERS`: a marker in a string
-    literal or a comment counts, and a path assembled at run time does not.
+    Case-sensitive. The record's file name counts wherever it stands. The
+    directory's name counts as a whole word in a string literal, as Python
+    reads it, or in a comment, so a path joined by a call or by ``/`` counts.
+    It does not count as an identifier (a variable, a keyword argument),
+    inside a longer name (a tool's name), or as the whole of a dict key, a
+    subscript key or the key of a ``.get()`` call. Code that is not valid Python counts when the word is in
+    it. A path assembled at run time is not caught.
+
+    The names are :data:`~osprey_connectors.refusals.STORE_PATH_MARKERS`. The
+    approval hook holds the same rule (``osprey_approval._names_store``); one
+    case table pins both.
     """
     from osprey_connectors.refusals import STORE_PATH_MARKERS
 
-    return isinstance(code, str) and any(marker in code for marker in STORE_PATH_MARKERS)
+    if not isinstance(code, str) or not code:
+        return False
+    directory, record = STORE_PATH_MARKERS
+    if record in code:
+        return True
+    if directory not in code:
+        return False
+    word = re.compile(rf"(?<![A-Za-z0-9_]){re.escape(directory)}(?![A-Za-z0-9_])")
+    try:
+        tree = ast.parse(code)
+        comments = [
+            tok.string
+            for tok in tokenize.generate_tokens(io.StringIO(code).readline)
+            if tok.type == tokenize.COMMENT
+        ]
+    except (tokenize.TokenError, SyntaxError, ValueError):
+        return True
+    if any(word.search(comment) for comment in comments):
+        return True
+    keys: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Dict):
+            keys.update(id(key) for key in node.keys)
+        elif isinstance(node, ast.Subscript):
+            keys.add(id(node.slice))
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "get"
+            and node.args
+        ):
+            keys.add(id(node.args[0]))
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Constant):
+            continue
+        value = node.value
+        if isinstance(value, bytes):
+            value = value.decode("latin-1")
+        if not isinstance(value, str) or (id(node) in keys and value == directory):
+            continue
+        if word.search(value):
+            return True
+    return False
 
 
 def _check_store_path(code: str, osprey_config: Mapping[str, Any], tool: str) -> Refusal | None:
@@ -1427,17 +1487,16 @@ async def _execute_via_local(
             raise
         except TimeoutError:
             assert proc is not None  # the wait that timed out is the child's
-            proc.kill()
-            await proc.wait()
-            elapsed = time.time() - start_time
-            # A record on disk means the script ran to completion and the
-            # sandbox then failed to exit — a library's shutdown hook wedged
-            # on the way out. That run may have written to the machine, so it
-            # is reported from its record; the pipes were never drained, so
-            # the record is the only account of its output. No record means
-            # the script itself was still running: that is the timeout.
+            # A record already on disk means the script ran to completion and
+            # the sandbox then failed to exit — a library's shutdown hook
+            # wedged on the way out. That run may have written to the machine,
+            # so it is reported from its record; the pipes were never drained,
+            # so the record is the only account of its output.
             metadata = _read_execution_metadata(execution_folder)
             if metadata is not None:
+                proc.kill()
+                await proc.wait()
+                elapsed = time.time() - start_time
                 notice = (
                     f"The sandbox did not exit within {timeout} seconds after the script "
                     "finished and was killed; the outcome above is the script's own record."
@@ -1458,6 +1517,41 @@ async def _execute_via_local(
                     pid=proc.pid,
                     stderr_notice=notice,
                 )
+            # No record: the script itself was still running. It gets the
+            # interrupt a cancel sends, so it ends the way a stopped script
+            # does, and is killed only if still alive at the grace.
+            await _interrupt_and_drain(
+                proc, start_time, timeout, execution_folder, bound=TIMEOUT_INTERRUPT_GRACE_S
+            )
+            await proc.wait()
+            elapsed = time.time() - start_time
+            metadata = _read_execution_metadata(execution_folder)
+            if metadata is not None:
+                # The script ended on the interrupt: a timeout all the same,
+                # reported with the record the script left.
+                logger.warning(
+                    "Sandbox %s reached its timeout of %ss and ended on the interrupt",
+                    execution_folder.name,
+                    timeout,
+                )
+                interrupted = _result_from_run(
+                    execution_folder,
+                    metadata,
+                    stdout_text="",
+                    stderr_text="",
+                    returncode=proc.returncode,
+                    elapsed=elapsed,
+                    control_target=control_target,
+                    pid=proc.pid,
+                    stderr_notice=(
+                        f"Execution timed out after {timeout} seconds; the script was "
+                        "interrupted and ended on its own."
+                    ),
+                )
+                interrupted.success = False
+                interrupted.error_message = f"Execution timed out after {timeout} seconds"
+                interrupted.failure_kind = FAILURE_KIND_TIMEOUT
+                return interrupted
             return ExecutionResult(
                 success=False,
                 stdout="",
@@ -1488,8 +1582,10 @@ async def _interrupt_and_drain(
     start_time: float,
     timeout: Any,
     execution_folder: Path,
+    *,
+    bound: float | None = None,
 ) -> None:
-    """Wind down a cancelled run's child: SIGINT, drain, kill only at the bound.
+    """Wind down a cancelled or timed-out run's child: SIGINT, drain, kill only at the bound.
 
     MCP cancels a tool call through an anyio cancel scope that re-cancels on
     every await, so the whole sequence runs shielded. ``SIGINT`` lets the
@@ -1505,7 +1601,9 @@ async def _interrupt_and_drain(
     that deadline has already passed, so such a child is killed at once — or
     :data:`CANCEL_DRAIN_CAP_S` when the run has no finite deadline. A child
     still alive at the bound is killed and reaped. Once it has exited the pipes
-    get :data:`_CANCEL_PIPE_GRACE_S` to deliver what is left.
+    get :data:`_CANCEL_PIPE_GRACE_S` to deliver what is left. A run that
+    reached its timeout has no time left, so its caller passes *bound*
+    (:data:`TIMEOUT_INTERRUPT_GRACE_S`).
 
     A still-running child is killed even when a native
     asyncio cancellation breaks through the shield; that cancellation then
@@ -1514,10 +1612,11 @@ async def _interrupt_and_drain(
     """
     import anyio
 
-    remaining: float | None = None
-    if isinstance(timeout, int | float) and math.isfinite(timeout):
-        remaining = max(0.0, start_time + timeout - time.time())
-    bound = CANCEL_DRAIN_CAP_S if remaining is None else remaining
+    if bound is None:
+        remaining: float | None = None
+        if isinstance(timeout, int | float) and math.isfinite(timeout):
+            remaining = max(0.0, start_time + timeout - time.time())
+        bound = CANCEL_DRAIN_CAP_S if remaining is None else remaining
     out = bytearray()
     err = bytearray()
 
@@ -1540,7 +1639,7 @@ async def _interrupt_and_drain(
                     await _exited()
                 if proc.returncode is None:
                     logger.warning(
-                        "Cancelled sandbox %s did not exit after SIGINT; killed",
+                        "Sandbox %s did not exit after SIGINT; killed",
                         execution_folder.name,
                     )
                     with contextlib.suppress(ProcessLookupError):

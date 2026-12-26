@@ -553,11 +553,15 @@ def test_a_plan_resolving_a_name_it_may_not_is_refused_before_any_tool_is_touche
     assert holder.loaded == []
 
 
-def test_run_tool_is_called_once_at_the_top_level_and_never_inside_a_lock_the_script_takes_itself():
+def test_run_tool_is_called_at_the_top_level_and_never_inside_a_lock_the_script_takes_itself():
+    """One measurement per script; the second call wraps it to write held supplies back."""
     source = Path(script_module.__file__).read_text(encoding="utf-8")
 
     assert not re.search(r"lock\(", source)
-    assert source.count("run_tool(") == 1
+    assert source.count("run_and_put_back(") == 2, "its definition and the one call in main()"
+    wrapper = source.split("def run_and_put_back(", 1)[1].split("\ndef ", 1)[0]
+    assert source.count("run_tool(") == wrapper.count("run_tool(") == 3
+    assert wrapper.count("run_tool(method, callback=recorder, **arguments)") == 2
 
 
 # --- the path each request takes ---------------------------------------------------
@@ -756,6 +760,10 @@ def test_a_stopped_measurement_ends_with_its_result_listing_what_it_moved(
     assert result["missing"] == {QUADS[1]: None}
     assert result["moved"] == [[QUADS[0], 0.0], [QUADS[1], 0.0]]
     assert result["restored"] == []
+    # a stopped plain run: every setpoint it moved is named with why it is not back
+    assert result["not_restored"] == dict.fromkeys(
+        QUADS[:2], "the run stopped before it was written back"
+    )
     assert "GUARDED_RUN_RESTORE" not in captured.out + captured.err
     assert machine.values == dict.fromkeys(QUADS, 0.5), "nothing is written back"
 

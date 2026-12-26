@@ -22,6 +22,7 @@ from osprey_facility.retired import (
     move_script,
     place_moves,
 )
+from osprey_facility.scenario_rewrite import old_form_keys
 from osprey_facility_tests._harness import REPO_ROOT
 
 BUNDLED_EXAMPLE = REPO_ROOT / "src/osprey/templates/facilities/example"
@@ -568,7 +569,7 @@ def test_the_move_script_renames_the_keys_after_the_move(tmp_path: Path) -> None
 
 def test_an_imported_layer_and_a_scenario_are_covered(tmp_path: Path) -> None:
     """An imported layer's channel records are renamed as the authored ones are, and a
-    scenario's ``faults``, which ``errors`` replaced in another shape, is left by hand."""
+    scenario's ``faults``, at a retired path too, is the scenario rewrite's to find."""
     imported = _write(
         tmp_path,
         "imported/mml/channels.yaml",
@@ -583,9 +584,7 @@ def test_an_imported_layer_and_a_scenario_are_covered(tmp_path: Path) -> None:
         KeyRename(file=imported, old="nominal", new="start"),
         KeyRename(file=imported, old="nominal_file", new="start_file"),
     )
-    (reshape,) = found.reshapes
-    assert (reshape.file, reshape.key) == (tmp_path / "simulation/scenarios/warm.yaml", "faults")
-    assert "`errors`" in reshape.remedy
+    assert old_form_keys(tmp_path) == {"simulation/scenarios/warm.yaml": ["faults"]}
 
 
 def test_the_move_script_renames_an_imported_layers_keys(tmp_path: Path) -> None:
@@ -641,10 +640,10 @@ def _refuses(root: Path, key: str) -> bool:
 
 
 @pytest.mark.parametrize(("class_name", "rel", "key"), _retired_keys())
-def test_every_key_the_reader_retires_is_rewritten_or_left_by_hand(
+def test_every_key_the_reader_retires_is_renamed_or_rewritten(
     tmp_path: Path, class_name: str, rel: str, key: str
 ) -> None:
-    """Each retired key the reader refuses, wherever it reads it, is a rename or a step by hand;
+    """Each retired key the reader refuses, wherever it reads it, is a rename or a rewrite;
     once the renames are made, the reader refuses no retired key."""
     _write(tmp_path, "records/channels.yaml", "- id: A:RB\n")
     path = _write(tmp_path, rel, _RETIRED_KEY_PLACES[class_name][rel].format(key=key))
@@ -653,8 +652,8 @@ def test_every_key_the_reader_retires_is_rewritten_or_left_by_hand(
     found = find_retired(tmp_path)
 
     renames = [rename for rename in found.key_edits if (rename.file, rename.old) == (path, key)]
-    by_hand = [step for step in found.reshapes if (step.file, step.key) == (path, key)]
-    assert len(renames) + len(by_hand) == 1, found
+    rewritten = key in old_form_keys(tmp_path).get(rel, ())
+    assert len(renames) + rewritten == 1, found
     for rename in renames:
         path.write_text(rename.apply(path.read_text(encoding="utf-8")), encoding="utf-8")
         assert not _refuses(tmp_path, key)

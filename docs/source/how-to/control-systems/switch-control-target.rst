@@ -323,8 +323,8 @@ as for any switch:
 - A read-only run is refused the start, like any switch. Whether a run is
   read-only is decided when it starts, not by the build, so ``osprey build``
   cannot warn you about it.
-- Home is still the default target, and ``osprey health``, Phoebus and the
-  first plan lane stay pinned to it.
+- Home is still the default target, and ``osprey health`` and the first plan
+  lane stay pinned to it.
 
 .. _switch-login-targets:
 
@@ -357,7 +357,7 @@ The login is then never on any other target:
   without a list. With no control target, channel reads and writes are refused
   as ``no_control_target``, and the message names the start's own refusal.
   Scripts and notebooks raise ``NoControlTargetError`` with the same words.
-  Phoebus, health and the plan lanes refuse in the same words. The chip reads
+  Health and the plan lanes refuse in the same words. The chip reads
   *No control target*, and the agent's control-context block reads
   ``target: none`` with the start's line and a ``targets:`` line under it.
 - The same holds wherever a login reaches a machine without a channel call:
@@ -366,9 +366,9 @@ The login is then never on any other target:
   The channel directory and application backends learn this from the login's
   record, so in the moment between the login starting and its record first
   being written they still answer for the default.
-- Phoebus and health read only the default target, whatever target the login
-  is on. If your list leaves the default out, they refuse as
-  ``no_control_target`` even while the login is on one of its own targets.
+- Health reads only the default target, whatever target the login is on. If
+  your list leaves the default out, it refuses as ``no_control_target`` even
+  while the login is on one of its own targets.
 - A read-only run is refused the start, like any switch. So in a read-only run,
   a login whose list leaves the default out never gets a control target.
 - While the login has no control target, its start is asked again every 30
@@ -708,15 +708,10 @@ must not quietly land on another.
   the same way and says to re-run the cell, because a kernel re-reads the
   target before every cell (:doc:`../web-terminal/notebooks`).
 
-Finally, two surfaces stay deliberately pinned to the deployment's default target while
-a login is on another target. They say so rather than following along:
-
-- Driving a Phoebus widget is refused.
-- ``osprey health`` keeps reporting against the default target, with an added line
-  naming the targets.
-
-Both talk to the deployment's own configured stack, which a target switch does not
-move.
+Finally, ``osprey health`` stays deliberately pinned to the deployment's default target
+while a login is on another target. It says so rather than following along: it keeps
+reporting against the default target, with an added line naming the targets. It talks
+to the deployment's own configured stack, which a target switch does not move.
 
 Failures name the target they happened on
 =========================================
@@ -737,24 +732,56 @@ The agent narrating a failure, and any script asserting on one, can attribute
 it to the right target from the payload alone. Neither has to reconstruct the
 answer from memory.
 
+.. _control-target-in-prompts:
+
 Knowing which target you are on
 ===============================
 
 OSPREY tells you which control target you are on at every step:
 
-- **Every approval prompt names the target**, not only the write prompts. A
-  queue start, a patch or an execution all carry the line too, so you never
-  learn to read its absence as safe. The prompt names:
+- **Every approval prompt names the target in its first row**, not only the
+  write prompts. A queue start, a patch or an execution all name it too, so you
+  never learn to read its absence as safe. The prompt names:
 
   - the live machine as ``Live — writes move hardware``, with the gateway the
-    deployment actually holds;
+    deployment actually holds (a ``host:port`` longer than 63 characters is cut
+    there, the words before it never are);
   - the stand-in as ``Rehearsal — nothing moves``;
   - the virtual accelerator as ``Virtual — nothing moves``.
 
-  If the target cannot be read at all, the line says so explicitly instead of
+  If the target cannot be read at all, the row says so explicitly instead of
   disappearing. The web terminal names the same targets by what they are
   (*Live*, *Rehearsal*, *Virtual*, or the deployment's own configured names)
   and keeps these technical labels on its tooltips.
+
+  Below that row and the one that names the tool, every line that describes the
+  call starts with ``>``. A line that reads like the prompt's own, a target or
+  a closing sentence, but stands behind a ``>`` is text of the call. A line too
+  long for one row goes on behind ``> ↳``, so its tail does not pass for a line
+  of its own.
+
+  A prompt shows a character as it is only where Claude Code's dialog was
+  measured to draw it so: Latin, Greek and Cyrillic letters, Chinese, Japanese
+  and Korean, punctuation, mathematics, the arrows ``← ↑ → ↓ ⇒`` and most
+  symbols. Any other is shown by its code point, ``\x{e1c}`` for a Thai letter. A
+  name in Thai, Hindi, Hebrew or Arabic, an accent typed as a character of its
+  own, or a blank other than the space bar's therefore reads as code points. A
+  backslash that would read as such a spelling is spelled out too, ``\x5c``. So
+  the prompt does not make two names look alike that a terminal would draw
+  differently.
+
+  Letters of different scripts can still look alike: ``SR01A`` with a Latin A and
+  ``SR01А`` with a Cyrillic one read the same. Do not tell them apart by eye. Where
+  :ref:`limits checking <limits-checking-config>` is ``exclusive``, a write to a
+  channel that is not in the limits database is refused, whatever its name looks
+  like.
+
+  A terminal shows only the first ten rows of a prompt, and fewer where they hold
+  very many characters. A prompt it may cut says so in its third row, with its
+  length: ``LONG: 28 lines.`` Decline it and ask again in the web chat, which
+  shows the whole prompt. The marks and the count are for
+  a window at least 140 columns wide. In a narrower one a line can go on without
+  its mark, and a prompt can be cut without saying so.
 - **Results and artifacts are stamped.** Archive reads carry the control
   target and the archiver that served them, so a saved plot still says what it
   is about a week later.

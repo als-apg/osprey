@@ -210,23 +210,43 @@ class TestClaudeCodeFileContents:
         assert "PreToolUse" in data["hooks"]
         assert "PostToolUse" in data["hooks"]
 
-    def test_settings_json_switches_off_harness_config_skills(self, project_dir):
-        """The CLI's own harness-configuration skills are off in every render.
+    def test_settings_json_switches_off_the_skills_claude_code_ships(self, project_dir):
+        """Every skill bundled with the CLI is off in every render.
 
-        Claude Code bundles skills like update-config (edits settings.json
-        permissions/env/hooks) with the CLI itself, so they ride into every
-        deployed terminal uninvited. An operator agent must never reconfigure
-        its own harness — that is admin work done through the profile and
-        regen — so the whole family is `"off"`: hidden from the model AND the
-        / menu, and invocation by name errors instead of running.
+        Claude Code bundles developer skills with the CLI itself, so they ride
+        into every deployed terminal uninvited. Some reconfigure the harness,
+        and the rest (``dataviz``, ``debug``, ``run``) send the agent to tools
+        an operator agent is denied. `"off"` hides a skill from the model and
+        the / menu, and invoking it by name errors instead of running.
         """
         settings_path = project_dir / ".claude" / "settings.json"
         data = json.loads(settings_path.read_text())
 
         overrides = data["skillOverrides"]
-        assert overrides["update-config"] == "off"
-        assert overrides["keybindings-help"] == "off"
-        assert overrides["fewer-permission-prompts"] == "off"
+        assert set(overrides.values()) == {"off"}
+        assert set(overrides) == {
+            "batch",
+            "claude-api",
+            "code-review",
+            "dataviz",
+            "debug",
+            "deep-research",
+            "design",
+            "design-sync",
+            "doctor",
+            "fewer-permission-prompts",
+            "keybindings-help",
+            "loop",
+            "plugin-authoring",
+            "run",
+            "run-skill-generator",
+            "simplify",
+            "update-config",
+            "verify",
+            "workflow-authoring",
+        }
+        rendered = {path.name for path in (project_dir / ".claude" / "skills").iterdir()}
+        assert not rendered & set(overrides)
 
     def test_settings_json_denies_filesystem_tools(self, project_dir):
         """Built-in filesystem/shell tools are denied; Task delegated to ask.
@@ -1953,122 +1973,6 @@ class TestGraphdbConfiguredContextKey:
 
         assert captured["graphdb_configured"] is has_store
         assert ("graph" in captured["enabled_servers"]) is has_store
-
-
-class TestPhoebusBridgeDefaultContextKey:
-    """``phoebus_bridge_default``, the phoebus bridge context key (#829).
-
-    The phoebus server's rendered ``PHOEBUS_BRIDGE_URL`` env entry always
-    materializes at launch and wins outright in ``phoebus_bridge_url()``, so
-    its fallback half must be derived from the deployment's own
-    ``phoebus.host``/``phoebus.port`` — one spelling with the runtime
-    resolution, shared via ``osprey.mcp_server.http.phoebus_bridge_default``,
-    so the rendered client and the deployed bridge cannot drift onto
-    different ports.
-    """
-
-    @staticmethod
-    def _derive(config):
-        from pathlib import Path
-
-        from osprey.cli.templates import claude_code
-
-        return claude_code.config_derived_context(config, Path("."))
-
-    def test_derived_from_the_phoebus_block(self):
-        derived = self._derive({"phoebus": {"host": "127.0.0.1", "port": 19921}})
-        assert derived["phoebus_bridge_default"] == "http://127.0.0.1:19921"
-
-    def test_stock_default_without_a_phoebus_block(self):
-        assert self._derive({})["phoebus_bridge_default"] == "http://127.0.0.1:7979"
-
-    def test_build_path_renders_the_configured_port_into_the_server_env(self, tmp_path):
-        """The resolved phoebus server's env fallback is the configured URL."""
-        from osprey.cli.templates import claude_code
-
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="phoebus-bridge-port",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            repo_root=bundle_source_root("demo"),
-        )
-        config = yaml.safe_load((project_dir / "config.yml").read_text())
-
-        config["phoebus"] = {"host": "127.0.0.1", "port": 19921}
-        config.setdefault("claude_code", {}).setdefault("servers", {})["phoebus"] = {
-            "enabled": True
-        }
-        ctx = claude_code.build_claude_code_context(
-            manager.template_root, manager.jinja_env, project_dir, config
-        )
-
-        phoebus = [s for s in ctx["servers"] if s["name"] == "phoebus"]
-        assert len(phoebus) == 1
-        assert phoebus[0]["env"]["PHOEBUS_BRIDGE_URL"] == (
-            "${PHOEBUS_BRIDGE_URL:-http://127.0.0.1:19921}"
-        )
-
-
-class TestPhoebusAgentAccessContextKey:
-    """``phoebus_agent_access``, the key that decides whether phoebus_drive is offered.
-
-    Both render paths merge it before ``resolve_servers`` runs, so an unknown
-    value is refused at build rather than falling back either way.
-    """
-
-    @staticmethod
-    def _derive(config):
-        from pathlib import Path
-
-        from osprey.cli.templates import claude_code
-
-        return claude_code.config_derived_context(config, Path("."))
-
-    def test_defaults_to_read(self):
-        assert self._derive({})["phoebus_agent_access"] == "read"
-
-    def test_read_write_passes_through(self):
-        derived = self._derive({"phoebus": {"agent_access": "read_write"}})
-        assert derived["phoebus_agent_access"] == "read_write"
-
-    def test_unknown_value_is_refused_by_name(self):
-        from osprey_connectors.errors import BuildProfileError
-
-        with pytest.raises(BuildProfileError) as exc_info:
-            self._derive({"phoebus": {"agent_access": "write"}})
-        message = str(exc_info.value)
-        assert "phoebus.agent_access" in message
-        assert "'write'" in message
-
-    def test_build_path_renders_no_drive_by_default(self, tmp_path):
-        """With the server on and no agent_access, the resolved server asks for no drive."""
-        from osprey.cli.templates import claude_code
-
-        manager = TemplateManager()
-        project_dir = create_project_with_manifest(
-            manager,
-            project_name="phoebus-agent-access",
-            output_dir=tmp_path,
-            data_bundle="demo",
-            context={"channel_finder_mode": "hierarchical"},
-            repo_root=bundle_source_root("demo"),
-        )
-        config = yaml.safe_load((project_dir / "config.yml").read_text())
-
-        config.setdefault("claude_code", {}).setdefault("servers", {})["phoebus"] = {
-            "enabled": True
-        }
-        ctx = claude_code.build_claude_code_context(
-            manager.template_root, manager.jinja_env, project_dir, config
-        )
-
-        phoebus = [s for s in ctx["servers"] if s["name"] == "phoebus"]
-        assert len(phoebus) == 1
-        assert phoebus[0]["enabled"] is True
-        assert "phoebus_drive" not in phoebus[0]["permissions_ask"]
 
 
 if __name__ == "__main__":

@@ -293,7 +293,11 @@ def test_the_per_model_block_carries_the_declared_argument_set(tmp_path, registr
     assert block["tool"] == {"type": registry_kind.tool.type, "name": registry_kind.tool.name}
     assert block["view_files"] == []
     assert block["measure_plan"]["result"] == "matrix"
-    assert block["members"]["hcor"] == {"requirement": "wired", "addresses": ["SCOR:H:SP"]}
+    assert block["members"]["hcor"] == {
+        "requirement": "wired",
+        "addresses": ["SCOR:H:SP"],
+        "devices": {"SR/COR1": ["SCOR:H:SP"]},
+    }
     assert block["members"]["rf"] == {"requirement": "optional", "addresses": ["RF:SP"]}
     assert facts["measurement_kinds"][REGISTRY_KIND] == kinds.kind_table_row(registry_kind)
 
@@ -444,6 +448,10 @@ def test_the_approval_block_steps_the_kinds_corrector_groups(tmp_path):
     assert block["kinds"][REGISTRY_KIND] == {"hcor": "SR_HCM", "vcor": "SR_VCM"}
     assert block["groups"]["hcor"] == ["SCOR:H:SP"]
     assert block["groups"]["vcor"] == ["SCOR:V:SP"]
+    assert block["devices"] == {
+        "hcor": {"SR/COR1": ["SCOR:H:SP"]},
+        "vcor": {"SR/COR1": ["SCOR:V:SP"]},
+    }
     assert block["corrector_roles"][REGISTRY_KIND] == ["hcor", "vcor"]
     assert REGISTRY_KIND not in block["by_kinds"]
 
@@ -458,7 +466,7 @@ def test_the_measure_tool_resolves_and_advertises_a_registered_kind(tmp_path, re
     args = resolve_measure_args(
         REGISTRY_KIND,
         "SR",
-        ["SCOR:V:SP"],
+        ["SR/COR1"],
         None,
         None,
         config_path=render / "config.yml",
@@ -468,7 +476,7 @@ def test_the_measure_tool_resolves_and_advertises_a_registered_kind(tmp_path, re
     pyaml_measure.register(server, render)
     (tool,) = asyncio.run(server.list_tools())
 
-    assert args.correctors == ("SCOR:V:SP",)
+    assert args.correctors == ("SR/COR1",)
     assert args.plan == json.loads(json.dumps(dict(registry_kind.measure_plan)))
     assert args.matrix is True
     assert REGISTRY_KIND in tool.parameters["properties"]["kind"]["enum"]

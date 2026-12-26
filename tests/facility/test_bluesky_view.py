@@ -33,7 +33,7 @@ from osprey.services.bluesky_bridge.devices._specs_from_file import (
 from osprey_facility.build import build_facility
 from osprey_facility.records import FacilityRecords
 from tests._builds import FRAMEWORK_CHECKS
-from tests._facility_file import FACILITY_V6
+from tests._facility_file import FACILITY_V7
 from tests.facility.test_cf_view_parity import load_golden, served_fingerprint_rows
 
 if TYPE_CHECKING:
@@ -680,7 +680,7 @@ def test_a_build_names_the_omitted_view_once_over_all_its_renders(
         render_dir.mkdir()
         render_facility_outputs(
             render_dir,
-            {"schema": FACILITY_V6, "channels": []},
+            {"schema": FACILITY_V7, "channels": []},
             {"services": {}},
             tmp_path / "facility",
             omitted_reported=reported,

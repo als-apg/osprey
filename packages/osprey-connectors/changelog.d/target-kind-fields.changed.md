@@ -1,1 +1,0 @@
-**Breaking change:** `types.machine_kind` and `types.published_machine_kind` are `types.target_kind_by_name` and `types.published_target_kind`, and the write-approval frame's target names its kind `target_kind` (was `machine_kind`).

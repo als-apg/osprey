@@ -56,6 +56,10 @@ SKIPPED: dict[tuple[str, str], str] = {
         "describe-your-facility.rst",
         "osprey facility import relations cables.csv --layer cables --places racks.csv --names names.csv",
     ): "a command; its tables are checked",
+    ("describe-your-facility.rst", "- name: SR"): (
+        "a record two layers state, and the preset has one layer; "
+        "tests/facility/test_wiring_layers.py builds this tree"
+    ),
     ("import-mml-export.rst", "osprey facility import mml --print-exporter > mml_export.m"): (
         "a command; needs MATLAB"
     ),
@@ -260,6 +264,8 @@ PASTED: dict[str, tuple[str, Callable[[Path, Any], None]]] = {
         source_path("models"),
         _wired_in("SR"),
     ),
+    "- id: SR/SH1": ("records/devices.yaml", _by("id")),
+    "- id: SH1-S-part-of-SH1": ("records/relations.yaml", _by("id")),
 }
 
 
@@ -291,6 +297,9 @@ SUBSETS: dict[str, str] = {
 WIRING_SUBSETS: dict[str, str] = {
     "wiring: SR:MAG:QF:01:CURRENT:SP SR:MAG:QF:01:CURRENT:RB": "SR",
 }
+
+#: The block of a record that sums further setpoints onto its own, by first line.
+SUMMING = "- setpoint: SR:MAG:QF:01:CURRENT:SP"
 
 #: The fixes block, applied on top of the imported channel list.
 FIXES = "schema: osprey.facility.fixes/1"
@@ -339,7 +348,7 @@ def _facility_blocks() -> list[Block]:
 
 
 def test_every_block_on_the_facility_page_is_checked() -> None:
-    placed = {*PASTED, *SUBSETS, *WIRING_SUBSETS, *RELATION_TABLES, FIXES}
+    placed = {*PASTED, *SUBSETS, *WIRING_SUBSETS, *RELATION_TABLES, FIXES, SUMMING}
     skipped = {first for page, first in SKIPPED if page == FACILITY_PAGE.name}
     unplaced = [
         f"{block.line}: {block.first}"
@@ -435,6 +444,33 @@ def test_a_wiring_block_is_a_record_of_the_preset(first: str) -> None:
         assert _subset(record, _record_of(model, record)), (
             f"{first} states what the preset's record does not"
         )
+
+
+@pytest.mark.slow  # validating the whole preset takes a few seconds
+def test_the_summing_record_builds_on_the_preset_with_its_stated_setpoint(tmp_path: Path) -> None:
+    """The preset's record with the block's further inputs, their channels beside its setpoint."""
+    from osprey_connectors.simulation.engines import wired_channels
+
+    (block,) = _block(FACILITY_PAGE, SUMMING).data
+    facility = tmp_path / "facility"
+    shutil.copytree(PRESET, facility)
+    channels = _load(facility / source_path("channels"))
+    (own,) = [row for row in channels if row["id"] == block["setpoint"]]
+    further = [entry["address"] for entry in block["inputs"] if entry["address"] != own["id"]]
+    for address in further:
+        channels.append({"id": address, "role": "setpoint", "unit": own["unit"], "on": own["on"]})
+    _dump(facility / source_path("channels"), channels)
+    models = _load(facility / source_path("models"))
+    (model,) = [row for row in models if row.get("name") == "SR"]
+    record = _record_of(model, block)
+    assert _subset({k: v for k, v in block.items() if k not in ("inputs", "setpoint")}, record)
+    record.update(inputs=block["inputs"], setpoint=block["setpoint"])
+    _dump(facility / source_path("models"), models)
+
+    assert _validates(facility) == ""
+    served = wired_channels([record])
+    assert served[0]["address"] == block["setpoint"] and not served[0].get("mixed")
+    assert [entry["address"] for entry in served if entry.get("held")] == further
 
 
 def test_the_channel_list_and_its_fixes_build_on_the_preset(tmp_path: Path) -> None:

@@ -57,7 +57,7 @@ import re
 import secrets
 from collections.abc import Collection
 from pathlib import Path
-from urllib.parse import ParseResult, urljoin, urlparse, urlunsplit
+from urllib.parse import ParseResult, quote, urljoin, urlparse, urlunsplit
 
 import httpx
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
@@ -72,7 +72,7 @@ from websockets.asyncio.client import connect as _WebSocketConnect
 
 from osprey.apps.manifest import is_write_method
 from osprey.dispatch import DISPATCHER_MCP_PATH
-from osprey.integrations.canopy import plan_queue, screen_log, value_sets
+from osprey.integrations.canopy import plan_queue, record_restore, screen_log, value_sets
 from osprey.interfaces._assets import CACHE_REVALIDATE, AssetSet
 from osprey.interfaces._media_types import STATIC_TEXT_TYPES as _STATIC_TEXT_TYPES
 from osprey.interfaces._media_types import asset_media_type as _asset_media_type
@@ -114,6 +114,7 @@ from osprey.services.auth_sidecar.identity_headers import same_domain, same_valu
 from osprey.utils.http_proxy import HOP_BY_HOP
 from osprey.utils.launch_token import LAUNCH_TOKEN_HEADER
 from osprey.utils.owner_header import CALLER_HEADER, OWNER_HEADER, SESSION_HEADER, owner_from_header
+from osprey_connectors import control_context
 from osprey_connectors.config import get_facility_timezone
 from osprey_connectors.identity import acting_identity
 from osprey_connectors.refusals import refusal_text
@@ -2307,6 +2308,19 @@ VIEWER_SCREEN_LOG_PATH = "screen-log"
 #: each file to its own ``ariel.attachments.max_file_mb``.
 SCREEN_LOG_MAX_BODY_BYTES = 64 * 1024 * 1024
 
+#: Where the viewer asks for the values of a logged screen, relative to the
+#: viewer: the ``recordRestore.path`` of the ``config.json`` the terminal
+#: relays to it.
+VIEWER_RECORD_RESTORE_PATH = "record-restore"
+
+#: Where the logbook's reader asks whether a logged screen can be opened
+#: again, relative to the logbook. The logbook's own server has no such route,
+#: so a reader outside this terminal gets a 404.
+LOGBOOK_SCREEN_STATUS_PATH = "api/screen-status"
+
+#: The viewer's list of the screens there are, relative to the viewer.
+_VIEWER_MANIFEST_PATH = "drafts/manifest.json"
+
 #: The headers that would let the viewer's server answer its configuration
 #: with something other than the whole document.
 _PARTIAL_ANSWER_HEADERS = frozenset({b"if-none-match", b"if-modified-since", b"accept-encoding"})
@@ -2407,6 +2421,7 @@ async def proxy_viewer_config(request: Request) -> Response:
     document.update(await run_in_threadpool(_viewer_host_routes))
     if _logbook_unavailable(request) is None:
         document["screenLog"] = {"path": VIEWER_SCREEN_LOG_PATH}
+        document["recordRestore"] = {"path": VIEWER_RECORD_RESTORE_PATH}
     return JSONResponse(document, headers={"cache-control": "no-store"})
 
 
@@ -2649,16 +2664,19 @@ def _replayed(request: Request, body: bytes, **scope: object) -> Request:
     return Request({**request.scope, **scope}, receive)
 
 
-async def _ask_logbook(
-    request: Request, method: str, path: str, *, content: bytes = b"", content_type: str = ""
-) -> dict:
-    """Send one request of this caller to the logbook and return its JSON answer.
+async def _ask_panel(
+    request: Request,
+    panel_id: str,
+    method: str,
+    path: str,
+    *,
+    content: bytes = b"",
+    content_type: str = "",
+) -> Response:
+    """Send one request of this caller to a panel's server and return its answer.
 
-    It takes the same hop as a request of the logbook's own page
-    (:func:`_forward_to_panel`), so the logbook is told the same caller.
-
-    Raises:
-        ScreenLogRefused: The logbook refused, or gave no usable answer.
+    It takes the same hop as a request of the panel's own page
+    (:func:`_forward_to_panel`), so the panel is told the same caller.
     """
     headers = [(b"accept", b"application/json")]
     if content:
@@ -2671,10 +2689,34 @@ async def _ask_logbook(
     about_the_body = {b"content-type", b"content-length", b"transfer-encoding", b"accept"}
     replaced = about_the_body | _PARTIAL_ANSWER_HEADERS | {FORM_UPLOAD_HEADER.lower().encode()}
     headers += [(k, v) for k, v in request.scope["headers"] if k.lower() not in replaced]
-    relayed = await _forward_to_panel(
+    asked = _replayed(
+        request,
+        content,
+        method=method,
+        headers=headers,
+        # The hop reads the query from the request's URL, and a "?" in the
+        # caller's own path would begin one there.
+        path=f"/{path}",
+        query_string=b"",
+    )
+    return await _forward_to_panel(panel_id, path, asked)
+
+
+async def _ask_logbook(
+    request: Request, method: str, path: str, *, content: bytes = b"", content_type: str = ""
+) -> dict:
+    """Send one request of this caller to the logbook and return its JSON answer.
+
+    Raises:
+        ScreenLogRefused: The logbook refused, or gave no usable answer.
+    """
+    relayed = await _ask_panel(
+        request,
         screen_log.LOGBOOK_PANEL_ID,
+        method,
         path,
-        _replayed(request, content, method=method, headers=headers, query_string=b""),
+        content=content,
+        content_type=content_type,
     )
     if not 200 <= relayed.status_code < 300:
         raise screen_log.refusal_in(relayed.status_code, relayed.body)
@@ -2765,11 +2807,141 @@ async def viewer_screen_log(request: Request) -> Response:
             draft_id = await _log_screen(request)
             answer = {"post": screen_log.navigate_message(compute_url_prefix(), draft_id)}
     except screen_log.ScreenLogRefused as refusal:
-        return JSONResponse(
-            {"detail": {"code": refusal.reason, "detail": refusal.detail}},
-            status_code=refusal.status,
-            headers={"cache-control": "no-store"},
+        return _logbook_refusal(refusal)
+    return JSONResponse(answer, headers={"cache-control": "no-store"})
+
+
+def _logbook_refusal(refusal: screen_log.ScreenLogRefused) -> JSONResponse:
+    """A refusal about a logged screen: a code and a sentence."""
+    return JSONResponse(
+        {"detail": {"code": refusal.reason, "detail": refusal.detail}},
+        status_code=refusal.status,
+        headers={"cache-control": "no-store"},
+    )
+
+
+async def _logged_record(request: Request, source: str) -> dict | None:
+    """The screen record *source* names, as the logbook gives it to this caller.
+
+    ``None`` when the logbook has no such record for the caller.
+
+    Raises:
+        ScreenLogRefused: The logbook refused, or gave no usable answer.
+    """
+    named = record_restore.parse_source(source)
+    if named is None:
+        return None
+    n, entry_id = named
+    unusable = screen_log.ScreenLogRefused(
+        502, screen_log.REASON_LOGBOOK_UNAVAILABLE, "The logbook did not return the screen record."
+    )
+    try:
+        record = await _ask_logbook(
+            request, "GET", f"api/entries/{quote(entry_id, safe='')}/screen-records/{n}"
         )
+    except screen_log.ScreenLogRefused as refusal:
+        if refusal.status == 404:
+            return None
+        if refusal.reason == screen_log.REASON_LOGBOOK_UNAVAILABLE:
+            raise unusable from None
+        raise
+    if not record_restore.is_screen_record(record):
+        raise unusable
+    return record
+
+
+def _context_target() -> str | None:
+    """The target of the deployment's control context, or ``None`` without one.
+
+    Unlike :func:`served_target` it names no fallback: a session without a
+    control context has no binding a record could match.
+    """
+    context = control_context.read_record()
+    return None if context is None else context.target
+
+
+# The source is a path: an entry id may hold a slash.
+@router.get(f"/panel/{CANOPY_PANEL_ID}/{VIEWER_RECORD_RESTORE_PATH}/{{source:path}}")
+async def viewer_record_restore(source: str, request: Request) -> Response:
+    """The setpoint values of a logged screen, for the viewer to offer again.
+
+    MUST stay declared above :func:`proxy_panel`: the viewer's own server has
+    no such route.
+
+    *source* is ``<n>-<entry id>``, the ``n``-th screen record of a logbook
+    entry. The answer is what
+    :func:`~osprey.integrations.canopy.record_restore.restore_reply` makes of
+    that record: its values, or ``refused`` with the reason. A logbook that
+    cannot be asked is ``{"detail": {"code", "detail"}}``. Nothing is written
+    here, to the logbook or to a control system.
+    """
+    unavailable = _viewer_unavailable(request) or _logbook_unavailable(request)
+    if unavailable is not None:
+        return unavailable
+    try:
+        record = await _logged_record(request, source)
+    except screen_log.ScreenLogRefused as refusal:
+        return _logbook_refusal(refusal)
+    if record is None:
+        answer = record_restore.refused(source, record_restore.REFUSED_NOT_FOUND)
+    else:
+        served = await run_in_threadpool(_context_target)
+        answer = record_restore.restore_reply(source, record, served)
+    return JSONResponse(answer, headers={"cache-control": "no-store"})
+
+
+async def _viewer_screens(request: Request) -> list | None:
+    """The entries of the viewer's screen manifest, or ``None`` without a usable answer."""
+    relayed = await _ask_panel(request, CANOPY_PANEL_ID, "GET", _VIEWER_MANIFEST_PATH)
+    if relayed.status_code != 200:
+        return None
+    # A large library's manifest is megabytes of JSON.
+    manifest = await run_in_threadpool(screen_log.object_in, relayed.body)
+    screens = manifest.get("screens")
+    return screens if isinstance(screens, list) else None
+
+
+# The source is a path: an entry id may hold a slash.
+@router.get(f"/panel/{screen_log.LOGBOOK_PANEL_ID}/{LOGBOOK_SCREEN_STATUS_PATH}/{{source:path}}")
+async def logbook_screen_status(source: str, request: Request) -> Response:
+    """Whether a logged screen can be opened again, for the logbook's reader.
+
+    MUST stay declared above :func:`proxy_panel`: the logbook's own server has
+    no such route.
+
+    *source* is ``<n>-<entry id>``, as on :func:`viewer_record_restore`. The
+    answer is what
+    :func:`~osprey.integrations.canopy.record_restore.status_reply` makes of
+    that record, for a caller without the CANOPY panel too. A record the
+    logbook does not have is a 404, and a logbook or viewer that cannot be
+    asked an error, each ``{"detail": {"code", "detail"}}``.
+    """
+    unavailable = _logbook_unavailable(request)
+    if unavailable is not None:
+        return unavailable
+    screens: list | None = None
+    try:
+        record = await _logged_record(request, source)
+        if record is None:
+            raise screen_log.ScreenLogRefused(
+                404, record_restore.REFUSED_NOT_FOUND, "The logbook has no such screen record."
+            )
+        if _viewer_unavailable(request) is None:
+            # A draft is in no library, so there is nothing to look up.
+            screens = [] if record_restore.is_draft(record) else await _viewer_screens(request)
+            if screens is None:
+                raise screen_log.ScreenLogRefused(
+                    502, "viewer_unavailable", "The screen library did not answer."
+                )
+    except screen_log.ScreenLogRefused as refusal:
+        return _logbook_refusal(refusal)
+    answer = record_restore.status_reply(
+        source,
+        record,
+        await run_in_threadpool(_context_target),
+        panel_url=f"{compute_url_prefix()}/panel/{CANOPY_PANEL_ID}",
+        screens=screens,
+    )
     return JSONResponse(answer, headers={"cache-control": "no-store"})
 
 
@@ -3414,7 +3586,7 @@ async def proxy_panel_ws(panel_id: str, path: str, websocket: WebSocket):
 
             async def client_to_upstream():
                 # receive() (not receive_text()) — binary-protocol panels
-                # (e.g. the noVNC/RFB phoebus stream) send bytes frames,
+                # (e.g. a noVNC/RFB stream) send bytes frames,
                 # which receive_text() rejects, killing the relay.
                 nonlocal held
                 try:
