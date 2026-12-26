@@ -79,34 +79,6 @@ EXEMPT_NAMES = frozenset({"CHANGELOG.md"})
 #: path on purpose.
 LINE_ALLOWLIST: Mapping[tuple[str, str], str] = {
     (
-        "docs/source/how-to/build-profiles.rst",
-        "* - ``web-terminal-context/``",
-    ): "the migration table names each retired path",
-    (
-        "docs/source/how-to/build-profiles.rst",
-        "* - ``data/code_review/``",
-    ): "the migration table names each retired path",
-    (
-        "docs/source/how-to/build-profiles.rst",
-        "* - ``data/.runtime/``",
-    ): "the migration table names each retired path",
-    (
-        "docs/source/how-to/build-profiles.rst",
-        "* - ``data/facility/``",
-    ): "the migration table names each retired path",
-    (
-        "docs/source/how-to/build-profiles.rst",
-        "* - ``data/canopy/library/``, ``data/canopy/collections/``,",
-    ): "the migration table names each retired path",
-    (
-        "docs/source/how-to/build-profiles.rst",
-        "       ``data/canopy/theme/``",
-    ): "the migration table names each retired path",
-    (
-        "docs/source/how-to/build-profiles.rst",
-        "* - ``data/landing/``",
-    ): "the migration table names each retired path",
-    (
         "docs/source/architecture/facility-file.rst",
         "       ``data/facility/ariel/vocabulary.yml``",
     ): "names the render's copy, which the render still places under data/",

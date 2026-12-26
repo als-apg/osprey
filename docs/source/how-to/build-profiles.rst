@@ -328,7 +328,7 @@ When an OSPREY upgrade changes a text a copy was taken from, every
 Your copy keeps rendering as it is. To take out a text of your own, delete its
 file. A ``rules:`` or ``claude_md_template:`` key, or an ``exclude:`` entry
 ``rules:``, is refused in ``profile.yml`` and in a login file;
-``osprey upgrade`` deletes them.
+``osprey upgrade`` deletes them (:ref:`upgrading-osprey`).
 
 .. _profile-reserved-paths:
 
@@ -1193,121 +1193,10 @@ materialized from is refused or listed. When the preset bundled with your
 OSPREY has changed since the repository last took it, ``validate`` and
 ``osprey build`` print one line saying so.
 
-.. _upgrading-osprey:
-
 Upgrading OSPREY
 ----------------
 
-.. code-block:: bash
-
-   pip install -U osprey-framework
-   osprey upgrade                # brings the repository to this release's formats
-   osprey init --revalidate      # applies the presets' changes, prints the diff
-   # review the diff; drop any change you do not want; commit
-   osprey validate
-   osprey build
-
-``osprey upgrade`` rewrites what it can decide and stops at a step you make by
-hand, printing its guide and what is left. Do it and run ``osprey upgrade``
-again: the repository is refused until nothing is left. Read the note printed
-for each step, because some say what behaves differently now.
-``osprey upgrade --check`` shows the steps and writes nothing. The
-``osprey upgrade`` section of :doc:`/reference/cli` describes both.
-
-Commit ``.osprey/format`` with the rest of the upgrade. It records the release
-the pipeline of ``osprey scaffold ci`` installs, so CI moves to the new release
-only then.
-
-``osprey init --revalidate`` applies only what the presets changed since the
-repository last took them, and only where you kept the preset's old value. Your
-own edits are left alone, and anything you deleted stays deleted. When a preset
-has gained a bundled application, revalidate adds its entry to ``profile.yml``
-and copies the application into ``apps/``. If you already have a directory of
-that name, revalidate keeps yours and tells you so. A change you
-drop from the diff before committing is not offered again; to take it later,
-copy it from the preset by hand.
-
-.. _profile-root-migration:
-
-A repository at a retired layout
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-An upgrade can change where a deployment repository keeps its sources. A
-repository that still holds an entry at a retired path is refused until the
-entry is at its current one:
-
-.. list-table::
-   :header-rows: 1
-   :widths: 50 50
-
-   * - Retired path
-     - Current path
-   * - ``rules/``, ``skills/``, ``agents/``, ``commands/``,
-       ``output-styles/``, ``hooks/``, ``watchdogs/``, ``mcp_servers/``
-     - the same name under ``agent/``
-   * - ``web-terminal-context/``
-     - ``agent/context/``
-   * - ``data/code_review/``
-     - ``agent/code_review/``
-   * - ``services/``, ``project/``, ``scripts/``, ``osprey.service``,
-       ``ci-extra.yml``
-     - the same name under ``ops/``
-   * - ``data/.runtime/``
-     - ``var/runtime/``
-   * - ``data/<lane>_curve/``
-     - ``var/runtime/<lane>_curve/``
-   * - ``data/facility/``
-     - ``facility/``
-   * - ``data/canopy/library/``, ``data/canopy/collections/``,
-       ``data/canopy/theme/``
-     - the same name under ``web/canopy/``
-   * - ``data/landing/``
-     - ``web/landing/``
-   * - *Inside a facility tree:*
-     -
-   * - ``classes.yaml``, ``signals.yaml``
-     - the same name under ``vocabulary/``
-   * - ``models.yaml``, ``scenarios/``, ``measurement/``, ``decks/``
-     - the same name under ``simulation/``
-   * - ``seeds.yaml``, ``simulation/seeds.yaml``
-     - ``simulation/behaviours.yaml``
-   * - ``fixes.yaml``, ``documents.yaml``, ``policy.yaml``
-     - the same name under ``provenance/``
-   * - ``benchmarks/cross_paradigm/queries/``
-     - ``benchmarks/channel_finder/``
-
-``data/`` itself is gone, and so is the profile's ``data:`` key: the render
-assembles ``build/data/`` from ``facility/`` and ``web/`` alone. A ``deck:``
-value that begins ``decks/`` is rewritten to begin ``simulation/decks/``, and a
-behaviour's ``nominal`` becomes ``start``.
-
-Scenarios are rewritten too, and a rewritten one can act differently in the
-simulator. Apply yours once after the upgrade and look for these three effects:
-
-- A stopped server or a setpoint value of a model this deployment does not
-  simulate had no effect before, and can take effect for the first time.
-- A stopped server's own status and health addresses answer again.
-- Two scenarios that could be active together may now be refused together, such
-  as one that silences a channel and one that sets it.
-
-Every command that reads the sources, ``osprey build``, ``osprey up``,
-``osprey validate`` and ``osprey web`` among them, stops before it reads or
-writes anything and names the step to take next. ``osprey down``, ``osprey status``
-and ``osprey logs`` keep working, so a running stack can still be stopped and
-watched.
-
-``osprey upgrade`` moves the files and rewrites the profile lines that name a
-moved path. Two things are yours to check:
-
-- Read ``ops/ci-extra.yml``, each service's Dockerfile and your scripts for old
-  paths.
-- On every host that starts the deployment from the ``osprey scaffold systemd``
-  unit or boot hook, install it again from ``ops/``. Until then the deployment
-  may not start after a reboot.
-
-Upgrade OSPREY on every host that deploys the repository before you commit the
-move: an older OSPREY does not read the moved entries. A machine repository
-shared by several deployments has :ref:`its own order <machine-repository-upgrade>`.
+To bring a repository to a new OSPREY release, see :ref:`upgrading-osprey`.
 
 
 What the build does

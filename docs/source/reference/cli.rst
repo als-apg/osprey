@@ -186,9 +186,9 @@ Your deployment's own selections — the roster, the shared logins, the default
 tier, role tiers, the landing groups — and ``control_system.writes`` are left
 for you and named in the output.
 
-It refuses a repository that needs ``osprey upgrade`` first, such as one at a
-retired layout (:ref:`profile-root-migration`) or one that mounts a machine
-repository :ref:`not yet upgraded <machine-repository-upgrade>`.
+It refuses a repository that needs ``osprey upgrade`` first
+(:ref:`upgrading-osprey`), and one that mounts a machine repository
+:ref:`not yet upgraded <machine-repository-upgrade>`.
 
 ``--up`` / ``-d, --detach`` / ``--dev`` — Build and start the deployment right
 away, optionally in the background or in development mode.
@@ -272,6 +272,10 @@ uses. A person file must name a person on the roster and set only what a
 person file may (:ref:`profile-layer-scope`). Exits 0 when the profile is
 valid, 2 with the accumulated errors when it is not, so a CI job can gate on it.
 
+When it checks a whole deployment, it warns, as ``osprey build`` does, about
+OSPREY imports and tool names the installed OSPREY does not have. It does not
+read the text of a rule, a skill or a command, nor the code in ``ops/services/``.
+
 The profile is yours to edit, so no difference from the preset ``osprey init``
 wrote it from is refused or listed, in ``profile.yml``, a login file, or
 ``providers.yml``. When the bundled preset has changed since, ``validate`` and
@@ -287,100 +291,25 @@ wrote it from is refused or listed, in ``profile.yml``, a login file, or
 osprey upgrade
 ==============
 
-Bring the deployment repository to the formats the installed OSPREY reads, and
-record that release as the one its CI installs.
+Bring the deployment repository to the formats the installed OSPREY reads. For
+the steps, see :ref:`upgrading-osprey`.
 
 .. code-block:: bash
 
    osprey upgrade [--repo DIRECTORY]
    osprey upgrade --check [--json] [--repo DIRECTORY]
 
-A repository records its format in two rows. The **deployment** row, in
-``.osprey/format``, covers the profile and the rest of the deployment's own
-files. The **facility** row, in ``.osprey-format`` at the root of the facility
-tree, covers the machine facts. An overlay in ``profiles/`` whose ``machine:``
-names another tree adds a row, ``facility of profiles/<name>.yml``. See
-:ref:`reference-versioned-things`.
+``--check`` — Show where the repository stands and the steps ahead, and write
+nothing.
 
-Run it anywhere inside the repository. In a machine repository without a
-``profile.yml`` it upgrades the facility row alone
-(:ref:`machine-repository-upgrade`).
+``--json`` — Print the report of ``--check`` as one JSON document (``ok``,
+``rows``, ``contracts``). Only with ``--check``.
 
-Running an upgrade
-------------------
+``--repo DIRECTORY`` — Deployment or machine repository to act on (default: the
+one enclosing the working directory).
 
-``osprey upgrade`` takes the deployment row and then each facility row to the
-current format, one step at a time. A step is one of three kinds:
-
-- **automatic** — rewrites the files itself. When it fails, its changes are
-  undone and the row stops. A file it could not put back is named, for you to
-  restore by hand.
-- **guided** — a change you make by hand. The run stops there until it is done.
-- **notice** — something to know about; it is printed and passed.
-
-The report lists each row's old and new format, then:
-
-- **Applied automatically** — each step that ran, with a note and the files it
-  changed. Read the notes: some say what can behave differently now. The run
-  never calls git: after a move it prints the line that stages it, to run from
-  the repository root. Review the changes with ``git diff HEAD`` and commit.
-- **Left for you** — the guided step the run stopped at: its guide and what is
-  left. Do it and run ``osprey upgrade`` again.
-- **Notices** — the notices passed on the way.
-- **Not reached** — the steps after the one the run stopped at.
-
-A facility tree outside the deployment directory, or in a git repository of its
-own such as a mounted machine repository, is never written. The report prints
-the command that upgrades it from its own directory, and the ``machine:`` line to change here when that upgrade moves the
-tree an overlay names.
-
-Once the deployment row is current, the run records the installed release in
-``.osprey/format``. Commit that file: the pipeline ``osprey scaffold ci`` writes
-installs exactly the release it names. A development checkout leaves the
-recorded release as it was and says so.
-
-Exits 0 when nothing is left that stops this host, 1 otherwise.
-
-Until nothing is left, every command that reads the repository's sources, ``osprey build``,
-``osprey up``, ``osprey validate`` and ``osprey web`` among them, refuses the
-repository before it reads anything, and prints the step to take next and the
-command to run. ``osprey down``, ``osprey status``, ``osprey logs`` and
-``osprey web stop`` keep working. Notices print as warnings.
-
-Such an outside tree that only overlays name stops these commands only on a host
-that selects one of those overlays (:ref:`profile-host-variants`). On any other
-host they print a warning and go on.
-
-Checking without writing
-------------------------
-
-``--check`` writes nothing, and also reads a repository the other commands
-refuse. It shows each row as one of:
-
-- ``current`` — nothing to do.
-- ``older`` — run ``osprey upgrade``; the steps between the row's format and the
-  current one are listed.
-- ``newer`` or ``unknown_row`` — a newer release wrote the file; install a newer
-  ``osprey-framework`` or ``osprey-facility``, as the row says.
-- ``unreadable`` — a file cannot be read; the row says how to repair it.
-- ``no_tree`` — the repository has no facility tree. This is not a failure.
-- ``tree_missing`` — ``machine:`` names a directory that holds no facility tree;
-  the row says what to do. An overlay whose machine is not on this host has no
-  row here; run the check on the host that builds it.
-
-It also shows the ``facility.json`` header this release writes beside the one
-the last build wrote; that line never fails the check.
-
-Exits 0 when every row is ``current`` or ``no_tree``, 1 otherwise. A row that
-stops nothing on this host says so and does not count. ``--json``, only with
-``--check``, prints the report as one JSON document (``ok``, ``rows``,
-``contracts``).
-
-.. code-block:: bash
-
-   osprey upgrade
-   osprey upgrade --check
-   osprey upgrade --check --json --repo ~/my-assistant
+With or without ``--check``, exits 0 when nothing is left that stops this host,
+1 when something is, and 2 on a usage error.
 
 osprey config
 =============

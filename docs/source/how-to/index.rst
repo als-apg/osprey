@@ -42,6 +42,13 @@ Build & deploy
       runs, including open-weight and self-hosted models behind the
       translation proxy.
 
+   .. grid-item-card:: Upgrade a Deployment
+      :link: upgrade-a-deployment
+      :link-type: doc
+
+      Bring a deployment repository to a new OSPREY release, from installing
+      the release to committing the result.
+
 Operate
 -------
 
@@ -166,6 +173,8 @@ Integrations
    build-profiles
    deploy-project/index
    llm-providers/index
+   upgrade-a-deployment
+   upgrading-to-this-release
 
 .. toctree::
    :hidden:
