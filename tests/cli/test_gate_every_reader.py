@@ -31,7 +31,7 @@ from osprey.upgrade.stamp import DEPLOYMENT_STAMP, current_deployment_format
 from osprey_facility.format_stamp import FORMAT_STAMP_NAME
 from tests._builds import init_project
 from tests._former_root_layout import FORMER_LOGIN_DIR
-from tests.fixtures.machine_repository import git_init
+from tests.fixtures.machine_repository import git_init, git_refusal
 from tests.upgrade.entry_steps import snapshot
 
 pytestmark = [pytest.mark.slow]
@@ -448,13 +448,14 @@ def test_an_overlay_tree_git_cannot_answer_for_stops_only_the_host_that_builds_i
 
     _old_facility_tree(machine)
     before = snapshot(machine)
+    reason = " ".join(git_refusal(machine).split())
     for exit_code in (0, 1):
         for args in (["validate"], ["upgrade", "--check"], ["upgrade"]):
             result = run(*args)
             assert result.exit_code == exit_code, result.output
             said = " ".join(result.output.split())
             assert f"profiles/lab.yml names {machine.resolve()}, and git cannot answer" in said
-            assert "not a git repository" in said
+            assert reason in said
         (current / ".env.variant").write_text("OSPREY_PROFILE_VARIANT=lab\n", encoding="utf-8")
     assert snapshot(machine) == before
 

@@ -17,7 +17,7 @@ from osprey.upgrade import locate
 from osprey.upgrade.locate import RowLocations, RowStop, locate_rows
 from osprey.upgrade.stamp import DEPLOYMENT_STAMP, RowState
 from osprey_facility.format_stamp import FORMAT_STAMP_NAME
-from tests.fixtures.machine_repository import git_init, make_machine_repository
+from tests.fixtures.machine_repository import git_init, git_refusal, make_machine_repository
 from tests.upgrade.entry_steps import snapshot
 from tests.upgrade.stamp_files import write_deployment_stamp_text, write_facility_stamp_text
 
@@ -293,7 +293,7 @@ def test_an_overlay_tree_git_cannot_answer_for_stops_only_itself(tmp_path: Path)
     assert row.foreign and row.command is None and row.stop is None
     assert row.sentence is not None
     assert row.sentence.startswith(f"profiles/lab.yml names {machine.resolve()}, and git cannot")
-    assert "not a git repository" in row.sentence
+    assert git_refusal(machine) in row.sentence
     (deployment / "profile.yml").write_text("machine: machines/lab\n", encoding="utf-8")
     assert "holds a .git entry" in _refused(deployment, deployment)
 
