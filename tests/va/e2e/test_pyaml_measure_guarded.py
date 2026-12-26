@@ -213,8 +213,8 @@ async def test_a_killed_measurement_leaves_the_machine_where_it_stopped(
     asked = gm.ask(deployment, "pyaml_measure", arguments)
 
     assert asked.decision == "ask", asked.reason
-    assert f"\n> Model: {MODEL}\n> Kind: {arguments['kind']}\n" in asked.reason
-    assert f"\n>   sha256 {_view_digest(deployment)}\n" in asked.reason
+    assert f"\n> Model: {MODEL} | Kind: {arguments['kind']}\n" in asked.reason
+    assert f", sha256 {_view_digest(deployment)}\n" in asked.reason
     listed = "".join(f'\n>   "{address}"' for address in stepped)
     assert f"\n> Setpoints written: {len(stepped)}{listed}\n" in asked.reason
     assert asked.updated_input["approved_view_sha256"] == _view_digest(deployment)
