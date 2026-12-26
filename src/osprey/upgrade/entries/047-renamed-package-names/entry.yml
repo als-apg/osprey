@@ -3,21 +3,33 @@ format: 47
 kind: notice
 refuse_from: "2026.12"
 note: >-
-  Python names in the packages `osprey-connectors` and `osprey-facility` are
-  renamed, and the old ones are gone. The upgrade does not change Python code:
-  if code of your own imports one of them, change it there. In
-  `osprey_connectors.simulation.state`, `Overlap` is `Conflict`,
-  `overlap_record` is `conflict_record`, `format_overlap_record` is
-  `format_conflict_record`, `OVERLAP_EVENT` is `CONFLICT_EVENT`, and
+  If Python code or scripts of your own use one of these names, change it
+  there; the old ones are gone. Most of what `osprey.facility` held is in the
+  package `osprey_facility` under the same names; `osprey validate` warns about
+  an import in this repository that is gone. Only `osprey.facility.bundled`,
+  `osprey.facility.settings` and `osprey.facility.views` stay.
+  `osprey.facility.panels` is `osprey_panels`, which you install from
+  `packages/osprey-panels` in the OSPREY repository. `osprey.facility.served`,
+  or `osprey_facility.served`, is `osprey_facility.simulated_models`; in it,
+  `resolve_served` is `resolve_simulated` and `served_scope` is
+  `simulated_scope`. `osprey.simulation.sessions` is
+  `osprey_facility.sessions`, where `resolve` takes `applied_at` for
+  `anchor`. The entry-point group of measurement kinds is
+  `osprey_facility.kinds`, formerly `osprey.facility.kinds`. In
+  `osprey_connectors.types`, `baseline_target` is `default_target`,
+  `machine_kind` is `target_kind_by_name` and answers `virtual` for
+  `simulator`, and `published_machine_kind` is `published_target_kind`; the
+  target in a write-approval frame names its kind `target_kind`, formerly
+  `machine_kind`. In `osprey_connectors.simulation.state`, `Overlap` is
+  `Conflict`, `overlap_record` is `conflict_record`, `format_overlap_record`
+  is `format_conflict_record`, `OVERLAP_EVENT` is `CONFLICT_EVENT`, and
   `write_active_state` takes `applied_at` for `anchor`. In
-  `osprey_connectors.simulation.series`, `anchored_instant` is `placed_instant`
-  and takes `applied_at` for `anchor`. In `osprey_connectors.simulation.archive`,
-  `build` takes `applied_at_s` for `anchor_s`. The module
-  `osprey_facility.served`, in 2026.11 `osprey.facility.served`, is
-  `osprey_facility.simulated_models`; in it, `resolve_served` is
-  `resolve_simulated` and `served_scope` is `simulated_scope`. The simulator
-  logs under `var/simulator/` name the event `scenario-conflict`, formerly
-  `scenario-overlap`; change any script that searches them for the old word.
-  Lines written before the upgrade keep it, and `osprey sim status` no longer
-  shows them. These are not all the changes to the two packages; their
-  changelogs list the rest. Without such code or scripts there is nothing to do.
+  `osprey_connectors.simulation.series`, `anchored_instant` is
+  `placed_instant` and takes `applied_at` for `anchor`. In
+  `osprey_connectors.simulation.archive`, `build` takes `applied_at_s` for
+  `anchor_s`. A logbook adapter may no longer declare an entry field
+  `screen_records`, or a field `channel` with `facet: true`; rename it, or
+  ARIEL refuses new entries. The simulator logs under `var/simulator/` name
+  the event `scenario-conflict`, formerly `scenario-overlap`; lines from
+  before the upgrade keep the old word. The changelogs of `osprey-connectors`
+  and `osprey-facility` list more changes to these packages.
