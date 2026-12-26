@@ -1,0 +1,7 @@
+description: The beam is lost and the operators announce the refill.
+overrides:
+  OPS:MESSAGE: "Beam lost at 14:02, refill expected by 14:30"
+archiver:
+  - channel: OPS:NEXT
+    events:
+      - {shape: step, at: 0.5, to: "User beam again as soon as the refill is done"}

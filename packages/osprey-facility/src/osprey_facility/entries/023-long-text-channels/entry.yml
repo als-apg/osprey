@@ -1,0 +1,11 @@
+row: facility
+format: 23
+kind: guided
+refuse_from: "2026.12"
+files: ["simulation/behaviours.yaml", "records/channels.yaml", "imported/*/channels.yaml", "provenance/fixes.yaml", "simulation/scenarios/*.yaml"]
+note: >-
+  The virtual accelerator now serves a text channel (`value_type: string`) as
+  a string of at most 39 bytes, unless the channel states a length as `shape`;
+  until now each was an array of 1,024 characters. The build refuses a text
+  that does not fit. For each one, state the length of the channel or shorten
+  the text.
