@@ -24,6 +24,7 @@ repo the same way.
 | The current fingerprint, plus a retired root entry: `data/`, or a top-level `rules/`, `skills/`, `agents/`, `commands/`, `output-styles/`, `hooks/`, `web-terminal-context/`, `watchdogs/`, `mcp_servers/`, `services/`, `project/`, `scripts/`, `osprey.service` or `ci-extra.yml` | current, retired layout | nothing extra; see § 3 |
 | `<name>-base.yml` plus `overlays/` plus `docker-compose.yml`, and no `profile.yml` | overlay era | § 4 of this file |
 | `config.yml` plus a `registry.py`, or any `langgraph` / `StateGraph` import | early | `references/migration-legacy.md` |
+| `identity.yaml` at the root or in `facility/`, and no `profile.yml` | machine repository | nothing extra; see § 3 |
 | none of the above | none | nothing |
 
 Fingerprint files match anywhere under the repo, not only at its root: an early-era project
@@ -73,13 +74,15 @@ is the osprey pin in `pyproject.toml` or `requirements.txt`. Show it as `pinned 
 Run these from the repo. None writes anything. They run on a current-generation repo only:
 sections 4 and 5 run no verb at all.
 
-On a repo in an older format (a retired layout among them) each command below that reads
-the repo refuses before reading anything: it prints "needs upgrading before this release
-reads it; nothing was read", the steps left, and `cd <repo> && osprey upgrade`. For the
-inventory run `osprey upgrade --check --json` instead: it writes nothing, works on such a
-repo, and lists every step between it and the installed osprey. Show the user those steps
-and the `osprey upgrade` command and run it only when they say so, since it moves and
-rewrites files; once the upgrade is done, fingerprint again.
+**A repo that needs upgrading belongs to `/osprey:upgrade`.** Each command below that reads
+the repo then refuses with "needs upgrading before this release reads it; nothing was
+read". Stop there: say so, hand the repo to `/osprey:upgrade`, and end this run. Do not run
+`osprey upgrade` yourself. If the user also wants something added or changed, they start
+`/osprey:setup` again after the upgrade.
+
+**A machine repository** has nothing to inventory here. To move it to a newer OSPREY, hand
+it to `/osprey:upgrade` too. For a new deployment that uses it, take it as a reference
+(section 6).
 
 | Command | What it yields |
 | --- | --- |

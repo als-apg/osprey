@@ -7,10 +7,11 @@ description: >
   step at a time. Use when someone says "set up OSPREY", "install OSPREY", "set up
   OSPREY for my facility", "set up my agent", "create a deployment for my system",
   "interview me", "onboard me", or needs an OSPREY project tailored to their control
-  system. Also handles migration from existing OSPREY projects (including
-  LangGraph-era projects): "migrate my project", "I have an existing project",
-  "upgrade from old OSPREY", "bring my project forward". Resume a previous run by
-  invoking this skill inside a deployment repo that contains an INTERVIEW.md.
+  system. Also carries a project from before `profile.yml` into a new deployment:
+  "migrate my LangGraph project", "port my old overlays". Resume a previous run by
+  invoking this skill inside a deployment repo that contains an INTERVIEW.md. To move
+  a repository that has a `profile.yml`, or a machine repository, to a newer OSPREY,
+  use `/osprey:upgrade`.
 ---
 
 # OSPREY Setup
@@ -152,6 +153,8 @@ with no OSPREY, and the status-quo card. On "nothing yet" every value is `?`.
 - **Fingerprint before speaking.** Decide the generation from files first, and load no
   era knowledge unless its fingerprint matched. `references/migration-legacy.md` loads
   from `references/discover.md` on the early fingerprint, never from here.
+- **A repo that needs upgrading goes to `/osprey:upgrade`**, on a resume too:
+  `references/discover.md` § 3. This skill never runs `osprey upgrade`.
 - Inventory from files and CLI output only: `osprey profile card --json`,
   `osprey validate`, `osprey profile artifacts`, and `osprey scaffold list`
   only once `build/.osprey-manifest.json` exists (else `?`). Era repos run no verb.
