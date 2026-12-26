@@ -419,6 +419,7 @@ def check_profile_file(profile_file: Path) -> None:
     from .build_profile_timezone import system_timezone_errors, system_timezone_reminders
     from .build_profile_updates import preset_update_note
     from .profile_root import resolve_profile_root
+    from .stale_names import import_warnings, tool_name_warnings
     from .variant_selection import VARIANT_DIRNAME, VariantSelection, resolve_variant_selection
 
     layer_refusal = bundled_layer_file_refusal(profile_file)
@@ -487,12 +488,11 @@ def check_profile_file(profile_file: Path) -> None:
     # judge the catalog the build writes. Only the deployment's own profile.yml
     # projects renders: a login file named directly is judged on its own, its
     # directory holding no tier files of its own.
+    whole_deployment = (
+        deployment and profile_file.name == PROFILE_FILENAME and profile_root == root_dir
+    )
     try:
-        render_groups = (
-            _render_groups(root_dir, overlays)
-            if deployment and profile_file.name == PROFILE_FILENAME and profile_root == root_dir
-            else ()
-        )
+        render_groups = _render_groups(root_dir, overlays) if whole_deployment else ()
     except BuildProfileError as e:
         raise click.UsageError(str(e)) from e
     roster_errors = roster_lint_errors(build_profile, profile_root, groups=render_groups)
@@ -562,6 +562,9 @@ def check_profile_file(profile_file: Path) -> None:
         # The features that call a model themselves and have no API key: the
         # same sentences `osprey build` and `osprey web` print.
         *_inner_call_key_warnings(build_profile, root_dir, groups=render_groups),
+        # Names the deployment's files take from OSPREY that this one does not have.
+        *(import_warnings(root_dir, apps=True) if whole_deployment else ()),
+        *(tool_name_warnings(root_dir, overlays) if whole_deployment else ()),
     ):
         note(f"⚠ {warning}")
 

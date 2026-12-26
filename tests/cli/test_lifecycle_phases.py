@@ -290,6 +290,8 @@ class TestBuildPhases:
             deploy = None
             # No `env:` block: nothing declared, nothing for validation to refuse.
             env = EnvConfig()
+            # No triggers: no tool names of a trigger file to check.
+            dispatch = None
             # A deploying profile: _build_repo reads the flag to decide whether
             # the render just written becomes the host config every attached
             # render after it is projected from.

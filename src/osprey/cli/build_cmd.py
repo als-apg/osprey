@@ -5098,6 +5098,7 @@ def _build_repo(
         handwritten_limits_violation,
         machine_restated_violation,
     )
+    from .stale_names import import_warnings, tool_name_warnings
     from .variant_selection import VARIANT_DIRNAME, resolve_variant_selection
 
     # Whatever the verb at the top of this run installed — this build's own
@@ -5265,6 +5266,10 @@ def _build_repo(
             # A declared screen set this machine does not hold, and the home
             # screen left unjudged with it.
             *repo_screen_set_warnings(build_profile, repo_root, profile_overlays),
+            # Names the deployment's files take from OSPREY that this one does not
+            # have; an application's missing import is refused below.
+            *import_warnings(repo_root, apps=False),
+            *tool_name_warnings(repo_root, profile_overlays),
         ]
         # The catalog is what `provider:` may name: the build renders its
         # entries into `api.providers`, so a name absent from it reaches a
