@@ -1,0 +1,4 @@
+- {id: QD:SP, role: setpoint, signal: current_setpoint, unit: A, tags: [rack], on: {device: SR/QD}}
+- {id: RACK3:QD:SP, on: {device: SR/QD}}
+- {id: QD:RB, signal: current_readback, unit: A, on: {device: SR/QD}}
+- {id: RACK3:QD:RB, unit: A, precision: 3, on: {device: SR/QD}}

@@ -1,0 +1,10 @@
+- name: SR
+  engine: pyat
+  wiring:
+    - inputs:
+        - address: QD:SP
+          also: [RACK3:QD:SP]
+      reads:
+        - {address: QD:RB, also: [RACK3:QD:RB]}
+      element: QD
+      engine: {attribute: PolynomB, index: 1}
