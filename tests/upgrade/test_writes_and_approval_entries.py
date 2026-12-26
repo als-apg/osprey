@@ -23,6 +23,7 @@ from osprey.cli.build_profile_document import (
     refuse_retired_write_keys,
     retired_write_answer,
 )
+from osprey.cli.build_profile_merge import resolve_profile_document, shared_login_names
 from osprey.upgrade.stamp import DEPLOYMENT_ENTRIES
 from osprey.utils.config_writer import config_update_fields
 from osprey_connectors.errors import BuildProfileError
@@ -114,10 +115,10 @@ def test_only_a_block_that_would_be_empty_leaves_a_case_of_the_table(tmp_path: P
 def test_a_shipped_login_file_is_rewritten_with_nothing_left(source: Path, tmp_path: Path) -> None:
     text = source.read_text(encoding="utf-8")
     answer = retired_write_answer(yaml.safe_load(text)["config"])
-    root = tmp_path / "repo"
+    root = write_files(
+        tmp_path / "repo", {"profile.yml": "name: x\n", f"tiers/{source.name}": text}
+    )
     path = root / "tiers" / source.name
-    path.parent.mkdir(parents=True)
-    path.write_text(text, encoding="utf-8")
 
     assert apply_step(plan_writes, root) == [f"tiers/{source.name}"]
 
@@ -152,29 +153,368 @@ def test_a_silent_document_is_not_given_the_key(tmp_path: Path) -> None:
     assert remaining(tmp_path) == []
 
 
-@pytest.mark.parametrize(
-    "roster",
-    [
-        "config:\n  modules.web_terminals.shared: [logbook]\n",
-        "config:\n  modules:\n    web_terminals:\n      shared:\n        - name: logbook\n",
-        "extends: base.yml\n",
-    ],
-    ids=["dotted", "nested", "from-a-base"],
-)
-def test_a_shared_login_is_never_whatever_it_spelled(roster: str, tmp_path: Path) -> None:
-    armed = "config:\n  control_system.writes_enabled: true\n"
-    root = _write(
+# ── A shared login ───────────────────────────────────────────────────────────
+
+_ARMED = "config:\n  control_system.writes_enabled: true\n"
+_SHARES = "config:\n  modules.web_terminals.shared: [logbook]\n"
+
+#: Every way the files of a deployment name ``logbook`` as a shared login.
+_SHARED_LAYOUTS: dict[str, dict[str, str]] = {
+    "dotted": {"profile.yml": _SHARES},
+    "nested": {
+        "profile.yml": "config:\n  modules:\n    web_terminals:\n      shared:\n"
+        "        - name: logbook\n"
+    },
+    "from-a-base": {"profile.yml": "extends: bases/site.yml\n", "bases/site.yml": _SHARES},
+    "from-the-base-of-a-base": {
+        "profile.yml": "extends: bases/site.yml\n",
+        "bases/site.yml": "extends: lab.yml\n",
+        "bases/lab.yml": _SHARES,
+    },
+    "from-a-base-beside-an-own-list": {
+        "profile.yml": "extends: site.yml\n"
+        "config:\n  modules.web_terminals: {shared: [knowledge]}\n",
+        "site.yml": "config:\n  modules.web_terminals: {shared: [logbook]}\n",
+    },
+    "from-a-base-outside-the-repository": {
+        "profile.yml": "extends: ../site.yml\n",
+        "../site.yml": _SHARES,
+    },
+    "in-an-overlay": {"profile.yml": "name: x\n", "profiles/night.yml": _SHARES},
+    "in-the-base-of-an-overlay": {
+        "profile.yml": "name: x\n",
+        "profiles/night.yml": "extends: bases/night.yml\n",
+        "bases/night.yml": _SHARES,
+    },
+    "in-an-overlay-that-an-overlay-beside-it-does-not-name": {
+        "profile.yml": "name: x\n",
+        "profiles/day.yml": "config: {}\n",
+        "profiles/night.yml": _SHARES,
+    },
+    "cleared-in-the-profile-and-named-again-in-an-overlay": {
+        "profile.yml": "extends: demo\nconfig:\n  modules.web_terminals: null\n",
+        "profiles/night.yml": "config:\n  modules.web_terminals: {users: []}\n",
+    },
+    "excluded-by-a-name-the-item-is-not-spelled-as": {
+        "profile.yml": "extends: site.yml\n"
+        "exclude: {config: {modules.web_terminals.shared: [logbook]}}\n",
+        "site.yml": "config:\n  modules.web_terminals.shared: [{name: logbook}]\n",
+    },
+    "demo": {"profile.yml": "extends: demo\n"},
+    "demo-by-its-former-name": {"profile.yml": "extends: control_assistant\n"},
+    "demo-under-an-overlay": {"profile.yml": "name: x\n", "profiles/night.yml": "extends: demo\n"},
+    "beside-an-empty-overlay": {"profile.yml": _SHARES, "profiles/night.yml": ""},
+}
+
+#: The layouts that can be read and name ``logbook`` nowhere.
+_PERSON_LAYOUTS: dict[str, dict[str, str]] = {
+    "no-list": {"profile.yml": "name: x\n"},
+    "hello-world": {"profile.yml": "extends: hello-world\n"},
+    "taken-out-of-the-list": {
+        "profile.yml": "extends: site.yml\n"
+        "exclude: {config: {modules.web_terminals.shared: [logbook]}}\n",
+        "site.yml": "config:\n  modules.web_terminals.shared: [logbook, knowledge]\n",
+    },
+    "list-cleared": {
+        "profile.yml": "extends: demo\nconfig:\n  modules.web_terminals: {shared: null}\n"
+    },
+}
+
+
+def _names_logbook_as_shared(root: Path) -> bool:
+    """Whether the build of any variant takes ``logbook`` for a shared login."""
+    overlays = [None, *sorted(root.glob("profiles/*.yml"))]
+    return any(
+        "logbook"
+        in shared_login_names(
+            resolve_profile_document(
+                _raw(root / "profile.yml"),
+                root / "profile.yml",
+                warn=False,
+                root_overlays=[_raw(overlay) or {}] if overlay else [],
+            ).raw
+        )
+        for overlay in overlays
+    )
+
+
+@pytest.mark.parametrize("layout", _SHARED_LAYOUTS)
+def test_a_shared_login_is_never_whatever_it_spelled(layout: str, tmp_path: Path) -> None:
+    root = write_files(
+        tmp_path / "repo",
+        {
+            **_SHARED_LAYOUTS[layout],
+            "tiers/logbook.yml": _ARMED,
+            "tiers/operators.yml": _ARMED,
+        },
+    )
+    assert _names_logbook_as_shared(root)
+    left = remaining(root)
+    apply_step(plan_writes, root)
+    assert _raw(root / "tiers/logbook.yml")["config"] == {"control_system.writes": "never"}
+    assert _raw(root / "tiers/operators.yml")["config"] == {"control_system.writes": "allowed"}
+    (advice,) = (line for line in left if "logbook" in line)
+    assert "write `control_system.writes: never`" in advice
+    assert remaining(root) == []
+
+
+@pytest.mark.parametrize("layout", _PERSON_LAYOUTS)
+def test_a_login_no_list_names_keeps_its_answer(layout: str, tmp_path: Path) -> None:
+    root = write_files(tmp_path / "repo", {**_PERSON_LAYOUTS[layout], "tiers/logbook.yml": _ARMED})
+    assert not _names_logbook_as_shared(root)
+    (advice,) = remaining(root)
+    assert "write `control_system.writes: allowed`" in advice
+    apply_step(plan_writes, root)
+    assert _raw(root / "tiers/logbook.yml")["config"] == {"control_system.writes": "allowed"}
+
+
+def test_a_shared_login_keeps_never_beside_a_retired_true(tmp_path: Path) -> None:
+    root = write_files(
         tmp_path,
         {
-            "profile.yml": roster,
-            "base.yml": "config:\n  modules.web_terminals.shared: [logbook]\n",
-            "tiers/logbook.yml": armed,
-            "tiers/operators.yml": armed,
+            "profile.yml": _SHARES,
+            "tiers/logbook.yml": _ARMED + "  control_system.writes: never\n",
         },
     )
     apply_step(plan_writes, root)
     assert _raw(root / "tiers/logbook.yml")["config"] == {"control_system.writes": "never"}
-    assert _raw(root / "tiers/operators.yml")["config"] == {"control_system.writes": "allowed"}
+
+
+@pytest.mark.parametrize("stated", ["asked", "allowed"])
+def test_a_shared_login_that_states_a_higher_ceiling_is_told_never(
+    stated: str, tmp_path: Path
+) -> None:
+    root = write_files(
+        tmp_path,
+        {
+            "profile.yml": _SHARES,
+            "tiers/logbook.yml": _ARMED + f"  control_system.writes: {stated}\n",
+        },
+    )
+    assert plan_writes(root) == {}
+    (advice,) = remaining(root)
+    assert "set `control_system.writes: never`" in advice
+
+
+#: What stops a build from telling its shared logins: the files, the links, and what the
+#: sentence says of the one at fault.
+_UNKNOWN: dict[str, tuple[dict[str, str], dict[str, str], str]] = {
+    "base-not-yaml": (
+        {"profile.yml": "extends: site.yml\n", "site.yml": "config: [\n"},
+        {},
+        "`site.yml` cannot be read",
+    ),
+    "base-with-an-impossible-date": (
+        {"profile.yml": "extends: site.yml\n", "site.yml": "since: 2026-13-45\n"},
+        {},
+        "`site.yml` cannot be read",
+    ),
+    "base-of-another-shape": (
+        {"profile.yml": "extends: site.yml\n", "site.yml": "- logbook\n"},
+        {},
+        "`site.yml` cannot be read",
+    ),
+    "base-is-a-folder": (
+        {"profile.yml": "extends: site\n", "site/readme.txt": "x\n"},
+        {},
+        "`site` cannot be read",
+    ),
+    "base-missing": ({"profile.yml": "extends: site.yml\n"}, {}, "`site.yml` is missing"),
+    "selected-overlay-missing": (
+        {
+            "profile.yml": "name: Demo\n",
+            "profiles/day.yml": "name: Day\n",
+            ".env.variant": "# host\nexport OSPREY_PROFILE_VARIANT='night'  # control room\n",
+        },
+        {},
+        "`profiles/night.yml` is missing",
+    ),
+    "base-outside-missing": (
+        {"profile.yml": "extends: ../site.yml\n"},
+        {},
+        "`../site.yml` is missing",
+    ),
+    "base-of-a-base-missing": (
+        {"profile.yml": "extends: bases/site.yml\n", "bases/site.yml": "extends: lab.yml\n"},
+        {},
+        "`bases/lab.yml` is missing",
+    ),
+    "base-linked": (
+        {"profile.yml": "extends: site.yml\n", "../elsewhere/site.yml": "name: x\n"},
+        {"site.yml": "../elsewhere/site.yml"},
+        "`site.yml` is behind a link",
+    ),
+    "base-in-a-linked-folder": (
+        {"profile.yml": "extends: bases/site.yml\n", "../elsewhere/site.yml": "name: x\n"},
+        {"bases": "../elsewhere"},
+        "`bases/site.yml` is behind a link",
+    ),
+    "bases-in-a-circle": (
+        {"profile.yml": "extends: site.yml\n", "site.yml": "extends: profile.yml\n"},
+        {},
+        "`profile.yml` extends itself",
+    ),
+    "several-bases": (
+        {"profile.yml": "extends: [site.yml]\n", "site.yml": "name: x\n"},
+        {},
+        "`profile.yml` states `extends` in a form that cannot be read",
+    ),
+    "overlay-not-yaml": (
+        {"profile.yml": "name: x\n", "profiles/night.yml": "config: [\n"},
+        {},
+        "`profiles/night.yml` cannot be read",
+    ),
+    "overlay-linked": (
+        {"profile.yml": "name: x\n", "../elsewhere/night.yml": "name: x\n"},
+        {"profiles/night.yml": "../../elsewhere/night.yml"},
+        "`profiles/night.yml` is behind a link",
+    ),
+    "overlay-link-to-nothing": (
+        {"profile.yml": "name: x\n"},
+        {"profiles/night.yml": "../../elsewhere/night.yml"},
+        "`profiles/night.yml` is behind a link",
+    ),
+    "overlay-folder-link-to-nothing": (
+        {"profile.yml": "name: x\n"},
+        {"profiles": "../elsewhere"},
+        "`profiles` is behind a link",
+    ),
+    "base-of-an-overlay-not-yaml": (
+        {
+            "profile.yml": "name: x\n",
+            "profiles/night.yml": "extends: night.yml\n",
+            "night.yml": "config: [\n",
+        },
+        {},
+        "`night.yml` cannot be read",
+    ),
+    "base-of-an-overlay-missing": (
+        {"profile.yml": "name: x\n", "profiles/night.yml": "extends: night.yml\n"},
+        {},
+        "`night.yml` is missing",
+    ),
+    "base-of-an-overlay-linked": (
+        {
+            "profile.yml": "name: x\n",
+            "profiles/night.yml": "extends: night.yml\n",
+            "../elsewhere/night.yml": "name: x\n",
+        },
+        {"night.yml": "../elsewhere/night.yml"},
+        "`night.yml` is behind a link",
+    ),
+    "profile-not-yaml": ({"profile.yml": "config: [\n"}, {}, "`profile.yml` cannot be read"),
+    "profile-missing": ({"site.yml": "name: x\n"}, {}, "`profile.yml` is missing"),
+    "list-of-another-shape": (
+        {"profile.yml": "config:\n  modules.web_terminals.shared: logbook\n"},
+        {},
+        "`profile.yml` states `modules.web_terminals.shared` in a form that cannot be read",
+    ),
+    "item-of-another-shape": (
+        {"profile.yml": "config:\n  modules.web_terminals.shared: [[logbook]]\n"},
+        {},
+        "`profile.yml` states `modules.web_terminals.shared` in a form that cannot be read",
+    ),
+    "block-of-another-shape": (
+        {"profile.yml": "config:\n  modules: [web_terminals]\n"},
+        {},
+        "`profile.yml` states `modules.web_terminals.shared` in a form that cannot be read",
+    ),
+}
+
+
+def _lay_unknown(case: str, root: Path, login: str) -> str:
+    """Lay *case* and an armed ``logbook`` at *root*; what the sentence says of the fault."""
+    files, links, fault = _UNKNOWN[case]
+    write_files(root, {**files, "tiers/logbook.yml": login})
+    for rel, target in links.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).symlink_to(target)
+    return fault
+
+
+@pytest.mark.parametrize("case", _UNKNOWN)
+def test_a_login_that_may_be_shared_is_left_and_the_file_named(case: str, tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    fault = _lay_unknown(case, root, _ARMED)
+    silent = "config:\n  control_system.writes_enabled: false\n"
+    write_files(root, {"tiers/readonly.yml": silent})
+
+    assert apply_step(plan_writes, root) == ["tiers/readonly.yml"]
+
+    assert (root / "tiers/logbook.yml").read_text(encoding="utf-8") == _ARMED
+    assert _raw(root / "tiers/readonly.yml")["config"] == {"control_system.writes": "never"}
+    (sentence,) = (line for line in remaining(root) if line.startswith("`tiers/logbook.yml`"))
+    assert fault in sentence
+    assert "allowed" not in sentence
+
+
+@pytest.mark.parametrize("stated", ["never", "asked", "allowed"])
+@pytest.mark.parametrize("armed", ["true", "false"])
+def test_a_login_that_may_be_shared_is_never_told_to_keep_a_higher_ceiling(
+    armed: str, stated: str, tmp_path: Path
+) -> None:
+    login = (
+        f"config:\n  control_system.writes_enabled: {armed}\n  control_system.writes: {stated}\n"
+    )
+    fault = _lay_unknown("base-missing", tmp_path, login)
+    if (armed, stated) == ("false", "never"):
+        apply_step(plan_writes, tmp_path)
+        assert remaining(tmp_path) == []
+        return
+    assert plan_writes(tmp_path) == {}
+    (sentence,) = remaining(tmp_path)
+    assert fault in sentence
+    assert "allowed" not in sentence
+    assert "at the value you mean" not in sentence
+
+
+def test_a_retired_true_from_an_alias_names_the_file_too(tmp_path: Path) -> None:
+    login = (
+        "x: &m {writes_enabled: true, timeout_s: 3.0}\n"
+        "config:\n  control_system.connector:\n    epics:\n      <<: *m\n"
+    )
+    fault = _lay_unknown("base-missing", tmp_path, login)
+    assert plan_writes(tmp_path) == {}
+    (sentence,) = remaining(tmp_path)
+    assert fault in sentence and "alias" in sentence
+
+
+def test_a_login_the_profile_names_is_never_whatever_its_base_says(tmp_path: Path) -> None:
+    root = write_files(
+        tmp_path,
+        {"profile.yml": "extends: site.yml\n" + _SHARES, "tiers/logbook.yml": _ARMED},
+    )
+    apply_step(plan_writes, root)
+    assert _raw(root / "tiers/logbook.yml")["config"] == {"control_system.writes": "never"}
+
+
+def test_a_login_taken_out_of_the_list_above_a_missing_base_may_be_shared(tmp_path: Path) -> None:
+    root = write_files(
+        tmp_path,
+        {
+            "profile.yml": "extends: site.yml\n"
+            "exclude: {config: {modules.web_terminals.shared: [logbook]}}\n",
+            "site.yml": "extends: lab.yml\n" + _SHARES,
+            "tiers/logbook.yml": _ARMED,
+        },
+    )
+    assert plan_writes(root) == {}
+    (sentence,) = remaining(root)
+    assert "`lab.yml` is missing" in sentence
+
+
+def test_a_file_that_settles_no_login_is_not_named(tmp_path: Path) -> None:
+    """The root ceiling is no login's, and ``false`` is ``never`` for every login."""
+    root = write_files(
+        tmp_path,
+        {
+            "profile.yml": "extends: site.yml\n" + _ARMED,
+            "tiers/logbook.yml": "config:\n  control_system.writes_enabled: false\n",
+        },
+    )
+    assert apply_step(plan_writes, root) == ["profile.yml", "tiers/logbook.yml"]
+    assert _raw(root / "profile.yml")["config"] == {"control_system.writes": "allowed"}
+    assert remaining(root) == []
 
 
 # ── What is left ─────────────────────────────────────────────────────────────

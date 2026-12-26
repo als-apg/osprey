@@ -4,14 +4,10 @@ kind: automatic
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-
-  A login's write ceiling is the one key `control_system.writes`, set to
-  `never`, `asked` or `allowed`; `control_system.writes_enabled` and the same
-  key under each connector are retired. In every profile document that spells
-  them the step writes `allowed` when any of them was `true`, and `never`
-  otherwise. A login named by `modules.web_terminals.shared` always gets
-  `never`. Unedited comments an OSPREY release shipped about these and
-  neighbouring keys take their current words. A comment of your own above a
-  rewritten key stays as you wrote it, so check that it still holds; one right
-  above a retired key the step deletes goes with that key. A commented example of a
-  retired key right below a comment of your own stays for the by-hand entry. A document the step
-  cannot decide is left for `writes-enabled-to-writes-by-hand`.
+  A login's write ceiling is now the one key `control_system.writes`: `never`,
+  `asked` or `allowed`. It replaces `control_system.writes_enabled` and the
+  same key under each connector. The step writes `allowed` when any of the old
+  keys in a file was `true`, else `never`. The new key covers every machine,
+  so check each file where one machine was `true` and another `false`. A login
+  in `modules.web_terminals.shared` always gets `never`. Your own comments
+  above a rewritten key stay as they are; check that they still hold.

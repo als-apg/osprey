@@ -1,7 +1,7 @@
 """Rewrite the retired write-posture keys of every profile document to ``control_system.writes``.
 
 A document's answer is ``allowed`` when any of its retired leaves is a literal
-``true`` and ``never`` otherwise; a login the profile's ``shared:`` names is
+``true`` and ``never`` otherwise; a login that ``shared:`` names in any build is
 always ``never``. One leaf becomes the new key, the others are deleted, and
 every other byte is kept. A comment stanza a release shipped is replaced by its
 successor and a commented example of a retired key is deleted, unless it stands
@@ -10,8 +10,9 @@ bare ``#`` lines between.
 
 A document the rewrite cannot decide is left as it is: one whose new key gives
 another answer, one where a mapping would be left empty, one that is not valid
-YAML, one in another repository. ``writes-enabled-to-writes-by-hand`` lists
-what is left.
+YAML, one in another repository, and a login that comes to ``allowed`` and may be
+shared, because a file that can say so is missing, linked or unreadable.
+``writes-enabled-to-writes-by-hand`` lists what is left.
 """
 
 from __future__ import annotations
@@ -37,8 +38,22 @@ _NEW_KEY = "control_system.writes"
 _NEVER = "never"
 _ALLOWED = "allowed"
 _SHARED = ("modules", "web_terminals", "shared")
+#: What each preset says of the shared logins to a profile that extends it.
+_DEMO = {
+    "config": {"modules.web_terminals": {"shared": ["logbook", "knowledge", "channel-finder"]}}
+}
+_PRESETS: dict[str, dict[str, Any]] = {
+    "demo": _DEMO,
+    "control-assistant": _DEMO,
+    "hello-world": {},
+}
 _LAYER_DIRS = ("tiers", "profiles")
 _YAML_SUFFIXES = (".yml", ".yaml")
+
+#: The overlay ``.env.variant`` selects.
+_SELECTED = re.compile(
+    r"""^[ \t]*(?:export[ \t]+)?OSPREY_PROFILE_VARIANT[ \t]*=[ \t]*["']?([\w.-]+)""", re.MULTILINE
+)
 
 #: A commented example of a retired key, in any spelling.
 _EXAMPLE = re.compile(r"^\s*#\s*(?:[^\s#:]+\.)?writes_enabled\s*:")
@@ -256,7 +271,7 @@ class _Undecided(Exception):
 
 def plan(root: Path) -> dict[str, bytes | None]:
     root = Path(os.path.normpath(root))
-    shared = _shared_logins(root)
+    shared, reasons = _shared_logins(root)
     changes: dict[str, bytes | None] = {}
     for path in _profile_files(root):
         if not _writable(path, root):
@@ -266,7 +281,9 @@ def plan(root: Path) -> dict[str, bytes | None]:
         except UnicodeDecodeError:
             continue
         rel = path.relative_to(root)
-        rewritten = _rewrite(text, rel.parts[0] == "tiers" and rel.stem in shared)
+        login = rel.stem if rel.parts[0] == "tiers" else None
+        known = login is None or login in shared or not reasons
+        rewritten = _rewrite(text, login in shared if known else None)
         if rewritten != text:
             changes[rel.as_posix()] = rewritten.encode("utf-8")
     return changes
@@ -332,18 +349,180 @@ def _writable(path: Path, root: Path) -> bool:
     return True
 
 
-def _shared_logins(root: Path) -> set[str]:
-    """The logins ``modules.web_terminals.shared`` names, in ``profile.yml`` or a base of it."""
-    names: set[str] = set()
-    for path in _with_bases([root / "profile.yml"], root):
-        document = _load(path)
-        config = document.get("config") if isinstance(document, dict) else None
-        for value in _values_at(config, _SHARED):
-            for item in value if isinstance(value, list) else []:
-                name = item.get("name") if isinstance(item, dict) else item
-                if isinstance(name, str):
-                    names.add(name)
-    return names
+# ── Which logins are shared ──────────────────────────────────────────────────
+
+
+class _NotKnown(Exception):
+    """Why a build's list of shared logins cannot be told, naming the file at fault."""
+
+
+def _shared_logins(root: Path) -> tuple[set[str], list[str]]:
+    """The logins a build shares, and each reason a build may share more.
+
+    The builds are ``profile.yml`` alone and with each ``profiles/*.yml`` laid over
+    it, each over the bases it extends. A login the files above the one at fault
+    name is shared, whatever that one says.
+    """
+    root = Path(os.path.realpath(root))
+    shared: set[str] = set()
+    reasons: dict[str, None] = {}
+    for overlay in (None, *_overlays(root)):
+        layers: list[dict[str, Any]] = []
+        try:
+            _read_build(root, overlay, layers)
+        except _NotKnown as why:
+            reasons[str(why)] = None
+        whole: dict[str, Any] = {}
+        for layer in reversed(layers):
+            whole = _without_excluded(_union(whole, layer))
+        shared |= _named(whole)
+    return shared, [*reasons]
+
+
+def _overlays(root: Path) -> list[Path]:
+    """The overlays a build may select, or the folder itself when it is a link to nothing.
+
+    The one ``.env.variant`` selects counts also when it is missing; with no overlay
+    at all, a build ignores the selection.
+    """
+    folder = root / "profiles"
+    if not folder.is_dir():
+        return [folder] if folder.is_symlink() else []
+    found = [
+        path
+        for path in sorted(folder.iterdir())
+        if path.suffix == ".yml"
+        and not path.name.startswith(".")
+        and (path.is_file() or path.is_symlink())
+    ]
+    selected = _selected_overlay(root)
+    if found and selected is not None and selected not in found:
+        found.append(selected)
+    return found
+
+
+def _selected_overlay(root: Path) -> Path | None:
+    """The overlay this host's ``.env.variant`` selects, whether or not it is there."""
+    try:
+        text = (root / ".env.variant").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    named = _SELECTED.findall(text)
+    return root / "profiles" / f"{named[-1]}.yml" if named else None
+
+
+def _read_build(root: Path, overlay: Path | None, layers: list[dict[str, Any]]) -> None:
+    """Add to *layers* the profile with *overlay* laid over it, then each base, nearest first."""
+    path = root / "profile.yml"
+    above = [path]
+    layers.append(_layer(root, path))
+    if overlay is not None:
+        layers[0] = _union(layers[0], _layer(root, overlay))
+    while (base := layers[-1].get("extends")) is not None:
+        preset = _PRESETS.get(base.replace("_", "-"))
+        if preset is not None:
+            layers.append(preset)
+            return
+        path = path.parent / base
+        layers.append(_layer(root, path))
+        path = Path(os.path.normpath(path))
+        if path in above:
+            raise _NotKnown(f"`{_name(root, path)}` extends itself")
+        above.append(path)
+
+
+def _layer(root: Path, path: Path) -> dict[str, Any]:
+    """What the document at *path* says of its base and of the shared logins."""
+    name = _name(root, path)
+    try:
+        if os.path.realpath(path) != os.path.normpath(path):
+            raise _NotKnown(f"`{name}` is behind a link")
+        if not path.exists():
+            raise _NotKnown(f"`{name}` is missing")
+        document = yaml.safe_load(path.read_bytes().decode("utf-8"))
+    except (OSError, RecursionError, *_UNREADABLE):
+        document = ()
+    if document is None:
+        return {}
+    if not isinstance(document, dict):
+        raise _NotKnown(f"`{name}` cannot be read")
+    if not isinstance(document.get("extends"), str | None):
+        raise _NotKnown(f"`{name}` states `extends` in a form that cannot be read")
+    layer = {"extends": document["extends"]} if "extends" in document else {}
+    excluded = document.get("exclude")
+    for key in ("config", ".".join(_SHARED)):
+        excluded = excluded.get(key) if isinstance(excluded, dict) else None
+    if isinstance(excluded, list):
+        layer["exclude"] = excluded
+    if "config" in document:
+        try:
+            layer["config"] = _leading_to(document["config"], _SHARED)
+        except ValueError:
+            raise _NotKnown(
+                f"`{name}` states `{'.'.join(_SHARED)}` in a form that cannot be read"
+            ) from None
+    return layer
+
+
+def _name(root: Path, path: Path) -> str:
+    return Path(os.path.relpath(path, root)).as_posix()
+
+
+def _leading_to(value: Any, target: tuple[str, ...]) -> Any:
+    """The part of *value* on the way to the list at the path *target*, each key as spelled.
+
+    Raises :class:`ValueError` when something else stands there.
+    """
+    if value is None:
+        return None
+    if not target:
+        if not isinstance(value, list) or not all(map(_login, value)):
+            raise ValueError("not a list of logins")
+        return value
+    if not isinstance(value, dict):
+        raise ValueError("not a mapping")
+    kept: dict[str, Any] = {}
+    for key, inner in value.items():
+        path = tuple(key.split(".")) if isinstance(key, str) else ()
+        if path and target[: len(path)] == path:
+            kept[key] = _leading_to(inner, target[len(path) :])
+    return kept
+
+
+def _login(item: Any) -> str | None:
+    """The login an item of the list names, or ``None`` when it names none."""
+    name = item.get("name") if isinstance(item, dict) else item
+    return name if isinstance(name, str) and name else None
+
+
+def _union(below: dict[str, Any], above: dict[str, Any]) -> dict[str, Any]:
+    """The build's merge: mappings join, lists add up, else *above* wins."""
+    merged = dict(below)
+    for key, value in above.items():
+        known = merged.get(key)
+        if isinstance(known, dict) and isinstance(value, dict):
+            value = _union(known, value)
+        elif isinstance(known, list) and isinstance(value, list):
+            value = [*known, *value]
+        merged[key] = value
+    return merged
+
+
+def _without_excluded(layer: dict[str, Any]) -> dict[str, Any]:
+    """*layer* less the shared logins it excludes, by the dotted key alone."""
+    key = ".".join(_SHARED)
+    config, excluded = layer.get("config"), layer.get("exclude", ())
+    held = {name: value for name, value in layer.items() if name != "exclude"}
+    if isinstance(config, dict) and isinstance(config.get(key), list):
+        items = [item for item in config[key] if item not in excluded]
+        held["config"] = {**config, key: items}
+    return held
+
+
+def _named(layer: dict[str, Any]) -> set[str]:
+    """The logins every list of *layer* names, in any spelling of its key."""
+    lists = _values_at(layer.get("config"), _SHARED)
+    return {name for items in lists for name in map(_login, items or ()) if name}
 
 
 def _values_at(mapping: Any, target: tuple[str, ...]) -> Iterator[Any]:
@@ -361,8 +540,11 @@ def _values_at(mapping: Any, target: tuple[str, ...]) -> Iterator[Any]:
 # ── One document ─────────────────────────────────────────────────────────────
 
 
-def _rewrite(text: str, shared: bool) -> str:
-    """*text* with its keys and shipped comments rewritten, or *text* when it is left."""
+def _rewrite(text: str, shared: bool | None) -> str:
+    """*text* with its keys and shipped comments rewritten, or *text* when it is left.
+
+    *shared* is ``None`` for a login that may be shared.
+    """
     try:
         before = yaml.safe_load(text)
     except _UNREADABLE:
@@ -380,7 +562,7 @@ def _rewrite(text: str, shared: bool) -> str:
         return text
 
 
-def _rewrite_keys(text: str, tree: yaml.Node | None, before: Any, shared: bool) -> str:
+def _rewrite_keys(text: str, tree: yaml.Node | None, before: Any, shared: bool | None) -> str:
     config = _pair_value(tree, "config")
     data = before.get("config") if isinstance(before, dict) else None
     if not isinstance(config, yaml.MappingNode) or not isinstance(data, dict):
@@ -397,13 +579,14 @@ def _rewrite_keys(text: str, tree: yaml.Node | None, before: Any, shared: bool) 
         if answers:
             raise _Undecided  # reached through an alias or a merge key
         return text
-    answer = _ALLOWED if any(value is True for value in answers) else _NEVER
+    answer = _ALLOWED if any(value is True for value in answers) and not shared else _NEVER
+    if shared is None and answer == _ALLOWED:
+        raise _Undecided
     if current:
         if any(value != answer for value in current):
             raise _Undecided
         kept = None
     else:
-        answer = _NEVER if shared else answer
         kept = _kept_leaf(leaves, blocks)
     dropped = [leaf for leaf in leaves if leaf is not kept]
     if _empties(dropped, blocks if kept is None and not current else []):
