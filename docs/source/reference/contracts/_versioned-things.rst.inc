@@ -12,14 +12,14 @@
      - ``On mismatch``
      - ``Mirrors``
    * - ``deployment-format``
-     - ``47``
+     - ``56``
      - ``deployment stamp (.osprey/format)``
      - ``src/osprey/upgrade/entries/ (the deployment ledger)``
      - ``osprey upgrade --check compares the stamp with the number the shipped entries reach``
      - ``older lists the entries `osprey upgrade` applies; newer asks to install a newer release``
      - ``none``
    * - ``facility-format``
-     - ``20``
+     - ``25``
      - ``facility stamp (.osprey-format at the root of the facility tree)``
      - ``packages/osprey-facility/src/osprey_facility/entries/ (the facility ledger)``
      - ``osprey upgrade --check compares the stamp with the number the shipped entries reach``

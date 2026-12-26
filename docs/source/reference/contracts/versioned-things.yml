@@ -10,13 +10,13 @@
 rows:
   # --- format stamps -------------------------------------------------------
   - name: deployment-format
-    value: 47
+    value: 56
     written_by: deployment stamp (.osprey/format)
     defined: {entries: src/osprey/upgrade/entries, row: deployment}
     readers: osprey upgrade --check compares the stamp with the number the shipped entries reach
     mismatch: older lists the entries `osprey upgrade` applies; newer asks to install a newer release
   - name: facility-format
-    value: 20
+    value: 25
     written_by: facility stamp (.osprey-format at the root of the facility tree)
     defined: {entries: packages/osprey-facility/src/osprey_facility/entries, row: facility}
     readers: osprey upgrade --check compares the stamp with the number the shipped entries reach
