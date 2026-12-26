@@ -1,0 +1,17 @@
+fixes:
+  - op: set
+    kind: wiring
+    id: SR/SR/BPM2/BPM2.turn_x
+    fields:
+      reads: [{address: BPM2:TBT:X, also: [BPM2:RACK]}]
+    was:
+      reads: {mml: [{address: BPM2:TBT:X}]}
+    why: The rack serves the array too.
+  - op: add
+    kind: wiring
+    id: SR/SR/BPM3/BPM3.turn_x
+    record:
+      reads: [{address: BPM3:TBT:X}]
+      element: BPM3
+      engine: {signal: turn_x}
+    why: The export leaves the monitor out.
