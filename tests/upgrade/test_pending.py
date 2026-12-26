@@ -179,6 +179,36 @@ def test_a_raising_step_blocks_naming_the_step_and_the_exception(root: Path, led
     assert not (later.path / "later.loaded").exists()
 
 
+def test_a_refusal_that_names_a_file_reads_as_the_entrys_own_sentence(
+    root: Path, ledger: Path
+) -> None:
+    (root / "profile.yml").write_text("apps: [\n", encoding="utf-8")
+    said = "`profile.yml` cannot be read and seems to hold `apps`; repair the file first"
+    entry = _entry(ledger, 2, "automatic", f"def plan(root):\n    raise ValueError({said!r})\n")
+    [item] = pending(_location(root, 1, 2), [entry], (2026, 11))
+    assert item.verdict == "block"
+    assert item.left == [f"deployment entry `002-change-2`: {said}"]
+
+
+@pytest.mark.parametrize(
+    "raised",
+    [
+        "ValueError('embedded null byte')",
+        "ValueError('`gone.yml` cannot be read')",
+        "ValueError('x' * 400)",
+        "KeyError('profile.yml')",
+        "UnicodeDecodeError('utf-8', b'x', 0, 1, 'profile.yml')",
+    ],
+)
+def test_an_error_that_names_no_file_here_or_is_no_refusal_is_told_as_a_failure(
+    root: Path, ledger: Path, raised: str
+) -> None:
+    (root / "profile.yml").write_text("name: x\n", encoding="utf-8")
+    entry = _entry(ledger, 2, "automatic", f"def plan(root):\n    raise {raised}\n")
+    [item] = pending(_location(root, 1, 2), [entry], (2026, 11))
+    assert f"`plan(root)` raises {raised.partition('(')[0]}: " in item.left[0]
+
+
 def test_a_raising_check_blocks_naming_it(root: Path, ledger: Path) -> None:
     body = "def remaining(root):\n    raise OSError('cannot read')\n"
     entry = _entry(ledger, 2, "guided", body, slug="regroup")

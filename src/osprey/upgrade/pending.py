@@ -20,8 +20,10 @@ refuse_from``, which makes it ``warn``. An unknown running release grants no
 window. An entry without work is ``none``; a notice before the first entry with
 work is ``notice``. Entry code that fails to load, raises, or answers in the
 wrong shape is ``block``, with one sentence naming the entry and what went
-wrong, never a traceback. When code raises, the sentence also names the first
-file matching the entry's ``files`` that does not load, if there is one.
+wrong, never a traceback. A ``ValueError`` whose message names a file of the
+row is the entry's refusal, and the message is the sentence. For anything else
+code raises, the sentence also names the first file matching the entry's
+``files`` that does not load, if there is one.
 
 Row-level states (a newer or unreadable stamp, an unknown row, an unloadable
 ledger) are judged by the callers before they call :func:`pending`.
@@ -30,6 +32,7 @@ ledger) are judged by the callers before they call :func:`pending`.
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -168,9 +171,9 @@ def _judge(entry: LedgerEntry, root: Path, release: tuple[int, int] | None) -> P
 def entry_answer(entry: LedgerEntry, root: Path) -> dict[object, object] | list[str]:
     """What ``entry``'s code answers on ``root``: the plan dict, or the guided sentences.
 
-    Raises :class:`EntryCodeError` when the code cannot be loaded, raises (the
-    message then names the first of the entry's ``files`` that does not load),
-    or answers in a shape other than its kind's: a dict for ``plan`` (its keys
+    Raises :class:`EntryCodeError` when the code cannot be loaded, refuses (the
+    message is then the entry's own), raises anything else (the message then
+    names the first of the entry's ``files`` that does not load), or answers in a shape other than its kind's: a dict for ``plan`` (its keys
     and values are checked when it is applied), a list of strings for
     ``remaining``.
     """
@@ -179,6 +182,8 @@ def entry_answer(entry: LedgerEntry, root: Path) -> dict[object, object] | list[
     try:
         answer = function(root)
     except Exception as exc:  # entry code may fail any way; report it
+        if type(exc) is ValueError and _names_a_file(str(exc), root):
+            raise EntryCodeError(f"{entry_name(entry)}: {exc}") from exc
         broken = _first_unloadable(entry, root)
         repair = f"; `{broken}` does not load, so repair that file" if broken else ""
         raise EntryCodeError(
@@ -198,6 +203,12 @@ def entry_answer(entry: LedgerEntry, root: Path) -> dict[object, object] | list[
     return answer
 
 
+def _names_a_file(sentence: str, root: Path) -> bool:
+    """Whether a word of *sentence* is the path of a file below *root*."""
+    words = (word.strip("`'\",;:()").rstrip(".") for word in sentence.split())
+    return any(word and os.path.isfile(root / word) for word in words)
+
+
 def _first_unloadable(entry: LedgerEntry, root: Path) -> str | None:
     """The first YAML or JSON file one of ``entry``'s ``files`` matches that does not load.
 
@@ -215,11 +226,33 @@ def _first_unloadable(entry: LedgerEntry, root: Path) -> str | None:
     return None
 
 
+class _LocalTags(yaml.SafeLoader):
+    """Loads a value under a tag its reader defines, such as ``!reference``, as the plain value."""
+
+
+def _plain(loader: yaml.SafeLoader, _tag: str, node: yaml.Node) -> object:
+    if isinstance(node, yaml.MappingNode):
+        return loader.construct_mapping(node, deep=True)
+    if isinstance(node, yaml.SequenceNode):
+        return loader.construct_sequence(node, deep=True)
+    return node.value
+
+
+_LocalTags.add_multi_constructor("!", _plain)
+
+
+def _load_every_document(text: str) -> object:
+    return list(yaml.load_all(text, Loader=_LocalTags))
+
+
 def _loads(path: Path) -> bool:
-    """Whether ``path`` loads as the YAML or JSON its suffix says; a file of another kind does."""
+    """Whether ``path`` loads as the YAML or JSON its suffix says; a file of another kind does.
+
+    A YAML file may hold several documents and tags of its reader's own.
+    """
     load: Callable[[str], object]
     if path.suffix in (".yml", ".yaml"):
-        load = yaml.safe_load
+        load = _load_every_document
     elif path.suffix == ".json":
         load = json.loads
     else:
