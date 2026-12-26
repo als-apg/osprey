@@ -49,7 +49,7 @@ from osprey.deployment.web_terminals.roster import (
     resolve_cards,
     served_renders,
 )
-from osprey.docs_links import setup_remedy
+from osprey.docs_links import UPGRADE_DOCS_URL
 from osprey.utils.workspace import (
     IMAGE_DIR_NAME,
     LAYER_DIR_KINDS,
@@ -503,15 +503,12 @@ def _person_file_reference(person: str) -> str:
     return f"{USERS_DIRNAME}/{person}.yml"
 
 
-#: What an operator whose variant build predates the layer layout does
+#: What an operator whose repository predates the login files in ``tiers/`` does
 #: next. The deploy path's refusals and the lint gate's end with it, so a config
 #: rejected by either one is sent to the same fix.
 PREDATES_DELTA_REMEDY = (
-    "A variant build that predates the layer layout has no delta yet. "
-    + setup_remedy(
-        "the setup converts an existing variant into a layer over the "
-        "profile this deployment is built from"
-    )
+    "If this repository was written for an older OSPREY, `osprey upgrade` moves its "
+    f"login files to {TIERS_DIRNAME}/: {UPGRADE_DOCS_URL}"
 )
 
 
@@ -521,10 +518,9 @@ def _layer_delta_remedy(render_name: str, profile_root: Path, *, tier: str | Non
     Names both spellings the operator needs — the catalog value to write and the
     file it has to resolve to — from one place, so the several ways an entry can
     be wrong cannot end up recommending different fixes. Ends with
-    :data:`PREDATES_DELTA_REMEDY`, which links the guided setup's page, because the
-    operator most likely to read this is one whose project predates the
-    layer layout: they have a variant build in some older shape and
-    need it converted, which is a bigger job than editing one catalog value.
+    :data:`PREDATES_DELTA_REMEDY`, which links the upgrade's page, because the
+    operator most likely to read this is one whose repository predates the
+    login files: it needs the upgrade, not one edited catalog value.
     """
     reference = _canonical_delta_reference(tier or render_name)
     delta = profile_root / reference
