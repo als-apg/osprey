@@ -15,8 +15,9 @@ import unicodedata
 
 import pytest
 
+from osprey.cli.templates.scaffolding import _DEFAULT_CLAUDE_CLI_VERSION
 from tests.hooks.conftest import import_hook
-from tests.hooks.dialog_width_sweep import RESULT, candidates, ranges, read_ranges
+from tests.hooks.dialog_width_sweep import ARROWS, RESULT, candidates, ranges, read_ranges
 
 MEASURED = json.loads(RESULT.read_text(encoding="utf-8"))
 #: Kept for the hook's own mark on a row that goes on with the line above.
@@ -50,13 +51,29 @@ def test_a_character_is_counted_for_the_columns_it_was_measured_at(hook_log, col
     assert {hook_log._columns(c) for c in read_ranges(MEASURED[name])} == {columns}
 
 
+def test_the_pinned_claude_code_is_the_one_measured():
+    """A new version may draw its dialog differently, and only a new sweep would tell."""
+    assert MEASURED["claude_code"] == _DEFAULT_CLAUDE_CLI_VERSION, (
+        f"the approval dialog was measured on Claude Code {MEASURED['claude_code']}, and "
+        f"{_DEFAULT_CLAUDE_CLI_VERSION} is pinned. Run tests/hooks/dialog_width_sweep.py with "
+        "--claude naming the pinned version, and copy a changed range or limit into "
+        "osprey_hook_log.py."
+    )
+
+
 def test_the_sweep_names_what_it_measured():
-    assert MEASURED["claude_code"].count(".") == 2
     assert MEASURED["window_columns"] == 140
     swept = [*MEASURED["one_column"], *MEASURED["two_columns"], *MEASURED["not_shown"]]
     assert len(read_ranges(swept)) == len(set(read_ranges(swept)))
     if unicodedata.unidata_version == MEASURED["unicode"]:
         assert set(read_ranges(swept)) == set(candidates())
+
+
+def test_no_other_arrow_can_pass_for_the_mark_of_a_row_that_goes_on(hook_log):
+    shown = {c for c in _shown(hook_log) if "ARROW" in unicodedata.name(c, "")}
+    assert shown == set(ARROWS) - {RESERVED}
+    for c in "\u2ba1\u2937\u21aa\u2b91\u23ce":
+        assert hook_log._visible(c) == f"\\x{{{ord(c):x}}}"
 
 
 def test_nothing_shown_joins_stacks_or_runs_right_to_left(hook_log):
@@ -71,6 +88,7 @@ _SPELLED_OUT = {
     "hangul-fillers": "\u3164\uffa0\u115f\u1160",
     "marks": "\u0301\u034f\u20e3\ufe0f",
     "joiner": "\u200d",
+    "blanks": "\u2003\u3000",
     "braille-blank": "\u2800",
     "three-columns": "\u2e3b\ufdfd",
     "thai-devanagari": "\u0e1c\u0915",

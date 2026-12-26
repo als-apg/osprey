@@ -6,7 +6,6 @@ import json
 import os
 import re
 import sys
-import unicodedata
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,6 +25,9 @@ _APPROVAL_HEADLINE = "\u26a0\ufe0f  OSPREY APPROVAL REQUIRED"
 
 #: Rows the terminal's dialog shows of a text it cuts.
 _DIALOG_ROWS = 10
+#: UTF-16 units of the longest text taken for shown whole. The dialog takes 2,000,
+#: line breaks included, and drops the rest behind an ellipsis, uncounted.
+_DIALOG_UNITS = 1900
 #: Columns a row of the text has in a 140-column window, in the narrowest of the
 #: terminal's dialogs, a tool server's. A hook is not told the window's width; in
 #: a narrower one the dialog wraps and cuts more than the text says.
@@ -44,22 +46,25 @@ _NAME_COLUMNS = 16
 #: measured are ``tests/hooks/dialog_width_sweep.py`` and ``dialog_widths.json``,
 #: which these two ranges of code points are held to.
 _ONE_COLUMN = """
-0021-007e 00a1-00ac 00ae-02ff 0370-0377 037a-037f 0384-038a 038c-038c 038e-03a1 03a3-0482
-048a-052f 1e00-1f15 1f18-1f1d 1f20-1f45 1f48-1f4d 1f50-1f57 1f59-1f59 1f5b-1f5b 1f5d-1f5d
-1f5f-1f7d 1f80-1fb4 1fb6-1fc4 1fc6-1fd3 1fd6-1fdb 1fdd-1fef 1ff2-1ff4 1ff6-1ffe 2010-2027
-2030-205e 2070-2071 2074-208e 2090-209c 20a0-20c0 2100-218b 2190-2319 231c-2328 232b-23e8
-23ed-23ef 23f1-23f2 23f4-2426 2440-244a 2460-25fc 25ff-2613 2616-261c 261e-262f 2638-2647
-2654-267e 2680-2689 2690-2692 2694-26a0 26a2-26a9 26ac-26bc 26bf-26c3 26c6-26cd 26cf-26d3
-26d5-26e9 26eb-26f1 26f4-26f4 26f6-26f8 26fb-26fc 26fe-2704 2706-2709 270e-2727 2729-274b
-274d-274d 274f-2752 2756-2756 2758-2794 2798-27af 27b1-27be 27c0-27ff 2801-2b1a 2b1d-2b4f
-2b51-2b54 2b56-2b73 2b76-2b95 2b97-2bff 303f-303f ff61-ff9f ffa1-ffbe ffc2-ffc7 ffca-ffcf
-ffd2-ffd7 ffda-ffdc ffe8-ffee 1f000-1f003 1f005-1f02b 1f030-1f093 1f0a0-1f0ae 1f0b1-1f0bf
-1f0c1-1f0ce 1f0d1-1f0f5 1f100-1f18d 1f18f-1f190 1f19b-1f1ad 1f321-1f32c 1f336-1f336
-1f37d-1f37d 1f394-1f39f 1f3cd-1f3ce 1f3d4-1f3df 1f3f1-1f3f3 1f3f5-1f3f7 1f43f-1f43f
-1f441-1f441 1f4fd-1f4fe 1f53e-1f54a 1f54f-1f54f 1f568-1f573 1f576-1f579 1f57b-1f58f
-1f591-1f594 1f597-1f5a3 1f5a5-1f5fa 1f650-1f67f 1f6c6-1f6cb 1f6cd-1f6cf 1f6d3-1f6d4
-1f6e0-1f6ea 1f6f0-1f6f3 1f700-1f776 1f77b-1f7d9 1f800-1f80b 1f810-1f847 1f850-1f859
-1f860-1f887 1f890-1f8ad 1f8b0-1f8b1 1f900-1f90b 1fa00-1fa53 1fa60-1fa6d
+0021-007e 00a1-00ac 00ae-02c1 02c6-02ee 02f3-02fe 0370-0377 037a-037f 0384-038a 038c-038c
+038e-03a1 03a3-0482 048a-052f 1e00-1f15 1f18-1f1d 1f20-1f45 1f48-1f4d 1f50-1f57 1f59-1f59
+1f5b-1f5b 1f5d-1f5d 1f5f-1f7d 1f80-1fb4 1fb6-1fc4 1fc6-1fd3 1fd6-1fdb 1fdd-1fef 1ff2-1ff4
+1ff6-1ffe 2010-2027 2030-205e 2070-2071 2074-208e 2090-209c 20a0-20c0 2100-218b 2190-2193
+21b3-21b3 21bc-21c3 21cb-21cc 21d2-21d2 2200-2300 2302-2302 2305-2319 231c-2323 2325-2328
+232b-2346 2349-234f 2351-2356 2358-237b 237d-238a 238c-23cd 23cf-23e8 23ed-23ef 23f1-23f2
+23f4-2426 2440-244a 2460-25fc 25ff-2613 2616-261c 261e-262f 2638-2647 2654-267e 2680-2689
+2690-2692 2694-26a0 26a2-26a9 26ac-26bc 26bf-26c3 26c6-26cd 26cf-26d3 26d5-26e9 26eb-26f1
+26f4-26f4 26f6-26f8 26fb-26fc 26fe-2704 2706-2709 270e-2727 2729-274b 274d-274d 274f-2752
+2756-2756 2758-2793 27c0-27ef 2801-28ff 292b-292c 294a-296f 297c-29a7 29b0-29b2 29b5-29bc
+29be-29e9 29eb-29eb 29ee-2a16 2a18-2aff 2b12-2b1a 2b1d-2b2f 2b51-2b54 2b56-2b59 2b7e-2b7f
+2b92-2b93 2b97-2b97 2bba-2beb 2bf0-2bff 303f-303f ff61-ff9f ffa1-ffbe ffc2-ffc7 ffca-ffcf
+ffd2-ffd7 ffda-ffdc ffe8-ffe8 ffed-ffee 1f000-1f003 1f005-1f02b 1f030-1f093 1f0a0-1f0ae
+1f0b1-1f0bf 1f0c1-1f0ce 1f0d1-1f0f5 1f100-1f10d 1f10f-1f18d 1f18f-1f190 1f19b-1f1ad
+1f321-1f32c 1f336-1f336 1f37d-1f37d 1f394-1f39f 1f3cd-1f3ce 1f3d4-1f3df 1f3f1-1f3f3
+1f3f5-1f3f7 1f43f-1f43f 1f441-1f441 1f4fd-1f4fe 1f53e-1f54a 1f54f-1f54f 1f568-1f573
+1f576-1f579 1f57b-1f58f 1f591-1f594 1f597-1f5a3 1f5a5-1f5d7 1f5d9-1f5fa 1f650-1f67f
+1f6c6-1f6cb 1f6cd-1f6cf 1f6d3-1f6d4 1f6e0-1f6ea 1f6f0-1f6f3 1f700-1f776 1f77b-1f7d9
+1f900-1f90b 1fa00-1fa53 1fa60-1fa6d
 """
 _TWO_COLUMNS = """
 231a-231b 2329-232a 23e9-23ec 23f0-23f0 23f3-23f3 25fd-25fe 2614-2615 261d-261d 2630-2637
@@ -70,14 +75,13 @@ _TWO_COLUMNS = """
 31ef-321e 3220-3247 3250-9fff ac00-d7a3 ff01-ff60 ffe0-ffe6 1f004-1f004 1f0cf-1f0cf
 1f18e-1f18e 1f191-1f19a 1f200-1f202 1f210-1f23b 1f240-1f248 1f250-1f251 1f260-1f265
 1f300-1f320 1f32d-1f335 1f337-1f37c 1f37e-1f393 1f3a0-1f3cc 1f3cf-1f3d3 1f3e0-1f3f0
-1f3f4-1f3f4 1f3f8-1f43e 1f440-1f440 1f442-1f4fc 1f4ff-1f53d 1f54b-1f54e 1f550-1f567
-1f574-1f575 1f57a-1f57a 1f590-1f590 1f595-1f596 1f5a4-1f5a4 1f5fb-1f64f 1f680-1f6c5
-1f6cc-1f6cc 1f6d0-1f6d2 1f6d5-1f6d7 1f6dc-1f6df 1f6eb-1f6ec 1f6f4-1f6fc 1f7e0-1f7eb
-1f7f0-1f7f0 1f90c-1f93a 1f93c-1f945 1f947-1f9ff 1fa70-1fa7c 1fa80-1fa88 1fa90-1fabd
-1fabf-1fac5 1face-1fadb 1fae0-1fae8 1faf0-1faf8
+1f3f4-1f3f4 1f3f8-1f3f8 1f3fa-1f43e 1f440-1f440 1f442-1f497 1f499-1f4e8 1f4ea-1f4f1
+1f4f3-1f4fc 1f4ff-1f4ff 1f505-1f518 1f51e-1f53d 1f54b-1f54e 1f550-1f567 1f574-1f575
+1f57a-1f57a 1f590-1f590 1f595-1f596 1f5a4-1f5a4 1f5fb-1f64f 1f680-1f6c5 1f6cc-1f6cc
+1f6d0-1f6d2 1f6d5-1f6d7 1f6dc-1f6df 1f6eb-1f6ec 1f6f4-1f6fc 1f7e0-1f7eb 1f7f0-1f7f0
+1f90c-1f93a 1f93c-1f945 1f947-1f9ff 1fa70-1fa7c 1fa80-1fa88 1fa90-1fabd 1fabf-1fac5
+1face-1fadb 1fae0-1fae8 1faf0-1faf8
 """
-#: The selector that asks for a symbol's colour form, which nothing else shows.
-_EMOJI_SELECTOR = re.compile("(?<=[\u2190-\u2bff\U0001f000-\U0001faff])\ufe0f")
 #: What a wrap never breaks: a character, or one spelled out.
 _UNIT = re.compile(r"\\x(?:[0-9a-f]{2}|\{[0-9a-f]+\})|.")
 #: Blanks enough to push what follows them out of sight, and text that reads as
@@ -117,10 +121,7 @@ def _widths() -> dict[str, int]:
 def _visible(line: str) -> str:
     """*line* with its long gaps counted out and every character not swept spelled out."""
     widths = _widths()
-    shown = "".join(
-        c if c in widths else " " if unicodedata.category(c) == "Zs" else spelled_out(c)
-        for c in _EMOJI_SELECTOR.sub("", line.replace("\t", "    "))
-    )
+    shown = "".join(c if c in widths else spelled_out(c) for c in line)
     shown = _BLANK_COUNT.sub(lambda bracket: spelled_out(bracket[0]), shown)
     return _BLANK_RUN.sub(lambda run: f" [{len(run[0])} blanks] ", shown)
 
@@ -196,6 +197,13 @@ def _header_row(names: Iterable[str], facts: Iterable[str]) -> str:
     return " | ".join([*names, *facts])
 
 
+def _shown_whole(lines: list[str]) -> bool:
+    """Whether the terminal's dialog shows all of *lines*, each no wider than a row."""
+    units = len("\n".join(lines).encode("utf-16-le", "surrogatepass")) // 2
+    # The dialog prints an eleventh row rather than a count of one.
+    return len(lines) <= _DIALOG_ROWS + 1 and units <= _DIALOG_UNITS
+
+
 def approval_text(
     header: tuple[Iterable[str], Iterable[str]],
     detail: str,
@@ -206,8 +214,8 @@ def approval_text(
 
     The first row is the headline with *target_line*, the machine the call acts
     on, so no detail can push it out of view. The second is *header*: the names
-    the call goes by, the most telling last, then the facts of it. A text longer
-    than the terminal's dialog shows says so in the next row, with its whole
+    the call goes by, the most telling last, then the facts of it. A text the
+    terminal's dialog does not show whole says so in the next row, with its
     length. Every row of *detail* is marked, so none reads as a row of the hook's.
     """
     first = _APPROVAL_HEADLINE
@@ -216,12 +224,11 @@ def approval_text(
         first = f"{first} | {_cut(_visible(target_line), room)}"
     rows = [row for row in (first, _header_row(*header)) if row]
     body = [*(_detail_rows(detail) if detail else []), footer]
-    length = len(rows) + len(body)
-    # The dialog prints an eleventh row rather than a count of one.
-    if length > _DIALOG_ROWS + 1:
+    if not _shown_whole([*rows, *body]):
         rows.append(
-            f"LONG: {length + 1} lines. A terminal shows the first {_DIALOG_ROWS}. If you cannot "
-            "see them all, decline and ask again in the web chat."
+            f"LONG: {len(rows) + len(body) + 1} lines. A terminal may show the first "
+            f"{_DIALOG_ROWS} or fewer. If you cannot see them all, decline and ask again in the "
+            "web chat."
         )
     return "\n".join([*rows, *body])
 

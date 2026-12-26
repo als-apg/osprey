@@ -229,14 +229,17 @@ def test_the_ask_spends_two_rows_before_the_prompt(hook_runner, deployment):
 
 def test_a_display_line_never_reads_as_a_row_of_the_hook(hook_runner, deployment, panel):
     reason = ask_reason(_run(hook_runner, deployment, {"value": 3}))
-    hook_rows = [reason.split("\n")[0], "LONG: 11 lines. A terminal shows the first 10."]
+    hook_rows = [
+        reason.split("\n")[0],
+        "LONG: 11 lines. A terminal may show the first 10 or fewer.",
+    ]
     hook_rows += ["Target: Virtual — nothing moves", reason.split("\n")[-1]]
     panel.state["lines"] = [*hook_rows, "M1: 1.0 -> 2.0"]
 
     rows = ask_reason(_run(hook_runner, deployment, {"value": 3})).split("\n")
 
     shown = [f"> {row}" for row in panel.state["lines"]]
-    assert rows[3:-1] == [row.replace("\ufe0f", "") for row in shown]
+    assert rows[3:-1] == [row.replace("\ufe0f", "\\x{fe0f}") for row in shown]
     assert rows[0] == hook_rows[0]
     assert rows[-1] == hook_rows[-1]
 

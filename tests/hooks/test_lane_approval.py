@@ -438,7 +438,7 @@ def test_queue_start_on_a_lane_the_session_left_renders_the_mismatch(
     rendered = text(lines)
 
     assert lines[0] == (
-        f"⚠️  LANE MISMATCH — the 'bluesky_live' lane serves {LIVE_PHRASE}; this login "
+        f"⚠  LANE MISMATCH — the 'bluesky_live' lane serves {LIVE_PHRASE}; this login "
         f"is on the {VA_PHRASE} target. Starting will be REFUSED."
     )
     assert "The lane serving this login's target is 'bluesky'" in rendered

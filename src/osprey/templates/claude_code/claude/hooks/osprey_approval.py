@@ -816,7 +816,7 @@ _KIND_WORDS = {
 #: The warning a switch toward the real machine carries, in the real machine's
 #: words: every write approved after it moves hardware.
 _REAL_SWITCH_WARNING = (
-    "⚠️  THIS SWITCH POINTS THE SESSION AT THE REAL MACHINE — every write "
+    "⚠  THIS SWITCH POINTS THE SESSION AT THE REAL MACHINE — every write "
     "approved afterwards moves real hardware."
 )
 
@@ -1588,7 +1588,7 @@ def _revision_match_line(pinned, current_revision) -> str:
     if pinned is not None and current_revision == pinned:
         return f"Draft revision {current_revision} — matches pinned revision {pinned}."
     return (
-        f"⚠️  DRAFT CHANGED since the agent pinned revision {pinned} "
+        f"⚠  DRAFT CHANGED since the agent pinned revision {pinned} "
         f"— the shared draft is now at revision {current_revision}. What follows "
         f"is the CURRENT draft, not necessarily what the agent staged."
     )
@@ -2057,17 +2057,17 @@ def _queue_activity_lines(snapshot) -> list[str]:
 
     if isinstance(running, dict) and running:
         headline = (
-            f"⚠️  A PLAN IS ALREADY RUNNING (manager state: {state}) — the queue is "
+            f"⚠  A PLAN IS ALREADY RUNNING (manager state: {state}) — the queue is "
             f"draining, so an item added now executes with no further approval."
         )
     elif status.get("queue_autostart_enabled"):
         headline = (
-            f"⚠️  THE QUEUE IS STARTED (autostart on, manager state: {state}) — an item "
+            f"⚠  THE QUEUE IS STARTED (autostart on, manager state: {state}) — an item "
             f"added now runs as soon as the queue reaches it, with no further approval."
         )
     elif raw_state != _IDLE_MANAGER_STATE:
         headline = (
-            f"⚠️  THE QUEUE IS NOT IDLE (manager state: {state}) — it may already be "
+            f"⚠  THE QUEUE IS NOT IDLE (manager state: {state}) — it may already be "
             f"draining; an item added now may execute with no further approval."
         )
     else:
@@ -2226,7 +2226,7 @@ def _queue_item_lines(snapshot, base_url: str) -> list[str]:
     queued_untrusted = sorted({item.get("name") for item in items if item.get("name") in untrusted})
     if queued_untrusted:
         names = ", ".join(_sanitize_label(name) for name in queued_untrusted)
-        lines.append(f"⚠️  AGENT-AUTHORED, NOT REVIEWED BY A HUMAN — this start would run: {names}")
+        lines.append(f"⚠  AGENT-AUTHORED, NOT REVIEWED BY A HUMAN — this start would run: {names}")
     return lines
 
 
@@ -2469,7 +2469,7 @@ def _unresolved_lane_lines(situation: _LaneSituation, action: str) -> list[str]:
             f"({_lane_roster_text(situation)})."
         ]
     return [
-        f"⚠️  NO ACTIVE BLUESKY PLAN LANE — this login is on the "
+        f"⚠  NO ACTIVE BLUESKY PLAN LANE — this login is on the "
         f"{_sanitize_label(situation['control_target'])} target, which no single rendered lane "
         f"serves (rendered lanes: {_lane_roster_text(situation)}). {action} will be "
         f"REFUSED."
@@ -2642,7 +2642,7 @@ def _lane_start_lines(situation: _LaneSituation, tool_input: dict) -> tuple[list
 
     if requested is None:
         lines = [
-            f"⚠️  NO LANE NAMED — this deployment renders {len(situation['lanes'])} Bluesky "
+            f"⚠  NO LANE NAMED — this deployment renders {len(situation['lanes'])} Bluesky "
             f"PLAN lanes ({_lane_roster_text(situation)}), so a start has to name which "
             f"one (lane=<the lane id queue_add returned>). Starting will be REFUSED."
         ]
@@ -2656,7 +2656,7 @@ def _lane_start_lines(situation: _LaneSituation, tool_input: dict) -> tuple[list
     shown = _sanitize_label(requested)
     if all(key != requested for key, _ in situation["lanes"]):
         return [
-            f"⚠️  UNKNOWN LANE — this deployment renders no {shown!r} Bluesky PLAN lane "
+            f"⚠  UNKNOWN LANE — this deployment renders no {shown!r} Bluesky PLAN lane "
             f"(rendered lanes: {_lane_roster_text(situation)}). Starting will be REFUSED."
         ], None
 
@@ -2678,7 +2678,7 @@ def _lane_start_lines(situation: _LaneSituation, tool_input: dict) -> tuple[list
         ], requested
 
     lines = [
-        f"⚠️  LANE MISMATCH — the {shown!r} lane serves {bound_phrase}; this login "
+        f"⚠  LANE MISMATCH — the {shown!r} lane serves {bound_phrase}; this login "
         f"is on the {_control_target_phrase(situation)} target. Starting will be REFUSED."
     ]
     if active:
@@ -2917,7 +2917,7 @@ def _describe_queue_stop(
     snapshot = _queue_snapshot(base_url)
     if tool_input.get("cancel"):
         lines = [
-            "⚠️  WITHDRAWS A PENDING STOP — this does not halt anything. It cancels a "
+            "⚠  WITHDRAWS A PENDING STOP — this does not halt anything. It cancels a "
             "halt someone already requested and lets the queue keep draining toward "
             "hardware."
         ]
@@ -2992,7 +2992,7 @@ def _describe_stop_run(
     base_url = _resolve_bridge_url(config)
     snapshot = _queue_snapshot(base_url)
     lines = [
-        "⚠️  ABORTS THE PLAN THAT IS RUNNING NOW — this is the emergency stop, not a "
+        "⚠  ABORTS THE PLAN THAT IS RUNNING NOW — this is the emergency stop, not a "
         "queue halt. The running plan's remaining points are discarded, the data "
         "already collected is kept, and an abort returns nothing to a starting "
         "position. A device with a stop command is sent it; one without keeps moving "

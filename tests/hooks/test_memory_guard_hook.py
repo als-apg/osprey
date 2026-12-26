@@ -681,8 +681,8 @@ def test_a_note_title_cannot_push_the_note_out_of_the_first_rows(notebook, title
     assert rows[1].startswith("The assistant wants to save a new note “")
     assert len(rows[1]) <= 132
     assert rows[2] == (
-        "LONG: 16 lines. A terminal shows the first 10. If you cannot see them all, "
-        "decline and ask again in the web chat."
+        "LONG: 16 lines. A terminal may show the first 10 or fewer. If you cannot see "
+        "them all, decline and ask again in the web chat."
     )
     assert rows[3] == ">   + Fact 0"
 

@@ -422,7 +422,8 @@ tool server's ``writes:``, so every call is judged as a write, in this order:
       decides on. Each line of the prompt is shown behind a ``>``, and one too
       long for a row goes on behind ``> ↳``. A letter outside the scripts named
       under :ref:`approval prompts <control-target-in-prompts>` is shown by its
-      code point. An argument that is a list or a mapping is listed under the
+      code point, and so is the invisible selector that colours a symbol: write
+      ``⚠`` without it. An argument that is a list or a mapping is listed under the
       text (:ref:`how-to-apps-prompt-lists`).
    ``state_path``
       The backend route whose answer is ``state``. The scaffold uses its

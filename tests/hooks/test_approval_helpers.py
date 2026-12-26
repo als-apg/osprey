@@ -132,7 +132,7 @@ def test_revision_match_line_states_a_match_plainly(approval):
     line = approval._revision_match_line(7, 7)
 
     assert line == "Draft revision 7 — matches pinned revision 7."
-    assert "⚠️" not in line
+    assert "⚠" not in line
 
 
 @pytest.mark.parametrize(

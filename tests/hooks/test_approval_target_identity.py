@@ -1024,10 +1024,14 @@ def test_end_to_end_a_channel_name_can_neither_forge_a_row_nor_hide_one(
 _WORDS = "a" * 100 + " " + ("b" * 250 + " ") * 3
 
 
+#: Eleven rows of more UTF-16 units than the terminal takes.
+_CARDS = "\U0001f0a1" * 118 + (" " + "\U0001f0a1" * 128) * 6 + " " + "\U0001f0a1" * 100
+
+
 @pytest.mark.parametrize(
     "channel",
-    ["䷀" * 924, _WORDS, "a\U00016fe4" * 200],
-    ids=["hexagrams", "long-words", "khitan-fillers"],
+    ["䷀" * 924, _WORDS, "a\U00016fe4" * 200, _CARDS],
+    ids=["hexagrams", "long-words", "khitan-fillers", "playing-cards"],
 )
 def test_a_write_the_terminal_cuts_off_is_announced(tmp_path, hook_runner, make_config, channel):
     """The last write is past the tenth row, so the text says it is long."""
@@ -1046,7 +1050,10 @@ def test_a_write_the_terminal_cuts_off_is_announced(tmp_path, hook_runner, make_
     ).split("\n")
 
     last = next(n for n, row in enumerate(rows) if "RING:QF:SP=99" in row)
-    assert (last < 10 and len(rows) <= 11) or rows[2].startswith(f"LONG: {len(rows)} lines. ")
+    units = len("\n".join(rows).encode("utf-16-le")) // 2
+    assert (last < 10 and len(rows) <= 11 and units <= 2000) or rows[2].startswith(
+        f"LONG: {len(rows)} lines. "
+    )
     assert max(len(row) for row in rows) <= 132
 
 

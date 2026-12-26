@@ -44,8 +44,8 @@ def _rows(hook_log, detail: str) -> list[str]:
 
 def _long_row(count: int) -> str:
     return (
-        f"LONG: {count} lines. A terminal shows the first 10. If you cannot see them all, "
-        "decline and ask again in the web chat."
+        f"LONG: {count} lines. A terminal may show the first 10 or fewer. If you cannot see "
+        "them all, decline and ask again in the web chat."
     )
 
 
@@ -62,10 +62,15 @@ def _drawn_columns(row: str) -> int:
     return sum(_COLUMNS_OF[c] for c in row)
 
 
+def _units(rows: list[str]) -> int:
+    """What the dialog counts of a text: its UTF-16 units, line breaks included."""
+    return len("\n".join(rows).encode("utf-16-le")) // 2
+
+
 def _assert_each_line_is_one_row(rows: list[str]) -> None:
-    """No line wraps in the dialog, so the lines are the rows and the count is theirs."""
+    """No line wraps in the dialog, so the lines are the rows, and it takes all or says so."""
     assert max(map(_drawn_columns, rows)) <= COLUMNS
-    if len(rows) > 11:
+    if len(rows) > 11 or _units(rows) > MEASURED["text_units"]:
         assert rows[2] == _long_row(len(rows))
     else:
         assert not any(row.startswith("LONG:") for row in rows)
@@ -110,6 +115,38 @@ def test_the_twelfth_row_makes_the_text_say_long_in_row_three(hook_log):
     assert len(text) == 13
     assert text[3] == "> M0"
     assert text[-1] == FOOTER
+
+
+_CARD = "\U0001f0a1"  # one column, two UTF-16 units
+
+
+def test_a_text_the_terminal_cuts_by_its_length_says_long(hook_log):
+    """Eleven rows, and the terminal still drops the last write: too many UTF-16 units."""
+    channel = f"{_CARD * 118}{f' {_CARD * 128}' * 6} {_CARD * 100}"
+    rows = _rows(hook_log, f"Channels: {channel}=0, RING:QF:SP=99")
+    assert len(rows) == 12
+    assert _units(rows) > MEASURED["text_units"]
+    assert rows[2] == _long_row(12)
+    assert "RING:QF:SP=99" in rows[-2]
+
+
+@pytest.mark.parametrize(("over", "is_long"), [(0, False), (1, True)])
+def test_the_length_that_makes_a_text_long(hook_log, over, is_long):
+    """The hook keeps a margin under the units the dialog was measured to take."""
+    limit = hook_log._DIALOG_UNITS
+    assert limit == MEASURED["text_units"] - 100
+    detail = "\n".join([_CARD * 128] * 6)
+    room = limit + over - _units(_rows(hook_log, detail)) - 3
+    rows = _rows(hook_log, f"{detail}\n{_CARD * (room // 2)}{'a' * (room % 2)}")
+    assert any(row.startswith("LONG:") for row in rows) is is_long
+    if not is_long:
+        assert _units(rows) == limit
+
+
+def test_the_long_row_stays_one_row_for_any_length(hook_log):
+    rows = _rows(hook_log, "\n" * 200_000)
+    assert rows[2] == _long_row(len(rows))
+    assert len(rows[2]) <= COLUMNS
 
 
 # --- long lines -------------------------------------------------------------------
@@ -225,9 +262,12 @@ def test_no_random_line_takes_more_rows_than_it_counts_for(hook_log):
         _assert_each_line_is_one_row(_rows(hook_log, line))
 
 
-def test_an_invisible_character_is_spelled_out_and_a_blank_is_a_space(hook_log):
+def test_an_invisible_character_is_spelled_out(hook_log):
     text = _rows(hook_log, "a\u202eb\x1b[2Jc\u2028d\u00a0e\tf\n値é⚠️")
-    assert text[2:4] == ["> a\\x{202e}b\\x1b[2Jc\\x{2028}d e    f", "> 値é⚠"]
+    assert text[2:4] == [
+        "> a\\x{202e}b\\x1b[2Jc\\x{2028}d\\xa0e\\x09f",
+        "> 値é⚠\\x{fe0f}",
+    ]
 
 
 @pytest.mark.parametrize(
@@ -235,12 +275,6 @@ def test_an_invisible_character_is_spelled_out_and_a_blank_is_a_space(hook_log):
 )
 def test_ordinary_text_is_shown_as_it_is(hook_log, text):
     assert _rows(hook_log, text)[2] == f"> {text}"
-
-
-def test_an_emoji_selector_goes_after_a_symbol_and_is_spelled_out_elsewhere(hook_log):
-    assert _rows(hook_log, "\u26a0\ufe0f \u2705 a\ufe0f \U0001f321\ufe0f")[2] == (
-        "> \u26a0 \u2705 a\\x{fe0f} \U0001f321"
-    )
 
 
 def test_a_spelled_out_character_is_never_broken_over_two_rows(hook_log):
@@ -282,6 +316,10 @@ _ALIKE = [
     ("0" + " " * 25 + "x", "0 [25 blanks] x"),
     ("0 [25 blanks] x", "0 \\x5b25 blanks] x"),
     ("a\u21b3", "a\\x{21b3}"),
+    ("a\u00a0b", "a b"),
+    ("a\u3000b", "a\u2003b"),
+    ("a\tb", "a    b"),
+    ("a\u2600\ufe0fb", "a\u2600b"),
 ]
 
 

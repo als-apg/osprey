@@ -762,15 +762,24 @@ OSPREY tells you which control target you are on at every step:
 
   A prompt shows a character as it is only where Claude Code's dialog was
   measured to draw it so: Latin, Greek and Cyrillic letters, Chinese, Japanese
-  and Korean, punctuation, arrows, mathematics and most symbols. Any other is
-  shown by its code point, ``\x{e1c}`` for a Thai letter. A name in Thai, Hindi,
-  Hebrew or Arabic, or an accent typed as a character of its own, therefore reads
-  as code points. A backslash that would read as such a spelling is spelled out
-  too, ``\x5c``, so two different names never look the same.
+  and Korean, punctuation, mathematics, the arrows ``← ↑ → ↓ ⇒`` and most
+  symbols. Any other is shown by its code point, ``\x{e1c}`` for a Thai letter. A
+  name in Thai, Hindi, Hebrew or Arabic, an accent typed as a character of its
+  own, or a blank other than the space bar's therefore reads as code points. A
+  backslash that would read as such a spelling is spelled out too, ``\x5c``. So
+  the prompt does not make two names look alike that a terminal would draw
+  differently.
 
-  A terminal shows only the first ten rows of a prompt. A longer one says so in
-  its third row, with its length: ``LONG: 28 lines.`` Decline it and ask again
-  in the web chat, which shows the whole prompt. The marks and the count are for
+  Letters of different scripts can still look alike: ``SR01A`` with a Latin A and
+  ``SR01А`` with a Cyrillic one read the same. Do not tell them apart by eye. Where
+  :ref:`limits checking <limits-checking-config>` is ``exclusive``, a write to a
+  channel that is not in the limits database is refused, whatever its name looks
+  like.
+
+  A terminal shows only the first ten rows of a prompt, and fewer where they hold
+  very many characters. A prompt it may cut says so in its third row, with its
+  length: ``LONG: 28 lines.`` Decline it and ask again in the web chat, which
+  shows the whole prompt. The marks and the count are for
   a window at least 140 columns wide. In a narrower one a line can go on without
   its mark, and a prompt can be cut without saying so.
 - **Results and artifacts are stamped.** Archive reads carry the control

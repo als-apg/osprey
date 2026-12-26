@@ -1,4 +1,4 @@
-"""Measure how many columns Claude Code's approval dialog draws each character in.
+"""Measure what Claude Code's approval dialog draws of a text, character by character.
 
 ``osprey_hook_log`` shows a character of an approval text as it is only where this
 sweep saw the dialog draw it; it spells every other one out. The sweep draws every
@@ -12,6 +12,10 @@ A row is filled to exactly the dialog's last column, so a character drawn wider
 than it is counted, spelled out, dropped or replaced changes the row, and only a
 row that comes back as it was sent passes. A character that needs fewer columns
 than it is counted for passes too: the hook may count too much, never too little.
+
+The sweep also finds the longest text the dialog takes, in UTF-16 units of the whole
+reason, its line breaks included and before any wrapping. Of a longer one it keeps
+the first units and says so with an ellipsis alone.
 
 The result is ``dialog_widths.json``, which ``test_approval_text_widths.py`` holds the
 hook to. Run it again when Claude Code draws its dialog differently. It needs
@@ -65,6 +69,10 @@ BLOCKS = {
 #: Left out as well: the letters two of which make a flag, and the Braille pattern
 #: without a dot, which is drawn as an empty column.
 LEFT_OUT = {*range(0x1F1E6, 0x1F200), 0x2800}
+#: The arrows an approval text uses, and the one the hook marks a row with that goes
+#: on with the line above. Any other arrow or
+#: return sign could pass for that mark and is left out.
+ARROWS = "\u2190\u2191\u2192\u2193\u21d2\u21b3"
 #: Mixtures drawn before the sweep gives up on one that comes back whole.
 MIXTURES = 5
 
@@ -97,7 +105,9 @@ def candidates() -> list[str]:
         chr(code)
         for first, last in BLOCKS.values()
         for code in range(first, last + 1)
-        if unicodedata.category(chr(code))[0] not in "CMZ" and code not in LEFT_OUT
+        if unicodedata.category(chr(code))[0] not in "CMZ"
+        and code not in LEFT_OUT
+        and (chr(code) in ARROWS or not re.search("ARROW|RETURN ", unicodedata.name(chr(code), "")))
     ]
 
 
@@ -214,6 +224,26 @@ class Sweep:
         return [results[i] for i in range(len(rows))]
 
 
+def text_units(dialog: Dialog) -> int:
+    """The UTF-16 units of the longest text *dialog* draws to its end."""
+    row = "\U0001f0a1" * 130  # one column and two units each, so ten rows pass the limit
+
+    def whole(units: int) -> bool:
+        body = "\n".join([row] * 10).encode("utf-16-le")[: 2 * ((units - 4) // 2 * 2)]
+        text = body.decode("utf-16-le", "ignore")
+        text += "a" * (units - 4 - len(text.encode("utf-16-le")) // 2) + "\nend"
+        assert len(text.encode("utf-16-le")) // 2 == units
+        return re.search(r"\u2502 end(?!\u2026)", dialog.draw(f"units-{units}", text)) is not None
+
+    most, over = 1000, 2600
+    if not whole(most) or whole(over):
+        raise SystemExit(f"the dialog's limit is not between {most} and {over} units")
+    while over - most > 1:
+        middle = (most + over) // 2
+        most, over = (middle, over) if whole(middle) else (most, middle)
+    return most
+
+
 def filled(chars: dict[str, int]) -> str:
     """The characters as a row that ends at the dialog's last column, tag included."""
     return "".join(chars) + "a" * (TEXT_COLUMNS - 2 - sum(chars.values()))
@@ -291,7 +321,10 @@ def main() -> None:
 
     version = subprocess.run([args.claude, "--version"], capture_output=True, text=True, check=True)
     folder = args.folder or Path(tempfile.mkdtemp(prefix="dialog-sweep-"))
-    sweep = Sweep(Dialog(args.claude, args.model, folder), args.workers)
+    dialog = Dialog(args.claude, args.model, folder)
+    units = text_units(dialog)
+    print(f"a text of {units} UTF-16 units is drawn whole", flush=True)
+    sweep = Sweep(dialog, args.workers)
     chars = candidates()
     counted = {c: 2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in chars}
     passed, whole = measure(sweep, counted)
@@ -307,6 +340,7 @@ def main() -> None:
     result = {
         "claude_code": version.stdout.split()[0],
         "window_columns": WINDOW_COLUMNS,
+        "text_units": units,
         "unicode": unicodedata.unidata_version,
         "swept": {name: f"{first:04x}-{last:04x}" for name, (first, last) in BLOCKS.items()},
         "dialogs": sweep.drawn,
