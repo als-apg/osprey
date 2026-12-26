@@ -12,10 +12,6 @@ channel_faults:
 The step `channel-faults-by-word` regrouped the entries written as
 `<address>: <word>`. Each one it left is listed below with its file and line.
 
-## Already done?
-
-When nothing is listed under "What is left", there is nothing to do.
-
 ## How to finish
 
 1. **The word is not a fault word**: choose the one the scenario means and list

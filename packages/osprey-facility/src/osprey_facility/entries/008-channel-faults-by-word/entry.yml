@@ -3,4 +3,7 @@ format: 8
 kind: automatic
 refuse_from: "2026.12"
 files: ["simulation/scenarios/*.yaml"]
-note: A scenario's `channel_faults` is keyed by the fault word (`stuck`, `frozen`, `disconnected`, `unreachable`), each word listing the addresses it faults, not by the address. The step regroups the entries of every file in `simulation/scenarios/` under their words, in the order the file states them, and carries each entry's comments along. A block in flow style is written out in block style; every byte outside the block stays. An entry whose word is not one of the four, a block that already states a word as a key or uses a YAML anchor, alias or tag, and a file reached through a symbolic link or in another git repository, are left for `channel-faults-by-word-by-hand`.
+note: >-
+  A scenario's `channel_faults` now lists the addresses under each fault word
+  (`stuck`, `frozen`, `disconnected` or `unreachable`), no longer a word for
+  each address.

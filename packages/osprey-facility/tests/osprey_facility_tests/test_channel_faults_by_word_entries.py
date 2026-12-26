@@ -165,14 +165,42 @@ def test_what_the_step_leaves_is_named(tmp_path: Path, text: str, named: list[st
         "channel_faults: [X]\n",
         "channel_faults: {stuck: X}\n",
         "channel_faults: {stuck: [X], frozen: [{place: SR}]}\n",
-        "channel_faults: {X: stuck\n",
         "- channel_faults\n",
+        "- {channel_faults: {stuck: [X]}}\n",
+        "channel_faults: {stuck: [X], frozen: [{place: SR}]\n",
+        "# channel_faults: {X: stuck}\nerrors: {'SR:X': {dx: 1}\n",
     ],
 )
 def test_a_file_without_an_address_keyed_entry_has_no_work(tmp_path: Path, text: str) -> None:
     _write(tmp_path, SCENARIO, text)
     assert plan(tmp_path) == {}
     assert remaining(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "channel_faults: {X: stuck\n",
+        "channel_faults:\n  stuck: [Y]\n  'X': frozen\nx: [\n",
+        "channel_faults:\n  SR:X: jammed\nx: [\n",
+        "- channel_faults: {X: stuck}\n",
+    ],
+)
+def test_a_scenario_that_cannot_be_read_is_named_when_it_seems_to_key_a_fault_by_address(
+    tmp_path: Path, text: str
+) -> None:
+    _write(tmp_path, SCENARIO, text)
+    assert plan(tmp_path) == {}
+    [left] = remaining(tmp_path)
+    assert left.startswith(f"`{SCENARIO}` cannot be read and seems to state a channel")
+
+
+@pytest.mark.parametrize("value", ["{x: stuck}", "[stuck]"])
+def test_a_word_in_a_wrong_shape_is_named(tmp_path: Path, value: str) -> None:
+    text = f"channel_faults: {{stuck: [Y], X: {value}}}\n"
+    assert _regrouped(tmp_path, text) == text
+    [left] = remaining(tmp_path)
+    assert left.startswith(f"`{SCENARIO}` line 1: `X` under `channel_faults` is no fault word")
 
 
 def test_a_tree_without_scenarios_has_no_work(tmp_path: Path) -> None:
