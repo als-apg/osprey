@@ -37,14 +37,14 @@ are not there yet.
        measurement file
      - a device file for the Bluesky worker, when the deployment runs a
        Bluesky lane
-     - none; its environments are YAML files a person writes, or installed
-       plugins
+     - none; an admin makes its environments in the OPTIMIZER panel, or they
+       are YAML files a person writes, or installed plugins
    * - Hardware access through the connector
      - ``pyaml-cs-osprey``, a pyAML control-system backend, instead of pyAML's
        own
      - connector devices
-     - for an environment file, every read and write; a plugin is expected to
-       do the same, and nothing checks that it does
+     - for an environment from the panel or a file, every read and write; a
+       plugin is expected to do the same, and nothing checks that it does
    * - Gated tools for the agent
      - ``pyaml_measure`` and ``pyaml_apply`` pass the write verdict and the
        approval prompt; the other three tools only read
@@ -62,12 +62,14 @@ Bluesky at the next build, with no second edit. :doc:`facility-file` lists
 every view the build writes. A facility that already has a pyAML configuration
 runs ``osprey facility import pyaml CONFIGURATION`` once; pyAML then runs on
 the view the build writes, not on the configuration that was imported. An
-optimizer environment names its setpoint and readback channels itself, in a
-file the build does not write.
+optimizer environment names its setpoint and readback channels itself: an
+admin makes it in the OPTIMIZER panel or writes it as a file, and the build
+writes neither.
 
 **Hardware access.** A write that goes through the connector is an ordinary
 write: checked against the channel limits, verified and recorded. That holds
-for pyAML, for a Bluesky plan and for an optimizer environment file. An
+for pyAML, for a Bluesky plan and for an optimizer environment made in the
+panel or written as a file. An
 optimizer plugin, which a deployment enables by name, writes with its own
 code; enabling one trusts it to use the connector.
 
@@ -108,6 +110,10 @@ each toolkit:
 
    :doc:`/how-to/bluesky/index`
       Plans, the queue and what needs arming.
+
+   :ref:`how-to-optimizer`
+      Compose, approve and watch an optimizer run, and make the environments
+      it may use.
 
    :ref:`profile-optimizer`
       The ``optimizer:`` section, the launch token and the write
