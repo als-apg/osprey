@@ -3,10 +3,10 @@
 Integrated Toolkits
 ===================
 
-Accelerator facilities already run their measurements, plans and
-optimizations with established toolkits. OSPREY runs those toolkits and does
-not reimplement them, so the agent uses the routines a facility already has.
-Three are integrated today:
+A facility often already runs its measurements, plans and optimizations with
+toolkits of its own community. OSPREY runs those toolkits and does not
+reimplement them, so the agent uses what the facility already has. Three are
+integrated today:
 
 - `pyAML <https://pyaml.readthedocs.io>`_, the Python Accelerator Middle
   Layer, from the light-source laboratories: measurement and correction
