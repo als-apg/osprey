@@ -20,17 +20,23 @@ application; its records, readers and every other module are refused.
 
 :func:`check_apps` runs the check over every package of a deployment's applications; both
 ``osprey build`` and ``osprey app check`` call it, so they refuse the same imports.
+
+:func:`missing_imports` is a separate question, asked of any Python file: which of its
+OSPREY imports the installed release does not have, whether or not they are allowed.
 """
 
 from __future__ import annotations
 
 import ast
+import contextlib
 import dataclasses
 import importlib
 import importlib.util
+import logging
+import warnings
 from collections.abc import Iterable, Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from osprey.apps.errors import Violation
 from osprey.apps.origin import AppOrigin, origin_of
@@ -113,10 +119,9 @@ class _Resolver:
 
     def _resolve_name(self, module: str, name: str) -> bool:
         try:
-            imported = importlib.import_module(module)
-        except Exception:  # any failure to import skips the check
-            return False
-        if hasattr(imported, name):
+            if hasattr(importlib.import_module(module), name):
+                return False
+        except Exception:  # any failure but a missing attribute skips the check
             return False
         return self.module_absent(f"{module}.{name}") is True
 
@@ -202,6 +207,102 @@ def check_package(package: Path, *, app: str = "") -> list[Violation]:
         for path in sorted(package.rglob("*.py"))
         for violation in _check_source(path, package, app, resolver)
     ]
+
+
+class MissingImport(NamedTuple):
+    """One import of an OSPREY module or name that the installed release does not have.
+
+    Attributes:
+        file: The file that imports it.
+        line: The line of the import statement.
+        module: The imported module.
+        name: The name *module* does not have; ``None`` when *module* itself is missing.
+    """
+
+    file: Path
+    line: int
+    module: str
+    name: str | None
+
+
+_IMPORT_ERROR_CATCHERS = frozenset(
+    {"ImportError", "ModuleNotFoundError", "Exception", "BaseException"}
+)
+
+
+def _catches_import_error(handler: ast.ExceptHandler) -> bool:
+    """Whether *handler* is bare or names an exception a missing import raises."""
+    caught = handler.type
+    if caught is None:
+        return True
+    return any(
+        ast.unparse(expression).rpartition(".")[2] in _IMPORT_ERROR_CATCHERS
+        for expression in (caught.elts if isinstance(caught, ast.Tuple) else [caught])
+    )
+
+
+class _DropGuarded(ast.NodeTransformer):
+    """Remove each ``try`` statement that catches a failing import.
+
+    The whole statement goes: its handlers and ``else`` hold the imports for a release
+    that lacks, or has, the guarded one.
+    """
+
+    def visit_Try(self, node: ast.Try | ast.TryStar) -> ast.AST | None:
+        if any(_catches_import_error(handler) for handler in node.handlers):
+            return None
+        return self.generic_visit(node)
+
+    visit_TryStar = visit_Try
+
+
+@contextlib.contextmanager
+def _silenced() -> Iterator[None]:
+    """Drop log records and warnings: they are about a parsed or imported module's own
+    code, not about the import in question."""
+    disabled = logging.root.manager.disable
+    logging.disable(logging.CRITICAL)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            yield
+    finally:
+        logging.disable(disabled)
+
+
+def missing_imports(files: Iterable[Path]) -> list[MissingImport]:
+    """The OSPREY imports of *files* whose module or name the installed release lacks.
+
+    A file is parsed and never imported; the framework modules it names are imported. An
+    import inside a ``try`` that catches the failure is passed over, and so are a file
+    that does not parse and an import that fails for another reason.
+
+    Returns:
+        Every missing import, by file as given and then in source order.
+    """
+    resolver = _Resolver()
+    found: list[MissingImport] = []
+    with _silenced():
+        for path in files:
+            try:
+                tree = ast.parse(path.read_bytes())
+            except (OSError, SyntaxError, ValueError):
+                continue
+            missing = dict.fromkeys(_missing_in(path, _DropGuarded().visit(tree), resolver))
+            found += sorted(missing, key=lambda item: item.line)
+    return found
+
+
+def _missing_in(path: Path, tree: ast.AST, resolver: _Resolver) -> Iterator[MissingImport]:
+    """Yield the missing imports of one parsed file, a missing module once per name."""
+    for module, name, line in _framework_imports(tree):
+        if module.split(".")[0] not in _FRAMEWORK_ROOTS:
+            continue
+        absent = resolver.module_absent(module)
+        if absent:
+            yield MissingImport(path, line, module, None)
+        elif absent is False and name is not None and resolver.name_missing(module, name):
+            yield MissingImport(path, line, module, name)
 
 
 @dataclasses.dataclass(frozen=True)
