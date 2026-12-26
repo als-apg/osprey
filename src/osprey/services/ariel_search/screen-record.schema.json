@@ -103,9 +103,9 @@
       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"
     },
     "WidgetKey": {
-      "description": "`<screen instance>#<nodeId>`. The screen instance is the runtime's embed instance key: empty for the top-level screen, `/<index>:<nodeId>` per level of embedding.",
+      "description": "`<screen instance>#<nodeId>`. The screen instance is the runtime's embed instance key: empty for the top-level screen, `/<slot>:<nodeId>` for each level of a screen drawn inside another. `nodeId` is the node that draws it. The slot is the place of the embedded screen in its document, counted from 0; `-` for an embedded screen whose file only a rule names; or `hover` for the screen the node shows while the pointer is over it.",
       "type": "string",
-      "pattern": "^(/[0-9]+:[^#]*)?#[^#]+$"
+      "pattern": "^(/([0-9]+|-|hover):[^#/]*(/[^#/:]*)*)*#[^#]+$"
     },
     "Number": {
       "description": "A number; a non-finite one is the string `NaN`, `Infinity` or `-Infinity`.",
@@ -115,18 +115,48 @@
       "oneOf": [{ "$ref": "#/$defs/Number" }, { "type": "boolean" }]
     },
     "WriteValue": {
-      "description": "A value a write sent or replaced: a scalar, a string, or an array of them.",
-      "oneOf": [
-        { "type": "number" },
-        { "type": "string" },
-        { "type": "boolean" },
-        {
+      "description": "A single value a write sent or replaced, never an array; a non-finite number is one of the strings of `Number`.",
+      "oneOf": [{ "type": "number" }, { "type": "string" }, { "type": "boolean" }]
+    },
+    "ArrayWrite": {
+      "description": "What a write of an array changed. The array itself is not recorded.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["length", "changed", "more"],
+      "properties": {
+        "length": {
+          "description": "The number of elements of the array sent.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "changed": {
+          "description": "The first changed elements, in index order: for a write on elements the ones it named, also when a value stayed the same; for a write of a whole array the ones that differ from the array it replaced, or every one when that array is unknown. Elements the replaced array had past the end of the array sent are not listed.",
           "type": "array",
+          "maxItems": 16,
           "items": {
-            "oneOf": [{ "type": "number" }, { "type": "string" }, { "type": "boolean" }]
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["index", "old", "new"],
+            "properties": {
+              "index": {
+                "description": "The element's place in the array sent, from 0.",
+                "type": "integer",
+                "minimum": 0
+              },
+              "old": {
+                "description": "The element's value before the write; `null` when unknown or when the array had no such element.",
+                "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/WriteValue" }]
+              },
+              "new": { "description": "The value sent.", "$ref": "#/$defs/WriteValue" }
+            }
           }
+        },
+        "more": {
+          "description": "How many changed elements `changed` leaves out.",
+          "type": "integer",
+          "minimum": 0
         }
-      ]
+      }
     },
     "Screen": {
       "type": "object",
@@ -142,7 +172,7 @@
         "rev": { "type": ["string", "null"] },
         "title": { "type": ["string", "null"] },
         "macros": {
-          "description": "The macros the screen was opened with.",
+          "description": "The macros the screen is drawn with: the ones it was given, with the values it replaced itself (a macro chooser).",
           "type": "object",
           "additionalProperties": { "type": "string" }
         },
@@ -216,7 +246,7 @@
         },
         "raw": { "description": "The channel's value." },
         "display": {
-          "description": "The widget's formatting of the value, never text typed into an input.",
+          "description": "The widget's formatting of the value, never text typed into an input; empty when the widget shows nothing for the value.",
           "type": "string"
         },
         "opened": { "description": "The first value the channel delivered while connected." },
@@ -310,20 +340,25 @@
       ]
     },
     "Write": {
+      "description": "One write. A write of a single value holds `old` and `new`, a write of an array holds `array` and neither of them.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["at", "channel", "old", "new", "outcome"],
+      "required": ["at", "channel", "outcome"],
+      "if": { "required": ["array"], "properties": { "array": true } },
+      "then": { "properties": { "old": false, "new": false } },
+      "else": { "required": ["old", "new"], "properties": { "old": true, "new": true } },
       "properties": {
         "at": { "$ref": "#/$defs/Instant" },
         "channel": { "type": "string", "minLength": 1 },
         "old": {
-          "description": "The channel's value before the write; `null` when unknown.",
+          "description": "The channel's value before the write; `null` when unknown or when the channel held an array.",
           "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/WriteValue" }]
         },
         "new": {
           "description": "The value sent; the whole word for a bit write.",
           "$ref": "#/$defs/WriteValue"
         },
+        "array": { "$ref": "#/$defs/ArrayWrite" },
         "outcome": {
           "description": "The write gate's outcome for this write.",
           "enum": [

@@ -32,14 +32,20 @@ For each screen the entry holds:
 - the data: the value (for a waveform or an image, only its size), units, alarm
   severity and limits of every channel shown, not of those on hidden tab pages;
 - the writes sent from the screen since it was opened, each with its outcome. A
-  write you declined, or one refused before it was sent, is not listed.
+  write you declined, or one refused before it was sent, is not listed. For a
+  write to an array the entry holds the array's length and the first 16 elements
+  changed, not the whole array. A write to table cells, such as a paste, counts
+  every cell it writes as changed, also one whose value stayed the same. When a
+  screen reloads itself, for example after you pick an entry in a macro chooser,
+  the list starts anew. Reloading the screen yourself keeps it.
 
 Data larger than 1 MiB is cut to that size. What an operator can set on the
 screen is dropped last, and the entry says that the record was cut.
 
 The entry lists the control target, the capture time and the writes under its
-text. A logbook search for a channel's full name also finds the entries whose
-logged screens show that channel.
+text. For a write to an array it shows the first eight changed elements and
+counts the rest. A logbook search for a channel's full name also finds the
+entries whose logged screens show that channel.
 
 A facility logbook that takes only text receives only the text. The Logbook
 panel keeps the picture and the data.

@@ -408,11 +408,35 @@ describe('the writes', () => {
       'ON',
       'target changed',
     ]);
-    expect(cells({ old: [1, 2], new: Array(20).fill(3), outcome: 'refused' })).toEqual([
-      '[1, 2]',
-      '[3, 3, 3, 3, 3, 3, 3, 3, …] (20 values)',
-      'refused',
+  });
+
+  /** @param {any[]} changed @param {number} more */
+  const arrayCells = (changed, more) =>
+    cells({ old: undefined, new: undefined, array: { length: 500, changed, more } });
+
+  test('show the elements an array write changed, and the length of the array', () => {
+    const changed = [
+      { index: 3, old: 1.5, new: 2.5 },
+      { index: 7, old: null, new: 'NaN' },
+    ];
+    expect(arrayCells(changed, 0)).toEqual([
+      '[3] 1.5, [7] unknown',
+      '[3] 2.5, [7] NaN (500 elements)',
+      'confirmed',
     ]);
+  });
+
+  test('show the first eight changed elements and count all the others', () => {
+    const changed = Array.from({ length: 16 }, (_, index) => ({ index, old: 0, new: 1 }));
+    expect(arrayCells(changed, 4)).toEqual([
+      '[0] 0, [1] 0, [2] 0, [3] 0, [4] 0, [5] 0, [6] 0, [7] 0',
+      '[0] 1, [1] 1, [2] 1, [3] 1, [4] 1, [5] 1, [6] 1, [7] 1 (12 more changed, 500 elements)',
+      'confirmed',
+    ]);
+  });
+
+  test('show only the length for an array write that changed nothing', () => {
+    expect(arrayCells([], 0)).toEqual(['', '(500 elements)', 'confirmed']);
   });
 
   test('say how many older writes the record no longer holds', () => {

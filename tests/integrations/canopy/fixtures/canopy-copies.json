@@ -34,7 +34,7 @@
     {
       "canopy_path": "src/canopy_mcp/data/screen-record.schema.json",
       "osprey_path": "src/osprey/services/ariel_search/screen-record.schema.json",
-      "blob": "b58fa2bf767ef966e11d0bb5f6b70a256eaa7c36"
+      "blob": "0160c51591e95df5d2d351c04ced2cf193ae8c61"
     }
   ]
 }
