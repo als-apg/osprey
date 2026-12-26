@@ -96,10 +96,9 @@ tested:
       :link-type: doc
       :shadow: md
 
-      What pyAML, Bluesky and the optimizer each have of four things — a
-      description from the facility file, hardware access through the
-      connector, gated tools, the run lock — and which two the optimizer
-      has.
+      How pyAML, Bluesky and the optimizer are integrated: a description
+      from the facility file, hardware access through the connector, gated
+      tools and the run lock, of which the optimizer has two.
 
    .. grid-item-card:: Testing
       :link: testing

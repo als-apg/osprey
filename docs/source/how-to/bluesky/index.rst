@@ -47,7 +47,7 @@ agent and a human approval step in front.
       The simulated facility the tutorial runs against.
 
    :doc:`/architecture/toolkits`
-      What Bluesky has from OSPREY, beside pyAML and the optimizer.
+      How Bluesky is integrated, beside pyAML and the optimizer.
 
 .. toctree::
    :hidden:

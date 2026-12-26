@@ -244,8 +244,7 @@ and the model's line up entry by entry.
       The library itself.
 
    :doc:`/architecture/toolkits`
-      pyAML beside Bluesky and the optimizer: where its view, its hardware
-      access and the agent's tools come from.
+      How pyAML is integrated, beside Bluesky and the optimizer.
 
    :ref:`osprey facility import pyaml <cli-osprey-facility>`
       A facility that already has a pyAML configuration imports it as its
