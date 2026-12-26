@@ -215,8 +215,8 @@ def test_a_merged_value_the_user_overrides_is_no_second_value(tmp_path: Path) ->
         (["ro: {image: 'x:1'}"], "image: 'x:1'\n"),
         (["ro.image: x:1"], "image: x:1\n"),
         (
-            ["ro:", "  # Why.", "  seed_base: |", "    a", "     b"],
-            "# Why.\nseed_base: |\n  a\n   b\n",
+            ["ro:", "  # Why.", "  image: |", "    a", "     b"],
+            "# Why.\nimage: |\n  a\n   b\n",
         ),
         (
             ["ro:", "  extra_mounts:", "  - /a:/a", "  image: y"],

@@ -48,16 +48,19 @@ _OWN_TERMINALS = ("modules", "web_terminals", "enabled")
 
 #: A key a login file may not hold, in a file that cannot be read as YAML.
 _REFUSED_WORD = re.compile(
-    r"""(?:^\ufeff?|[{,]\s*)["']?(?:exclude|deploy_services|services)["']?\s*:"""
-    r"""|\bweb_terminals\b[\s\S]*?\benabled["']?\s*:""",
-    re.MULTILINE,
+    r"(?<![\w./-])(?:exclude|deploy_services|services)[\"']?\s*:"
+    r"|\bweb_terminals\b[\s\S]*\benabled[\"']?\s*:|\benabled[\"']?\s*:[\s\S]*\bweb_terminals\b"
 )
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
 
 #: A retired key in a file that cannot be read as YAML.
-_WORD = re.compile(r"""\b(?:default_persona|personas?)["']?\s*:""")
+_WORD = re.compile(r"(?<![\w/-])(?:default_persona|personas?)[\"']?\s*[:.]")
 
 #: The base a file that cannot be read as YAML names.
-_EXTENDS = re.compile(r"""^\ufeff?(["']?)extends\1\s*:[ \t]*["']?([^"'#\r\n]+)""", re.MULTILINE)
+_EXTENDS = re.compile(
+    r"""(?<!\S)#.*|(?<![\w./-])extends["']?\s*:(?:\s*(?:\[|[-&!|>]\S*(?=\s)|#.*))*"""
+    r"""\s*["']?([^"'#\r\n,\]}]+)"""
+)
 
 #: A pair of a document: its key, its value and its whole path.
 _Pair = tuple[yaml.ScalarNode, yaml.Node, tuple[str, ...]]
@@ -72,20 +75,20 @@ def remaining(root: Path) -> list[str]:
 
 
 def _places(path: Path, root: Path) -> list[str]:
-    text = path.read_bytes().decode("utf-8", errors="replace")
+    text = path.read_bytes().replace(b"\0", b"").decode("utf-8", errors="ignore")
     rel = path.relative_to(root).as_posix()
     try:
-        document = yaml.compose(text)
-    except yaml.YAMLError:
-        code = "\n".join(line.partition("#")[0] for line in text.splitlines())
+        document = _tree(text, *(target for target, _new in _RENAMED), _USERS, (*_CATALOG, _ANY), (_ANY, _ANY))
+    except yaml.YAMLError as fault:
+        code = _COMMENT.sub(r"\1", text)
         if _WORD.search(code):
             return [
-                f"`{rel}` is not valid YAML and uses a retired roster key: "
+                f"`{rel}` {_why(fault)} and uses a retired roster key: "
                 "repair it and write `tier` or `default_tier`."
             ]
         if _is_login(path, root) and _REFUSED_WORD.search(code):
             return [
-                f"`{rel}` is not valid YAML and seems to state a key a login file may not: "
+                f"`{rel}` {_why(fault)} and seems to state a key a login file may not: "
                 "repair it, then run the upgrade again."
             ]
         return []
@@ -293,13 +296,13 @@ def _inside(root: Path, path: Path) -> Path:
 
 def _extends(path: Path) -> list[str]:
     try:
-        text = path.read_bytes().decode("utf-8", errors="replace")
+        text = path.read_bytes().replace(b"\0", b"").decode("utf-8", errors="ignore")
     except OSError:
         return []
     try:
         document = yaml.compose(text, Loader=yaml.SafeLoader)
     except yaml.YAMLError:
-        return [found.group(2).strip() for found in _EXTENDS.finditer(text)]
+        return [base.strip() for base in _EXTENDS.findall(text) if base]
     return [
         base.value
         for key, value in _pairs(document)
@@ -333,6 +336,36 @@ def _spelled(
             yield key, value, path
         else:
             yield from _spelled(value, target, path)
+
+
+class _Listed(yaml.YAMLError):
+    """A list stands where a document has a block."""
+
+
+def _tree(text: str, *targets: tuple[str, ...]) -> yaml.Node | None:
+    """The nodes of *text*; raises when it does not parse, or a list hides one of *targets*."""
+    tree = yaml.compose(text, Loader=yaml.SafeLoader)
+    if any(_lists_a_block(tree, target) for target in targets):
+        raise _Listed("holds a list where a block belongs")
+    return tree
+
+
+def _why(fault: yaml.YAMLError) -> str:
+    return str(fault) if isinstance(fault, _Listed) else "is not valid YAML"
+
+
+def _lists_a_block(
+    node: yaml.Node | None, target: tuple[str, ...], prefix: tuple[str, ...] = ()
+) -> bool:
+    """Whether a list stands in place of a block of *node* on the way to *target*."""
+    if isinstance(node, yaml.SequenceNode):
+        return bool(node.value)
+    below = [((*prefix, *key.value.split(".")), value) for key, value in _pairs(node)]
+    return any(
+        _lists_a_block(value, target, path)
+        for path, value in below
+        if len(path) < len(target) and target[: len(path)] == path
+    )
 
 
 def _pairs(

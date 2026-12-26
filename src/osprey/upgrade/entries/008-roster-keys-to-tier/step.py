@@ -66,7 +66,10 @@ _DERIVED = frozenset({"build_profile", "project", "project_path"})
 _CARRIED = frozenset({"extra_mounts", "seed_base", "image"})
 
 #: The base a file that cannot be read as YAML names.
-_EXTENDS = re.compile(r"""^\ufeff?(["']?)extends\1\s*:[ \t]*["']?([^"'#\r\n]+)""", re.MULTILINE)
+_EXTENDS = re.compile(
+    r"""(?<!\S)#.*|(?<![\w./-])extends["']?\s*:(?:\s*(?:\[|[-&!|>]\S*(?=\s)|#.*))*"""
+    r"""\s*["']?([^"'#\r\n,\]}]+)"""
+)
 
 #: A replacement in a text: start, end, new text.
 _Edit = tuple[int, int, str]
@@ -299,6 +302,8 @@ def _with_moves(profile: str, after: dict[str, str]) -> dict[str, str]:
             stated = sum(other.path[1:] == field.path[1:] for other in fields)
             if len(field.path) != 2 or knob not in _CARRIED or stated > 1:
                 continue
+            if not _in_form(knob, _data(field.value)):
+                continue
             taken = _with_knob(logins.get(rel, after[rel]), profile, field)
             if taken is not None:
                 logins[rel] = taken
@@ -307,6 +312,15 @@ def _with_moves(profile: str, after: dict[str, str]) -> dict[str, str]:
         return {}
     rewritten = _rewritten(profile, moves)
     return {} if rewritten == profile else {**logins, _PROFILE: rewritten}
+
+
+def _in_form(knob: str, value: Any) -> bool:
+    """Whether *value* is what a login file may state for *knob*."""
+    if knob == "seed_base":
+        return isinstance(value, bool)
+    if knob == "image":
+        return isinstance(value, str)
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
 
 
 def _with_knob(login: str, profile: str, field: _Pair) -> str | None:
@@ -413,13 +427,13 @@ def _inside(root: Path, path: Path) -> Path:
 
 def _extends(path: Path) -> list[str]:
     try:
-        text = path.read_bytes().decode("utf-8", errors="replace")
+        text = path.read_bytes().replace(b"\0", b"").decode("utf-8", errors="ignore")
     except OSError:
         return []
     try:
         document = yaml.compose(text, Loader=yaml.SafeLoader)
     except yaml.YAMLError:
-        return [found.group(2).strip() for found in _EXTENDS.finditer(text)]
+        return [base.strip() for base in _EXTENDS.findall(text) if base]
     return [
         base.value
         for key, value in _in_force(document)

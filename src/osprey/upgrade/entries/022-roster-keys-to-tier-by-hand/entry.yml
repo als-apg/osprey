@@ -4,12 +4,7 @@ kind: guided
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-
-  What `roster-keys-to-tier` leaves for a person: a roster key spelled as both
-  `persona` and `tier` with two values, and a field of the `personas` catalog
-  that has no clear place in a login file, such as `landing_group`, a setting
-  the login file already states otherwise, or an entry built from a file of
-  another name. It also names each key that a login file could hold in
-  `personas/` and may not hold in `tiers/`: `exclude`, `deploy_services`,
-  `services` and `modules.web_terminals.enabled`. The build refuses a login file
-  that states one of them. The entry carries part of the breaking change "a profile that
-  still uses a retired spelling is refused".
+  What `roster-keys-to-tier` leaves to you: a `persona` beside a different
+  `tier`, a field of the `personas` catalog with no clear place in a login
+  file, and a key a login file in `tiers/` may not hold (`exclude`,
+  `deploy_services`, `services` or `modules.web_terminals.enabled`).

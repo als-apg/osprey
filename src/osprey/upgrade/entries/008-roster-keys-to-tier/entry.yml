@@ -4,14 +4,8 @@ kind: automatic
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-
-  A login tier is called `tier` in the roster. Under `modules.web_terminals`,
-  in every profile document, the step renames `default_persona` to
-  `default_tier`, and `persona` to `tier` for each user and each role. It
-  dissolves the `personas` catalog, which OSPREY 2026.11 already ignored: it
-  deletes `build_profile`, `project` and `project_path`, and moves
-  `extra_mounts`, `seed_base` and `image` from `profile.yml` to the top of
-  `tiers/<name>.yml`. A moved setting takes effect again, so read those lines
-  before you deploy. A key spelled both ways with two values, and a catalog
-  field no login file can take, are left for `roster-keys-to-tier-by-hand`. The
-  step carries part of the breaking change "a profile that still uses a retired
-  spelling is refused".
+  In the roster, `modules.web_terminals`, `persona` is now `tier` and
+  `default_persona` is `default_tier`. The `personas` catalog is gone; its
+  `extra_mounts`, `seed_base` and `image` move to the top of
+  `tiers/<name>.yml`. OSPREY 2026.11 ignored them in the catalog, so they take
+  effect now: read those lines before you deploy.
