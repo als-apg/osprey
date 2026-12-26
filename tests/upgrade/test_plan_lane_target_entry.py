@@ -2,7 +2,8 @@
 
 The build has the last word: the check names a lane exactly when the injector refuses
 one of the four shapes, over every kind of deployment and every way the files of a
-repository join. Each remedy of the guide is applied and built.
+repository join. Each remedy of the guide is followed, and ``osprey build`` runs on
+the profile it leaves.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from osprey.cli.build_profile_presets import list_presets
 from osprey.upgrade.stamp import DEPLOYMENT_ENTRIES
 from osprey_connectors.errors import BuildProfileError
 from osprey_facility.ledger import load_entry_function, load_ledger, verify_examples
+from tests._builds import init_project, run_build
 from tests.upgrade.entry_steps import write_file, write_files
 
 ENTRY = DEPLOYMENT_ENTRIES / "044-plan-lane-target"
@@ -45,24 +47,23 @@ EPICS = "control_system.type: epics"
 ENV = "services.bluesky.env: [EPICS_CA_NAME_SERVERS]"
 
 
-@pytest.fixture(autouse=True)
-def _no_template_copies(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The refusals read ``config.yml`` alone, so the service templates are not copied."""
-    monkeypatch.setattr(build_injectors, "_copy_shared_service_partials", lambda *_: None)
-    monkeypatch.setattr(build_injectors, "_refresh_service_dir", lambda *_: None)
-
-
 def _refusal(document: dict[str, Any], project: Path) -> str | None:
-    """What the build of the resolved *document* says against its plan lane."""
+    """What the build of the resolved *document* says against its plan lane.
+
+    The refusals read ``config.yml`` alone, so the service templates are not copied.
+    """
     profile = _parse_profile(document)
     if profile.bluesky is None or not profile.deploy_services:
         return None
     write_file(project, "config.yml", "services: {}\n")
     _apply_config_overrides(project, profile.config)
-    try:
-        _inject_bluesky(profile.bluesky, project, profile.virtual_accelerator)
-    except BuildProfileError as error:
-        return str(error)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(build_injectors, "_copy_shared_service_partials", lambda *_: None)
+        patch.setattr(build_injectors, "_refresh_service_dir", lambda *_: None)
+        try:
+            _inject_bluesky(profile.bluesky, project, profile.virtual_accelerator)
+        except BuildProfileError as error:
+            return str(error)
     return None
 
 
@@ -322,25 +323,37 @@ def test_a_place_every_build_has_names_none(tmp_path: Path) -> None:
     (said,) = remaining(write_files(tmp_path, files))
     assert "This is so" not in said
     write_file(tmp_path, "profiles/bench.yml", "extends: gone.yml\n")
-    (said,) = remaining(tmp_path)
+    unread, said = remaining(tmp_path)
+    assert unread.startswith("`gone.yml` is not here, and what the build of `profiles/bench.yml`")
     assert said.endswith("in the build of `profile.yml` alone and `profiles/lab.yml`.")
 
 
 @pytest.mark.parametrize(
-    "broken",
+    ("broken", "why"),
     [
-        "extends: gone.yml\n",
-        "extends: [site.yml]\n",
-        "extends: broken.yml\n",
-        "extends: list.yml\n",
-        "extends: loop.yml\n",
-        "extends: profile.yml\n",
-        "extends: via-broken.yml\n",
-        "bluesky: [\n",
-        "- a list\n",
+        ("extends: gone.yml\n", "`gone.yml` is not here"),
+        ("extends: [site.yml]\n", "`profile.yml` states `extends` in a form no build reads"),
+        ("extends: broken.yml\n", "`broken.yml` cannot be read"),
+        ("extends: list.yml\n", "`list.yml` holds no profile"),
+        ("extends: loop.yml\n", "`loop.yml` extends a file that leads back to itself"),
+        ("extends: profile.yml\n", "`profile.yml` extends a file that leads back to itself"),
+        ("extends: via-broken.yml\n", "`broken.yml` cannot be read"),
+        ("bluesky: [\n", "`profiles/broken.yml` cannot be read"),
+        ("- a list\n", "`profiles/broken.yml` holds no profile"),
+        ("bluesky: [a]\n", "`profiles/broken.yml` states `bluesky` in a form no build reads"),
+        (
+            "config: {services: {bluesky: {env: {A: B}}}}\n",
+            "`profiles/broken.yml` states `services.bluesky.env` in a form no build reads",
+        ),
+        (
+            "config: {control_system.type: [epics]}\n",
+            "`profiles/broken.yml` states `control_system.type` in a form no build reads",
+        ),
     ],
 )
-def test_only_a_build_that_cannot_be_read_is_left_out(tmp_path: Path, broken: str) -> None:
+def test_the_file_that_keeps_a_build_from_being_read_is_named(
+    tmp_path: Path, broken: str, why: str
+) -> None:
     refused = f"bluesky: {{}}\nconfig:\n  {EPICS}\n"
     files = {
         "profile.yml": refused,
@@ -352,23 +365,34 @@ def test_only_a_build_that_cannot_be_read_is_left_out(tmp_path: Path, broken: st
         "profiles/lab.yml": "name: lab\n",
     }
     root = write_files(tmp_path, files)
-    (said,) = remaining(root)
+    unread, said = remaining(root)
+    assert unread == (
+        f"{why}, and what the build of `profiles/broken.yml` makes of the plan lane depends on "
+        "it: repair it first."
+    )
     assert said.endswith("in the build of `profile.yml` alone and `profiles/lab.yml`.")
     write_file(root, "profile.yml", refused + "extends: gone.yml\n")
     write_file(root, "profiles/lab.yml", "extends:\n")
-    (said,) = remaining(root)
+    *_unread, said = remaining(root)
     assert said.endswith("in the build of `profiles/lab.yml`.")
 
 
-def test_a_file_that_is_not_text_is_left_out(tmp_path: Path) -> None:
+def test_a_file_that_is_not_text_is_named(tmp_path: Path) -> None:
     (tmp_path / "profile.yml").write_bytes(b"bluesky: {}\nconnector: epics\nx: \xff\n")
-    assert remaining(tmp_path) == []
+    (said,) = remaining(tmp_path)
+    assert said.startswith("`profile.yml` cannot be read, and")
+
+
+def test_a_broken_file_of_a_repository_without_a_plan_lane_is_not_named(tmp_path: Path) -> None:
+    files = {"profile.yml": "name: x\n", "profiles/lab.yml": "# bluesky: {}\nconfig: [\n"}
+    assert remaining(write_files(tmp_path, files)) == []
 
 
 def test_blocks_that_hold_themselves_end(tmp_path: Path) -> None:
     loop = "x: &x\n  again: *x\n"
     files = {"profile.yml": f"{loop}extends: base.yml\nbluesky: {{}}\n", "base.yml": loop}
-    assert remaining(write_files(tmp_path, files)) == []
+    (said,) = remaining(write_files(tmp_path, files))
+    assert said.startswith("`base.yml` holds a YAML block that holds itself, and")
 
 
 def test_logins_and_files_no_build_reads_are_not_read(tmp_path: Path) -> None:
@@ -396,10 +420,25 @@ NO_TARGET = _block("No `services.bluesky.target`")
 ADDRESS = _block("No Channel Access address")
 SIMULATOR = _block("No Channel Access address", 1)
 OVERLAY = _block("A host address on a lane the build addresses itself")
+BOTH = _block("A target the build contradicts")
+#: The edit for each target that is right where the build wires another machine.
+RIGHT = {
+    target: _block("A target the build contradicts", number)
+    for number, target in enumerate(("live", "va", "standin"), start=1)
+}
 
 HOST = {"control_system.type": "epics", "services.bluesky.env": ["EPICS_CA_NAME_SERVERS"]}
 WORKER = {"external": {"zmq_control_addr": "tcp://q:1", "insecure_plaintext": True}}
 LIVE = {"services.bluesky.target": "live"}
+PAIR = {"second_lane": True}
+_VA_CONNECTOR = "control_system.connector.virtual_accelerator"
+IN_PROCESS = {
+    "archiver.type": "mock_archiver",
+    "control_system.type": "virtual_accelerator",
+    f"{_VA_CONNECTOR}.serving": "in_process",
+    f"{_VA_CONNECTOR}.evolve": True,
+    f"{_VA_CONNECTOR}.response_delay_ms": 100,
+}
 
 
 def _with(document: dict[str, Any], more: dict[str, Any]) -> dict[str, Any]:
@@ -408,42 +447,141 @@ def _with(document: dict[str, Any], more: dict[str, Any]) -> dict[str, Any]:
     return joined
 
 
-_EPICS = {"bluesky": {}, "config": {"control_system.type": "epics"}}
-_HOST = {"bluesky": {}, "config": HOST}
-_BESIDE = {**_EPICS, "virtual_accelerator": {}}
+def _profile(typed: str, simulator: dict[str, Any] | None = None, **config: Any) -> dict[str, Any]:
+    """A deployment with one plan lane, whose control system is the one of *typed*."""
+    stated = {"archiver.type": "no_archiver", **_TYPES[typed], **config}
+    return {"bluesky": {}, "virtual_accelerator": simulator, "config": stated}
+
+
+def _targeted(document: dict[str, Any], target: str, lane: str = "bluesky") -> dict[str, Any]:
+    return _with(document, {"config": {f"services.{lane}.target": target}})
+
+
+def _settled(document: dict[str, Any], edit: dict[str, Any]) -> dict[str, Any]:
+    """*document* after one *edit* of the guide and what it says to correct then."""
+    after = _with(document, edit)
+    config = after["config"]
+    if edit is BOTH:
+        del config["services.bluesky.target"]
+    if edit is RIGHT["live"]:
+        dropped = [key for key in config if key.startswith(f"{_VA_CONNECTOR}.")]
+    else:
+        dropped = [
+            f"{_VA_CONNECTOR}.evolve",
+            f"{_VA_CONNECTOR}.response_delay_ms",
+            "services.bluesky.env",
+        ]
+        if config.get(f"{_VA_CONNECTOR}.serving") == "in_process":
+            config[f"{_VA_CONNECTOR}.serving"] = "container"
+        if config["control_system.type"] in ("virtual_accelerator", "standin"):
+            config["archiver.type"] = "no_archiver"
+    for key in dropped:
+        config.pop(key, None)
+    return after
+
+
+_IN_PROCESS = _profile("simulator-in-process", **IN_PROCESS)
+_CONTAINER = _profile("simulator-in-container", {})
+_BESIDE = _profile("epics", {}, **{"archiver.type": "mock_archiver"})
+_STANDIN = _profile("standin", {"standin": True})
+_OTHER = _profile("doocs", **{"services.bluesky.env": ["EPICS_CA_NAME_SERVERS"]})
+_GATEWAY = _with(_profile("epics"), {"config": HOST})
+_WORKER = {**_profile("epics"), "bluesky": WORKER}
+_ELSEWHERE = _profile(
+    "simulator-in-container",
+    **{f"{_VA_CONNECTOR}.gateways.read_only.address": "sim.example.org"},
+)
 
 #: By remedy: the refused profile, and the profile after the edit.
 _REMEDIES = {
-    "target-for-a-host-address": (_HOST, _with(_HOST, NO_TARGET)),
-    "target-for-a-worker": ({"bluesky": WORKER}, _with({"bluesky": WORKER}, NO_TARGET)),
-    "address-from-the-host": (_EPICS, _with(_EPICS, ADDRESS)),
-    "a-simulator": (_EPICS, _with(_EPICS, SIMULATOR)),
-    "name-deleted": ({**_HOST, "virtual_accelerator": {}}, _BESIDE),
-    "target-deleted": (_with(_BESIDE, {"config": LIVE}), _BESIDE),
-    "simulator-taken-out": (
-        _with(_BESIDE, {"config": LIVE}),
-        _with({**_BESIDE, "virtual_accelerator": None}, ADDRESS),
+    "target-for-a-host-address": (_GATEWAY, _with(_GATEWAY, NO_TARGET)),
+    "target-for-a-worker": (_WORKER, _with(_WORKER, NO_TARGET)),
+    "address-from-the-host": (_profile("epics"), _with(_profile("epics"), ADDRESS)),
+    "address-beside-a-simulator-elsewhere": (_ELSEWHERE, _with(_ELSEWHERE, ADDRESS)),
+    "a-simulator": (_profile("epics"), _with(_profile("epics"), SIMULATOR)),
+    "name-deleted": (_with(_BESIDE, {"config": HOST}), _BESIDE),
+    "name-of-the-second-lane-deleted": (
+        _with(
+            {**_BESIDE, "bluesky": PAIR},
+            {"config": {"services.bluesky_va.env": ["EPICS_CA_NAME_SERVERS"]}},
+        ),
+        {**_BESIDE, "bluesky": PAIR},
     ),
-    "type-changed": (
-        {"bluesky": {}, "config": {**_TYPES["simulator-in-process"], **LIVE}},
-        {"bluesky": {}, "config": {**_TYPES["doocs"], **LIVE}},
-    ),
-    "a-lane-for-each": (
-        _with(_BESIDE, {"config": LIVE}),
-        _with(_BESIDE, {"config": LIVE, "bluesky": {"second_lane": True}}),
-    ),
+    "target-deleted": (_targeted(_CONTAINER, "live"), _CONTAINER),
+    **{
+        f"target-of-{lane}-deleted-in-a-pair-on-{name}": (
+            _targeted({**profile, "bluesky": PAIR}, target, lane),
+            {**profile, "bluesky": PAIR},
+        )
+        for name, profile, lane, target in (
+            ("epics", _BESIDE, "bluesky", "va"),
+            ("epics", _BESIDE, "bluesky_va", "live"),
+            ("simulator", _CONTAINER, "bluesky_live", "va"),
+            ("standin", _STANDIN, "bluesky_va", "standin"),
+        )
+    },
+    **{
+        f"both-machines-on-{name}": (
+            _targeted(profile, "live"),
+            _settled(_targeted(profile, "live"), BOTH),
+        )
+        for name, profile in (
+            ("epics", _BESIDE),
+            ("simulator-in-container", _CONTAINER),
+            ("simulator-in-process", _IN_PROCESS),
+            ("hello-world", {**_IN_PROCESS, "extends": "hello-world"}),
+        )
+    },
+    **{
+        f"{target}-is-right-on-{name}": (
+            _targeted(profile, target),
+            _settled(_targeted(profile, target), RIGHT[target]),
+        )
+        for name, profile, targets in (
+            ("simulator-in-container", _CONTAINER, ("live", "standin")),
+            ("simulator-in-process", _IN_PROCESS, ("live", "standin")),
+            ("epics-beside-a-simulator", _BESIDE, ("live", "standin")),
+            ("standin", _STANDIN, ("live", "va")),
+            ("another-control-system", _OTHER, ("va", "standin")),
+        )
+        for target in targets
+    },
 }
+
+
+_BUILT_LANES = {"bluesky", "bluesky_va", "bluesky_live"}
+
+
+@pytest.fixture(scope="module")
+def deployment(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, Any]]:
+    """A deployment that builds, and its profile without the keys the remedies are about."""
+    root = init_project(tmp_path_factory.mktemp("lane"), "hello-world", "lane")
+    profile = yaml.safe_load((root / "profile.yml").read_text(encoding="utf-8"))
+    del profile["config"][f"{_VA_CONNECTOR}.serving"]
+    return root, profile
 
 
 @pytest.mark.parametrize(("before", "after"), _REMEDIES.values(), ids=_REMEDIES)
 def test_each_remedy_of_the_guide_builds(
-    before: dict[str, Any], after: dict[str, Any], tmp_path: Path
+    before: dict[str, Any], after: dict[str, Any], deployment: tuple[Path, dict[str, Any]]
 ) -> None:
-    for name, document in {"before": before, "after": after}.items():
-        root = write_files(tmp_path / name, {"profile.yml": yaml.safe_dump(document)})
-        _agree(root, tmp_path / "project")
-        refused = _refusals(root, tmp_path / "project")[ALONE]
-        assert (refused is None) == (name == "after"), refused
+    root, profile = deployment
+
+    def lay(document: dict[str, Any]) -> list[str]:
+        write_file(root, "profile.yml", yaml.safe_dump(_with(profile, document), sort_keys=False))
+        return remaining(root)
+
+    assert lay(before) != []
+    refused = run_build(root)
+    assert refused.exit_code != 0
+    assert _shape(" ".join(refused.output.split())), refused.output
+    assert lay(after) == []
+    built = run_build(root)
+    assert built.exit_code == 0, built.output
+    config = yaml.safe_load((root / "build" / "config.yml").read_text(encoding="utf-8"))
+    lanes = {config["services"][lane]["target"] for lane in _BUILT_LANES & {*config["services"]}}
+    stated = after["config"].get("services.bluesky.target")
+    assert lanes == {stated} if stated else len(lanes) == (2 if after["bluesky"] == PAIR else 1)
 
 
 @pytest.mark.parametrize(

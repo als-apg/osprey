@@ -19,6 +19,7 @@ none of this and are not read.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -64,6 +65,13 @@ _PRESETS: dict[str, dict[str, Any]] = {
 }
 
 
+#: What says that a build may run a plan lane: its keys, or a base that may state one.
+_RUNS_PLANS = re.compile(
+    rf"""\b{_LANE}|(?<![\w./-])extends(?![\w./-])(?!["']?\s*:\s*["']?hello[-_]world\b)"""
+)
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
+
+
 class _Text(str):
     """A text of a YAML file, with the place it is written at."""
 
@@ -92,14 +100,25 @@ _Finding = tuple[_Text, str]
 def remaining(root: Path) -> list[str]:
     root = Path(os.path.realpath(root))
     builds = _builds(root)
+    unread: dict[str, list[str]] = {}
     readers: dict[tuple[str, int, str], list[str]] = {}
     for name, document in builds.items():
-        for place, says in dict.fromkeys(_refused(document) if document is not None else ()):
+        if isinstance(document, _Unread):
+            if document.matters:
+                unread.setdefault(f"{document}", []).append(name)
+            continue
+        for place, says in dict.fromkeys(_refused(document)):
             readers.setdefault((place.file, place.line, says), []).append(name)
-    return [
+    waiting = [
+        f"{fault}, and what the build of {_and(found)} makes of the plan lane depends on it: "
+        "repair it first."
+        for fault, found in sorted(unread.items())
+    ]
+    refused = [
         f"`{file}` line {line} {says}{_in_builds(file, found, len(builds))}"
         for (file, line, says), found in sorted(readers.items())
     ]
+    return [*waiting, *refused]
 
 
 def _in_builds(file: str, found: list[str], builds: int) -> str:
@@ -243,11 +262,14 @@ def _folded(config: dict[str, Any]) -> dict[str, Any]:
 # --- the builds --------------------------------------------------------------
 
 
-def _builds(root: Path) -> dict[str, dict[str, Any] | None]:
-    """Each build by the name a sentence gives it, and the document it resolves to.
+class _Unread(ValueError):
+    """Why a file of a build cannot be read, and whether the build may run a plan lane."""
 
-    That is ``None`` when a file of the build cannot be read.
-    """
+    matters = True
+
+
+def _builds(root: Path) -> dict[str, dict[str, Any] | _Unread]:
+    """Each build by the name a sentence gives it, and the document it resolves to."""
     profile, folder = root / "profile.yml", root / "profiles"
     if not profile.is_file():
         return {}
@@ -258,32 +280,92 @@ def _builds(root: Path) -> dict[str, dict[str, Any] | None]:
     return builds
 
 
-def _build(root: Path, named: list[Path]) -> dict[str, Any] | None:
+def _build(root: Path, named: list[Path]) -> dict[str, Any] | _Unread:
+    read: list[Path] = []
     try:
         top: dict[str, Any] = {}
         for path in named:
-            top = _union(top, _load(root, path))
-        return _over_its_base(root, named[0], top, [])
-    except (*_UNREADABLE, OSError, RecursionError):
-        # RecursionError: a block that holds itself is laid over another, which has no end.
-        return None
+            top = _union(top, _load(root, path, read))
+        return _over_its_base(root, named[0], top, [], read)
+    except _Unread as unread:
+        fault = unread
+    except RecursionError:  # a block that holds itself is laid over another, which has no end
+        fault = _Unread(f"`{_name(root, read[-1])}` holds a YAML block that holds itself")
+    fault.matters = any(
+        _RUNS_PLANS.search(_COMMENT.sub(r"\1", _text(path))) for path in {*named, *read}
+    )
+    return fault
 
 
-def _load(root: Path, path: Path) -> dict[str, Any]:
+def _name(root: Path, path: Path) -> str:
+    return Path(os.path.relpath(path, root)).as_posix()
+
+
+def _text(path: Path) -> str:
+    return path.read_bytes().replace(b"\0", b"").decode("utf-8", errors="ignore") if path.is_file() else ""
+
+
+def _load(root: Path, path: Path, read: list[Path]) -> dict[str, Any]:
     """The profile document at *path*; raises when the build could not read it."""
-    loader = _Loader(path.read_bytes().decode("utf-8"))
-    loader.file = Path(os.path.relpath(path, root)).as_posix()
+    read.append(path)
+    name = _name(root, path)
     try:
-        document = loader.get_single_data()
-    finally:
-        loader.dispose()
-    if not isinstance(document, dict):
-        raise ValueError(f"{path} holds no mapping")
-    return document
+        loader = _Loader(path.read_bytes().decode("utf-8"))
+        loader.file = name
+        try:
+            document = loader.get_single_data()
+        finally:
+            loader.dispose()
+    except OSError:
+        raise _Unread(f"`{name}` is not here") from None
+    except _UNREADABLE:
+        raise _Unread(f"`{name}` cannot be read") from None
+    if not isinstance(document, dict | None):
+        raise _Unread(f"`{name}` holds no profile")
+    key = _misstated(document or {})
+    if key is not None:
+        raise _Unread(f"`{name}` states `{key}` in a form no build reads")
+    return document or {}
+
+
+def _misstated(document: dict[str, Any]) -> str | None:
+    """The first key a plan lane is judged by whose value has the wrong form."""
+    for key in (_LANE, _SIMULATOR):
+        if isinstance(document.get(key), list):
+            return key
+    if isinstance(document.get(_TYPE_SHORT), dict | list):
+        return _TYPE_SHORT
+    if not isinstance(document.get("config"), dict | None):
+        return "config"
+    config = _folded(document.get("config") or {})
+    blocks = [("services",), *(("services", name) for name in _LANES), ("control_system",)]
+    blocks += [("control_system", "connector"), ("control_system", "connector", _SIMULATOR)]
+    for block in blocks:
+        if not isinstance(_at(config, block), dict | None):
+            return ".".join(block)
+    words = [*(("services", name, "target") for name in _LANES), ("control_system", "type")]
+    words.append(("control_system", "connector", _SIMULATOR, "serving"))
+    for word in words:
+        if isinstance(_at(config, word), dict | list):
+            return ".".join(word)
+    for name in _LANES:
+        names = _at(config, ("services", name, "env"))
+        if not isinstance(names, list | None) or any(
+            isinstance(passed, dict | list) for passed in names or ()
+        ):
+            return f"services.{name}.env"
+    return None
+
+
+def _at(node: Any, path: tuple[str, ...]) -> Any:
+    """What *node* holds at *path*, ``None`` when it holds nothing there."""
+    for key in path:
+        node = node.get(key) if isinstance(node, dict) else None
+    return node
 
 
 def _over_its_base(
-    root: Path, path: Path, document: dict[str, Any], above: list[Path]
+    root: Path, path: Path, document: dict[str, Any], above: list[Path], read: list[Path]
 ) -> dict[str, Any]:
     """*document*, read at *path*, laid over the bases it extends, less what it excludes.
 
@@ -294,13 +376,16 @@ def _over_its_base(
     if base is None:
         return _excluded(document)
     if not isinstance(base, str):
-        raise ValueError("`extends` is not one name")
+        raise _Unread(f"`{_name(root, path)}` states `extends` in a form no build reads")
     below = _PRESETS.get(base.replace("_", "-"))
     if below is None:
-        named = Path(os.path.realpath(path.parent / base))
+        try:
+            named = Path(os.path.realpath(path.parent / base))
+        except ValueError:  # a name no path can hold
+            raise _Unread(f"`{_name(root, path)}` extends a file that is not here") from None
         if named in above:
-            raise ValueError("`extends` leads back to itself")
-        below = _over_its_base(root, named, _load(root, named), above)
+            raise _Unread(f"`{_name(root, path)}` extends a file that leads back to itself")
+        below = _over_its_base(root, named, _load(root, named, read), above, read)
     return _excluded(_union(below, document))
 
 

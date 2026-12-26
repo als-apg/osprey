@@ -4,10 +4,8 @@ kind: guided
 refuse_from: "2026.12"
 files: ["profile.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-
-  Each Bluesky plan lane the build refuses because it cannot tell, or is told
-  wrongly, which machine the lane runs plans on: `services.bluesky.target` is
-  missing, a Channel Access lane has no address, a host address is passed to a
-  lane the build addresses itself, or the target names another machine than the
-  lane reaches. A person settles it, because the machine behind a host address
-  is not written in the repository. A build with a file that is not here or
-  cannot be read is not judged.
+  The build now refuses a Bluesky plan lane when it cannot tell which machine
+  the lane runs plans on: `services.bluesky.target` is missing, the lane has
+  no address or one too many, or the target names another machine than the
+  lane reaches. Decide for each lane which machine it is: `live`, `va` or
+  `standin`.

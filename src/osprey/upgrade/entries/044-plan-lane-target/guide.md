@@ -1,8 +1,7 @@
 # Say which machine each plan lane runs plans on
 
-The Bluesky plan lane runs plans on one machine. The session compares that
-machine with its own control target before it queues a plan, so the build now
-refuses a lane whose machine is unknown, has no address, or is stated wrongly.
+A Bluesky plan lane runs plans on one machine. The build now refuses a lane
+whose machine is unknown, has no address, or is stated wrongly.
 
 `services.bluesky.target` names the machine, under `config:`:
 
@@ -11,6 +10,10 @@ refuses a lane whose machine is unknown, has no address, or is stated wrongly.
 | `live` | The facility's own machine |
 | `va` | The simulator this deployment runs |
 | `standin` | The stand-in, the second simulator that `virtual_accelerator.standin` starts |
+
+The lane is `services.bluesky`. `bluesky.second_lane: true` adds a second one,
+`services.bluesky_va` or `services.bluesky_live`. When the line names one of
+these, write its key in place of `services.bluesky` below.
 
 Each line of the list names one place by file and line. A repository has one
 build for `profile.yml` alone and one for `profile.yml` with each overlay in
@@ -100,17 +103,64 @@ With a second address from the host, the lane may reach either machine.
 The build wires the lane to the machine the line names last, whatever the target
 says.
 
-- **That machine is right.** Delete `services.bluesky.target`. When an overlay
-  inherits it, state the right target in the overlay instead.
-- **The target is right.** The lane has to reach the other machine. For the
-  facility's machine beside a simulator, take the simulator out of that build
-  with `virtual_accelerator: null`, and pass the gateway address as above.
-  A simulator with `serving: in_process`, a stand-in, and a control system other
-  than EPICS decide the lane's machine themselves. There, change
-  `control_system.type` to the type of the machine you want.
-- **Both are needed.** With `control_system.type: epics`, set
-  `second_lane: true` under `bluesky:`. The build then runs one lane for each
-  machine, and `bluesky` is the lane for `live`.
+- **That machine is right, or `second_lane` is on.** Delete the `target` of that
+  lane. When an overlay inherits it, state the machine the line names last in the
+  overlay instead.
+- **Plans should run on both machines.** Delete `services.bluesky.target` and turn
+  the second lane on. With `control_system.type` `epics` or
+  `virtual_accelerator`, one lane is then for `live` and one for `va`. The one
+  for `live` takes `EPICS_CA_NAME_SERVERS` from `.env` on the host.
+
+  ```yaml
+  virtual_accelerator: {}
+  bluesky: {second_lane: true}
+  ```
+
+- **The target is right, and there is one lane.** Make the edit for that target.
+  Where it changes `control_system.type`, every session works on that machine by
+  default: ask first.
+
+  `live`. For a control system other than EPICS, write its own type and leave out
+  the `env` line:
+
+  ```yaml
+  virtual_accelerator: null
+  config:
+    control_system.type: epics
+    services.bluesky.env: [EPICS_CA_NAME_SERVERS]
+    services.bluesky.target: live
+  ```
+
+  `va`:
+
+  ```yaml
+  virtual_accelerator: {}
+  config:
+    control_system.type: virtual_accelerator
+    services.bluesky.target: va
+  ```
+
+  `standin`:
+
+  ```yaml
+  virtual_accelerator: {standin: true}
+  config:
+    control_system.type: standin
+    services.bluesky.target: standin
+  ```
+
+After either of the last two, correct what else the profile says:
+
+- Change a top-level `connector:` instead of `control_system.type`; it wins.
+- For `live` alone, delete every key below
+  `control_system.connector.virtual_accelerator`. When it comes from
+  `extends: hello-world`, it cannot be deleted: run both machines instead.
+- For the others, change
+  `control_system.connector.virtual_accelerator.serving: in_process` to
+  `container`, and delete `evolve` and `response_delay_ms` beside it. Delete
+  `EPICS_CA_NAME_SERVERS` and `EPICS_CA_ADDR_LIST` from `services.bluesky.env`.
+- With `control_system.type` `virtual_accelerator` or `standin`, replace
+  `archiver.type: mock_archiver` by the archiver you use, or by `no_archiver`.
 
 ## A file in another place
 
