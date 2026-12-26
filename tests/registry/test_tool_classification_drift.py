@@ -8,92 +8,42 @@ same lists, so a tool in none of them is a tool the headless path will happily
 call — which is exactly how ``entry_publish`` shipped able to write through to a
 facility logbook with no gate at all.
 
-This test walks the *live* servers rather than any list of names, so a tool
-added to a ``tools/`` module and forgotten in the registry fails here. The walk
-reaches a server this process can import, which a URL server is not: its tools
-belong to a service the deployment runs, so a URL server is checked through the
-function that registers them instead (see ``_URL_SERVER_REGISTRARS`` below).
-A server derived from a sidecar panel is a URL server of a third kind: its
-tools belong to a sidecar that need not be importable here at all, and its
-registrar is the panel's own declaration, so it is checked against that
-(``_assert_classified_by_its_panel``). Between the three, every framework
-server is covered, and the coverage is held by maps rather than by prose: a
-server named in none fails the completeness test.
+``framework_tool_names`` reads those declarations, and the test here holds it
+equal to what the servers register, in both directions: a tool added to a
+``tools/`` module and forgotten in the registry fails, and so does a name the
+registry keeps after its tool is gone. Where the live names come from depends on
+the server:
 
-There are no known gaps left: the baseline is empty and the assertion is
-equality, so a tool that stops being classified fails here and a tool that
-starts being classified cannot be quietly left in a baseline.
+* a stdio server is walked by importing its tool modules, ``channel-finder``
+  once per pipeline;
+* a URL server's tools belong to a service the deployment runs, so the function
+  that registers them is called instead (``_URL_SERVER_REGISTRARS``);
+* a server derived from a sidecar panel is compared with the panel's own
+  declaration, since the sidecar need not be installed here.
+
+A server covered by none of the three fails the completeness test.
 """
 
 import asyncio
 import dataclasses
 import importlib
 import inspect
-import pkgutil
 
 import pytest
 
+from osprey.build.modes import VALID_CHANNEL_FINDER_MODES
 from osprey.profiles.sidecar_panels import SIDECAR_PANELS, SidecarPanel
 from osprey.registry.mcp import (
     _APPROVAL,
     _WRITES_CHECK,
+    CHANNEL_FINDER_TOOLS_BY_PIPELINE,
     FRAMEWORK_SERVERS,
+    HookRule,
     ServerDefinition,
     derive_panel_servers,
+    framework_tool_names,
 )
-
-#: Tools registered by a framework server but named nowhere in its registry
-#: entry. Empty: the nine workspace tools this baseline used to carry are now
-#: classified — the rail verbs and ``register_panel`` ask, and the five
-#: lattice tools are allowed. Keep it empty; a tool belongs in a
-#: permission list, not in a list nobody reads.
-_UNCLASSIFIED_BASELINE: dict[str, set[str]] = {}
-
-
-def _registered_tool_names(module: str) -> set[str]:
-    """Tool names the live FastMCP singleton of *module* registers.
-
-    Importing the server module and every module under its ``tools`` package is
-    what runs the ``@mcp.tool()`` decorators; ``create_server()`` is deliberately
-    not called, since it does heavy config and workspace startup. A server whose
-    tools live in ``server.py`` itself has no ``tools`` package, which is not an
-    error.
-    """
-    server_mod = importlib.import_module(f"{module}.server")
-    try:
-        tools_pkg = importlib.import_module(f"{module}.tools")
-    except ModuleNotFoundError:
-        tools_pkg = None
-    if tools_pkg is not None:
-        for found in pkgutil.iter_modules(tools_pkg.__path__):
-            importlib.import_module(f"{module}.tools.{found.name}")
-    # ``list_tools`` is FastMCP's public listing; the private
-    # ``_list_tools`` an upgrade may rename would turn this safety guard
-    # into a collection error instead of a verdict.
-    tools = asyncio.run(server_mod.mcp.list_tools())
-    return {getattr(tool, "name", tool) for tool in tools}
-
-
-def _classified_tool_names(server) -> set[str]:
-    """Every tool name this server's registry entry accounts for.
-
-    A tool counts as classified when a permission list names it *or* a
-    ``hooks_pre`` matcher does: ``channel_read`` and ``archiver_read`` sit in no
-    permission list on purpose — they are governed by the approval hook's own
-    per-tool policy — and that is a decision, not a gap.
-    """
-    names = {
-        *server.permissions_allow,
-        *server.permissions_ask,
-        *server.fixed_allow,
-        *server.fixed_ask,
-    }
-    prefix = f"mcp__{server.name}__"
-    for rule in server.hooks_pre:
-        if rule.matcher.startswith(prefix):
-            names.add(rule.matcher[len(prefix) :])
-    return names
-
+from tests.docs.test_mcp_server_inventory import _registrable_tools as _registered_tool_names
 
 #: Servers this process can walk: the ones launched as ``python -m <module>``
 #: with a module path that is fixed rather than templated per pipeline. A URL
@@ -165,6 +115,29 @@ def _assert_classified_by_its_panel(server: ServerDefinition, panels: dict) -> N
         assert rule.hooks == expected, (server.name, tool)
 
 
+def _channel_finder_tool_names(pipeline: str) -> frozenset[str]:
+    """Tool names the channel-finder server of *pipeline* registers."""
+    module = FRAMEWORK_SERVERS["channel-finder"].module
+    return _registered_tool_names(module.format(channel_finder_pipeline=pipeline))
+
+
+def _live_tool_names(server_name: str) -> set[str]:
+    """Every tool *server_name* registers, from the source that fits its kind."""
+    server = FRAMEWORK_SERVERS[server_name]
+    if server.panel_id is not None:
+        # The panel declaration stands in for the live server, which needs the
+        # sidecar installed: for ``canopy``,
+        # tests/integrations/canopy/test_panel_server_tools.py holds the
+        # declaration equal to the tools CANOPY registers.
+        panel = SIDECAR_PANELS[server.panel_id]
+        return {*panel.mcp_allow, *panel.mcp_ask}
+    if server_name in _URL_SERVER_REGISTRARS:
+        return _registrar_tool_names(*_URL_SERVER_REGISTRARS[server_name])
+    if server_name == "channel-finder":
+        return set().union(*map(_channel_finder_tool_names, VALID_CHANNEL_FINDER_MODES))
+    return set(_registered_tool_names(server.module))
+
+
 def test_every_framework_server_is_walkable_or_templated():
     """Every server is covered by the walk, a registrar or its panel, and by one only."""
     assert set(_WALKABLE) | set(_URL_SERVER_REGISTRARS) | set(_PANEL_DERIVED) | {
@@ -180,36 +153,53 @@ def test_every_framework_server_is_walkable_or_templated():
         assert FRAMEWORK_SERVERS[server_name].url
 
 
-@pytest.mark.parametrize("server_name", _WALKABLE)
-def test_registered_tools_are_classified_by_the_registry(server_name):
-    server = FRAMEWORK_SERVERS[server_name]
-    registered = _registered_tool_names(server.module)
-    assert registered, f"{server_name} registered no tools — the walk found nothing to check"
+@pytest.mark.parametrize("server_name", sorted(FRAMEWORK_SERVERS))
+def test_the_registry_names_exactly_the_registered_tools(server_name):
+    """Equality in both directions, for every framework server.
 
-    unclassified = registered - _classified_tool_names(server)
-    expected = _UNCLASSIFIED_BASELINE.get(server_name, set())
+    A registered tool the registry does not name reaches a session with no
+    permission entry and no gate; a name no server registers is a gate over
+    nothing.
+    """
+    live = _live_tool_names(server_name)
+    assert live, f"{server_name} registered no tools: there is nothing to compare"
 
-    assert unclassified == expected, (
-        f"{server_name}: tools the registry does not classify changed.\n"
-        f"  newly unclassified: {sorted(unclassified - expected)}\n"
-        f"  newly classified (drop them from the baseline): {sorted(expected - unclassified)}"
+    declared = framework_tool_names()[server_name]
+    assert declared == live, (
+        f"{server_name}: the registry and the server disagree.\n"
+        f"  registered, not in the registry: {sorted(live - declared)}\n"
+        f"  in the registry, not registered: {sorted(declared - live)}"
     )
 
 
-@pytest.mark.parametrize("server_name", sorted(_URL_SERVER_REGISTRARS))
-def test_url_server_tools_are_classified_by_the_registry(server_name):
-    """A URL server's registered tools are exactly the ones its entry classifies.
+@pytest.mark.parametrize("pipeline", VALID_CHANNEL_FINDER_MODES)
+def test_each_channel_finder_pipeline_declares_its_own_tools(pipeline):
+    """Per pipeline as well: a tool listed under the wrong one leaves the union intact."""
+    declared = CHANNEL_FINDER_TOOLS_BY_PIPELINE.get(pipeline, [])
+    assert set(declared) == _channel_finder_tool_names(pipeline)
 
-    Equality in both directions: a tool added to the service and forgotten in
-    the registry reaches a session with no permission entry and no gate, and a
-    permission entry for a tool the service no longer registers is a gate over
-    nothing.
-    """
-    server = FRAMEWORK_SERVERS[server_name]
-    registered = _registrar_tool_names(*_URL_SERVER_REGISTRARS[server_name])
-    assert registered, f"{server_name}: the registrar registered no tools"
 
-    assert registered == {*server.permissions_allow, *server.permissions_ask}
+def test_framework_tool_names_reads_every_declaration_and_no_pattern(monkeypatch):
+    """Each place that names a tool counts; a pattern or another server's tool does not."""
+    server = ServerDefinition(
+        name="probe",
+        module="m",
+        permissions_allow=["allowed", "family_*"],
+        permissions_ask=["asked"],
+        fixed_allow=["mcp__probe__fixed_allowed"],
+        fixed_ask=["mcp__probe__fixed_asked"],
+        hooks_pre=[
+            HookRule(matcher="mcp__probe__hooked"),
+            HookRule(matcher="mcp__probe__.*"),
+            HookRule(matcher="mcp__other__elsewhere"),
+        ],
+    )
+    monkeypatch.setitem(FRAMEWORK_SERVERS, "probe", server)
+
+    names = framework_tool_names()
+
+    assert set(names) == set(FRAMEWORK_SERVERS)
+    assert names["probe"] == {"allowed", "asked", "fixed_allowed", "fixed_asked", "hooked"}
 
 
 def test_panel_id_is_a_field_only_derivation_sets():

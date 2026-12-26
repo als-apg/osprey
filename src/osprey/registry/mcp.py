@@ -1175,6 +1175,37 @@ def framework_write_tools() -> list[str]:
     ]
 
 
+def framework_tool_names() -> dict[str, frozenset[str]]:
+    """Every tool of every framework server, by its short name, without importing a server.
+
+    Read from the registry's own declarations: the permission lists, the
+    ``hooks_pre`` matchers that name one tool, and for ``channel-finder`` the
+    tools of every pipeline. ``tests/registry/test_tool_classification_drift.py``
+    holds the result equal to what the servers register. An optional tool counts
+    whether or not a render offers it.
+
+    Returns:
+        One entry per :data:`FRAMEWORK_SERVERS` name.
+    """
+    names: dict[str, frozenset[str]] = {}
+    for name, server in FRAMEWORK_SERVERS.items():
+        prefix = f"mcp__{name}__"
+        qualified = (
+            *server.fixed_allow,
+            *server.fixed_ask,
+            *(rule.matcher for rule in server.hooks_pre),
+        )
+        tools = {
+            *server.permissions_allow,
+            *server.permissions_ask,
+            *(entry.removeprefix(prefix) for entry in qualified if entry.startswith(prefix)),
+        }
+        if name == "channel-finder":
+            tools.update(*CHANNEL_FINDER_TOOLS_BY_PIPELINE.values())
+        names[name] = frozenset(tool for tool in tools if not _TOOL_PATTERN_CHARS & set(tool))
+    return names
+
+
 def framework_server_prefixes(servers: list[dict]) -> list[str]:
     """The ``mcp__<server>__`` prefix of every framework server one render enables.
 
