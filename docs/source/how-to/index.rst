@@ -162,9 +162,8 @@ Integrations
       :link: optimizer/index
       :link-type: doc
 
-      Let a run search for the best setpoints: draft, review, approve and watch
-      it in the OPTIMIZER panel, and choose the knobs, ranges and measurements
-      it may use.
+      Machine tuning with an online optimizer: you or the agent compose a
+      run, a person approves it, and it searches inside the ranges you set.
 
 .. toctree::
    :hidden:
