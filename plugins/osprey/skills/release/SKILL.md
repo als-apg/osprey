@@ -166,6 +166,7 @@ happened on whichever PR touched the plugin; the release only checks it (step 4)
 | `CHANGELOG.md` | Fold `changelog.d/` fragments into `## [Unreleased]` (`changelog_fragments.py apply`), then rotate it to `## [YYYY.M.P] - YYYY-MM-DD` | This skill |
 | `changelog.d/` | Fragments, one per PR; `apply` deletes them | This skill |
 | `plugins/osprey/.claude-plugin/plugin.json`, `.codex-plugin/plugin.json` | Plugin CalVer | `scripts/plugin_version.py bump`, on the PR that changed the plugin |
+| `packages/osprey-facility/pyproject.toml` | `next-framework`, the framework release being prepared | This skill |
 | `pyproject.toml` | `[tool.hatch.version] source = "vcs"` | **Do not edit** |
 | `src/osprey/_version.py` | Build-time stamp, gitignored | **Never commit** |
 
@@ -189,7 +190,8 @@ answer three questions before doing anything else:
    for fixes, month bump for feature batches, year bump only at January.
 3. **Are there breaking changes?** Check the `### Changed` and `### Removed`
    sections. If user-facing API changed, the release should call it out
-   prominently and (if it would surprise users) include a migration note.
+   prominently. What a facility has to do about it stands on the docs page
+   "Upgrading to YYYY.M", which you read below and Step 4 links.
 
 Also look for **phantom sections**: a `## [YYYY.M.P]` heading in the CHANGELOG
 with no matching `v*` tag on `origin` (`git ls-remote --tags origin`). They
@@ -222,6 +224,7 @@ file to change:
 | An entry no release holds yet states another month | Write the date the line gives |
 | Code still accepts an old spelling that its entry refuses from this release on | Make the code refuse it |
 | An archived deployment of the last final release is missing | Make it as "Move the upgrade tests to the new release" says, below |
+| `next-framework` names another month | Set it in the release-notes PR (Step 4) |
 | The upgrade tests fail | Read the output above the line. A deployment of the last release that no longer upgrades means a format changed without an entry |
 
 Exit 2 means it could not judge, usually for want of tags or history. That is
@@ -233,8 +236,21 @@ tree by hand for **sunsets that fall due with this release**: a warning without
 an entry that promises a refusal in "the next release", or that names a version
 at or below the one being cut. Each is a refusal this release owes.
 
-Land every fix from the check and the search as an ordinary PR before the
-release-notes PR.
+Then **read the upgrade page as a facility will**. It is made for the release
+`next-framework` names, so correct that value in your checkout first:
+
+```bash
+uv run --extra dev --extra docs python scripts/check.py run docs
+open docs/build/html/how-to/upgrading-to-this-release.html
+```
+
+Someone who knows only the last release must understand from each topic what to
+do. Where that fails, correct the entry's `note`. The note of a facility entry
+can change only until a final `osprey-facility` release holds it, so read the
+page before you release that package.
+
+Land every other fix from the check, the search and the reading as an ordinary PR
+before the release-notes PR.
 
 ## Step 1: The advisory sweeps
 
@@ -561,7 +577,13 @@ git checkout main && git pull --ff-only origin main
 git checkout -b release/vYYYY.M.P
 ```
 
-First write the release's dependency updates as a fragment. Nobody writes
+Make sure that `next-framework` in `packages/osprey-facility/pyproject.toml`
+names this release, `"YYYY.M.P"` without a `bN` or `rcN`. The page "Upgrading to
+YYYY.M" is made for it. A change needs a fragment in
+`packages/osprey-facility/changelog.d/` (`next-framework.internal.md`), which the
+fold below leaves alone.
+
+Then write the release's dependency updates as a fragment. Nobody writes
 these by hand: the script compares the previous `v*` tag with the tree and
 lists each Python package OSPREY requires, and each package of the
 `osprey app check` toolchain, whose version moved. It writes
@@ -632,15 +654,31 @@ fold has run — or the next batch's refold redoes it. On a held release PR
 (see "Holding the release open") that means: final refold first, then
 condense, then merge.
 
+Then build the upgrade page again, as in Step 0, and read "Other breaking
+changes" on it: it shows the condensed bullets. Correct a bullet that does not
+say what to do. An entry's `note` is not corrected in this PR.
+
+Link the page in the opening paragraph of the released section, which becomes
+the body of the GitHub Release. Use the tag's own copy, because the address
+without the tag moves on to the next release:
+
+```
+[Upgrading to YYYY.M](https://als-apg.github.io/osprey/vYYYY.M.P/how-to/upgrading-to-this-release.html)
+```
+
+The link opens once the tag's docs are published; Step 7 checks it. The release
+notes have no upgrade section of their own.
+
 There is **no version literal to edit**; the tag in Step 6 sets the version.
-This PR carries only the human-facing notes. Show the maintainer each diff
-before applying:
+Apart from `next-framework`, this PR carries only the human-facing notes. Show
+the maintainer each diff before applying:
 
 | File | Change |
 | --- | --- |
 | `RELEASE_NOTES.md` | First line: `# Osprey Framework - Latest Release (vYYYY.M.P)` followed by the theme tagline |
-| `CHANGELOG.md` | After the fold and repair, convert `## [Unreleased]` to `## [YYYY.M.P] - YYYY-MM-DD`; insert a fresh empty `## [Unreleased]` above it |
+| `CHANGELOG.md` | After the fold and repair, convert `## [Unreleased]` to `## [YYYY.M.P] - YYYY-MM-DD`; insert a fresh empty `## [Unreleased]` above it; link the upgrade page in the released section |
 | `changelog.d/` | Fragment files deleted by `apply`; only `README.md` remains |
+| `packages/osprey-facility/pyproject.toml` | `next-framework`, with its fragment, when it named another release |
 | `docs/source/_static/screenshots/` | Any images re-captured in Step 3, plus the updated `manifest.json` |
 | `docs/source/_static/demo/` | Every video's two posters and `manifest.json`, re-recorded in Step 3, naming the `docs-media-vYYYY.M.P` release the upload created |
 
@@ -654,6 +692,8 @@ fragment should be left behind, and the plugin's own version should be current:
 echo "=== VERSION CONSISTENCY CHECK ==="
 echo "RELEASE_NOTES:  $(head -1 RELEASE_NOTES.md)"
 echo "CHANGELOG.md:   $(grep -m1 '^## \[' CHANGELOG.md)"
+echo "upgrade page:   $(grep -m1 -o 'osprey/v[^/]*/how-to/upgrading-to-this-release' CHANGELOG.md)"
+echo "next-framework: $(grep '^next-framework' packages/osprey-facility/pyproject.toml)"
 echo "changelog.d/:   $(ls changelog.d | grep -vc '^README.md$') fragment(s) on disk (must be 0)"
 echo "staged:         $(git diff --cached --name-only -- changelog.d/ CHANGELOG.md | tr '\n' ' ')"
 echo "plugin:         $(python scripts/plugin_version.py show)"
@@ -692,7 +732,8 @@ section is missing entries" failure mode below. The refold is mechanical:
 3. Move those bullets down into the rotated `## [YYYY.M.P]` section, under
    their type headings; `[Unreleased]` ends empty again.
 4. On the *final* refold — no more batches coming — run the condensation
-   pass from Step 4 and get the maintainer's review of it.
+   pass from Step 4, read the upgrade page again, and get the maintainer's
+   review.
 5. Push. This is one full CI cycle, and the push cancels the in-flight run,
    so batch the refold rather than chasing every merge.
 
@@ -751,8 +792,11 @@ landed after it:
 uv run --extra dev python scripts/check_upgrade_release.py --tag vYYYY.M.P
 ```
 
-Anything but exit 0 stops the tag. Land the fix as its own PR with the
-`full-ci` label, then tag that PR's merge commit instead.
+Anything but exit 0 stops the tag. Land the fix as its own PR. If it brings a
+fragment other than an `internal` one in `changelog.d/`, fold that into the
+released section in a second PR, which carries only `CHANGELOG.md` and the
+deleted fragment. Give the last of these PRs the `full-ci` label and tag its
+merge commit.
 
 Tags can be pushed directly; branch protection covers branches, not tags:
 
@@ -780,7 +824,7 @@ triggers on `v*.*.*` and:
 If step 1 or step 3 fails, the publish aborts before any PyPI write.
 
 If `check_upgrade_release.py` fails on the tag, the tree has to change: delete
-the tag locally and on origin, land the fix, and tag again.
+the tag locally and on origin, land the fix as above, and tag again.
 
 The CI half of step 1 is the `verify-full-ci` job, the automated half of the
 rule in Step 2. It finds the `ci.yml` runs for the tagged commit and asserts every
@@ -800,9 +844,10 @@ gh release view vYYYY.M.P                    # confirm GitHub Release exists
 uv pip install --upgrade osprey-framework    # in a fresh environment
 python -c "import osprey; print(osprey.__version__)"
 open https://als-apg.github.io/osprey/        # switcher button reads vYYYY.M.P
+open https://als-apg.github.io/osprey/vYYYY.M.P/how-to/upgrading-to-this-release.html
 ```
 
-Four success signals:
+Five success signals:
 
 - `release.yml` finished green. The upgrade tests are the only tests it runs,
   so this proves the publish, the upgrade entries, and that `verify-full-ci`
@@ -818,6 +863,8 @@ Four success signals:
   started, it was superseded while pending (GitHub keeps one pending run per
   concurrency group), so `gh workflow run docs.yml -f tag=vYYYY.M.P` and
   re-check.
+- The link in the GitHub Release body opens "Upgrading to YYYY.M". The docs run
+  for the tag publishes that page, so look there if it is missing.
 
 If any fail, stop and investigate before announcing the release. An empty
 answer (`gh run watch` finding no matching run, or a command returning
@@ -833,7 +880,10 @@ green.
   `[tool.osprey-facility.compat] frameworks` in
   `packages/osprey-facility/pyproject.toml` (move the beta it supersedes to
   `retired` in each). This is what makes each package's compatibility lane
-  and its nightly run hold that package's HEAD to the release.
+  and its nightly run hold that package's HEAD to the release. Each file needs
+  an `internal` fragment in its own package's `changelog.d/`.
+- After a final release, a patch included, move `next-framework` in that PR to
+  the `.0` of the next planned month.
 - Update any installed copy of the plugin: `claude plugin marketplace update
   osprey && claude plugin update osprey@osprey` (add `--scope project` inside a
   deployment repository).
@@ -874,7 +924,7 @@ go on with step 4. The older archives of the month stay.
 
 **2. Rename the two modules to the new month**:
 `tests/upgrade/test_upgrade_from_YYYY_MM.py`, a name the release check looks
-for, and `tests/upgrade/hand_edited_YYYY_MM.py`. Correct their imports, the
+for, and `tests/upgrade/hand_edited_YYYY_MM.py`. Correct the imports, the
 folder in `SNAPSHOTS`, and two constants in `scripts/make_upgrade_snapshot.py`:
 `CORPUS` is `"YYYY_MM"` and `CORPUS_START` is `"hand-edited-YYYY.M.P"`.
 
@@ -897,26 +947,32 @@ in the PR that adds those of the last final release, which is this one.
 For the 2026.11 archives this means, beyond the points above:
 
 - `test_a_data_line_naming_another_repository_is_left_for_a_person` goes.
+- `UNEDITED_ONLY` and `APPLIED_ELSEWHERE` start empty. `DEPLOYMENT_REGROUP`,
+  `HOST_STEPS`, `BEHAVIOURS_FILE`, `STOCK_BLOCK` and `HEALTH_ENDINGS` go, with
+  what uses them.
 - `driven_values.py` and `test_meaning_is_kept.py` go: they read the 2026.11
   sources.
 - `test_amsc_entries.py` and `test_drop_tolerated_keys_entry.py` each have one
   test over these archives. Remove both tests; without archives they skip and
   prove nothing.
+- `test_deployment_notices.py` has one test over them too. Remove it with its
+  import of the module.
 - `test_corpus_tripwire.py` names two of the archives and the module. Point it
   at the new ones.
 
 Delete this list from the skill in the same PR, and bump the plugin version for
 it.
 
-**4. Delete the settled rows.** `uv run python
-scripts/check_breaking_changes.py check` prints a line ending in `settled it;
-delete the row` for each row of its tables the release has settled. Delete
-those rows and run it again until it prints none.
+**4. Delete the settled rows, and no others.** `uv run python
+scripts/check_breaking_changes.py check` prints `settled it; delete the row` for
+each row of its tables that is done with. The upgrade page still reads the
+others.
 
 **5. Prove it**, then hand off to `/osprey:contribute`:
 
 ```bash
-grep -rnE "from_<old YYYY_MM>|hand_edited_<old YYYY_MM>" tests scripts   # prints nothing
+# Prints nothing:
+git grep --untracked -nE "from_<old YYYY_MM>|hand_edited_<old YYYY_MM>" -- tests/upgrade scripts
 uv run --extra dev pytest tests/upgrade tests/scripts/test_make_upgrade_snapshot.py
 ```
 
@@ -976,11 +1032,11 @@ and the tag lands unpublished; re-push the tag once it is registered.
   `changelog.d/`. If you condense the section, its `Upgrade entry:` lines stay,
   as Step 4 says.
 - **For a facility tag, `next-framework` names the framework release it goes
-  into.** Set it in that same PR, under `[tool.osprey-facility.compat]` in
-  `packages/osprey-facility/pyproject.toml`: `next-framework = "YYYY.M.P"`, the
-  final release planned next, also while a beta is out. The entries no release
-  holds yet must state its month. After every final framework release the old
-  value is stale, and the next facility tag is refused until it is moved.
+  into.** That is the final release planned next, also while a beta is out.
+  Correct it in that same PR, under `[tool.osprey-facility.compat]` in
+  `packages/osprey-facility/pyproject.toml`. The entries no release holds yet
+  must state its month. The tag is refused unless the value is later than the
+  last final framework release.
 - **The tag is on `main`.** Tag the merge commit of that PR (or a later one).
   The `verify-ci` job refuses a commit not on `main`, then requires a green
   `ci.yml` run on the tagged tree in every lane the stream's table row names
@@ -1109,7 +1165,7 @@ This is a fallback. The default path is the automated workflow.
 | `release-package.yml` fails at `resolve` | The tag is outside the three stream globs, or its version is not canonical PEP 440 (`-rc1`, `.rc1`, a leading zero) | Delete the tag locally and on origin, push the canonical spelling (`<dist>-vYYYY.M.PrcN`) |
 | `uv lock --check` fails on the release PR | A component floor (or any `pyproject.toml` edit) changed without regenerating the lockfile | Run `uv lock`, commit `uv.lock` in the same commit |
 | `changelog_fragments.py apply` exits 1 | A fragment filename is malformed or carries an unrecognized type | Rename it `<name>.<type>.md` using one of added/changed/deprecated/removed/fixed/security/internal |
-| Released section is missing entries, or fragments are still on `main` after the release | `apply` was not run before the rotation, or its deletions were not staged | Fold the leftover fragments into the released section by hand, delete them, and open a PR carrying just `CHANGELOG.md` and the fragment deletions (`git add -A changelog.d/ CHANGELOG.md`) |
+| Released section is missing entries, or fragments are still on `main` after the release | `apply` was not run before the rotation, its deletions were not staged, or a fix landed after the rotation | Fold the leftover fragments into the released section by hand, delete them, and open a PR carrying just `CHANGELOG.md` and the fragment deletions (`git add -A changelog.d/ CHANGELOG.md`) |
 
 ## Out of Scope
 

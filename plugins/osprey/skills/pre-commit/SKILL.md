@@ -68,8 +68,8 @@ uv run python scripts/check.py full
 
 Compares the branch against the PR target (`origin/main`). It runs the checks the
 diff touches and the tests it maps to, adds the checks that judge a range (the
-changelog fragment, the plugin version and the secret scan), and
-names the CI lanes the diff touched.
+changelog fragment, the plugin version, the upgrade snapshots and the secret
+scan), and names the CI lanes the diff touched.
 
 ```bash
 uv run python scripts/check.py quick --changed origin/main
