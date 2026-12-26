@@ -7,16 +7,13 @@ renames, and the deployment check with
 :data:`tests._former_root_layout.FORMER_PATHS`. A check names every old path still
 present, whatever the automatic step before it would do with it, so the trees
 compared are the step's own examples, the previous release's repo and the
-current exemplar. The ledger checker refuses a guided entry without a check.
+current exemplar.
 """
 
 from __future__ import annotations
 
-import importlib.util
 import re
 import shutil
-import sys
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -25,7 +22,7 @@ import yaml
 from osprey import repo_layout
 from osprey.upgrade.stamp import DEPLOYMENT_ENTRIES
 from osprey_facility.format_stamp import FACILITY_ENTRIES
-from osprey_facility.ledger import load_ledger, verify_examples
+from osprey_facility.ledger import load_entry_function
 from tests._former_facility_layout import FORMER_DECK_PREFIX, FORMER_SOURCES
 from tests._former_root_layout import DISSOLVED, FORMER_PATHS
 from tests.fixtures.lifecycle_repo import exemplar_source_files
@@ -40,19 +37,10 @@ PIPELINE_ENTRY = DEPLOYMENT_ENTRIES / "030-regroup-pipeline-and-foreign-data"
 FACILITY = repo_layout.entry("facility").path
 
 
-def _remaining(entry: Path) -> Callable[[Path], list[str]]:
-    name = f"_entry_check_{entry.parent.name}_{entry.name}".replace("-", "_")
-    spec = importlib.util.spec_from_file_location(name, entry / "check.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    assert name not in sys.modules
-    return module.remaining
-
-
-facility_remaining = _remaining(FACILITY_ENTRY)
-deployment_remaining = _remaining(DEPLOYMENT_ENTRY)
-pipeline_remaining = _remaining(PIPELINE_ENTRY)
+facility_remaining, deployment_remaining, pipeline_remaining = (
+    load_entry_function(entry / "check.py", "remaining")
+    for entry in (FACILITY_ENTRY, DEPLOYMENT_ENTRY, PIPELINE_ENTRY)
+)
 
 
 def _guide_olds(entry: Path) -> list[str]:
@@ -213,6 +201,15 @@ def _deployment_detected(root: Path) -> list[str]:
     ]
 
 
+def _assert_deployment_agrees(root: Path) -> None:
+    """The check names every old path and every ``data:`` line the detector finds."""
+    detected = set(_deployment_detected(root))
+    named = {sentence.split("`")[1] for sentence in deployment_remaining(root)}
+    assert bool(named) == bool(detected)
+    # `data` itself is named only for what no move takes out of it.
+    assert detected - {DISSOLVED} <= named
+
+
 def test_the_deployment_check_counts_its_guides_old_paths() -> None:
     olds = {old.removesuffix("/") for old in _guide_olds(DEPLOYMENT_ENTRY)}
     declared = {former.old for former in FORMER_PATHS}
@@ -228,18 +225,16 @@ def test_the_deployment_check_agrees_with_the_detector_on_its_examples(
     tmp_path: Path, side: str
 ) -> None:
     root = Path(shutil.copytree(DEPLOYMENT_STEP / "example" / "regroup" / side, tmp_path / "repo"))
-    expected = side == "before"
-    assert bool(deployment_remaining(root)) == bool(_deployment_detected(root)) == expected
+    _assert_deployment_agrees(root)
+    assert bool(deployment_remaining(root)) == (side == "before")
 
 
 def test_the_deployment_check_agrees_with_the_detector_on_the_previous_release(
     tmp_path: Path,
 ) -> None:
     root = previous_release_repo(tmp_path / "repo")
-    left = deployment_remaining(root)
-    assert left
-    assert _deployment_detected(root)
-    assert any(f"`data/{FACILITY}`" in sentence for sentence in left)
+    _assert_deployment_agrees(root)
+    assert f"data/{FACILITY}" in _deployment_detected(root)
 
 
 def test_the_deployment_check_finds_nothing_in_the_current_exemplar(tmp_path: Path) -> None:
@@ -405,44 +400,3 @@ def _new(sentence: str) -> str:
 def test_a_pipeline_line_naming_no_old_path_is_not_named(tmp_path: Path, line: str) -> None:
     root = write_files(tmp_path / "repo", {".gitlab-ci.yml": f"job:\n  script:\n    - {line}\n"})
     assert pipeline_remaining(root) == []
-
-
-# --- the ledger -----------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("ledger", "row"), [(FACILITY_ENTRIES, "facility"), (DEPLOYMENT_ENTRIES, "deployment")]
-)
-def test_the_shipped_checks_meet_their_examples(ledger: Path, row: str) -> None:
-    entries, errors = load_ledger(ledger, row)
-    assert errors == []
-    guided = [entry for entry in entries if entry.kind == "guided"]
-    assert guided
-    assert all((entry.path / "check.py").is_file() for entry in guided)
-    assert [verify_examples(entry) for entry in guided] == [[] for _ in guided]
-
-
-def _checker():
-    path = Path(__file__).resolve().parents[2] / "scripts" / "check_ledger.py"
-    spec = importlib.util.spec_from_file_location("_entry_checks_check_ledger", path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def test_the_ledger_checker_refuses_a_guided_entry_without_a_check(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    checker = _checker()
-    facility = tmp_path / "facility"
-    deployment = Path(shutil.copytree(DEPLOYMENT_ENTRIES, tmp_path / "deployment"))
-    (deployment / DEPLOYMENT_ENTRY.name / "check.py").unlink()
-    facility.mkdir()
-    monkeypatch.setattr(checker, "FACILITY_ENTRIES", facility)
-    monkeypatch.setattr(checker, "DEPLOYMENT_ENTRIES", deployment)
-    errors = checker.check()
-    assert len(errors) == 1, errors
-    assert DEPLOYMENT_ENTRY.name in errors[0]
-    assert "so it holds `check.py`; add it" in errors[0]
-    assert checker.main(["check"]) == 1

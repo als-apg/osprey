@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Callable, Iterable
+from functools import cached_property
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -71,7 +72,7 @@ def _said(record: _Unstated) -> str:
 
 def _line(doc: _Doc, path: _Path) -> int:
     """The line the record at *path* starts on."""
-    node: Any = yaml.compose(doc.text, Loader=_Loader)
+    node: Any = doc.node
     for step in path:
         if isinstance(step, int):
             node = node.value[step]
@@ -130,7 +131,7 @@ def _unstated(tree: _Tree) -> list[_Unstated]:
         if not inputs:
             continue
         several = len(inputs) > 1
-        first = next(iter(inputs)) if not (several and stated) else str(setpoint)
+        first = setpoint if several and stated else next(iter(inputs))
         address = first if first in inputs and _is_one(inputs[first]) else None
         if address is not None and (stated or not several):
             now.setdefault((model, address), []).append(name)
@@ -154,27 +155,30 @@ def _is_one(weight: Any) -> bool:
 
 def _inputs(sources: list[_Source]) -> tuple[dict[str, Any], bool, Any]:
     """The weight of each input in force, whether ``setpoint`` is stated, and as what."""
-    fixes = [source for source in sources if _is_set(source)]
-    layers = [source for source in sources if not _is_set(source)]
-    listed = [s for s in fixes if "inputs" in s.fields] or layers
     inputs: dict[str, Any] = {}
-    for source in listed:  # each layer adds its channels to the record
+    for source in _in_force(sources, "inputs"):  # each layer adds its channels to the record
         for entry in _items(source.fields.get("inputs")):
             inputs.setdefault(str(entry.get("address")), entry.get("weight"))
-    stated = [s.fields["setpoint"] for s in (*fixes, *layers) if "setpoint" in s.fields]
+    stated = [
+        source.fields["setpoint"]
+        for source in _in_force(sources, "setpoint")
+        if "setpoint" in source.fields
+    ]
     return inputs, bool(stated), stated[0] if stated else None
 
 
-def _is_set(source: _Source) -> bool:
-    return source.path[-1] == "fields"
+def _in_force(sources: list[_Source], key: str) -> list[_Source]:
+    """The sources whose *key* counts: the fix that sets it, else all that state the record."""
+    fixes = [source for source in sources if source.path[-1] == "fields"]
+    return [source for source in fixes if key in source.fields] or [
+        source for source in sources if source not in fixes
+    ]
 
 
 def _place(sources: list[_Source]) -> tuple[_Doc, _Path]:
     """Where the key belongs: the fix that states the inputs, else the file that states the most."""
-    stating = [source for source in sources if _items(source.fields.get("inputs"))]
-    fixes = [source for source in stating if source.doc.rel == _FIXES]
     # Of several that state as many, ``max`` takes the first: the hand-kept file.
-    best = fixes[0] if fixes else max(stating, key=lambda s: len(s.fields["inputs"]))
+    best = max(_in_force(sources, "inputs"), key=lambda s: len(s.fields.get("inputs") or []))
     return best.doc, best.path
 
 
@@ -224,7 +228,12 @@ def _records(tree: _Tree) -> dict[str, list[_Source]]:
         for name, sources in records.items()
         if name not in gone["wiring"]
         and name.partition("/")[0] not in gone["model"]
-        and not {address for source in sources for address in _addresses(source.fields)}
+        and not {
+            address
+            for side in _SIDES
+            for source in _in_force(sources, side)
+            for address in _addresses({side: source.fields.get(side)})
+        }
         <= gone["channel"]
     }
 
@@ -296,7 +305,7 @@ def _fits(rel: str, held: Any) -> bool:
     if held is None:
         return True
     if rel == _FIXES:
-        return isinstance(held, dict) and _all(held.get("fixes"), _is_fix)
+        return isinstance(held, dict) and _all(held.get("fixes") or None, _is_fix)
     return _all(held, _is_channel if rel.endswith("channels.yaml") else _is_model)
 
 
@@ -403,6 +412,11 @@ class _Doc:
         )
         self.text = self.path.read_bytes().decode("utf-8")
         self.data: Any = yaml.load(self.text, Loader=_FastLoader)
+
+    @cached_property
+    def node(self) -> Any:
+        """What the text is composed to, with the line each part starts on."""
+        return yaml.compose(self.text, Loader=_FastLoader)
 
 
 def _steps(path: Path, root: Path) -> list[Path]:

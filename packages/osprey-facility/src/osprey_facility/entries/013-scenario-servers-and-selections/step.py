@@ -253,7 +253,7 @@ class _Facility:
         held[key] = {**record, **held.get(key, {})}
 
     def _apply_fixes(self) -> None:
-        fixes = self._listed(self._mapping(self._read(_FIXES)).get("fixes"))
+        fixes = self._listed(self._mapping(self._read(_FIXES)).get("fixes") or None)
         if not all(isinstance(fix.get(key), str) for fix in fixes for key in ("op", "kind", "id")):
             self.reads = False
             return

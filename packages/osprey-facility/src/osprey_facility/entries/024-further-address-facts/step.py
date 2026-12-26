@@ -355,7 +355,7 @@ def _fits(rel: str, held: Any) -> bool:
     if held is None:
         return True
     if rel == _FIXES:
-        return isinstance(held, dict) and _all(held.get("fixes"), _is_fix)
+        return isinstance(held, dict) and _all(held.get("fixes") or None, _is_fix)
     return _all(held, _is_channel if rel.endswith("channels.yaml") else _is_model)
 
 
@@ -587,7 +587,8 @@ class _Text:
 
     def __init__(self, text: str) -> None:
         self.text = text
-        self.loader = _Loader(text)
+        # A tab between two values is refused by the Python scanner alone.
+        self.loader = _Loader(text.replace("\t", " "))
         self.root = self.loader.get_single_node()
         self.ends = sorted(self.loader.ends)
 

@@ -772,3 +772,10 @@ def test_a_commented_example_with_no_prose_above_it_goes(tmp_path: Path) -> None
     apply_step(plan_writes, root)
     assert "writes_enabled" not in (root / "profile.yml").read_text(encoding="utf-8")
     assert remaining(root) == []
+
+
+def test_a_policy_in_a_config_a_merge_brings_in_is_named(tmp_path: Path) -> None:
+    text = "name: x\n<<: {config: {approval.tools.execute: always}}\n"
+    (tmp_path / "profile.yml").write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match=r"^`profile\.yml` holds `approval\.tools\.execute`"):
+        plan_policies(tmp_path)

@@ -142,9 +142,12 @@ def test_a_key_is_named_exactly_when_a_build_is_refused_for_it(tmp_path: Path) -
         write_files(root, files)
         refused, named = _refused(root), remaining(root)
         assert bool(named) == bool(refused), files
+        if not refused:
+            continue
         stating = {name for name, block in zip(layers, blocks, strict=True) if _BLOCKS[block]}
-        assert {name for name, _line in _places(root)} <= stating, files
-        for name, _line in _places(root):  # one round settles every build
+        places = {name for name, _line in _places(root)}
+        assert places <= stating, files
+        for name in places:  # one round settles every build
             write_file(root, name, files[name].replace(f"{KEY}: 1", ""))
         assert _refused(root) == [], files
         if len(refused) == 2:

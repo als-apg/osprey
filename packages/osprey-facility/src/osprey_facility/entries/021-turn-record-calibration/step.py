@@ -233,7 +233,7 @@ class _Tree:
     def _read_fixes(self, doc: _Doc) -> None:
         if not self._is(doc.data, dict, doc, "the fixes"):
             return
-        fixes = doc.data.get("fixes")
+        fixes = doc.data.get("fixes") or []
         if not self._is(fixes, list, doc, "`fixes`"):
             return
         for at, fix in enumerate(fixes):
@@ -670,7 +670,8 @@ class _Text:
 
     def __init__(self, text: str) -> None:
         self.text = text
-        self.loader = _Loader(text)
+        # A tab between two values is refused by the Python scanner alone.
+        self.loader = _Loader(text.replace("\t", " "))
         self.root = self.loader.get_single_node()
         self.ends = sorted(self.loader.ends)
 

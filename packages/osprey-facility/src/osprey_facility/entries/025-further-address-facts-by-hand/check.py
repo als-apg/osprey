@@ -80,7 +80,7 @@ class _Block(dict[Any, Any]):
     lines: dict[str, int]
 
 
-class _Loader(yaml.SafeLoader):
+class _Loader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):  # type: ignore[misc]
     """A safe loader that reads only ``true`` and ``false`` as booleans, so ``on`` is a word."""
 
 
@@ -431,7 +431,7 @@ def _fits(rel: str, held: Any) -> bool:
     if held is None:
         return True
     if rel == _FIXES:
-        return isinstance(held, dict) and _all(held.get("fixes"), _is_fix)
+        return isinstance(held, dict) and _all(held.get("fixes") or None, _is_fix)
     return _all(held, _is_channel if rel.endswith("channels.yaml") else _is_model)
 
 

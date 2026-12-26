@@ -51,7 +51,7 @@ class _Block(dict[Any, Any]):
 _Listed = dict[str, list[_Block]]
 
 
-class _Loader(yaml.SafeLoader):
+class _Loader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):  # type: ignore[misc]
     """A safe loader that reads only ``true`` and ``false`` as booleans, so ``on`` is a word."""
 
 
@@ -178,7 +178,9 @@ def _reads(root: Path, rel: str) -> bool:
         if rel == _BEHAVIOURS:
             return held is None or isinstance(held, dict) and _are_mappings(held.values())
         if rel == _FIXES:
-            return held is None or isinstance(held, dict) and _are_records(held.get("fixes"))
+            return (
+                held is None or isinstance(held, dict) and _are_records(held.get("fixes") or None)
+            )
         return _are_records(held)
     except FileNotFoundError:
         return not any(

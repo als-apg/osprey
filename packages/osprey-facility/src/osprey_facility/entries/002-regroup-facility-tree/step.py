@@ -41,6 +41,7 @@ _OLD_DECKS = "decks/"
 _NEW_DECKS = "simulation/decks/"
 _FINDER_FILE = ".DS_Store"
 _STR_TAG = "tag:yaml.org,2002:str"
+_MERGE_TAG = "tag:yaml.org,2002:merge"
 
 
 def plan(root: Path) -> dict[str, bytes | str | None]:
@@ -70,7 +71,7 @@ def _edit_decks(text: str, left: list[str]) -> str:
         return text
     spans: dict[tuple[int, int], str] = {}
     for model in tree.value if isinstance(tree, yaml.SequenceNode) else ():
-        for key, value in model.value if isinstance(model, yaml.MappingNode) else ():
+        for key, value in _pairs(model):
             if not (isinstance(key, yaml.ScalarNode) and key.value == "deck"):
                 continue
             if not (isinstance(value, yaml.ScalarNode) and value.tag == _STR_TAG):
@@ -85,6 +86,26 @@ def _edit_decks(text: str, left: list[str]) -> str:
     for (begin, end), new in sorted(spans.items(), reverse=True):
         text = text[:begin] + new + text[end:]
     return text
+
+
+def _pairs(block: yaml.Node, inside: tuple[int, ...] = ()) -> list[tuple[yaml.Node, yaml.Node]]:
+    """The pairs *block* states, then those a merge (``<<``) brings in that it does not state.
+
+    A block that merges itself, one of those *inside* names by id, adds nothing.
+    """
+    if id(block) in inside or not isinstance(block, yaml.MappingNode):
+        return []
+    pairs = [(key, value) for key, value in block.value if key.tag != _MERGE_TAG]
+    stated = {str(key.value) for key, _value in pairs}
+    for key, value in block.value:
+        if key.tag != _MERGE_TAG:
+            continue
+        for merged in value.value if isinstance(value, yaml.SequenceNode) else [value]:
+            for pair in _pairs(merged, (*inside, id(block))):
+                if str(pair[0].value) not in stated:
+                    stated.add(str(pair[0].value))
+                    pairs.append(pair)
+    return pairs
 
 
 def _place(

@@ -34,6 +34,7 @@ _PARENTS = (
 _TYPES = (("connector",), ("config", "control_system", "type"))
 _LAYER_DIRS = ("tiers", "profiles")
 _YAML_SUFFIXES = (".yml", ".yaml")
+_MERGE_TAG = "tag:yaml.org,2002:merge"
 
 #: A replacement in a text: start, end, new text.
 _Edit = tuple[int, int, str]
@@ -62,7 +63,7 @@ def _rewrite(text: str) -> str:
     edits: list[_Edit] = []
     for parent in _PARENTS:
         old = list(_spelled(document, (*parent, _OLD)))
-        if old and any(_spelled(document, (*parent, _NEW))):
+        if (old or _states(document, (*parent, _OLD))) and _states(document, (*parent, _NEW)):
             return text
         for key, _value, path in old:
             # The key holds the last segments of its path; the retired one is among them.
@@ -133,6 +134,37 @@ def _writable(path: Path, root: Path) -> bool:
 
 
 # ── Keys, however they are spelled ───────────────────────────────────────────
+
+
+def _states(node: yaml.Node | None, target: tuple[str, ...]) -> bool:
+    """Whether *node* states *target* or a key below it, what a merge brings in included."""
+    for key, value in _pairs(node) if node is not None else ():
+        names = tuple(str(key.value).split("."))
+        if names[: len(target)] == target:
+            return True
+        if target[: len(names)] == names and _states(value, target[len(names) :]):
+            return True
+    return False
+
+
+def _pairs(block: yaml.Node, inside: tuple[int, ...] = ()) -> list[tuple[yaml.Node, yaml.Node]]:
+    """The pairs *block* states, then those a merge (``<<``) brings in that it does not state.
+
+    A block that merges itself, one of those *inside* names by id, adds nothing.
+    """
+    if id(block) in inside or not isinstance(block, yaml.MappingNode):
+        return []
+    pairs = [(key, value) for key, value in block.value if key.tag != _MERGE_TAG]
+    stated = {str(key.value) for key, _value in pairs}
+    for key, value in block.value:
+        if key.tag != _MERGE_TAG:
+            continue
+        for merged in value.value if isinstance(value, yaml.SequenceNode) else [value]:
+            for pair in _pairs(merged, (*inside, id(block))):
+                if str(pair[0].value) not in stated:
+                    stated.add(str(pair[0].value))
+                    pairs.append(pair)
+    return pairs
 
 
 def _spelled(

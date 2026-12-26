@@ -76,6 +76,10 @@ def test_only_login_files_are_read(tmp_path: Path) -> None:
             "    target_switch: {start: standin}\n",
             "delete the type",
         ),
+        (
+            f"config:\n  <<: {{{START_KEY}: standin}}\n  {TYPE_KEY}: epics\n",
+            "delete the type",
+        ),
         (f"config:\n  {TYPE_KEY}: epics\n  broken: [\n", "not valid YAML"),
         ("config:\n  control_system:\n    type: epics\n  broken: [\n", "not valid YAML"),
     ],

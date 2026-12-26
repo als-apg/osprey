@@ -10,11 +10,11 @@ from typing import Any
 from osprey_facility.ledger import apply_plan, check_plan
 
 
-def write_file(root: Path, rel: str, text: str) -> Path:
-    """Write *text* to *rel* under *root*, line endings as given; the file's path."""
+def write_file(root: Path, rel: str, data: str | bytes) -> Path:
+    """Write *data* to *rel* under *root*, line endings as given; the file's path."""
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(text.encode("utf-8"))
+    path.write_bytes(data.encode("utf-8") if isinstance(data, str) else data)
     return path
 
 

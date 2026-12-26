@@ -164,7 +164,7 @@ _VENUES = {"container": TYPE + CONTAINER, "in-process": TYPE + IN_PROCESS, "sile
 
 @pytest.mark.parametrize(
     ("profile", "variant", "holder"),
-    itertools.product(_VENUES, _VENUES, ["profile.yml", "profiles/lab.yml"]),
+    list(itertools.product(_VENUES, _VENUES, ["profile.yml", "profiles/lab.yml"])),
 )
 def test_a_key_goes_only_when_every_build_that_reads_it_runs_the_container(
     tmp_path: Path, profile: str, variant: str, holder: str
@@ -436,7 +436,7 @@ def test_the_step_leaves_only_what_a_build_refuses(case: str) -> None:
 
 @pytest.mark.parametrize(
     ("profile", "variant", "holder"),
-    itertools.product(_VENUES, _VENUES, ["profile.yml", "profiles/lab.yml", "base.yml"]),
+    list(itertools.product(_VENUES, _VENUES, ["profile.yml", "profiles/lab.yml", "base.yml"])),
 )
 def test_a_key_is_named_when_a_build_refuses_it(
     tmp_path: Path, profile: str, variant: str, holder: str

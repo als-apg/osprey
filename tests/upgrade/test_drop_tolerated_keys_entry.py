@@ -17,7 +17,8 @@ import pytest
 import yaml
 
 from osprey.upgrade.stamp import DEPLOYMENT_ENTRIES
-from osprey_facility.ledger import apply_plan, check_plan, load_entry_function
+from osprey_facility.ledger import load_entry_function
+from tests.upgrade.entry_steps import apply_step, write_file
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 LOGIN_DIR = "personas"  # retired-spelling
@@ -34,17 +35,11 @@ SHIPPED = (
 plan = load_entry_function(DEPLOYMENT_ENTRIES / "021-drop-tolerated-keys" / "step.py", "plan")
 
 
-def _write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(text.encode("utf-8"))
-
-
 def _after(root: Path, text: str) -> str:
     """What the step makes of *text* as the profile."""
-    _write(root / "profile.yml", text)
-    apply_plan(check_plan(plan(root), root))
-    assert plan(root) == {}
-    return (root / "profile.yml").read_bytes().decode("utf-8")
+    path = write_file(root, "profile.yml", text)
+    apply_step(plan, root)
+    return path.read_bytes().decode("utf-8")
 
 
 @pytest.mark.parametrize("flow", [False, True, None], ids=["block", "flow", "mixed"])
@@ -98,7 +93,7 @@ def test_every_spelling_goes_with_the_mapping_it_empties(
     ],
 )
 def test_a_profile_without_the_keys_has_no_work(tmp_path: Path, text: str) -> None:
-    _write(tmp_path / "profile.yml", text)
+    write_file(tmp_path, "profile.yml", text)
     assert plan(tmp_path) == {}
 
 
@@ -117,12 +112,12 @@ def test_a_file_holding_only_the_default_panel_stays_a_mapping(tmp_path: Path) -
 def test_the_default_panel_stays_when_a_layer_names_the_application(
     tmp_path: Path, where: str
 ) -> None:
-    _write(tmp_path / "profile.yml", "extends: base.yml\n")
-    _write(tmp_path / "base.yml", "name: base\n")
-    _write(tmp_path / "tiers" / "optics.yml", "default_panel: lattice\n")
+    write_file(tmp_path, "profile.yml", "extends: base.yml\n")
+    write_file(tmp_path, "base.yml", "name: base\n")
+    write_file(tmp_path, "tiers/optics.yml", "default_panel: lattice\n")
     assert list(plan(tmp_path)) == ["tiers/optics.yml"]
 
-    _write(tmp_path / where, "extends: base.yml\napps:\n  lattice:\n")
+    write_file(tmp_path, where, "extends: base.yml\napps:\n  lattice:\n")
     assert plan(tmp_path) == {}
 
 
@@ -166,7 +161,7 @@ def test_a_block_text_and_line_endings_survive(tmp_path: Path) -> None:
 
 def test_a_key_whose_anchor_is_used_elsewhere_is_named(tmp_path: Path) -> None:
     text = "config:\n  web.bar_items: &items [clock]\n  other: *items\n"
-    _write(tmp_path / "profile.yml", text)
+    write_file(tmp_path, "profile.yml", text)
     with pytest.raises(
         ValueError, match="`profile.yml` holds `web.bar_items` in a block an anchor"
     ):
@@ -179,10 +174,10 @@ def test_an_alias_value_goes_and_its_anchor_stays(tmp_path: Path) -> None:
 
 
 def test_a_link_and_a_file_of_another_repository_that_hold_a_key_are_named(tmp_path: Path) -> None:
-    _write(tmp_path / "shared.yml", "config:\n  web.ui_mode: expert\n")
-    _write(tmp_path / "site" / "base.yml", "config:\n  web.ui_mode: expert\n")
-    _write(tmp_path / "site" / ".git", "gitdir: ../.git/modules/site\n")
-    _write(tmp_path / "profile.yml", "extends: site/base.yml\n")
+    write_file(tmp_path, "shared.yml", "config:\n  web.ui_mode: expert\n")
+    write_file(tmp_path, "site/base.yml", "config:\n  web.ui_mode: expert\n")
+    write_file(tmp_path, "site/.git", "gitdir: ../.git/modules/site\n")
+    write_file(tmp_path, "profile.yml", "extends: site/base.yml\n")
     (tmp_path / "tiers").mkdir()
     (tmp_path / "tiers" / "readonly.yml").symlink_to("../shared.yml")
     with pytest.raises(ValueError) as refused:
@@ -197,8 +192,8 @@ def test_a_link_and_a_file_of_another_repository_that_hold_a_key_are_named(tmp_p
 def test_a_login_whose_apps_cannot_be_read_keeps_the_default_panel_of_every_file(
     tmp_path: Path, apps: str
 ) -> None:
-    _write(tmp_path / "profile.yml", "default_panel: lattice\n")
-    _write(tmp_path / "tiers" / "optics.yml", apps)
+    write_file(tmp_path, "profile.yml", "default_panel: lattice\n")
+    write_file(tmp_path, "tiers/optics.yml", apps)
     with pytest.raises(ValueError, match="`tiers/optics.yml` cannot be read and may name"):
         plan(tmp_path)
 
@@ -228,7 +223,7 @@ def test_a_released_profile_loses_exactly_the_shipped_comment(
 def test_an_edited_shipped_comment_is_left(tmp_path: Path, old: str, new: str) -> None:
     edited = SHIPPED.replace(old, new)
     assert edited != SHIPPED
-    _write(tmp_path / "profile.yml", f"config:\n  a: 1\n{edited}  b: 2\n")
+    write_file(tmp_path, "profile.yml", f"config:\n  a: 1\n{edited}  b: 2\n")
     assert plan(tmp_path) == {}
 
 
@@ -244,13 +239,13 @@ def test_the_shipped_comment_goes_beside_a_key(tmp_path: Path) -> None:
 
 
 def test_the_shipped_lines_inside_a_value_are_left(tmp_path: Path) -> None:
-    _write(tmp_path / "profile.yml", f"notes: |\n  Before.\n{SHIPPED}")
+    write_file(tmp_path, "profile.yml", f"notes: |\n  Before.\n{SHIPPED}")
     assert plan(tmp_path) == {}
 
 
 def test_the_previous_releases_logins_lose_exactly_their_dead_keys(tmp_path: Path) -> None:
     shutil.copytree(PREVIOUS_LOGINS, tmp_path / "tiers")
-    apply_plan(check_plan(plan(tmp_path), tmp_path))
+    apply_step(plan, tmp_path)
 
     for path in sorted((tmp_path / "tiers").glob("*.yml")):
         before = yaml.safe_load((PREVIOUS_LOGINS / path.name).read_text(encoding="utf-8"))
@@ -259,4 +254,3 @@ def test_the_previous_releases_logins_lose_exactly_their_dead_keys(tmp_path: Pat
         text = path.read_text(encoding="utf-8")
         assert yaml.safe_load(text) == before, path.name
         assert "No shipped example plot" not in text
-    assert plan(tmp_path) == {}

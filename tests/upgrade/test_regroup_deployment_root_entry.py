@@ -635,3 +635,27 @@ def test_a_directory_holding_only_hidden_files_is_an_old_path_here(tmp_path: Pat
     assert remaining(root) != []
     assert _upgrade(root) == {"profile.yml": "name: x\n", "agent/rules/.gitkeep": ""}
     assert remaining(root) == []
+
+
+def test_a_value_a_merge_brings_in_is_followed_where_it_stands(tmp_path: Path) -> None:
+    merged = "<<: {config: {<<: {facility_knowledge.bundle_path: content/facility/a}}}\n"
+    root = _repo(tmp_path, {"profile.yml": f"data: content\n{merged}", "content/facility/a/b": "x"})
+    assert _upgrade(root)["profile.yml"] == merged.replace("content/facility", "facility")
+    assert remaining(root) == []
+
+
+def test_a_merged_value_that_is_overridden_is_not_named(tmp_path: Path) -> None:
+    profile = (
+        "<<: {config: {code_review.prompt: data/code_review/a.md}}\n"
+        "config: {code_review.prompt: agent/code_review/a.md}\n"
+    )
+    assert remaining(_repo(tmp_path, {"profile.yml": profile})) == []
+
+
+def test_a_data_line_a_merge_brings_in_is_named(tmp_path: Path) -> None:
+    root = _repo(tmp_path, {"profile.yml": "<<: {data: content}\n", "content/facility/a": "x"})
+    apply_step(plan, root)
+    assert any("line 1 holds `data: content`" in sentence for sentence in remaining(root))
+    (root / "profile.yml").write_text("<<: {data: /elsewhere}\n", encoding="utf-8")
+    [sentence] = pipeline_remaining(root)
+    assert sentence.startswith("`profile.yml` line 1 holds `data: /elsewhere`")

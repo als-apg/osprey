@@ -80,9 +80,21 @@ def remaining(root: Path) -> list[str]:
 
 def _keyed(top: yaml.Node) -> Iterator[tuple[yaml.ScalarNode, yaml.Node]]:
     """Each entry of the scenario *top* that is keyed by anything but a fault word."""
-    for name, block in top.value if isinstance(top, yaml.MappingNode) else ():
-        if name.value == _BLOCK:
-            yield from (entry for entry in _entries(block) if entry[0].value not in _WORDS)
+    for block in _blocks(top):
+        yield from (entry for entry in _entries(block) if entry[0].value not in _WORDS)
+
+
+def _blocks(top: yaml.Node, inside: tuple[int, ...] = ()) -> list[yaml.Node]:
+    """What the scenario *top* states under the block's name; what a merge brings in, if nothing."""
+    if id(top) in inside:
+        return []
+    inside = (*inside, id(top))
+    if isinstance(top, yaml.SequenceNode) and len(inside) > 1:
+        return next(filter(None, (_blocks(merged, inside) for merged in top.value)), [])
+    pairs = top.value if isinstance(top, yaml.MappingNode) else []
+    return [value for key, value in pairs if key.value == _BLOCK] or next(
+        filter(None, (_blocks(value, inside) for key, value in pairs if key.tag == _MERGE_TAG)), []
+    )
 
 
 def _entries(

@@ -15,23 +15,15 @@ from osprey_facility.format_stamp import FACILITY_ENTRIES
 from osprey_facility.layers import HEADER, LAYER_ROOT
 from osprey_facility.ledger import (
     LedgerEntry,
-    apply_plan,
-    check_plan,
     load_entry_function,
     load_ledger,
     verify_examples,
 )
-from osprey_facility_tests._entry_trees import write_file
+from osprey_facility_tests._entry_trees import apply_step, write_file
 
 FORMER = "# Seeded once by the mml import; edit this file by hand."
 
 plan = load_entry_function(FACILITY_ENTRIES / "020-bundled-file-first-line" / "step.py", "plan")
-
-
-def _run(root: Path) -> None:
-    """Apply the step under the engine's rules; it then finds no more work."""
-    apply_plan(check_plan(plan(root), root))
-    assert plan(root) == {}
 
 
 def _entry() -> LedgerEntry:
@@ -74,7 +66,7 @@ def test_a_file_under_the_former_line_opens_with_the_one_written_today(
     tmp_path: Path, rel: str
 ) -> None:
     path = write_file(tmp_path, rel, f"{FORMER}\n# Kept.\nkey: 1  # also kept\n")
-    _run(tmp_path)
+    apply_step(plan, tmp_path)
     assert path.read_bytes() == f"{HEADER}\n# Kept.\nkey: 1  # also kept\n".encode()
 
 
@@ -83,7 +75,7 @@ def test_a_file_under_the_former_line_opens_with_the_one_written_today(
 def test_the_line_keeps_its_ending(tmp_path: Path, end: str, opening: str) -> None:
     before = opening + (end or "\n") if opening else ""
     path = write_file(tmp_path, "knowledge/page.md", f"{before}{FORMER}{end}")
-    _run(tmp_path)
+    apply_step(plan, tmp_path)
     assert path.read_bytes() == f"{before}{HEADER}{end}".encode()
 
 
@@ -92,7 +84,7 @@ def test_a_file_that_does_not_read_as_yaml_keeps_its_other_bytes(
     tmp_path: Path, rest: bytes
 ) -> None:
     path = write_file(tmp_path, "limits.yaml", f"{FORMER}\n".encode() + rest)
-    _run(tmp_path)
+    apply_step(plan, tmp_path)
     assert path.read_bytes() == f"{HEADER}\n".encode() + rest
 
 

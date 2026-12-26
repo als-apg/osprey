@@ -360,11 +360,14 @@ def _drop_policies(text: str, tree: yaml.Node | None, before: Any) -> str:
     wanted = _without_policies(data, governed)
     if wanted == data:
         return text
-    key, config = next(
+    blocks = [
         (key, value)
-        for key, value in reversed(tree.value)
+        for key, value in tree.value
         if isinstance(key, yaml.ScalarNode) and key.value == "config"
-    )
+    ]
+    if not blocks:  # a merge brings it in
+        raise _Undecided
+    key, config = blocks[-1]
     if not isinstance(config, yaml.MappingNode):
         raise _Undecided
     doomed = _doomed(config, governed)

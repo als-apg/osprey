@@ -20,7 +20,12 @@ from osprey_connectors.simulation.engine_runtime import lookup_engine
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.format_stamp import FACILITY_ENTRIES
 from osprey_facility.ledger import load_entry_function, load_ledger, verify_examples
-from osprey_facility_tests._entry_trees import write_files
+from osprey_facility_tests._entry_trees import (
+    guide_blocks,
+    reads_what_the_build_reads,
+    write_file,
+    write_files,
+)
 from osprey_facility_tests._harness import REPO_ROOT, build
 
 ENTRY = FACILITY_ENTRIES / "022-readback-weights"
@@ -288,9 +293,7 @@ def test_an_aliased_record_is_named_once(tmp_path: Path) -> None:
 def test_a_file_a_listed_readback_waits_on_is_named(tmp_path: Path, rel: str, fault: str) -> None:
     root = write_files(tmp_path, {MML: _layer(_reading())})
     assert remaining(root) == []
-    path = root / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(fault.encode("utf-8", errors="surrogateescape"))
+    write_file(root, rel, fault)
     [left] = remaining(root)
     assert left.startswith(f"`{rel}` cannot be read")
 
@@ -339,15 +342,9 @@ def test_a_link_that_leads_nowhere_is_named_while_a_readback_waits_on_it(
 # -- what the guide says --------------------------------------------------------
 
 
-def _blocks(section: str) -> list[str]:
-    part = (ENTRY / "guide.md").read_text(encoding="utf-8").partition(section)[2]
-    found = re.findall(r"^( *)```yaml\n(.*?)^ *```", part.partition("\n## ")[0], re.S | re.M)
-    return [dedent(block) for _indent, block in found]
-
-
 def _guides_records() -> tuple[str, str]:
     """The setpoint and the readback of the guide's example, each as an item of a list."""
-    [text] = _blocks("# Settle")
+    [text] = guide_blocks(ENTRY, "# Settle")
     wiring = dedent(text.partition("  wiring:\n")[2])
     setpoint, _dash, reading = wiring.partition("- reads")
     return setpoint, f"- reads{reading}"
@@ -363,7 +360,7 @@ def test_each_answer_of_the_guide_builds_and_gives_the_value_it_says(tmp_path: P
     root = _facility(tmp_path, {MODELS: _with(setpoint, reading)})
     assert _refused(root) == ["PS2:RB"]
     assert _named(root) == [(MODELS, "PS2:RB")]
-    follows, scaled, still = _blocks("## What should")
+    follows, scaled, still = guide_blocks(ENTRY, "## What should")
 
     write_files(root, {MODELS: _with(setpoint, follows)})
     assert remaining(root) == []
@@ -386,7 +383,11 @@ def test_the_fixes_of_the_guide_finish_an_imported_readback(tmp_path: Path) -> N
     layer = "- name: LTB\n  wiring:\n" + indent(reading, "  ")
     root = _facility(tmp_path, {MODELS: _with(setpoint), MML: layer})
     assert _named(root) == [(MML, "PS2:RB")]
-    for fix in _blocks("## The file of an imported layer"):
+    for fix in guide_blocks(ENTRY, "## The file of an imported layer"):
         write_files(root, {FIXES: f"fixes:\n{fix}"})
         assert remaining(root) == []
         assert _refused(root) == []
+
+
+def test_a_tab_and_an_empty_block_of_fixes_change_nothing(tmp_path: Path) -> None:
+    reads_what_the_build_reads(remaining, ENTRY / "example/one-file/before", tmp_path / "facility")

@@ -18,14 +18,13 @@ import yaml
 from osprey_connectors.simulation.engine_runtime import lookup_engine
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.format_stamp import FACILITY_ENTRIES
-from osprey_facility.ledger import (
-    apply_plan,
-    check_plan,
-    load_entry_function,
-    load_ledger,
-    verify_examples,
+from osprey_facility.ledger import load_entry_function, load_ledger, verify_examples
+from osprey_facility_tests._entry_trees import (
+    apply_step,
+    reads_what_the_build_reads,
+    write_file,
+    write_files,
 )
-from osprey_facility_tests._entry_trees import write_file, write_files
 from osprey_facility_tests._harness import REPO_ROOT, build
 
 ENTRY = FACILITY_ENTRIES / "021-turn-record-calibration"
@@ -55,8 +54,7 @@ def _fix(op: str, more: str, *, name: str = ID, kind: str = "wiring") -> str:
 def _after(root: Path, tree: dict[str, str]) -> dict[str, str]:
     """The files of *tree* once the step is applied, which then has no more work."""
     write_files(root, tree)
-    apply_plan(check_plan(plan(root), root))
-    assert plan(root) == {}
+    apply_step(plan, root)
     return {rel: (root / rel).read_bytes().decode("utf-8") for rel in tree}
 
 
@@ -132,7 +130,7 @@ def test_the_build_refuses_the_tree_before_and_accepts_it_after(tmp_path: Path, 
     with pytest.raises(FacilityBuildError) as refused:
         build(root, project_name="turn-by-turn")
     assert "states a calibration, but a turn-by-turn record" in str(refused.value)
-    apply_plan(check_plan(plan(root), root))
+    apply_step(plan, root)
     build(root, project_name="turn-by-turn")
 
 
@@ -484,10 +482,17 @@ def test_a_value_of_the_wrong_shape_is_named(
 
 def test_a_wrong_shape_beside_no_turn_record_stops_nothing(tmp_path: Path) -> None:
     axis = f"{{engine: {{axis: x}}, {CAL}}}"
-    tree = {MODELS: f"- {{name: SR, engine: pyat, wiring: {{a: {axis}}}}}\n", FIXES: "fixes: {}\n"}
+    tree = {
+        MODELS: f"- {{name: SR, engine: pyat, wiring: {{a: {axis}}}}}\n",
+        FIXES: "fixes: {a: 1}\n",
+    }
     write_files(tmp_path, tree)
     assert plan(tmp_path) == {}
 
 
 def test_a_facility_with_no_models_has_no_work(tmp_path: Path) -> None:
     assert plan(tmp_path) == {}
+
+
+def test_a_tab_and_an_empty_block_of_fixes_change_nothing(tmp_path: Path) -> None:
+    reads_what_the_build_reads(plan, ENTRY / "example/one-file/before", tmp_path / "facility")

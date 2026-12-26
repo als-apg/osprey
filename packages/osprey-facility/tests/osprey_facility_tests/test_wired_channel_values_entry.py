@@ -10,7 +10,6 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from pathlib import Path
-from textwrap import dedent
 
 import pytest
 
@@ -18,7 +17,12 @@ from osprey_facility.format_stamp import FACILITY_ENTRIES
 from osprey_facility.ledger import load_entry_function, load_ledger, verify_examples
 from osprey_facility.sources import load_sources
 from osprey_facility.validate import run_stages
-from osprey_facility_tests._entry_trees import write_files
+from osprey_facility_tests._entry_trees import (
+    guide_blocks,
+    reads_what_the_build_reads,
+    write_file,
+    write_files,
+)
 
 ENTRY = FACILITY_ENTRIES / "019-wired-channel-values"
 MODELS = "simulation/models.yaml"
@@ -354,10 +358,8 @@ def test_a_broken_file_that_seems_to_state_a_key_is_named(
     tmp_path: Path, rel: str, fault: str
 ) -> None:
     root = _facility(tmp_path, {})
-    path = root / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
     for text, named in ((f"a: {{{SUM}}}\n", True), (f"# {SUM}\nlinearity: 1\n", False)):
-        path.write_bytes((text + fault).encode("utf-8", errors="surrogateescape"))
+        write_file(root, rel, text + fault)
         assert [line.split("`")[1] for line in remaining(root)] == [rel] * named
 
 
@@ -371,15 +373,9 @@ def test_a_broken_file_is_named_while_another_states_a_key(tmp_path: Path, rel: 
 # -- what the guide says --------------------------------------------------------
 
 
-def _blocks(section: str) -> list[str]:
-    guide = (ENTRY / "guide.md").read_text(encoding="utf-8")
-    part = guide.partition(section)[2] if section else guide.partition("## Which one")[0]
-    return [dedent(block) for block in re.findall(r"```yaml\n(.*?)```", part, flags=re.S)]
-
-
 def _guides_tree(root: Path, rel: str) -> Path:
     """The guide's own example, its wiring in the models file *rel*."""
-    wiring, behaviours = _blocks("")
+    wiring, behaviours = guide_blocks(ENTRY, "# Give")
     channels = RECORDS + "- {id: 'HCM2:RB', on: {device: SR/HCM1}}\n"
     tree = {"records/devices.yaml": DEVICES, CHANNELS: channels, rel: wiring}
     return write_files(root, {**tree, BEHAVIOURS: behaviours})
@@ -396,7 +392,7 @@ def test_the_guides_example_is_named_and_each_answer_finishes_it(tmp_path: Path)
 
 
 def test_the_guides_fixes_finish_an_imported_channel(tmp_path: Path) -> None:
-    set_behaviour, drop_record, set_reads = _blocks("## How to finish")
+    set_behaviour, drop_record, set_reads = guide_blocks(ENTRY, "## How to finish")
 
     root = _guides_tree(tmp_path / "wiring", MML_MODELS)
     assert _both(root) == {("BPM1:X", "linear")}
@@ -415,3 +411,9 @@ def test_the_guides_fixes_finish_an_imported_channel(tmp_path: Path) -> None:
     assert _both(root) == {("QD:MEAN", "linear")}
     write_files(root, {FIXES: f"fixes:\n{set_reads}"})
     assert _both(root) == set()
+
+
+def test_a_tab_and_an_empty_block_of_fixes_change_nothing(tmp_path: Path) -> None:
+    reads_what_the_build_reads(
+        remaining, ENTRY / "example/imported-layer/before", tmp_path / "facility"
+    )

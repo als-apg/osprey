@@ -302,3 +302,23 @@ def test_only_the_landing_sections_type_is_respelled(tmp_path: Path) -> None:
         "        - label: Shared  # cards\n          type: apps   # everyone\n"
     )
     assert _rewritten(LANDING, tmp_path, text) == text.replace("type: apps   #", "type: shared   #")
+
+
+@pytest.mark.parametrize("entry", [GALLERY, SERVING, LANDING])
+@pytest.mark.parametrize("merge", ["whole", "config"])
+def test_a_key_a_merge_brings_in_stops_the_step(tmp_path: Path, entry: str, merge: str) -> None:
+    held = yaml.safe_load(_WORK[entry])
+    document = {"<<": held} if merge == "whole" else {"config": {"<<": held["config"]}}
+    write_file(tmp_path, "profile.yml", yaml.safe_dump(document).replace("'<<'", "<<"))
+    with pytest.raises(ValueError, match="^`profile.yml` holds .* a merge .* by hand$"):
+        _plan(entry, tmp_path)
+
+
+@pytest.mark.parametrize(
+    "block",
+    ["{<<: {standin: true}, live_standin: false}", "{<<: {standin: true, live_standin: false}}"],
+)
+def test_a_name_a_merge_brings_in_counts_as_stated(tmp_path: Path, block: str) -> None:
+    text = f"connector: live_standin\nvirtual_accelerator: {block}\n"
+    assert _rewritten(STANDIN, tmp_path, text) == text
+    assert any("the file also states" in sentence for sentence in _remaining(tmp_path))

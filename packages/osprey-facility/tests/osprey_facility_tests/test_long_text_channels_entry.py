@@ -17,7 +17,12 @@ import pytest
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.format_stamp import FACILITY_ENTRIES
 from osprey_facility.ledger import load_entry_function, load_ledger, verify_examples
-from osprey_facility_tests._entry_trees import write_files
+from osprey_facility_tests._entry_trees import (
+    guide_blocks,
+    reads_what_the_build_reads,
+    write_file,
+    write_files,
+)
 from osprey_facility_tests._harness import build
 
 ENTRY = FACILITY_ENTRIES / "023-long-text-channels"
@@ -230,18 +235,12 @@ def test_an_aliased_behaviour_is_named_once_for_each_channel(tmp_path: Path) -> 
 FAULTS = ["x: [\n", "x: \udcff\n", "- {id: [x]}\n", "- {shape: [[8]]}\n"]
 
 
-def _lay(root: Path, rel: str, text: str) -> None:
-    path = root / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(text.encode("utf-8", errors="surrogateescape"))
-
-
 @pytest.mark.parametrize("fault", FAULTS)
 @pytest.mark.parametrize("rel", [CHANNELS, IMPORTED, FIXES])
 def test_a_file_a_long_text_waits_on_is_named(tmp_path: Path, rel: str, fault: str) -> None:
     root = write_files(tmp_path, {SCENARIO: _override(LONG)})
     assert remaining(root) == []
-    _lay(root, rel, fault)
+    write_file(root, rel, fault)
     [left] = remaining(root)
     assert left.startswith(f"`{rel}` cannot be read")
     write_files(root, {SCENARIO: _override(FITS)})
@@ -264,10 +263,10 @@ def test_a_broken_file_that_seems_to_state_a_long_text_is_named(
     tmp_path: Path, rel: str, stating: Callable[[str], str], fault: str
 ) -> None:
     for text in (stating(LONG) + fault, fault + stating(LONG)):
-        _lay(tmp_path, rel, text)
+        write_file(tmp_path, rel, text)
         [left] = remaining(tmp_path)
         assert left.startswith(f"`{rel}` cannot be read")
-    _lay(tmp_path, rel, f"{stating(FITS)}# start: {LONG}\nlogbook: {LONG}\n{fault}")
+    write_file(tmp_path, rel, f"{stating(FITS)}# start: {LONG}\nlogbook: {LONG}\n{fault}")
     assert remaining(tmp_path) == []
 
 
@@ -303,24 +302,18 @@ def test_a_link_that_leads_nowhere_is_named_while_a_text_waits_on_it(
 # -- what the guide says --------------------------------------------------------
 
 
-def _blocks(section: str) -> list[str]:
-    part = (ENTRY / "guide.md").read_text(encoding="utf-8").partition(section)[2]
-    found = re.findall(r"^( *)```yaml\n(.*?)^ *```", part.partition("\n## ")[0], re.S | re.M)
-    return [re.sub(f"^{indent}", "", block, flags=re.M) for indent, block in found]
-
-
 def _channel(root: Path) -> dict[str, Any]:
     [channel] = build(root, project_name="line")["channels"]
     return channel
 
 
 def test_each_answer_of_the_guide_builds(tmp_path: Path) -> None:
-    [example] = _blocks("# Settle")
+    [example] = guide_blocks(ENTRY, "# Settle")
     record, behaviour = example.split(f"# {BEHAVIOURS}\n")
     root = write_files(tmp_path, {CHANNELS: record, BEHAVIOURS: behaviour})
     assert _refused(root) == [44]
     assert _named(root) == [(BEHAVIOURS, 44)]
-    shaped, short = _blocks("## What is the channel")
+    shaped, short = guide_blocks(ENTRY, "## What is the channel")
 
     write_files(root, {CHANNELS: shaped})
     assert remaining(root) == []
@@ -336,7 +329,7 @@ def test_the_fixes_of_the_guide_finish_an_imported_channel(tmp_path: Path) -> No
     record = f"- {{id: OPS:MESSAGE, value_type: string, simulation: {{start: '{text}'}}}}\n"
     root = write_files(tmp_path, {IMPORTED: record})
     assert _named(root) == [(IMPORTED, 44)]
-    fixes = _blocks("## The file of an imported layer")
+    fixes = guide_blocks(ENTRY, "## The file of an imported layer")
     assert len(fixes) == 2
     for fix in fixes:
         write_files(root, {FIXES: _fixes(fix)})
@@ -361,3 +354,7 @@ def test_a_pair_needs_the_same_shape_on_both_ends(
     )
     [channel] = [c for c in build(root, project_name="line")["channels"] if c["id"] == "M:SP"]
     assert (channel["pair"] == "M:RB") is paired
+
+
+def test_a_tab_and_an_empty_block_of_fixes_change_nothing(tmp_path: Path) -> None:
+    reads_what_the_build_reads(remaining, ENTRY / "example/one-file/before", tmp_path / "facility")

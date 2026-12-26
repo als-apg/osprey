@@ -41,6 +41,7 @@ _MENTION = re.compile(r"(?<![\w./-])decks/")
 _COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
 _FINDER_FILE = ".DS_Store"
 _STR_TAG = "tag:yaml.org,2002:str"
+_MERGE_TAG = "tag:yaml.org,2002:merge"
 
 
 def remaining(root: Path) -> list[str]:
@@ -150,11 +151,12 @@ def _old_decks(models: Path) -> list[tuple[int, str]]:
         tree = yaml.compose(models.read_text(encoding="utf-8"), Loader=yaml.SafeLoader)
     except (OSError, UnicodeDecodeError, yaml.YAMLError):
         return []
-    return [
-        (value.start_mark.line + 1, value.value)
+    found = {  # a deck merged in twice is met twice
+        value.start_mark.index: (value.start_mark.line + 1, value.value)
         for value in _deck_values(tree)
         if value.value.startswith(_OLD_DECKS)
-    ]
+    }
+    return list(found.values())
 
 
 def _deck_values(tree: yaml.Node | None) -> list[yaml.ScalarNode]:
@@ -162,12 +164,32 @@ def _deck_values(tree: yaml.Node | None) -> list[yaml.ScalarNode]:
     return [
         value
         for model in (tree.value if isinstance(tree, yaml.SequenceNode) else ())
-        for key, value in (model.value if isinstance(model, yaml.MappingNode) else ())
+        for key, value in _pairs(model)
         if isinstance(key, yaml.ScalarNode)
         and key.value == "deck"
         and isinstance(value, yaml.ScalarNode)
         and value.tag == _STR_TAG
     ]
+
+
+def _pairs(block: yaml.Node, inside: tuple[int, ...] = ()) -> list[tuple[yaml.Node, yaml.Node]]:
+    """The pairs *block* states, then those a merge (``<<``) brings in that it does not state.
+
+    A block that merges itself, one of those *inside* names by id, adds nothing.
+    """
+    if id(block) in inside or not isinstance(block, yaml.MappingNode):
+        return []
+    pairs = [(key, value) for key, value in block.value if key.tag != _MERGE_TAG]
+    stated = {str(key.value) for key, _value in pairs}
+    for key, value in block.value:
+        if key.tag != _MERGE_TAG:
+            continue
+        for merged in value.value if isinstance(value, yaml.SequenceNode) else [value]:
+            for pair in _pairs(merged, (*inside, id(block))):
+                if str(pair[0].value) not in stated:
+                    stated.add(str(pair[0].value))
+                    pairs.append(pair)
+    return pairs
 
 
 def _hides_a_deck(models: Path) -> bool:
@@ -185,10 +207,11 @@ def _hides_a_deck(models: Path) -> bool:
         hidden += _stated_decks(tree)
     else:
         for model in tree.value:
-            decks = _stated_decks(model) if not isinstance(model, yaml.MappingNode) else [
-                value for key, value in model.value if getattr(key, "value", None) == "deck"
-            ]
-            hidden += [deck for deck in decks if model.id != "mapping" or deck.id != "scalar"]
+            if isinstance(model, yaml.MappingNode):
+                decks = [value for key, value in _pairs(model) if key.value == "deck"]
+                hidden += [deck for deck in decks if not isinstance(deck, yaml.ScalarNode)]
+            else:
+                hidden += _stated_decks(model)
     return any(
         isinstance(node, yaml.ScalarNode) and node.value.startswith(_OLD_DECKS)
         for deck in hidden

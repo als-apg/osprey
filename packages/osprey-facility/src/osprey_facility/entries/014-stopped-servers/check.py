@@ -165,7 +165,9 @@ def _reads(root: Path, rel: str) -> bool:
     try:
         held = yaml.load((root / rel).read_bytes().decode("utf-8"), Loader=_LOADER)
         if rel == _FIXES:
-            return held is None or isinstance(held, dict) and _are_records(held.get("fixes"))
+            return (
+                held is None or isinstance(held, dict) and _are_records(held.get("fixes") or None)
+            )
         return _are_records(held)
     except FileNotFoundError:
         return not any(_leads_nowhere(step) for step in steps)

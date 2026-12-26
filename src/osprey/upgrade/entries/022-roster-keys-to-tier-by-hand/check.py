@@ -104,12 +104,9 @@ def _places(path: Path, root: Path) -> list[str]:
 def _roster(document: yaml.Node | None, root: Path) -> list[tuple[int, str]]:
     found: list[tuple[int, str]] = []
     for target, new in _RENAMED:
+        beside = {path[:-1] for _key, _value, path in _exactly(document, (*target[:-1], new))}
         for key, _value, path in _exactly(document, target):
-            both = any(
-                other[:-1] == path[:-1]
-                for _key, _value, other in _exactly(document, (*target[:-1], new))
-            )
-            found.append(_renaming(key, ".".join(path[1:]), new, both))
+            found.append(_renaming(key, ".".join(path[1:]), new, path[:-1] in beside))
     for _key, users, _path in _exactly(document, _USERS):
         for user in users.value if isinstance(users, yaml.SequenceNode) else ():
             if not isinstance(user, yaml.MappingNode):

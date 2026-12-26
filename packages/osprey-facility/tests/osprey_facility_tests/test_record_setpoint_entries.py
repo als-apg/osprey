@@ -187,6 +187,36 @@ def test_a_fix_that_states_the_inputs_takes_the_key(tmp_path: Path, op: str) -> 
     assert _stopped(tmp_path) == []
 
 
+def test_a_fix_of_a_record_another_fix_adds_takes_the_key(tmp_path: Path) -> None:
+    """The inputs in force are those of the ``set``, not those of the model it adds to."""
+    added = "{op: add, kind: model, id: SR, record: {engine: pyat, wiring: [{element: Q1, %s}]}, why: W}"
+    set_ = "{op: set, kind: wiring, id: SR/SR/Q1/Q1, fields: {inputs: [{address: T2}, {address: SP}]}, why: W}"
+    files = {FIXES: f"fixes:\n- {added % SUM}\n- {set_}\n"}
+    assert _stepped(tmp_path, files) == [FIXES]
+    model, fix = yaml.safe_load((tmp_path / FIXES).read_text())["fixes"]
+    assert fix["fields"]["setpoint"] == "T2"
+    assert "setpoint" not in model["record"]["wiring"][0]
+    assert _stopped(tmp_path) == []
+
+
+def test_a_record_that_goes_with_its_channels_needs_no_key(tmp_path: Path) -> None:
+    """The channels are those the fix gives the record, not those of the layer."""
+    fix = (
+        f"{{op: set, kind: wiring, id: SR/SR/Q1/Q1, fields: {{{SUM}}}, "
+        "was: {inputs: {mml: [{address: T2}]}}, why: W}"
+    )
+    drops = "".join(f"- {{op: drop, kind: channel, id: {name}, why: W}}\n" for name in ("SP", "T1"))
+    files = {
+        CHANNELS: "",
+        "imported/mml/channels.yaml": BASE[CHANNELS],
+        MODELS: "- {name: SR, engine: pyat}\n",
+        MML: "- name: SR\n  wiring:\n" + _record("inputs: [{address: T2}]"),
+        FIXES: f"fixes:\n- {fix}\n{drops}",
+    }
+    assert _stepped(tmp_path, files) == []
+    assert remaining(tmp_path) == []
+
+
 def test_a_dropped_record_needs_no_key(tmp_path: Path) -> None:
     fix = "{op: drop, kind: wiring, id: SR/SR/Q1/Q1, why: Because.}"
     files = {MML: "- name: SR\n  wiring:\n" + _record(SUM), FIXES: f"fixes:\n- {fix}\n"}
@@ -258,6 +288,32 @@ def test_a_shared_block_is_left_and_listed(tmp_path: Path, case: str) -> None:
     write_files(tmp_path, {**BASE, MODELS: HEAD + SHARED[case]})
     assert plan(tmp_path) == {}
     assert remaining(tmp_path)
+
+
+def test_a_model_that_merges_another_is_left_and_listed(tmp_path: Path) -> None:
+    """The merge brings the records in, so the second model has no text for the key."""
+    model = "- &m\n  name: SR\n  engine: pyat\n  wiring:\n" + _record(SUM)
+    write_files(tmp_path, {**BASE, MODELS: model + "- {<<: *m, name: LINE}\n"})
+    assert plan(tmp_path) == {}
+    assert len(remaining(tmp_path)) == 2
+
+
+@pytest.mark.skipif(not hasattr(yaml, "CSafeLoader"), reason="the Python scanner refuses the tab")
+def test_a_tab_between_two_values_is_kept(tmp_path: Path) -> None:
+    tabbed = SUM.replace(", ", ",\t")
+    write_files(tmp_path, {**BASE, MODELS: HEAD + _record(tabbed)})
+    assert remaining(tmp_path)[0].startswith(f"`{MODELS}` line 4: ")
+    after = text_after(plan, tmp_path, MODELS, HEAD + _record(tabbed))
+    assert after == HEAD + _record(f"{tabbed}, setpoint: SP")
+
+
+def test_one_record_that_cannot_be_written_holds_up_no_other(tmp_path: Path) -> None:
+    odd = "    - ? inputs\n      : [{address: T1}, {address: T2}]\n      ? element\n      : Q9\n"
+    records = [_record(SUM), odd, _record("inputs: [{address: T2}, {address: SP}]", "Q2")]
+    assert _stepped(tmp_path, {MODELS: HEAD + "".join(records)}) == [MODELS]
+    assert _stated(tmp_path) == ["SP", ..., "T2"]
+    [sentence] = remaining(tmp_path)
+    assert "`SR/SR/Q1/Q9`" in sentence
 
 
 # -- what the step does not write -----------------------------------------------

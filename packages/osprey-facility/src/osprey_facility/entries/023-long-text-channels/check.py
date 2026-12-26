@@ -57,7 +57,7 @@ class _Text(NamedTuple):
     value: str
 
 
-class _Loader(yaml.SafeLoader):
+class _Loader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):  # type: ignore[misc]
     """A safe loader that reads only ``true`` and ``false`` as booleans, so ``on`` is a word."""
 
 
@@ -196,7 +196,7 @@ def _load(root: Path, rel: str) -> Any:
     """What the file *rel* holds; :data:`_UNREAD` when it is not what it is to hold."""
     try:
         held = yaml.load((root / rel).read_bytes().decode("utf-8"), Loader=_Loader)
-        if held is None:
+        if held is None or rel == _FIXES and isinstance(held, dict) and not held.get("fixes"):
             return None
         if rel == _BEHAVIOURS:
             fits = isinstance(held, dict) and _are_records(

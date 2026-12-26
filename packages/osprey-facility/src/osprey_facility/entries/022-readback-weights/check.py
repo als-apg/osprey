@@ -59,7 +59,7 @@ class _Record(NamedTuple):
     places: list[tuple[str, int]]
 
 
-class _Loader(yaml.SafeLoader):
+class _Loader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):  # type: ignore[misc]
     """A safe loader that reads only ``true`` and ``false`` as booleans, so ``on`` is a word."""
 
 
@@ -314,7 +314,7 @@ def _load(root: Path, rel: str) -> Any:
         held = yaml.load((root / rel).read_bytes().decode("utf-8"), Loader=_Loader)
         if rel != _FIXES:
             return held if _are_records(held, engine=str) else _UNREAD
-        fits = held is None or (isinstance(held, dict) and _are_records(held.get("fixes")))
+        fits = held is None or (isinstance(held, dict) and _are_records(held.get("fixes") or None))
         return held if fits else _UNREAD
     except FileNotFoundError:
         steps = [root / rel, *(root / rel).parents]

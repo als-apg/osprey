@@ -64,7 +64,7 @@ def plan(root: Path) -> dict[str, bytes | None]:
             if held is not None:
                 unread.append(f"`{rel}` cannot be read and seems to hold `{held}`")
             continue
-        old = _old_venues(yaml.compose(rewritten))
+        old = _old_venues(yaml.compose(rewritten)) or _merged_venues(yaml.safe_load(rewritten))
         if old:
             left.append(_left(rel, old[0], own))
         elif rewritten != text:
@@ -147,6 +147,12 @@ def _old_venues(document: yaml.Node | None) -> list[str]:
         for _key, value, path in _spelled(document, _SERVING)
         if path == _SERVING and isinstance(value, yaml.ScalarNode) and value.value == _OLD
     ]
+
+
+def _merged_venues(document: Any) -> list[str]:
+    """Each retired venue *document* holds, one a merge (``<<``) brings in included."""
+    standin = [".".join(t[-2:]) for t in _STANDIN_SERVING if _values_at(document, t)]
+    return standin + [f"serving: {_OLD}"] * (_OLD in _values_at(document, _SERVING))
 
 
 def _rewrite(text: str) -> str:

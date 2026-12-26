@@ -457,7 +457,7 @@ _OWN_MODEL = {
 
 
 @pytest.mark.parametrize("login", ["", "model: claude-haiku\n", "model: ours\n", "model:\n"])
-@pytest.mark.parametrize("models", itertools.product([False, True], repeat=3))
+@pytest.mark.parametrize("models", list(itertools.product([False, True], repeat=3)))
 def test_an_old_model_is_named_where_a_build_or_a_login_gets_it_from(
     tmp_path: Path, models: tuple[bool, ...], login: str
 ) -> None:

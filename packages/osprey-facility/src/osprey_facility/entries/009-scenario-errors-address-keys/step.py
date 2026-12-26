@@ -243,7 +243,7 @@ class _Facility:
         held[key] = {**record, **held.get(key, {})}
 
     def _apply_fixes(self) -> None:
-        fixes = self._listed(self._mapping(self._read(_FIXES)).get("fixes"))
+        fixes = self._listed(self._mapping(self._read(_FIXES)).get("fixes") or None)
         if not all(isinstance(fix.get(key), str) for fix in fixes for key in ("op", "kind", "id")):
             self.reads = False
             return
@@ -1030,6 +1030,8 @@ def _move(text: str, targets: list[_Target], newline: str) -> str:
         else:
             kept += 1
         previous = model_last
+    if any((model, name) not in entries for model, names in moving.items() for name in names):
+        raise _Left  # a merge brings it in
     last = _with_comments_below(source, max(last, previous), len(source.starts) - 1, 1)
 
     pieces: list[_Piece] = []
@@ -1123,6 +1125,8 @@ def _field_texts(source: _Text, target: _Target, stated: list[_Source]) -> dict[
 def _value_text(texts: dict[str, str], name: str, value: Any) -> str:
     if name == _POLARITY and name not in texts:
         return str(value)
+    if name not in texts:
+        raise _Left  # a merge brings it in
     # A factor is written here only without its sign, which the polarity states.
     return texts[name].removeprefix("-") if name == _FACTOR else texts[name]
 

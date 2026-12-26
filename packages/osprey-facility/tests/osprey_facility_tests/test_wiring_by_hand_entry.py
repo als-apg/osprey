@@ -18,15 +18,9 @@ import pytest
 from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.combine import combine
 from osprey_facility.format_stamp import FACILITY_ENTRIES
-from osprey_facility.ledger import (
-    apply_plan,
-    check_plan,
-    load_entry_function,
-    load_ledger,
-    verify_examples,
-)
+from osprey_facility.ledger import load_entry_function, load_ledger, verify_examples
 from osprey_facility.sources import load_sources, read_yaml
-from osprey_facility_tests._entry_trees import write_files
+from osprey_facility_tests._entry_trees import apply_step, reads_what_the_build_reads, write_files
 
 ENTRY = FACILITY_ENTRIES / "018-wiring-per-quantity-by-hand"
 STEP = FACILITY_ENTRIES / "017-wiring-per-quantity"
@@ -60,12 +54,6 @@ def _sr(*records: str) -> str:
 def _fix(op: str, name: str, more: str = "") -> str:
     """A fixes file of one wiring fix, on line 2."""
     return f"fixes:\n- {{op: {op}, kind: wiring, id: '{name}', {more}why: Because.}}\n"
-
-
-def _step(root: Path) -> None:
-    changes = plan(root)
-    if changes:
-        apply_plan(check_plan(dict(changes), root))
 
 
 def _wiring(root: Path) -> dict[str, dict[str, Any]]:
@@ -310,7 +298,7 @@ def test_the_guides_two_forms_are_one_quantity(tmp_path: Path) -> None:
     ]
     root = write_files(tmp_path, {MODELS: old, CHANNELS: RECORDS})
     assert len(remaining(root)) == 2
-    _step(root)
+    apply_step(plan, root)
     assert read_yaml((root / MODELS).read_text(encoding="utf-8")) == read_yaml(new)
     assert list(_wiring(root)) == [QD_ID]
     assert f"`{QD_ID}`" in _guide()
@@ -324,7 +312,7 @@ def test_the_guides_number_runs_the_step_again() -> None:
 def _left_by_the_step(root: Path, tree: dict[str, str]) -> None:
     """Lay *tree*, which the step leaves as it is and the check has something to say about."""
     write_files(root, {CHANNELS: RECORDS, **tree})
-    _step(root)
+    apply_step(plan, root)
     assert {rel: (root / rel).read_text(encoding="utf-8") for rel in tree} == tree
     assert remaining(root)
 
@@ -350,7 +338,7 @@ def test_a_sum_becomes_further_inputs(tmp_path: Path, own: str | None) -> None:
     also = f", also: ['{own}']" if own else ""
     old = _sr(main, OLD.replace("SP", "RB"), f"{{address: 'TRIM:SP'{also}}}")
     write_files(tmp_path, {CHANNELS: RECORDS, LAYER: old})
-    _step(tmp_path)
+    apply_step(plan, tmp_path)
     assert ["`QD:SP`" in left or "`QD:RB`" in left for left in remaining(tmp_path)] == [True, True]
     assert f"inputs:\n      - {{address: 'TRIM:SP'{also}}}" in (tmp_path / LAYER).read_text()
 
@@ -436,3 +424,9 @@ def test_two_files_that_contradict_each_other_are_settled_by_a_fix(tmp_path: Pat
     new = NEW.replace("index: 1}}", f"index: 1}}, calibration: {_gain(0.02)}}}")
     write_files(tmp_path, {LAYER: _sr(new), MODELS: "[]\n", FIXES: _set_gain(QD_ID, 0.02)})
     assert _wiring(tmp_path)[QD_ID]["calibration"]["curve"]["linear"]["gain"] == 0.03
+
+
+def test_a_tab_and_an_empty_block_of_fixes_change_nothing(tmp_path: Path) -> None:
+    reads_what_the_build_reads(
+        remaining, ENTRY / "example/different-slices/before", tmp_path / "facility"
+    )

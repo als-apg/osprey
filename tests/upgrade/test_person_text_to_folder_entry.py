@@ -15,10 +15,13 @@ import pytest
 from osprey.upgrade.stamp import DEPLOYMENT_ENTRIES
 from osprey_facility.ledger import load_entry_function
 from tests.fixtures.lifecycle_repo import build_exemplar_repo
-from tests.upgrade.entry_steps import apply_step
+from tests.upgrade.entry_steps import apply_step, write_file
 
 TEXT = b"Alice reads every current in milliamperes.\r\n"
 OTHER = b"Newer words.\n"
+
+#: Alice's text in the retired place, and in her own folder.
+FLAT, SLOT = "agent/context/alice.md", "agent/context/alice/extra.md"
 
 plan = load_entry_function(DEPLOYMENT_ENTRIES / "017-person-text-to-folder" / "step.py", "plan")
 remaining = load_entry_function(
@@ -26,43 +29,36 @@ remaining = load_entry_function(
 )
 
 
-def _write(path: Path, data: bytes = TEXT) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
-    return path
-
-
 @pytest.fixture
 def root(tmp_path: Path) -> Path:
     """A deployment where alice has a person file and text in the retired place."""
-    _write(tmp_path / "users" / "alice.yml", b"skills: []\n")
-    _write(tmp_path / "agent" / "context" / "alice.md")
+    write_file(tmp_path, "users/alice.yml", b"skills: []\n")
+    write_file(tmp_path, FLAT, TEXT)
     return tmp_path
 
 
 def _flat(root: Path) -> Path:
-    return root / "agent" / "context" / "alice.md"
+    return root / FLAT
 
 
 def _slot(root: Path) -> Path:
-    return root / "agent" / "context" / "alice" / "extra.md"
+    return root / SLOT
 
 
 def test_a_persons_flat_text_moves_to_her_own_folder(tmp_path: Path) -> None:
     root = build_exemplar_repo(tmp_path / "als-exemplar")
-    _write(root / "users" / "alice.yml", b"skills: []\n")
-    _write(_flat(root))
+    write_file(root, "users/alice.yml", b"skills: []\n")
+    write_file(root, FLAT, TEXT)
 
     apply_step(plan, root)
 
     assert not _flat(root).exists()
     assert _slot(root).read_bytes() == TEXT
-    assert plan(root) == {}
     assert remaining(root) == []
 
 
 def test_the_same_text_already_in_the_folder_takes_the_moves_place(root: Path) -> None:
-    _write(_slot(root))
+    write_file(root, SLOT, TEXT)
 
     apply_step(plan, root)
 
@@ -73,7 +69,7 @@ def test_the_same_text_already_in_the_folder_takes_the_moves_place(root: Path) -
 
 @pytest.mark.parametrize("held", [OTHER, b""], ids=["other", "empty"])
 def test_other_text_in_the_folder_is_left_to_merge_by_hand(root: Path, held: bytes) -> None:
-    _write(_slot(root), held)
+    write_file(root, SLOT, held)
 
     assert plan(root) == {}
     (sentence,) = remaining(root)
@@ -90,17 +86,17 @@ def test_text_for_a_name_without_a_person_file_is_neither_moved_nor_listed(root:
 def test_the_shared_text_and_hidden_files_are_nobodys(root: Path) -> None:
     _flat(root).unlink()
     for name in ("base", ".alice"):
-        _write(root / "users" / f"{name}.yml", b"skills: []\n")
-        _write(root / "agent" / "context" / f"{name}.md")
+        write_file(root, f"users/{name}.yml", b"skills: []\n")
+        write_file(root, f"agent/context/{name}.md", TEXT)
 
     assert plan(root) == {}
     assert remaining(root) == []
 
 
 def test_each_person_is_decided_alone(root: Path) -> None:
-    _write(_slot(root), OTHER)
-    _write(root / "users" / "bob.yml", b"skills: []\n")
-    _write(root / "agent" / "context" / "bob.md")
+    write_file(root, SLOT, OTHER)
+    write_file(root, "users/bob.yml", b"skills: []\n")
+    write_file(root, "agent/context/bob.md", TEXT)
 
     apply_step(plan, root)
 
@@ -111,7 +107,7 @@ def test_each_person_is_decided_alone(root: Path) -> None:
 
 
 def test_a_linked_text_arrives_as_a_file_holding_it(root: Path) -> None:
-    notes = _write(root / "agent" / "notes.md")
+    notes = write_file(root, "agent/notes.md", TEXT)
     _flat(root).unlink()
     _flat(root).symlink_to("../notes.md")
 
@@ -141,7 +137,7 @@ def test_a_link_to_nothing_is_left_and_named(root: Path) -> None:
 
 
 def test_a_plain_file_or_link_in_the_folders_place_is_left_and_named(root: Path) -> None:
-    folder = _write(root / "agent" / "context" / "alice")
+    folder = write_file(root, "agent/context/alice", TEXT)
     assert plan(root) == {}
     assert len(remaining(root)) == 1
 
@@ -155,7 +151,7 @@ def test_a_plain_file_or_link_in_the_folders_place_is_left_and_named(root: Path)
 
 @pytest.mark.parametrize("held", ["agent", "agent/context", "agent/context/alice"])
 def test_a_directory_in_another_git_repository_is_left_and_named(root: Path, held: str) -> None:
-    _write(root / held / ".git", b"gitdir: ../.git/modules/x\n")
+    write_file(root, f"{held}/.git", b"gitdir: ../.git/modules/x\n")
 
     assert plan(root) == {}
     assert len(remaining(root)) == 1
@@ -172,6 +168,6 @@ def test_a_linked_context_directory_is_left_and_named(root: Path) -> None:
 def test_a_deployment_without_texts_or_person_files_has_no_work(tmp_path: Path) -> None:
     assert plan(tmp_path) == {}
     assert remaining(tmp_path) == []
-    _write(_flat(tmp_path))
+    write_file(tmp_path, FLAT, TEXT)
     assert plan(tmp_path) == {}
     assert remaining(tmp_path) == []

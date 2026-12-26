@@ -572,9 +572,9 @@ def test_the_note_names_what_can_differ_in_the_simulator(tree: Path) -> None:
     assert [c.target for c in validate_composition(writes, ["silent", "set"])] == ["LQ:SP"]
 
     [entry] = [e for e in load_ledger(FACILITY_ENTRIES, "facility")[0] if e.path == ENTRY]
-    assert "may now be refused together" in entry.note
-    assert "does not simulate" in entry.note
-    assert "status and health addresses answer again" in entry.note
+    assert "may now be refused together" in " ".join(entry.note.split())
+    assert "does not simulate" in " ".join(entry.note.split())
+    assert "status and health addresses answer again" in " ".join(entry.note.split())
 
 
 def test_the_note_names_the_channels_a_stopped_texture_server_no_longer_silences(
@@ -585,5 +585,5 @@ def test_the_note_names_the_channels_a_stopped_texture_server_no_longer_silences
     assert "LQ:SP" not in after["channel_faults"]["unreachable"]
 
     [entry] = [e for e in load_ledger(FACILITY_ENTRIES, "facility")[0] if e.path == ENTRY]
-    assert "Four things can differ" in entry.note
-    assert "left out of `simulation.models`" in entry.note
+    assert "Four things can differ" in " ".join(entry.note.split())
+    assert "left out of `simulation.models`" in " ".join(entry.note.split())

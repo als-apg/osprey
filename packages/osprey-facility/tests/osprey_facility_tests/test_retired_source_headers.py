@@ -8,31 +8,20 @@ source does not have.
 
 from __future__ import annotations
 
-import importlib.util
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 
 from osprey_facility.combine import combine
-from osprey_facility.format_stamp import (
-    FACILITY_ENTRIES,
-    current_facility_format,
-)
-from osprey_facility.ledger import load_ledger, verify_examples
+from osprey_facility.format_stamp import FACILITY_ENTRIES
+from osprey_facility.ledger import load_entry_function, load_ledger, verify_examples
 from osprey_facility.sources import Sources, load_sources
 from osprey_facility_tests._entry_trees import write_file
 
 ENTRY = FACILITY_ENTRIES / "004-retire-source-headers"
 TEMPLATES = Path(__file__).resolve().parents[4] / "src" / "osprey" / "templates" / "facilities"
 
-
-def _step() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("retire_headers_step", ENTRY / "step.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+plan = load_entry_function(ENTRY / "step.py", "plan")
 
 
 # --- the entry ----------------------------------------------------------------
@@ -44,7 +33,6 @@ def test_the_entry_examples_hold() -> None:
     [entry] = [e for e in entries if e.slug == "retire-source-headers"]
     assert (entry.format, entry.kind, entry.warn_from) == (4, "automatic", None)
     assert verify_examples(entry) == []
-    assert current_facility_format() == 27
 
 
 def test_the_example_carries_a_header_in_the_format_2_behaviours_and_a_scenario() -> None:
@@ -78,23 +66,23 @@ def test_the_step_deletes_the_header_line_and_keeps_every_other_byte(
     tmp_path: Path, rel: str
 ) -> None:
     write_file(tmp_path, rel, "# Kept.\r\nschema: osprey.facility.x/1\r\nkey: 1  # also kept\r\n")
-    assert _step().plan(tmp_path) == {rel: b"# Kept.\r\nkey: 1  # also kept\r\n"}
+    assert plan(tmp_path) == {rel: b"# Kept.\r\nkey: 1  # also kept\r\n"}
 
 
 def test_the_step_deletes_a_header_continued_on_indented_lines(tmp_path: Path) -> None:
     write_file(tmp_path, "identity.yaml", "schema:\n  osprey.facility.identity/1\ncode: demo\n")
-    assert _step().plan(tmp_path) == {"identity.yaml": b"code: demo\n"}
+    assert plan(tmp_path) == {"identity.yaml": b"code: demo\n"}
 
 
 def test_a_header_only_file_becomes_comments_only(tmp_path: Path) -> None:
     write_file(tmp_path, "limits.yaml", "# Limits are opt-in.\nschema: osprey.facility.limits/1\n")
-    assert _step().plan(tmp_path) == {"limits.yaml": b"# Limits are opt-in.\n"}
+    assert plan(tmp_path) == {"limits.yaml": b"# Limits are opt-in.\n"}
 
 
 def test_a_header_the_line_edit_cannot_remove_stops_the_plan(tmp_path: Path) -> None:
     write_file(tmp_path, "provenance/fixes.yaml", "{schema: osprey.facility.fixes/1, fixes: []}\n")
     with pytest.raises(ValueError, match=r"provenance/fixes\.yaml"):
-        _step().plan(tmp_path)
+        plan(tmp_path)
 
 
 @pytest.mark.parametrize("rel", ["scenarios/.draft.yaml", "simulation/measurement/.ring.yaml"])
@@ -102,7 +90,7 @@ def test_the_step_deletes_the_header_of_a_hidden_keyed_file_the_reader_reads(
     tmp_path: Path, rel: str
 ) -> None:
     write_file(tmp_path, rel, "schema: osprey.facility.x/1\nkey: 1\n")
-    assert _step().plan(tmp_path) == {rel: b"key: 1\n"}
+    assert plan(tmp_path) == {rel: b"key: 1\n"}
 
 
 @pytest.mark.parametrize("through", ["file", "directory"])
@@ -116,9 +104,9 @@ def test_a_symlinked_source_with_a_header_is_named(tmp_path: Path, through: str)
     else:
         (root / "simulation" / "scenarios").symlink_to(elsewhere.parent, target_is_directory=True)
     with pytest.raises(ValueError, match="^simulation/scenarios/warm.yaml .* a symbolic link"):
-        _step().plan(root)
+        plan(root)
     write_file(tmp_path, "elsewhere/warm.yaml", "key: 1\n")
-    assert _step().plan(root) == {}
+    assert plan(root) == {}
 
 
 def test_the_step_leaves_files_outside_the_set_and_nested_keys_alone(tmp_path: Path) -> None:
@@ -128,7 +116,7 @@ def test_the_step_leaves_files_outside_the_set_and_nested_keys_alone(tmp_path: P
     write_file(tmp_path, "provenance/policy.yaml", "relations:\n  schema: x\n")
     write_file(tmp_path, "identity.yaml", "code: [unclosed\n")
     write_file(tmp_path, "simulation/scenarios/list.yaml", "- id: x\n")
-    assert _step().plan(tmp_path) == {}
+    assert plan(tmp_path) == {}
 
 
 @pytest.mark.parametrize(
@@ -148,7 +136,7 @@ def test_a_source_that_cannot_be_read_and_seems_to_carry_a_header_is_named(
 ) -> None:
     (tmp_path / "identity.yaml").write_bytes(data)
     with pytest.raises(ValueError, match="^identity.yaml cannot be read and seems to carry"):
-        _step().plan(tmp_path)
+        plan(tmp_path)
 
 
 @pytest.mark.parametrize("text", ["# schema: x\ncode: [\n", "code: [schema, x\n"])
@@ -156,12 +144,12 @@ def test_a_source_that_cannot_be_read_and_carries_no_header_is_not_named(
     tmp_path: Path, text: str
 ) -> None:
     write_file(tmp_path, "identity.yaml", text)
-    assert _step().plan(tmp_path) == {}
+    assert plan(tmp_path) == {}
 
 
 @pytest.mark.parametrize("name", ["example", "hello_world"])
 def test_the_bundled_facilities_carry_no_header(name: str) -> None:
-    assert _step().plan(TEMPLATES / name) == {}
+    assert plan(TEMPLATES / name) == {}
 
 
 # --- the readers --------------------------------------------------------------

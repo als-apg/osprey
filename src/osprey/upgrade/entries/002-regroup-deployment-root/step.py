@@ -119,6 +119,7 @@ _DATA_COMMENT = """\
 
 _LAYER_DIRS = ("tiers", "personas", "profiles")  # retired-spelling
 _STR_TAG = "tag:yaml.org,2002:str"
+_MERGE_TAG = "tag:yaml.org,2002:merge"
 
 #: The sha256 of each ``data/README.md`` OSPREY shipped as a file.
 _SHIPPED_READMES = frozenset(
@@ -575,7 +576,7 @@ def _scalars(
         return
     inside = (*inside, id(node))
     if isinstance(node, yaml.MappingNode):
-        for key, value in node.value:
+        for key, value in _merged(node):
             if isinstance(key, yaml.ScalarNode):
                 yield from _scalars(value, (*path, *key.value.split(".")), inside)
     elif isinstance(node, yaml.SequenceNode):
@@ -583,6 +584,26 @@ def _scalars(
             yield from _scalars(item, (*path, "*"), inside)
     elif isinstance(node, yaml.ScalarNode) and node.tag == _STR_TAG:
         yield path, node
+
+
+def _merged(block: yaml.Node, inside: tuple[int, ...] = ()) -> list[tuple[yaml.Node, yaml.Node]]:
+    """The pairs *block* states, then those a merge (``<<``) brings in that it does not state.
+
+    A block that merges itself, one of those *inside* names by id, adds nothing.
+    """
+    if id(block) in inside or not isinstance(block, yaml.MappingNode):
+        return []
+    pairs = [(key, value) for key, value in block.value if key.tag != _MERGE_TAG]
+    stated = {str(key.value) for key, _value in pairs}
+    for key, value in block.value:
+        if key.tag != _MERGE_TAG:
+            continue
+        for merged in value.value if isinstance(value, yaml.SequenceNode) else [value]:
+            for pair in _merged(merged, (*inside, id(block))):
+                if str(pair[0].value) not in stated:
+                    stated.add(str(pair[0].value))
+                    pairs.append(pair)
+    return pairs
 
 
 def _holds_path(path: tuple[str, ...]) -> bool:

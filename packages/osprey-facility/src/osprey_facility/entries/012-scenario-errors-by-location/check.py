@@ -167,7 +167,7 @@ class _Channels:
             except _Unread:
                 unread.append(rel)
         try:
-            for fix in _records(_mapping(self._read(_FIXES)).get("fixes")):
+            for fix in _records(_mapping(self._read(_FIXES)).get("fixes") or None):
                 address = fix.get("id")
                 if fix.get("kind") != "channel" or not isinstance(address, str):
                     continue

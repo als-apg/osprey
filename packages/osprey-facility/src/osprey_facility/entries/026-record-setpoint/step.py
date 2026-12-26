@@ -11,9 +11,9 @@ stated: in the fix that states them, else in the file that states the most of th
 a line after ``inputs``. The new text has to parse to exactly the document with the key.
 
 ``record-setpoint-by-hand`` lists what stays: a record whose setpoint another record of
-the model has for its own, and one in a linked file, in another git repository or in a
-block an anchor or a merge shares. While a file the answer depends on cannot be read,
-all stay.
+the model has for its own, and one in a linked file, in another git repository, in a
+block an anchor or a merge shares, or in a layout the key cannot be added to. While a
+file the answer depends on cannot be read, all stay.
 """
 
 from __future__ import annotations
@@ -51,33 +51,40 @@ def plan(root: Path) -> dict[str, bytes | None]:
             wanted.setdefault(record.doc.rel, (record.doc, []))[1].append(record)
     changes: dict[str, bytes | None] = {}
     for rel, (doc, records) in wanted.items():
-        text = _stating(doc, records)
-        if text is None:  # one of them cannot be written; the others can
-            text = _stating(doc, [one for one in records if _stating(doc, [one]) is not None])
-        if text is not None and text != doc.text:
-            changes[rel] = text.encode("utf-8")
+        try:
+            text = _Text(doc.text)
+        except _UNREADABLE:
+            continue
+        found = [(record, text.after_inputs(record.path, record.address)) for record in records]
+        edits = _that_hold(doc, text, [(record, edit) for record, edit in found if edit])
+        if edits:
+            changes[rel] = text.edited([edit for _record, edit in edits]).encode("utf-8")
     return changes
 
 
-def _stating(doc: _Doc, records: list[_Unstated]) -> str | None:
-    """The text of *doc* with the key on *records*; ``None`` when it would state something else."""
-    text = _Text(doc.text)
+def _that_hold(doc: _Doc, text: _Text, edits: list[_Edit]) -> list[_Edit]:
+    """The edits after which the text states what *doc* states and the key, and nothing else."""
+    if not edits or _hold(doc, text, edits):
+        return edits
+    half = len(edits) // 2
+    if not half:
+        return []
+    kept = _that_hold(doc, text, edits[:half]) + _that_hold(doc, text, edits[half:])
+    return kept if _hold(doc, text, kept) else []
+
+
+def _hold(doc: _Doc, text: _Text, edits: list[_Edit]) -> bool:
     wanted = copy.deepcopy(doc.data)
-    edits = []
-    for record in records:
-        edit = text.after_inputs(record.path, record.address)
-        if edit is None:
-            return None
-        edits.append(edit)
+    for record, _edit in edits:
         held = wanted
         for step in record.path:
             held = held[step]
         held["setpoint"] = record.address
-    new = text.edited(edits)
     try:
-        return new if yaml.load(new, Loader=_FastLoader) == wanted else None
+        new = yaml.load(text.edited([edit for _record, edit in edits]), Loader=_FastLoader)
     except _UNREADABLE:
-        return None
+        return False
+    return bool(new == wanted)
 
 
 # -- the records that lack the key ----------------------------------------------
@@ -94,6 +101,10 @@ class _Unstated(NamedTuple):
     #: The file that states its inputs, and where in it.
     doc: _Doc
     path: _Path
+
+
+#: A record, and where its key goes with the text of it.
+_Edit = tuple[_Unstated, tuple[int, str]]
 
 
 class _Source(NamedTuple):
@@ -118,7 +129,7 @@ def _unstated(tree: _Tree) -> list[_Unstated]:
         if not inputs:
             continue
         several = len(inputs) > 1
-        first = next(iter(inputs)) if not (several and stated) else str(setpoint)
+        first = setpoint if several and stated else next(iter(inputs))
         address = first if first in inputs and _is_one(inputs[first]) else None
         if address is not None and (stated or not several):
             now.setdefault((model, address), []).append(name)
@@ -142,27 +153,30 @@ def _is_one(weight: Any) -> bool:
 
 def _inputs(sources: list[_Source]) -> tuple[dict[str, Any], bool, Any]:
     """The weight of each input in force, whether ``setpoint`` is stated, and as what."""
-    fixes = [source for source in sources if _is_set(source)]
-    layers = [source for source in sources if not _is_set(source)]
-    listed = [s for s in fixes if "inputs" in s.fields] or layers
     inputs: dict[str, Any] = {}
-    for source in listed:  # each layer adds its channels to the record
+    for source in _in_force(sources, "inputs"):  # each layer adds its channels to the record
         for entry in _items(source.fields.get("inputs")):
             inputs.setdefault(str(entry.get("address")), entry.get("weight"))
-    stated = [s.fields["setpoint"] for s in (*fixes, *layers) if "setpoint" in s.fields]
+    stated = [
+        source.fields["setpoint"]
+        for source in _in_force(sources, "setpoint")
+        if "setpoint" in source.fields
+    ]
     return inputs, bool(stated), stated[0] if stated else None
 
 
-def _is_set(source: _Source) -> bool:
-    return source.path[-1] == "fields"
+def _in_force(sources: list[_Source], key: str) -> list[_Source]:
+    """The sources whose *key* counts: the fix that sets it, else all that state the record."""
+    fixes = [source for source in sources if source.path[-1] == "fields"]
+    return [source for source in fixes if key in source.fields] or [
+        source for source in sources if source not in fixes
+    ]
 
 
 def _place(sources: list[_Source]) -> tuple[_Doc, _Path]:
     """Where the key belongs: the fix that states the inputs, else the file that states the most."""
-    stating = [source for source in sources if _items(source.fields.get("inputs"))]
-    fixes = [source for source in stating if source.doc.rel == _FIXES]
     # Of several that state as many, ``max`` takes the first: the hand-kept file.
-    best = fixes[0] if fixes else max(stating, key=lambda s: len(s.fields["inputs"]))
+    best = max(_in_force(sources, "inputs"), key=lambda s: len(s.fields.get("inputs") or []))
     return best.doc, best.path
 
 
@@ -212,7 +226,12 @@ def _records(tree: _Tree) -> dict[str, list[_Source]]:
         for name, sources in records.items()
         if name not in gone["wiring"]
         and name.partition("/")[0] not in gone["model"]
-        and not {address for source in sources for address in _addresses(source.fields)}
+        and not {
+            address
+            for side in _SIDES
+            for source in _in_force(sources, side)
+            for address in _addresses({side: source.fields.get(side)})
+        }
         <= gone["channel"]
     }
 
@@ -284,7 +303,7 @@ def _fits(rel: str, held: Any) -> bool:
     if held is None:
         return True
     if rel == _FIXES:
-        return isinstance(held, dict) and _all(held.get("fixes"), _is_fix)
+        return isinstance(held, dict) and _all(held.get("fixes") or None, _is_fix)
     return _all(held, _is_channel if rel.endswith("channels.yaml") else _is_model)
 
 
@@ -501,28 +520,32 @@ class _Text:
 
     def __init__(self, text: str) -> None:
         self.text = text
-        self.loader = _Loader(text)
+        # A tab between two values is refused by the Python scanner alone.
+        self.loader = _Loader(text.replace("\t", " "))
         self.root = self.loader.get_single_node()
         self.ends = sorted(self.loader.ends)
 
     def after_inputs(self, path: _Path, address: str | None) -> tuple[int, str] | None:
         """Where the key goes in the record at *path*, and its text.
 
-        ``None`` for a record another place shares, or whose inputs a merge brings in.
+        ``None`` for a record another place shares, or that a merge brings in, or its inputs.
         """
         node: Any = self.root
         for step in path:
             if id(node) in self.loader.shared:
                 return None
             node = node.value[step] if isinstance(step, int) else self._value(node, step)
+            if node is None:
+                return None
         keys = [key.value for key, _value in node.value]
         if id(node) in self.loader.shared or "inputs" not in keys:
             return None
         at = keys.index("inputs")
         start = node.value[at][0].start_mark.index
-        limit = node.value[at + 1][0].start_mark.index if at + 1 < len(keys) else (
-            node.end_mark.index - (1 if node.flow_style else 0)
-        )
+        if at + 1 < len(keys):
+            limit = node.value[at + 1][0].start_mark.index
+        else:
+            limit = node.end_mark.index - (1 if node.flow_style else 0)
         end = self.ends[bisect_right(self.ends, limit) - 1]
         stated = f"setpoint: {_written(address, flow=bool(node.flow_style))}"
         if node.flow_style:
@@ -542,7 +565,7 @@ class _Text:
         return text
 
     def _value(self, node: Any, key: str) -> Any:
-        return [value for name, value in node.value if name.value == key][-1]
+        return next((value for name, value in reversed(node.value) if name.value == key), None)
 
     def _comment_column(self, line: int) -> int:
         """The column of the comment that fills the line at *line*, ``-1`` for any other line."""

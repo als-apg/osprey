@@ -42,7 +42,7 @@ class _Block(dict[Any, Any]):
     line = 0
 
 
-class _Loader(yaml.SafeLoader):
+class _Loader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):  # type: ignore[misc]
     """A safe loader that reads only ``true`` and ``false`` as booleans, so ``on`` is a word."""
 
 
@@ -337,7 +337,7 @@ def _is_fix(fix: dict[Any, Any]) -> bool:
 def _is_fixes(document: Any) -> bool:
     if document is None:
         return True
-    return isinstance(document, dict) and _listed(document.get("fixes"), _is_fix)
+    return isinstance(document, dict) and _listed(document.get("fixes") or None, _is_fix)
 
 
 #: Whether what a file holds has its shape, by the name of the file.

@@ -131,6 +131,7 @@ _KEYED = re.compile(
 
 _LAYER_DIRS = ("tiers", "personas", "profiles")  # retired-spelling
 _STR_TAG = "tag:yaml.org,2002:str"
+_MERGE_TAG = "tag:yaml.org,2002:merge"
 _IGNORE_LINE = re.compile(r"\s*!?(?:\./|/)?(?P<body>[^\s#]\S*?)/?\s*")
 
 
@@ -370,19 +371,11 @@ def _old_machines(root: Path, rel: str, text: str, table: list[tuple[str, str]])
     return found
 
 
-def _machine_nodes(tree: yaml.Node, inside: tuple[int, ...] = ()) -> Iterator[yaml.ScalarNode]:
-    """Each string the document's ``machine:`` holds, one a merge key brings in included.
-
-    A block that merges itself, one of those *inside* names by id, adds nothing.
-    """
-    if id(tree) in inside:
-        return
+def _machine_nodes(tree: yaml.Node) -> Iterator[yaml.ScalarNode]:
+    """Each string the document's ``machine:`` holds."""
     for key, value in _pairs(tree):
         if key == "machine":
             yield from (node for _path, node in _scalars(value))
-        elif key == "<<":
-            for merged in value.value if isinstance(value, yaml.SequenceNode) else [value]:
-                yield from _machine_nodes(merged, (*inside, id(tree)))
 
 
 def _read(root: Path, rel: str) -> str | None:
@@ -397,11 +390,47 @@ def _read(root: Path, rel: str) -> str | None:
 
 
 def _compose(text: str) -> yaml.MappingNode | None:
+    """The document *text* states, each block with what a merge (``<<``) brings into it."""
     try:
         tree = yaml.compose(text, Loader=yaml.SafeLoader)
     except yaml.YAMLError:
         return None
-    return tree if isinstance(tree, yaml.MappingNode) else None
+    if not isinstance(tree, yaml.MappingNode):
+        return None
+    waiting: list[yaml.Node] = [tree]
+    blocks: dict[int, yaml.CollectionNode] = {}
+    while waiting:
+        node = waiting.pop()
+        if isinstance(node, yaml.CollectionNode) and id(node) not in blocks:
+            blocks[id(node)] = node
+            for item in node.value:
+                waiting.extend(item if isinstance(item, tuple) else (item,))
+    merged = [
+        (node, _merged(node)) for node in blocks.values() if isinstance(node, yaml.MappingNode)
+    ]
+    for node, pairs in merged:
+        node.value = pairs
+    return tree
+
+
+def _merged(block: yaml.Node, inside: tuple[int, ...] = ()) -> list[tuple[yaml.Node, yaml.Node]]:
+    """The pairs *block* states, then those a merge (``<<``) brings in that it does not state.
+
+    A block that merges itself, one of those *inside* names by id, adds nothing.
+    """
+    if id(block) in inside or not isinstance(block, yaml.MappingNode):
+        return []
+    pairs = [(key, value) for key, value in block.value if key.tag != _MERGE_TAG]
+    stated = {str(key.value) for key, _value in pairs}
+    for key, value in block.value:
+        if key.tag != _MERGE_TAG:
+            continue
+        for merged in value.value if isinstance(value, yaml.SequenceNode) else [value]:
+            for pair in _merged(merged, (*inside, id(block))):
+                if str(pair[0].value) not in stated:
+                    stated.add(str(pair[0].value))
+                    pairs.append(pair)
+    return pairs
 
 
 def _bases(text: str) -> list[tuple[int, str]]:

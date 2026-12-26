@@ -1,7 +1,7 @@
 row: deployment
 format: 48
 kind: automatic
-title: Both endings of a server's health channels are written out
+title: A health channel ending you leave out is now the default one
 refuse_from: "2026.12"
 files: ["profile.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-

@@ -58,7 +58,7 @@ def plan(root: Path) -> dict[str, bytes | None]:
             if _seems_to_hold(data.replace(b"\0", b"").decode("utf-8", errors="ignore"), *_BLOCK[1:]):
                 unread.append(f"`{rel}` cannot be read and seems to hold `{'.'.join(_BLOCK[1:])}`")
             continue
-        if _doomed(yaml.compose(rewritten)):
+        if _doomed(yaml.compose(rewritten)) or _states(yaml.safe_load(rewritten), _BLOCK):
             left.append(_left(rel, ".".join(_BLOCK[1:]), own))
         elif rewritten != text:
             changes[rel] = rewritten.encode("utf-8")
@@ -99,6 +99,17 @@ def _rewrite(text: str) -> str:
 def _doomed(document: yaml.Node | None) -> set[int]:
     """The retired keys of *document*, by id."""
     return {id(key) for key, _value, path in _spelled(document, _BLOCK) if path in (_BLOCK, _KEY)}
+
+
+def _states(node: Any, target: tuple[str, ...]) -> bool:
+    """Whether *node* states *target* or a key below it, what a merge brings in included."""
+    return isinstance(node, dict) and any(
+        names[: len(target)] == target
+        or (target[: len(names)] == names and _states(value, target[len(names) :]))
+        for key, value in node.items()
+        if isinstance(key, str)
+        for names in (tuple(key.split(".")),)
+    )
 
 
 def _in_shape(node: Any, target: tuple[str, ...], path: tuple[str, ...] = ()) -> bool:

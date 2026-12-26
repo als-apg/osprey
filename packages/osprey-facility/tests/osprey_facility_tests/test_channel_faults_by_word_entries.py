@@ -13,13 +13,8 @@ import pytest
 import yaml
 
 from osprey_facility.format_stamp import FACILITY_ENTRIES
-from osprey_facility.ledger import (
-    apply_plan,
-    check_plan,
-    load_entry_function,
-    load_ledger,
-    verify_examples,
-)
+from osprey_facility.ledger import load_entry_function, load_ledger, verify_examples
+from osprey_facility_tests._entry_trees import apply_step, write_file
 
 SCENARIO = "simulation/scenarios/faulted.yaml"
 
@@ -29,18 +24,10 @@ remaining = load_entry_function(
 )
 
 
-def _write(root: Path, rel: str, text: str) -> Path:
-    path = root / rel
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(text.encode("utf-8"))
-    return path
-
-
 def _regrouped(root: Path, text: str) -> str:
-    """*text* as a scenario, after the step ran under the engine's rules."""
-    path = _write(root, SCENARIO, text)
-    apply_plan(check_plan(plan(root), root))
-    assert plan(root) == {}
+    """*text* as a scenario, after the step ran."""
+    path = write_file(root, SCENARIO, text)
+    apply_step(plan, root)
     return path.read_bytes().decode("utf-8")
 
 
@@ -172,7 +159,7 @@ def test_what_the_step_leaves_is_named(tmp_path: Path, text: str, named: list[st
     ],
 )
 def test_a_file_without_an_address_keyed_entry_has_no_work(tmp_path: Path, text: str) -> None:
-    _write(tmp_path, SCENARIO, text)
+    write_file(tmp_path, SCENARIO, text)
     assert plan(tmp_path) == {}
     assert remaining(tmp_path) == []
 
@@ -189,7 +176,7 @@ def test_a_file_without_an_address_keyed_entry_has_no_work(tmp_path: Path, text:
 def test_a_scenario_that_cannot_be_read_is_named_when_it_seems_to_key_a_fault_by_address(
     tmp_path: Path, text: str
 ) -> None:
-    _write(tmp_path, SCENARIO, text)
+    write_file(tmp_path, SCENARIO, text)
     assert plan(tmp_path) == {}
     [left] = remaining(tmp_path)
     assert left.startswith(f"`{SCENARIO}` cannot be read and seems to state a channel")
@@ -216,10 +203,10 @@ def test_a_file_that_is_not_this_repositorys_is_named_not_rewritten(
     root = tmp_path / "facility"
     scenarios = root / "simulation" / "scenarios"
     if held == "another-repository":
-        target = _write(root, SCENARIO, text)
+        target = write_file(root, SCENARIO, text)
         (scenarios / ".git").mkdir()
     else:
-        target = _write(tmp_path, "elsewhere/faulted.yaml", text)
+        target = write_file(tmp_path, "elsewhere/faulted.yaml", text)
         if held == "directory-link":
             scenarios.parent.mkdir(parents=True)
             scenarios.symlink_to(target.parent)
@@ -234,3 +221,15 @@ def test_a_file_that_is_not_this_repositorys_is_named_not_rewritten(
         f"`{SCENARIO}` line 1: `channel_faults` states `SR:X: stuck`; "
         "list the address under its word, `stuck: [SR:X]`"
     )
+
+
+def test_a_block_the_scenario_merges_in_is_left_and_named(tmp_path: Path) -> None:
+    write_file(tmp_path, SCENARIO, "<<: {channel_faults: {A:X: stuck}}\n")
+    assert plan(tmp_path) == {}
+    [sentence] = remaining(tmp_path)
+    assert "states `A:X: stuck`" in sentence
+    # What the scenario states itself is in force.
+    write_file(
+        tmp_path, SCENARIO, "<<: {channel_faults: {A:X: stuck}}\nchannel_faults: {stuck: [A:X]}\n"
+    )
+    assert remaining(tmp_path) == []

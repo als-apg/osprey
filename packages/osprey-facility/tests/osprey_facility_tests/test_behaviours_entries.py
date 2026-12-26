@@ -16,15 +16,9 @@ import pytest
 from osprey_facility import source_tree
 from osprey_facility.combine import CombineResult, combine
 from osprey_facility.format_stamp import FACILITY_ENTRIES
-from osprey_facility.ledger import (
-    apply_plan,
-    check_plan,
-    load_entry_function,
-    load_ledger,
-    verify_examples,
-)
+from osprey_facility.ledger import load_entry_function, load_ledger, verify_examples
 from osprey_facility.sources import load_sources
-from osprey_facility_tests._entry_trees import write_file
+from osprey_facility_tests._entry_trees import apply_step, write_file
 
 SEEDS = "simulation/seeds.yaml"
 BEHAVIOURS = "simulation/behaviours.yaml"
@@ -40,12 +34,6 @@ plan_keys = load_entry_function(FACILITY_ENTRIES / "007-behaviours-keys" / "step
 keys_left = load_entry_function(
     FACILITY_ENTRIES / "010-behaviours-keys-by-hand" / "check.py", "remaining"
 )
-
-
-def _run(plan, root: Path) -> None:
-    """Apply *plan* to *root* under the engine's rules; it then finds no more work."""
-    apply_plan(check_plan(plan(root), root))
-    assert plan(root) == {}
 
 
 def _fix(address: str, op: str, *slots: str) -> str:
@@ -67,7 +55,7 @@ def _combined(root: Path) -> CombineResult:
 
 def _renamed(root: Path, text: str, rel: str = BEHAVIOURS) -> str:
     path = write_file(root, rel, text)
-    _run(plan_keys, root)
+    apply_step(plan_keys, root)
     return path.read_bytes().decode("utf-8")
 
 
@@ -90,8 +78,8 @@ def test_the_entry_examples_hold(number: int, slug: str, kind: str) -> None:
 def test_the_upgraded_tree_reads_as_each_channels_behaviour(tmp_path: Path) -> None:
     write_file(tmp_path, SEEDS, "SR:X:\n  nominal: 1.5\n")
 
-    _run(plan_file, tmp_path)
-    _run(plan_keys, tmp_path)
+    apply_step(plan_file, tmp_path)
+    apply_step(plan_keys, tmp_path)
 
     assert source_tree.path("behaviours") == BEHAVIOURS
     loaded = load_sources(tmp_path)
@@ -108,7 +96,7 @@ def test_the_file_moves_with_its_bytes(tmp_path: Path) -> None:
     write_file(tmp_path, SEEDS, text)
 
     assert plan_file(tmp_path) == {BEHAVIOURS: SEEDS}
-    _run(plan_file, tmp_path)
+    apply_step(plan_file, tmp_path)
 
     assert (tmp_path / BEHAVIOURS).read_bytes() == text.encode()
     assert not (tmp_path / SEEDS).exists()
@@ -119,7 +107,7 @@ def test_a_link_at_the_old_path_moves_as_the_link(tmp_path: Path) -> None:
     (tmp_path / "simulation").mkdir()
     (tmp_path / SEEDS).symlink_to("../shared.yaml")
 
-    _run(plan_file, tmp_path)
+    apply_step(plan_file, tmp_path)
 
     assert (tmp_path / BEHAVIOURS).is_symlink()
     assert (tmp_path / BEHAVIOURS).read_bytes() == shared.read_bytes()
@@ -379,7 +367,7 @@ def test_a_tree_with_a_fix_on_a_layer_still_combines(tmp_path: Path) -> None:
     )
     text = fixes.read_text(encoding="utf-8")
 
-    _run(plan_keys, tmp_path)
+    apply_step(plan_keys, tmp_path)
 
     assert fixes.read_text(encoding="utf-8") == text.replace("nominal", "start")
     assert keys_left(tmp_path) == []
@@ -413,7 +401,7 @@ def test_a_layer_and_the_fix_on_it_change_together_or_not_at_all(
     fixes = write_file(tmp_path, FIXES, "fixes:\n" + held_fix + free_fix)
     behaviours = write_file(tmp_path, BEHAVIOURS, "SR:A: {nominal: 1.0}\nSR:C: {nominal: 1.0}\n")
 
-    _run(plan_keys, tmp_path)
+    apply_step(plan_keys, tmp_path)
 
     assert layer_file.read_text() == held + free.replace("nominal", "start")
     assert fixes.read_text() == "fixes:\n" + held_fix + free_fix.replace("nominal", "start")
@@ -488,7 +476,7 @@ def test_a_link_that_leads_nowhere_holds_what_depends_on_it(tmp_path: Path, gone
     (tmp_path / gone).rename(tmp_path / "away")
     (tmp_path / gone).symlink_to("nowhere")
 
-    _run(plan_keys, tmp_path)
+    apply_step(plan_keys, tmp_path)
 
     assert (tmp_path / BEHAVIOURS).read_text() == "SR:B: {start: 1.0}\n"
     kept = LAYER if gone in (FIXES, "provenance") else FIXES
@@ -529,7 +517,7 @@ def test_a_tree_whose_start_value_is_a_file_still_combines(tmp_path: Path) -> No
         ),
     )
 
-    _run(plan_keys, tmp_path)
+    apply_step(plan_keys, tmp_path)
 
     for path in (layer, behaviours, fixes):
         assert "nominal" not in path.read_text(encoding="utf-8")

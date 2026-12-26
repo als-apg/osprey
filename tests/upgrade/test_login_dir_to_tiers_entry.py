@@ -15,7 +15,7 @@ import pytest
 
 from osprey.upgrade.stamp import DEPLOYMENT_ENTRIES
 from osprey_facility.ledger import load_entry_function
-from tests.upgrade.entry_steps import apply_step
+from tests.upgrade.entry_steps import apply_step, write_file
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OLD = "personas"  # retired-spelling
@@ -25,11 +25,6 @@ plan = load_entry_function(DEPLOYMENT_ENTRIES / f"006-{OLD}-dir-to-tiers" / "ste
 remaining = load_entry_function(
     DEPLOYMENT_ENTRIES / f"007-{OLD}-dir-to-tiers-by-hand" / "check.py", "remaining"
 )
-
-
-def _write(path: Path, text: str = LOGIN) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
 
 
 def _files(root: Path) -> list[str]:
@@ -45,13 +40,12 @@ def test_the_previous_releases_logins_all_move_with_their_bytes(tmp_path: Path) 
     assert not (tmp_path / OLD).exists()
     moved = {p.name: p.read_bytes() for p in (tmp_path / "tiers").iterdir()}
     assert moved == {p.name: p.read_bytes() for p in source.iterdir()}
-    assert plan(tmp_path) == {}
     assert remaining(tmp_path) == []
 
 
 def test_files_join_the_logins_tiers_already_holds(tmp_path: Path) -> None:
-    _write(tmp_path / OLD / "admin.yml")
-    _write(tmp_path / "tiers" / "readonly.yml")
+    write_file(tmp_path, f"{OLD}/admin.yml", LOGIN)
+    write_file(tmp_path, "tiers/readonly.yml", LOGIN)
 
     apply_step(plan, tmp_path)
 
@@ -59,9 +53,9 @@ def test_files_join_the_logins_tiers_already_holds(tmp_path: Path) -> None:
 
 
 def test_a_clash_leaves_both_files_and_moves_the_rest(tmp_path: Path) -> None:
-    _write(tmp_path / OLD / "readonly.yml", "old: 1\n")
-    _write(tmp_path / OLD / "admin.yml")
-    _write(tmp_path / "tiers" / "readonly.yml", "new: 1\n")
+    write_file(tmp_path, f"{OLD}/readonly.yml", "old: 1\n")
+    write_file(tmp_path, f"{OLD}/admin.yml", LOGIN)
+    write_file(tmp_path, "tiers/readonly.yml", "new: 1\n")
 
     apply_step(plan, tmp_path)
 
@@ -74,8 +68,8 @@ def test_a_clash_leaves_both_files_and_moves_the_rest(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("name", ["README.md", "admin.yaml"])
 def test_a_file_that_is_no_login_is_named_not_moved_into_tiers(tmp_path: Path, name: str) -> None:
-    _write(tmp_path / OLD / name)
-    _write(tmp_path / OLD / "readonly.yml")
+    write_file(tmp_path, f"{OLD}/{name}", LOGIN)
+    write_file(tmp_path, f"{OLD}/readonly.yml", LOGIN)
 
     apply_step(plan, tmp_path)
 
@@ -89,10 +83,10 @@ def test_a_file_that_is_no_login_is_named_not_moved_into_tiers(tmp_path: Path, n
 def test_a_directory_in_another_git_repository_is_left_and_named(
     tmp_path: Path, held: str, git_is_a_file: bool
 ) -> None:
-    _write(tmp_path / OLD / "readonly.yml")
-    _write(tmp_path / "tiers" / "admin.yml")
+    write_file(tmp_path, f"{OLD}/readonly.yml", LOGIN)
+    write_file(tmp_path, "tiers/admin.yml", LOGIN)
     if git_is_a_file:
-        _write(tmp_path / held / ".git", "gitdir: ../.git/modules/x\n")
+        write_file(tmp_path, f"{held}/.git", "gitdir: ../.git/modules/x\n")
     else:
         (tmp_path / held / ".git").mkdir()
 
@@ -106,7 +100,7 @@ def test_a_directory_in_another_git_repository_is_left_and_named(
 
 
 def test_a_linked_directory_is_left_and_named(tmp_path: Path) -> None:
-    _write(tmp_path / "tiers" / "readonly.yml")
+    write_file(tmp_path, "tiers/readonly.yml", LOGIN)
     (tmp_path / OLD).symlink_to("tiers")
 
     assert plan(tmp_path) == {}
@@ -115,7 +109,7 @@ def test_a_linked_directory_is_left_and_named(tmp_path: Path) -> None:
 
 
 def test_a_linked_tiers_takes_no_file(tmp_path: Path) -> None:
-    _write(tmp_path / OLD / "readonly.yml")
+    write_file(tmp_path, f"{OLD}/readonly.yml", LOGIN)
     (tmp_path / "logins").mkdir()
     (tmp_path / "tiers").symlink_to("logins")
 
@@ -124,7 +118,7 @@ def test_a_linked_tiers_takes_no_file(tmp_path: Path) -> None:
 
 
 def test_a_login_that_is_a_link_moves_as_the_link(tmp_path: Path) -> None:
-    _write(tmp_path / "shared.yml")
+    write_file(tmp_path, "shared.yml", LOGIN)
     (tmp_path / OLD).mkdir()
     (tmp_path / OLD / "readonly.yml").symlink_to("../shared.yml")
 
@@ -144,9 +138,9 @@ def test_a_dangling_login_link_is_left_and_named(tmp_path: Path) -> None:
 
 
 def test_a_finder_file_never_keeps_the_directory(tmp_path: Path) -> None:
-    _write(tmp_path / OLD / ".DS_Store", "x")
-    _write(tmp_path / OLD / "readonly.yml")
-    _write(tmp_path / "tiers" / ".DS_Store", "y")
+    write_file(tmp_path, f"{OLD}/.DS_Store", "x")
+    write_file(tmp_path, f"{OLD}/readonly.yml", LOGIN)
+    write_file(tmp_path, "tiers/.DS_Store", "y")
 
     apply_step(plan, tmp_path)
 

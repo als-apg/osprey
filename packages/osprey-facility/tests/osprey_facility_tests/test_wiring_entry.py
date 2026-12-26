@@ -21,16 +21,10 @@ import yaml
 from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.combine import combine
 from osprey_facility.format_stamp import FACILITY_ENTRIES
-from osprey_facility.ledger import (
-    apply_plan,
-    check_plan,
-    load_entry_function,
-    load_ledger,
-    verify_examples,
-)
+from osprey_facility.ledger import load_entry_function, load_ledger, verify_examples
 from osprey_facility.sources import load_sources, read_yaml
 from osprey_facility.wiring_records import same_element_quantity
-from osprey_facility_tests._entry_trees import write_file
+from osprey_facility_tests._entry_trees import apply_step, reads_what_the_build_reads, write_file
 
 ENTRY = FACILITY_ENTRIES / "017-wiring-per-quantity"
 MODELS = "simulation/models.yaml"
@@ -120,14 +114,6 @@ def _write(root: Path, tree: dict[str, Any]) -> Path:
     return root
 
 
-def _apply(root: Path) -> list[str]:
-    """Run the step on the tree, which then has no more work; the files it changed."""
-    changes = plan(root)
-    apply_plan(check_plan(dict(changes), root))
-    assert plan(root) == {}
-    return sorted(changes)
-
-
 def _stated(root: Path, rel: str) -> Any:
     return read_yaml((root / rel).read_text(encoding="utf-8"))
 
@@ -168,7 +154,7 @@ def _weights(entry: dict[str, Any]) -> list[tuple[str, float]] | None:
 def _moved(tmp_path: Path, tree: dict[str, Any]) -> Path:
     """The tree after the step, with no old record or fix left that the tests' trees hold."""
     root = _write(tmp_path / "facility", tree)
-    assert _apply(root)
+    assert apply_step(plan, root)
     assert _old(root) == []
     return root
 
@@ -186,7 +172,7 @@ def _kept(tmp_path: Path, tree: dict[str, Any], *addresses: str) -> Path:
     """The tree after the step, which left *addresses* and the fixes, and moved the rest."""
     root = _write(tmp_path / "facility", tree)
     fixes = (root / FIXES).read_bytes() if FIXES in tree else None
-    assert MODELS in _apply(root)  # another quantity moves all the same
+    assert MODELS in apply_step(plan, root)  # another quantity moves all the same
     assert _old(root) == sorted(addresses)
     assert ((root / FIXES).read_bytes() if fixes is not None else None) == fixes
     return root
@@ -748,7 +734,7 @@ def test_an_added_channel_moves_where_every_record_is_in_the_new_form(tmp_path: 
     tree[MODELS][0]["wiring"] = [new("inputs", LQ)]
     root = _write(tmp_path / "facility", tree)
     assert _old(root) == []
-    assert _apply(root) == [FIXES]
+    assert apply_step(plan, root) == [FIXES]
     [fix] = _fixes(root)
     assert (fix["op"], fix["id"]) == ("add", QD_ID)
     assert fix["record"] == new("inputs", QD)
@@ -926,7 +912,7 @@ HAND = {MODELS: HAND_MODELS, CHANNELS: HAND_CHANNELS, DEVICES: HAND_DEVICES}
 
 def test_a_hand_kept_file_changes_in_its_wiring_records_alone(tmp_path: Path) -> None:
     root = _write(tmp_path, HAND)
-    assert _apply(root) == [CHANNELS, DEVICES, MODELS]
+    assert apply_step(plan, root) == [CHANNELS, DEVICES, MODELS]
 
     assert (root / MODELS).read_text(encoding="utf-8") == HAND_MODELS_AFTER
     placed = HAND_CHANNELS.replace("unit: mm}", "unit: mm, 'on': {device: 'SR/LOOSE:RB'}}")
@@ -949,7 +935,7 @@ def test_line_ends_are_kept(tmp_path: Path, newline: str, ended: bool) -> None:
         return (text if ended else text.removesuffix("\n")).replace("\n", newline)
 
     root = _write(tmp_path, {rel: written(text) for rel, text in HAND.items()})
-    _apply(root)
+    apply_step(plan, root)
     assert (root / MODELS).read_bytes().decode("utf-8") == written(HAND_MODELS_AFTER)
     for rel in (CHANNELS, DEVICES):
         text = (root / rel).read_bytes().decode("utf-8")
@@ -1157,21 +1143,21 @@ def test_a_linked_layer_is_never_rewritten_through_the_link(tmp_path: Path, thro
     link = root / LAYER if through == "file" else (root / LAYER).parent
     link.rename(tmp_path / "elsewhere")
     link.symlink_to(tmp_path / "elsewhere")
-    assert _apply(root) == [MODELS]
+    assert apply_step(plan, root) == [MODELS]
     assert _old(root) == ["QD:SP"]
 
 
 def test_a_layer_of_another_repository_is_left(tmp_path: Path) -> None:
     root = _write(tmp_path / "facility", _tree(QD))
     write_file(root, "imported/mml/.git", "gitdir: elsewhere\n")
-    assert _apply(root) == [MODELS]
+    assert apply_step(plan, root) == [MODELS]
 
 
 def test_a_quantity_whose_fixes_are_elsewhere_stays(tmp_path: Path) -> None:
     root = _write(tmp_path / "facility", _tree(QD, QF, fixes=[_fix("drop", "QD:SP")]))
     (root / FIXES).rename(tmp_path / "fixes.yaml")
     (root / FIXES).symlink_to(tmp_path / "fixes.yaml")
-    assert _apply(root) == [LAYER, MODELS]
+    assert apply_step(plan, root) == [LAYER, MODELS]
     assert _old(root) == ["QD:SP"]
 
 
@@ -1263,3 +1249,7 @@ def test_nothing_moves_while_a_block_holds_itself(tmp_path: Path) -> None:
 def test_a_models_file_that_wires_nothing_is_left(tmp_path: Path, text: str) -> None:
     assert plan(_write(tmp_path, {MODELS: text})) == {}
     assert plan(tmp_path / "nowhere") == {}
+
+
+def test_a_tab_and_an_empty_block_of_fixes_change_nothing(tmp_path: Path) -> None:
+    reads_what_the_build_reads(plan, ENTRY / "example/one-file/before", tmp_path / "facility")

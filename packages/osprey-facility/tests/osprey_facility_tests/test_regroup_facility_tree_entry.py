@@ -14,7 +14,8 @@ from pathlib import Path
 import pytest
 
 from osprey_facility.format_stamp import FACILITY_ENTRIES
-from osprey_facility.ledger import apply_plan, check_plan, load_entry_function
+from osprey_facility.ledger import load_entry_function
+from osprey_facility_tests._entry_trees import apply_step, write_files
 
 plan = load_entry_function(FACILITY_ENTRIES / "002-regroup-facility-tree" / "step.py", "plan")
 remaining = load_entry_function(
@@ -52,14 +53,6 @@ _NEW_MODELS = (
 )
 
 
-def _write(root: Path, files: dict[str, str]) -> Path:
-    for rel, text in files.items():
-        path = root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(text.encode("utf-8"))
-    return root
-
-
 def _files(root: Path) -> dict[str, str]:
     return {
         path.relative_to(root).as_posix(): (
@@ -72,8 +65,7 @@ def _files(root: Path) -> dict[str, str]:
 
 def _upgrade(root: Path) -> dict[str, str]:
     """Apply the step to *root*, prove a second run plans nothing, and list the files."""
-    apply_plan(check_plan(plan(root), root))
-    assert plan(root) == {}
+    apply_step(plan, root)
     return _files(root)
 
 
@@ -84,12 +76,12 @@ def _git_repository(path: Path) -> None:
 @pytest.mark.parametrize(("old", "new"), MOVES)
 def test_each_move_is_made(tmp_path: Path, old: str, new: str) -> None:
     inner = "" if old.endswith(".yaml") else "/a/b.yaml"
-    root = _write(tmp_path / "tree", {f"{old}{inner}": "[]\n"})
+    root = write_files(tmp_path / "tree", {f"{old}{inner}": "[]\n"})
     assert _upgrade(root) == {f"{new}{inner}": "[]\n"}
 
 
 def test_deck_values_change_in_place_and_every_other_byte_stays(tmp_path: Path) -> None:
-    root = _write(tmp_path / "tree", {"models.yaml": _MODELS, "decks/sr.json": "{}\n"})
+    root = write_files(tmp_path / "tree", {"models.yaml": _MODELS, "decks/sr.json": "{}\n"})
     assert _upgrade(root) == {
         "simulation/models.yaml": _NEW_MODELS,
         "simulation/decks/sr.json": "{}\n",
@@ -97,18 +89,18 @@ def test_deck_values_change_in_place_and_every_other_byte_stays(tmp_path: Path) 
 
 
 def test_deck_values_change_in_a_models_file_already_moved(tmp_path: Path) -> None:
-    root = _write(tmp_path / "tree", {"simulation/models.yaml": _MODELS})
+    root = write_files(tmp_path / "tree", {"simulation/models.yaml": _MODELS})
     assert plan(root) == {"simulation/models.yaml": _NEW_MODELS.encode()}
 
 
 @pytest.mark.parametrize("text", ["deck: decks/a.json\n", "- deck: decks/a.json\n  x: [\n", ""])
 def test_a_models_file_that_is_no_list_moves_as_it_is(tmp_path: Path, text: str) -> None:
-    root = _write(tmp_path / "tree", {"models.yaml": text})
+    root = write_files(tmp_path / "tree", {"models.yaml": text})
     assert _upgrade(root) == {"simulation/models.yaml": text}
 
 
 def test_a_directory_merges_into_its_new_path_file_by_file(tmp_path: Path) -> None:
-    root = _write(
+    root = write_files(
         tmp_path / "tree",
         {
             "scenarios/a.yaml": "a\n",
@@ -126,13 +118,13 @@ def test_a_directory_merges_into_its_new_path_file_by_file(tmp_path: Path) -> No
 
 
 def test_a_directory_holding_only_hidden_files_is_no_old_path(tmp_path: Path) -> None:
-    root = _write(tmp_path / "tree", {"decks/.keep": "", "scenarios/.cache/x.yaml": "x\n"})
+    root = write_files(tmp_path / "tree", {"decks/.keep": "", "scenarios/.cache/x.yaml": "x\n"})
     assert plan(root) == {}
     assert remaining(root) == []
 
 
 def test_a_clash_stays_with_every_value_naming_it(tmp_path: Path) -> None:
-    root = _write(
+    root = write_files(
         tmp_path / "tree",
         {
             "classes.yaml": "old\n",
@@ -159,7 +151,7 @@ def test_a_clash_stays_with_every_value_naming_it(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("nested", ["decks", "decks/shared/lattices"])
 def test_a_directory_holding_another_repository_stays_whole(tmp_path: Path, nested: str) -> None:
-    root = _write(
+    root = write_files(
         tmp_path / "tree",
         {"models.yaml": _MODELS, "decks/sr.json": "{}\n", "scenarios/a.yaml": "a\n"},
     )
@@ -174,13 +166,13 @@ def test_a_directory_holding_another_repository_stays_whole(tmp_path: Path, nest
 
 
 def test_nothing_moves_into_another_repository(tmp_path: Path) -> None:
-    root = _write(tmp_path / "tree", {"classes.yaml": "x\n", "seeds.yaml": "x\n"})
+    root = write_files(tmp_path / "tree", {"classes.yaml": "x\n", "seeds.yaml": "x\n"})
     _git_repository(root / "simulation")
     assert set(_upgrade(root)) == {"vocabulary/classes.yaml", "seeds.yaml"}
 
 
 def test_a_relative_link_that_would_lose_its_target_stays(tmp_path: Path) -> None:
-    root = _write(tmp_path / "tree", {"decks/a.json": "{}\n", "records/b.json": "{}\n"})
+    root = write_files(tmp_path / "tree", {"decks/a.json": "{}\n", "records/b.json": "{}\n"})
     (root / "decks" / "b.json").symlink_to("../records/b.json")
     (root / "scenarios").symlink_to("records")
     files = _upgrade(root)
@@ -192,7 +184,7 @@ def test_a_relative_link_that_would_lose_its_target_stays(tmp_path: Path) -> Non
 
 def test_an_old_and_a_new_models_file_both_stay_and_are_named(tmp_path: Path) -> None:
     text = "- name: SR\n  engine: pyat\n"
-    root = _write(tmp_path / "tree", {"models.yaml": text, "simulation/models.yaml": text})
+    root = write_files(tmp_path / "tree", {"models.yaml": text, "simulation/models.yaml": text})
     assert plan(root) == {}
     assert remaining(root) == [
         "`models.yaml` and `simulation/models.yaml` both exist; keep the one you mean at "
@@ -201,7 +193,7 @@ def test_an_old_and_a_new_models_file_both_stay_and_are_named(tmp_path: Path) ->
 
 
 def test_imported_layers_are_never_examined(tmp_path: Path) -> None:
-    root = _write(
+    root = write_files(
         tmp_path / "tree",
         {
             "imported/mml/models.yaml": "- name: SR\n  deck: decks/SR.json\n",
@@ -231,7 +223,7 @@ def test_imported_layers_are_never_examined(tmp_path: Path) -> None:
 def test_two_kinds_at_one_place_stay_and_are_named(
     tmp_path: Path, files: dict[str, str], clash: tuple[str, str]
 ) -> None:
-    root = _write(tmp_path / "tree", files)
+    root = write_files(tmp_path / "tree", files)
     assert plan(root) == {}
     [sentence] = remaining(root)
     assert sentence.startswith("`{}` and `{}` both exist".format(*clash))
@@ -241,7 +233,7 @@ def test_a_file_where_a_merged_directory_is_needed_holds_back_only_what_lies_bel
     tmp_path: Path,
 ) -> None:
     held = {"scenarios/sub/a.yaml": "a\n", "scenarios/sub/deeper/b.yaml": "b\n"}
-    root = _write(
+    root = write_files(
         tmp_path / "tree",
         {**held, "scenarios/c.yaml": "c\n", "simulation/scenarios/sub": "a file\n"},
     )
@@ -260,6 +252,16 @@ def test_a_file_where_a_merged_directory_is_needed_holds_back_only_what_lies_bel
     ids=["invalid", "mapping", "empty", "scalar-entry", "non-string-deck"],
 )
 def test_a_models_file_without_deck_entries_is_left_as_it_is(tmp_path: Path, text: str) -> None:
-    root = _write(tmp_path / "tree", {"simulation/models.yaml": text})
+    root = write_files(tmp_path / "tree", {"simulation/models.yaml": text})
     assert plan(root) == {}
     assert remaining(root) == []
+
+
+def test_a_deck_a_merge_brings_in_is_respelled_where_it_stands(tmp_path: Path) -> None:
+    models = "- {<<: {deck: decks/a.json}, name: A}\n- {<<: {deck: decks/b.json}, deck: x.json, name: B}\n"
+    write_files(tmp_path, {"models.yaml": models})
+    assert len(remaining(tmp_path)) == 2  # the file, and the deck in force
+    apply_step(plan, tmp_path)
+    text = (tmp_path / "simulation/models.yaml").read_text(encoding="utf-8")
+    assert text == models.replace("decks/a", "simulation/decks/a")
+    assert remaining(tmp_path) == []

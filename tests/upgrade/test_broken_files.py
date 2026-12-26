@@ -151,6 +151,14 @@ NOT_NAMED = (
         _NO_CLAIM,
         fault="self-merging-block",
     ),
+    NotNamed("rule-files-to-agent-rules", "*", "build/config.yml", _NO_CLAIM, fault="merged-in"),
+    NotNamed(
+        "rule-files-to-agent-rules",
+        "moved",
+        "build/ring-logbook/config.yml",
+        _NO_CLAIM,
+        fault="merged-in",
+    ),
     NotNamed(
         "drop-tolerated-keys",
         "shipped-comment",
@@ -312,10 +320,14 @@ _SPELLINGS: dict[str, Callable[[yaml.MappingNode], bytes]] = {
     "aliases": lambda document: _with_aliases(document).encode(),
 }
 
+#: A healthy file with a tab only the fast YAML scanner takes, as the build does.
+_TAB = "tab"
+#: A healthy file with everything one block holds in a mapping it merges in.
+_MERGE = "merged-in"
 #: A healthy file reached through a link that leads out of the repository.
 _LINKED = "linked"
 
-FAULTS = [*_VALUES, _SELF_MERGE, *_SHAPES, *_TAILS, *_SPELLINGS, _LINKED]
+FAULTS = [*_VALUES, _SELF_MERGE, *_SHAPES, *_TAILS, *_SPELLINGS, _TAB, _MERGE, _LINKED]
 
 
 def _readable(fault: str, old: yaml.Node) -> bool:
@@ -380,6 +392,18 @@ def _broken(text: str, fault: str) -> Iterator[Laid]:
         return
     document = _composed(text)
     if document is None:
+        return
+    if fault == _TAB:
+        yield Laid(_text(document).rstrip(b"\n") + b"\t# x\n", "/", True)
+        return
+    if fault == _MERGE:
+        for node in _nodes(document):
+            if isinstance(node, yaml.MappingNode) and node.value:
+                whole = node.value
+                merge = yaml.ScalarNode(f"{_TAG}merge", "<<")
+                node.value = [(merge, yaml.MappingNode(node.tag, whole))]
+                yield Laid(_text(document), str(whole[0][0].value), True)
+                node.value = whole
         return
     if fault in _SPELLINGS:
         if isinstance(document, yaml.MappingNode):
@@ -618,9 +642,18 @@ def _problem(entry: _Entry, root: Path, rel: str, laid: Laid, sound: Answer, don
     return "is not named" if held else f"is not named, and these wait on it: {waiting}"
 
 
+#: Each entry on a worker of its own: ``--dist loadgroup`` keeps a file without groups on one,
+#: and this one is the longest of the suite.
+_EACH_ENTRY = [
+    pytest.param(entry, id=name, marks=pytest.mark.xdist_group(f"broken-files-{name}"))
+    for entry in ENTRIES
+    for name in (f"{entry.row}-{entry.path.name}",)
+]
+
+
 @pytest.mark.timeout(_LIMIT_S)
 @pytest.mark.parametrize("fault", FAULTS)
-@pytest.mark.parametrize("entry", ENTRIES, ids=lambda entry: f"{entry.row}-{entry.path.name}")
+@pytest.mark.parametrize("entry", _EACH_ENTRY)
 def test_an_entry_answers_beside_a_broken_file_and_names_it(
     entry: LedgerEntry, fault: str, tmp_path: Path
 ) -> None:

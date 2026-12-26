@@ -16,7 +16,7 @@ import yaml
 
 from osprey.upgrade.stamp import DEPLOYMENT_ENTRIES
 from osprey_facility.ledger import load_entry_function
-from tests.upgrade.entry_steps import apply_step
+from tests.upgrade.entry_steps import apply_step, write_file
 
 plan = load_entry_function(DEPLOYMENT_ENTRIES / "020-channel-directory-keys" / "step.py", "plan")
 remaining = load_entry_function(
@@ -60,19 +60,17 @@ def _dotted(path: str, value: Any) -> dict[str, Any]:
     return {path: value}
 
 
-def _write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(text.encode("utf-8"))
-
-
 @pytest.mark.parametrize("flow", [False, True], ids=["block", "flow"])
 @pytest.mark.parametrize("spelling", [_dotted, _nested, _mixed])
 @pytest.mark.parametrize(("old", "value", "new"), RENAMED)
 def test_every_spelling_is_renamed_and_keeps_its_value(
     tmp_path: Path, old: str, value: Any, new: str, spelling: Any, flow: bool
 ) -> None:
-    profile = tmp_path / "profile.yml"
-    _write(profile, yaml.safe_dump({"config": spelling(old, value)}, default_flow_style=flow))
+    profile = write_file(
+        tmp_path,
+        "profile.yml",
+        yaml.safe_dump({"config": spelling(old, value)}, default_flow_style=flow),
+    )
     assert remaining(tmp_path)
 
     apply_step(plan, tmp_path)
@@ -90,7 +88,7 @@ def test_only_the_key_changes(tmp_path: Path) -> None:
         "        type:   channelfinder\r\n"
         "    note: pv_directory\r\n"
     )
-    _write(tmp_path / "profile.yml", text)
+    write_file(tmp_path, "profile.yml", text)
 
     assert plan(tmp_path) == {
         "profile.yml": text.replace("'pv_directory'", "'channel_directory'").encode()
@@ -98,7 +96,7 @@ def test_only_the_key_changes(tmp_path: Path) -> None:
 
 
 def test_the_old_name_outside_a_config_block_is_no_key(tmp_path: Path) -> None:
-    _write(tmp_path / "profile.yml", "pv_directory: {}\nconfig:\n  other.pv_directory: 1\n")
+    write_file(tmp_path, "profile.yml", "pv_directory: {}\nconfig:\n  other.pv_directory: 1\n")
     assert plan(tmp_path) == {}
     assert remaining(tmp_path) == []
 
@@ -126,15 +124,15 @@ def test_the_old_name_outside_a_config_block_is_no_key(tmp_path: Path) -> None:
 def test_a_key_under_both_names_is_left_and_named(
     tmp_path: Path, config: dict[str, Any], left: str
 ) -> None:
-    _write(tmp_path / "profile.yml", yaml.safe_dump({"config": config}))
+    write_file(tmp_path, "profile.yml", yaml.safe_dump({"config": config}))
     assert plan(tmp_path) == {}
     (sentence,) = remaining(tmp_path)
     assert sentence.startswith(f"`profile.yml`: `config: {left}` is retired")
 
 
 def test_two_files_with_one_name_each_do_not_clash(tmp_path: Path) -> None:
-    _write(tmp_path / "profile.yml", NEW_PROFILE)
-    _write(tmp_path / "tiers" / "logbook.yml", OLD_PROFILE)
+    write_file(tmp_path, "profile.yml", NEW_PROFILE)
+    write_file(tmp_path, "tiers/logbook.yml", OLD_PROFILE)
 
     apply_step(plan, tmp_path)
 
@@ -142,8 +140,8 @@ def test_two_files_with_one_name_each_do_not_clash(tmp_path: Path) -> None:
 
 
 def test_a_login_file_that_is_a_link_is_left_and_named(tmp_path: Path) -> None:
-    _write(tmp_path / "profile.yml", "name: demo\n")
-    _write(tmp_path / "logins.yml", OLD_PROFILE)
+    write_file(tmp_path, "profile.yml", "name: demo\n")
+    write_file(tmp_path, "logins.yml", OLD_PROFILE)
     (tmp_path / "tiers").mkdir()
     (tmp_path / "tiers" / "logbook.yml").symlink_to("../logins.yml")
 
@@ -155,9 +153,9 @@ def test_a_login_file_that_is_a_link_is_left_and_named(tmp_path: Path) -> None:
 @pytest.mark.parametrize("base", ["shared/base.yml", "../outside.yml"])
 def test_a_base_in_another_repository_is_left_and_named(tmp_path: Path, base: str) -> None:
     root = tmp_path / "repo"
-    _write(root / "profile.yml", f"extends: {base}\n{OLD_PROFILE}")
-    _write(root / base, OLD_PROFILE)
-    _write(root / "shared" / ".git", "gitdir: ../.git/modules/shared\n")
+    write_file(root, "profile.yml", f"extends: {base}\n{OLD_PROFILE}")
+    write_file(root, base, OLD_PROFILE)
+    write_file(root, "shared/.git", "gitdir: ../.git/modules/shared\n")
 
     apply_step(plan, root)
 
@@ -167,8 +165,9 @@ def test_a_base_in_another_repository_is_left_and_named(tmp_path: Path, base: st
 
 
 def test_an_anchored_block_the_config_merges_in_is_named(tmp_path: Path) -> None:
-    _write(
-        tmp_path / "profile.yml",
+    write_file(
+        tmp_path,
+        "profile.yml",
         "x-site: &site\n  pv_directory: {type: channelfinder}\nconfig:\n  <<: *site\n",
     )
     assert plan(tmp_path) == {}
@@ -185,3 +184,11 @@ def test_a_file_without_a_config_mapping_has_no_work(tmp_path: Path, text: str) 
 def test_a_tree_without_a_profile_has_no_work(tmp_path: Path) -> None:
     assert plan(tmp_path) == {}
     assert remaining(tmp_path) == []
+
+
+def test_a_new_name_a_merge_brings_in_is_not_overridden(tmp_path: Path) -> None:
+    merged = "<<: {channel_directory: {type: a}}"
+    write_file(tmp_path, "profile.yml", f"config:\n  {merged}\n  pv_directory: {{type: b}}\n")
+    assert plan(tmp_path) == {}
+    [sentence] = remaining(tmp_path)
+    assert sentence.startswith("`profile.yml`: `config: pv_directory` is retired")

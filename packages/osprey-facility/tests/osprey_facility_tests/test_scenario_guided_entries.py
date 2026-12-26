@@ -10,21 +10,17 @@ hold them.
 
 from __future__ import annotations
 
+import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 import yaml
 
 from osprey_facility.format_stamp import FACILITY_ENTRIES
-from osprey_facility.ledger import (
-    apply_plan,
-    check_plan,
-    load_entry_function,
-    load_ledger,
-    verify_examples,
-)
+from osprey_facility.ledger import load_entry_function, load_ledger, verify_examples
 from osprey_facility.scenario_channels import selection_refusal
-from osprey_facility_tests._entry_trees import write_file
+from osprey_facility_tests._entry_trees import apply_step, write_file
 
 SCENARIO = "simulation/scenarios/warm.yaml"
 
@@ -159,7 +155,7 @@ def test_a_selection_in_a_wrong_shape_is_named(tmp_path: Path, still: str) -> No
         ("records/devices.yaml", "- [\n"),
         ("records/devices.yaml", "- {id: [A]}\n"),
         ("imported/mml/models.yaml", "- {name: SR, wiring: {address: A}}\n"),
-        ("provenance/fixes.yaml", "fixes: {}\n"),
+        ("provenance/fixes.yaml", "fixes: {a: 1}\n"),
     ],
 )
 def test_a_file_the_step_could_not_read_is_named_beside_what_is_left(
@@ -258,7 +254,7 @@ def test_what_the_step_moves_is_not_named(tmp_path: Path) -> None:
     write_file(tmp_path, "records/channels.yaml", "- {id: 'A:X'}\n")
     write_file(tmp_path, "simulation/models.yaml", WIRING)
     write_file(tmp_path, SCENARIO, "faults:\n  SR:\n    A:X: {gain: 2}\n    QF03: {dx: 1}\n")
-    apply_plan(check_plan(move_addresses(tmp_path), tmp_path))
+    apply_step(move_addresses, tmp_path)
     [left] = LEFT[ERRORS](tmp_path)
     assert "`QF03` under `faults.SR`" in left
 
@@ -395,7 +391,7 @@ def test_what_the_step_lists_by_address_is_not_named(
     write_file(tmp_path, "records/channels.yaml", "- {id: 'A:X'}\n")
     write_file(tmp_path, "simulation/models.yaml", WIRING)
     assert len(_left(name, tmp_path, text)) == 2
-    apply_plan(check_plan(name_channels(tmp_path), tmp_path))
+    apply_step(name_channels, tmp_path)
     [left] = LEFT[name](tmp_path)
     assert f"line {line}: " in left
 
@@ -507,3 +503,23 @@ def test_a_start_on_without_a_value_is_only_deleted(tmp_path: Path) -> None:
 def test_both_marks_of_one_scenario_are_named(tmp_path: Path) -> None:
     start, start_on = _left(START, tmp_path, "start: true\nstart_on: [va]\n")
     assert "line 1: `start` " in start and "line 2: `start_on` " in start_on
+
+
+@pytest.mark.parametrize(
+    ("run", "example"),
+    [
+        (name_channels, "013-scenario-servers-and-selections/example/servers"),
+        (LEFT[ERRORS], f"{ERRORS}/example/addresses"),
+        (LEFT[SERVERS], f"{SERVERS}/example/stopped"),
+        (LEFT[SELECTIONS], f"{SELECTIONS}/example/model-only"),
+    ],
+)
+def test_an_empty_block_of_fixes_is_no_fix(
+    tmp_path: Path, run: Callable[[Path], object], example: str
+) -> None:
+    root = tmp_path / "facility"
+    shutil.copytree(FACILITY_ENTRIES / example / "before", root)
+    write_file(root, "provenance/fixes.yaml", "fixes: []\n")
+    wanted = run(root)
+    write_file(root, "provenance/fixes.yaml", "fixes: {}\n")
+    assert run(root) == wanted

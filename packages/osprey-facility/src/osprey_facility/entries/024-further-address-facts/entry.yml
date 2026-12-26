@@ -1,7 +1,7 @@
 row: facility
 format: 24
 kind: automatic
-title: A channel's second address no longer repeats its facts
+title: A channel's further addresses no longer repeat its facts
 refuse_from: "2026.12"
 files: ["records/channels.yaml", "imported/*/channels.yaml", "provenance/fixes.yaml", "simulation/models.yaml", "imported/*/models.yaml"]
 note: >-

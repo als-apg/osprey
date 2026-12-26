@@ -147,6 +147,15 @@ def _load(text: str) -> Any:
     return yaml.load(text, Loader=_FastLoader)
 
 
+def _scannable(text: str) -> str:
+    """*text* without tabs: between two values the Python scanner alone refuses them."""
+    return text.replace("\t", " ")
+
+
+def _node(text: str) -> yaml.Node | None:
+    return yaml.compose(_scannable(text), Loader=yaml.SafeLoader)
+
+
 # -- the shape of a file ----------------------------------------------------------
 #
 # Each says whether a value has the shape this step reads it by; one not stated has.
@@ -258,7 +267,7 @@ def _is_fix(fix: dict[Any, Any]) -> bool:
 def _is_fixes(document: Any) -> bool:
     if document is None:
         return True
-    return isinstance(document, dict) and _listed(document.get("fixes"), _is_fix)
+    return isinstance(document, dict) and _listed(document.get("fixes") or None, _is_fix)
 
 
 #: Whether what a file holds has its shape, by the name of the file.
@@ -313,7 +322,7 @@ class _Doc:
 
     @cached_property
     def _composed(self) -> tuple[yaml.Node | None, _Loader]:
-        loader = _Loader(self.text)
+        loader = _Loader(_scannable(self.text))
         return loader.get_single_node(), loader
 
     @property
@@ -431,7 +440,7 @@ class _Doc:
         text = self.new_text()
         try:
             stated = _load(text)
-            comments = Counter(body for _at, body in _comments(text, yaml.compose(text)))
+            comments = Counter(body for _at, body in _comments(text, _node(text)))
         except _UNREADABLE as error:
             raise _Left from error
         if stated != self.expected or comments != Counter(body for _at, body in self.comments):

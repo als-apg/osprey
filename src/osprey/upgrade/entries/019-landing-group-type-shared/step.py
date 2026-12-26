@@ -60,7 +60,7 @@ def plan(root: Path) -> dict[str, bytes | None]:
             if _seems_to_hold(text, *_GROUPS[-2:], "type") and _OLD_TYPE.search(text):
                 unread.append(f"`{rel}` cannot be read and seems to hold a section `type: {_OLD}`")
             continue
-        if _old_types(yaml.compose(rewritten)):
+        if _old_types(yaml.compose(rewritten)) or _holds_old_type(yaml.safe_load(rewritten)):
             left.append(_left(rel, f"type: {_OLD}", own))
         elif rewritten != text:
             changes[rel] = rewritten.encode("utf-8")
@@ -113,6 +113,15 @@ def _old_types(document: yaml.Node | None) -> list[yaml.ScalarNode]:
         for key, value, _path in _spelled(group, ("type",))
         if key.value == "type" and isinstance(value, yaml.ScalarNode) and value.value == _OLD
     ]
+
+
+def _holds_old_type(document: Any) -> bool:
+    """Whether a section of *document* has the retired type, by a merge (``<<``) or its own key."""
+    return any(
+        group.get("type") == _OLD
+        for groups in _values_at(document, _GROUPS)
+        for group in groups or ()
+    )
 
 
 def _has_shape(document: Any) -> bool:

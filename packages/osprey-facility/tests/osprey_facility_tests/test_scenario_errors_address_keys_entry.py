@@ -17,7 +17,13 @@ import yaml
 
 from osprey_connectors.simulation.state import scenario_targets, validate_composition
 from osprey_facility.format_stamp import FACILITY_ENTRIES
-from osprey_facility.ledger import load_entry_function, load_ledger, verify_examples
+from osprey_facility.ledger import (
+    apply_plan,
+    check_plan,
+    load_entry_function,
+    load_ledger,
+    verify_examples,
+)
 from osprey_facility_tests._entry_trees import (
     BROKEN,
     break_file,
@@ -697,3 +703,24 @@ def test_a_value_the_limits_admit_is_not_called_locked(ring: Path) -> None:
     assert "locks" not in remaining(ring)[0]
     write_file(ring, "limits.yaml", "x: [unclosed\n")
     assert "locks" not in remaining(ring)[0]
+
+
+@pytest.mark.parametrize(
+    "faults",
+    [
+        "\n  <<: {SR: {QF:SP: {cal_factor: 0.5}}}",
+        "\n  SR:\n    <<: {QF:SP: {cal_factor: 0.5}}",
+        "\n  SR:\n    QF:SP: {<<: {cal_factor: -0.5}}",
+    ],
+)
+def test_an_error_a_merge_brings_in_is_left_and_named(ring: Path, faults: str) -> None:
+    write_file(ring, SCENARIO, f"faults:{faults}\n")
+    assert plan(ring) == {}
+    assert any(sentence.startswith(f"`{SCENARIO}`") for sentence in remaining(ring))
+
+
+def test_an_empty_block_of_fixes_holds_nothing_up(ring: Path) -> None:
+    write_file(ring, SCENARIO, "faults:\n  SR:\n    QF:SP: {cal_factor: 0.5}\n")
+    write_file(ring, "provenance/fixes.yaml", "fixes: {}\n")
+    apply_plan(check_plan(plan(ring), ring))
+    assert (plan(ring), remaining(ring)) == ({}, [])

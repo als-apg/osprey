@@ -25,6 +25,7 @@ _START_KEY = ".".join(_START)
 _TYPE_TO_START = {"epics": "live", "virtual_accelerator": "va", "standin": "standin"}
 _LAYER_DIR = "tiers"
 _LAYER_SUFFIX = ".yml"
+_MERGE_TAG = "tag:yaml.org,2002:merge"
 
 
 def plan(root: Path) -> dict[str, bytes | None]:
@@ -58,7 +59,7 @@ def _login_files(root: Path) -> list[Path]:
 def _rewrite(text: str) -> str:
     document = yaml.compose(text)
     types = list(_spelled(document, ("config", *_TYPE)))
-    if len(types) != 1 or any(_spelled(document, ("config", *_START))):
+    if len(types) != 1 or _states(document, ("config", *_START)):
         return text
     [(key, value, _path)] = types
     if key.value != _TYPE_KEY or not isinstance(value, yaml.ScalarNode):
@@ -78,6 +79,37 @@ def _rewrite(text: str) -> str:
         + f"{spelled}{between[1]}{quote}{start}{quote}"
         + text[value.end_mark.index :]
     )
+
+
+def _states(node: yaml.Node | None, target: tuple[str, ...]) -> bool:
+    """Whether *node* states *target* or a key below it, what a merge brings in included."""
+    for key, value in _pairs(node) if node is not None else ():
+        names = tuple(str(key.value).split("."))
+        if names[: len(target)] == target:
+            return True
+        if target[: len(names)] == names and _states(value, target[len(names) :]):
+            return True
+    return False
+
+
+def _pairs(block: yaml.Node, inside: tuple[int, ...] = ()) -> list[tuple[yaml.Node, yaml.Node]]:
+    """The pairs *block* states, then those a merge (``<<``) brings in that it does not state.
+
+    A block that merges itself, one of those *inside* names by id, adds nothing.
+    """
+    if id(block) in inside or not isinstance(block, yaml.MappingNode):
+        return []
+    pairs = [(key, value) for key, value in block.value if key.tag != _MERGE_TAG]
+    stated = {str(key.value) for key, _value in pairs}
+    for key, value in block.value:
+        if key.tag != _MERGE_TAG:
+            continue
+        for merged in value.value if isinstance(value, yaml.SequenceNode) else [value]:
+            for pair in _pairs(merged, (*inside, id(block))):
+                if str(pair[0].value) not in stated:
+                    stated.add(str(pair[0].value))
+                    pairs.append(pair)
+    return pairs
 
 
 def _spelled(

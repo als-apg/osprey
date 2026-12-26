@@ -17,17 +17,17 @@ import yaml
 
 from osprey_facility import RECORD_FACTS
 from osprey_facility.format_stamp import FACILITY_ENTRIES
-from osprey_facility.ledger import (
-    apply_plan,
-    check_plan,
-    load_entry_function,
-    load_ledger,
-    verify_examples,
-)
+from osprey_facility.ledger import load_entry_function, load_ledger, verify_examples
 from osprey_facility.pairing import simulated_pairs
 from osprey_facility.records import FacilityRecords
 from osprey_facility.validate import run_stages
-from osprey_facility_tests._entry_trees import write_files
+from osprey_facility_tests._entry_trees import (
+    apply_step,
+    guide_blocks,
+    reads_what_the_build_reads,
+    write_file,
+    write_files,
+)
 
 STEP = FACILITY_ENTRIES / "024-further-address-facts"
 GUIDED = FACILITY_ENTRIES / "025-further-address-facts-by-hand"
@@ -87,18 +87,10 @@ def _document(root: Path) -> dict[str, Any]:
     return report.validated.document
 
 
-def _step(root: Path) -> dict[str, bytes | None]:
-    """The changes of the step, applied; it then has no more work."""
-    changes = plan(root)
-    apply_plan(check_plan(changes, root))
-    assert plan(root) == {}
-    return changes
-
-
 def _after(root: Path, tree: dict[str, str]) -> dict[str, str]:
     """The files of *tree* once the step ran."""
     write_files(root, {**BASE, **tree})
-    _step(root)
+    apply_step(plan, root)
     return {rel: (root / rel).read_bytes().decode("utf-8") for rel in tree}
 
 
@@ -162,7 +154,7 @@ def test_a_fact_that_repeats_the_main_address_goes(tmp_path: Path, case: str) ->
     own = f"- {{id: SP, {main}, {ON}}}\n{RB}"
     write_files(tmp_path, {**BASE, CHANNELS: own + _rack(fact)})
     assert any("states under `also`" in error for error in _stopped(tmp_path))
-    assert list(_step(tmp_path)) == [CHANNELS]
+    assert apply_step(plan, tmp_path) == [CHANNELS]
     assert (tmp_path / CHANNELS).read_text() == own + RACK
     assert remaining(tmp_path) == []
     assert _stopped(tmp_path) == []
@@ -241,7 +233,7 @@ def test_a_fact_goes_from_every_layer_and_from_the_fix(tmp_path: Path) -> None:
     assert after[FIXES] == _fixes(_fix(set_unit, "SP"), _fix("fields: {precision: 3}"))
     assert _listed(tmp_path) == [(FIXES, 3, "RACK", "precision")]
     write_files(tmp_path, {FIXES: _fixes(_fix(set_unit, "SP"), _fix(set_unit))})
-    _step(tmp_path)
+    apply_step(plan, tmp_path)
     assert (tmp_path / FIXES).read_text() == _fixes(_fix(set_unit, "SP"))
     assert _stopped(tmp_path) == []
 
@@ -356,10 +348,8 @@ def test_a_file_the_answer_depends_on_leaves_every_fact(
         tree = {**tree, MODELS: "", MML_MODELS: _wiring("RACK")}
     write_files(tmp_path, {**tree, MML_MODELS: tree.get(MML_MODELS, "")})
     assert list(plan(tmp_path)) == [MML]
-    path = tmp_path / rel
-    path.parent.mkdir(exist_ok=True)
     held = tree.get(rel, "") if rel != MODELS else ""
-    path.write_bytes((held + fault).encode("utf-8", errors="surrogateescape"))
+    write_file(tmp_path, rel, held + fault)
     assert plan(tmp_path) == {}
     assert any(s.startswith(f"`{rel}` cannot be read") for s in remaining(tmp_path))
 
@@ -462,7 +452,7 @@ def test_each_way_out_keeps_the_kind_of_both_addresses(tmp_path: Path, case: str
     )
     before = _records(old)
     write_files(tmp_path, {**BASE, CHANNELS: old, MODELS: _wiring(sp, rb)})
-    _step(tmp_path)
+    apply_step(plan, tmp_path)
     [sentence] = remaining(tmp_path)
     channels = _records((tmp_path / CHANNELS).read_text())
     [key] = set(channels["RACK"]) - {"id", "on"}
@@ -506,12 +496,6 @@ def test_the_waits_and_commands_of_a_pair_are_not_given_to_a_channel_of_its_own(
 # -- what the guide says --------------------------------------------------------
 
 
-def _blocks(section: str) -> list[str]:
-    part = (GUIDED / "guide.md").read_text(encoding="utf-8").partition(section)[2]
-    found = re.findall(r"^( *)```yaml\n(.*?)^ *```", part.partition("\n## ")[0], re.S | re.M)
-    return [re.sub(f"^{indent}", "", block, flags=re.M) for indent, block in found]
-
-
 def _with_records(root: Path, block: str) -> None:
     """Write the records of *block* over those of the same id."""
     text = (root / CHANNELS).read_text()
@@ -529,8 +513,8 @@ def _two_files(block: str) -> dict[str, str]:
 
 
 def test_each_answer_of_the_guide_finishes_the_list(tmp_path: Path) -> None:
-    [example] = _blocks("# Settle")
-    move, delete, leave = _blocks("## Is it one channel")
+    [example] = guide_blocks(GUIDED, "# Settle")
+    move, delete, leave = guide_blocks(GUIDED, "## Is it one channel")
     devices = {DEVICES: "- {id: SR/QD, class: Quadrupole}\n"}
     for answer in (move, delete, leave):
         write_files(tmp_path, {**devices, **_two_files(example)})
@@ -545,8 +529,8 @@ def test_each_answer_of_the_guide_finishes_the_list(tmp_path: Path) -> None:
 
 
 def test_the_fix_of_the_guide_takes_a_name_out_of_an_imported_wiring(tmp_path: Path) -> None:
-    [example] = _blocks("# Settle")
-    [fix] = _blocks("## Where the fact stands")
+    [example] = guide_blocks(GUIDED, "# Settle")
+    [fix] = guide_blocks(GUIDED, "## Where the fact stands")
     tree = _two_files(example)
     layer = tree[MODELS].partition("models.yaml\n")[2].replace("  engine: pyat\n", "")
     write_files(
@@ -576,3 +560,10 @@ def test_a_second_readback_needs_the_pair_stated(tmp_path: Path) -> None:
             },
         )
         assert _channel(_document(tmp_path), "SP")["pair"] == found
+
+
+@pytest.mark.parametrize(("run", "entry"), [(plan, STEP), (remaining, GUIDED)])
+def test_a_tab_and_an_empty_block_of_fixes_change_nothing(
+    tmp_path: Path, run: Callable[[Path], object], entry: Path
+) -> None:
+    reads_what_the_build_reads(run, entry / "example/one-file/before", tmp_path / "facility")

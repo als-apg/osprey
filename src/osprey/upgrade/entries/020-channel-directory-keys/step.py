@@ -31,6 +31,7 @@ _RENAMES = (
 
 _LAYER_DIRS = ("tiers", "profiles")
 _YAML_SUFFIXES = (".yml", ".yaml")
+_MERGE_TAG = "tag:yaml.org,2002:merge"
 #: The base a file names, also one that is not valid YAML.
 _EXTENDS = re.compile(
     r"""(?<!\S)#.*|(?<![\w./-])extends["']?\s*:(?:\s*(?:\[|[-&!|>]\S*(?=\s)|#.*))*"""
@@ -73,14 +74,14 @@ def _renamed(text: str, document: yaml.Node | None) -> str:
 
 def _due(block: yaml.MappingNode) -> Iterator[tuple[yaml.Node, str, str]]:
     """Each key node to respell, with the segment it changes."""
-    clash = bool(_spellings(block, (_OLD_SECTION,)) and _spellings(block, (_NEW_SECTION,)))
+    clash = bool(_spellings(block, (_OLD_SECTION,)) and _states(block, (_NEW_SECTION,)))
     pairs: list[tuple[tuple[str, ...], str]] = [((*_SERVERS, _OLD_SERVER), _NEW_SERVER)]
     pairs.append(((_NEW_SECTION, "display", _OLD_SUFFIXES), _NEW_SUFFIXES))
     if not clash:
         pairs.append(((_OLD_SECTION, "display", _OLD_SUFFIXES), _NEW_SUFFIXES))
         pairs.append(((_OLD_SECTION,), _NEW_SECTION))
     for old, new in pairs:
-        if not _spellings(block, (*old[:-1], new)):
+        if not _states(block, (*old[:-1], new)):
             yield from ((key, old[-1], new) for key in _spellings(block, old))
 
 
@@ -103,6 +104,37 @@ def _spellings(
         ):
             found.extend(_spellings(value, target, full))
     return found
+
+
+def _states(node: yaml.Node | None, target: tuple[str, ...]) -> bool:
+    """Whether *node* states *target* or a key below it, what a merge brings in included."""
+    for key, value in _pairs(node) if node is not None else ():
+        names = tuple(str(key.value).split("."))
+        if names[: len(target)] == target:
+            return True
+        if target[: len(names)] == names and _states(value, target[len(names) :]):
+            return True
+    return False
+
+
+def _pairs(block: yaml.Node, inside: tuple[int, ...] = ()) -> list[tuple[yaml.Node, yaml.Node]]:
+    """The pairs *block* states, then those a merge (``<<``) brings in that it does not state.
+
+    A block that merges itself, one of those *inside* names by id, adds nothing.
+    """
+    if id(block) in inside or not isinstance(block, yaml.MappingNode):
+        return []
+    pairs = [(key, value) for key, value in block.value if key.tag != _MERGE_TAG]
+    stated = {str(key.value) for key, _value in pairs}
+    for key, value in block.value:
+        if key.tag != _MERGE_TAG:
+            continue
+        for merged in value.value if isinstance(value, yaml.SequenceNode) else [value]:
+            for pair in _pairs(merged, (*inside, id(block))):
+                if str(pair[0].value) not in stated:
+                    stated.add(str(pair[0].value))
+                    pairs.append(pair)
+    return pairs
 
 
 def _config_blocks(document: yaml.Node | None) -> list[yaml.MappingNode]:
