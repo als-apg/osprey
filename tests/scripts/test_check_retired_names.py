@@ -160,6 +160,7 @@ def ledger(checker, tmp_path, monkeypatch):
         texts = {
             "entry.yml": f"row: {row}\nformat: {int(name[:3])}\n"
             f"kind: {'guided' if after is None else 'automatic'}\n"
+            + ("" if after is None else "title: A key goes\n")
             + ('warn_from: "2027.1"\n' if window else "")
             + 'refuse_from: "2027.3"\nfiles: ["profile.yml"]\nnote: A key goes.\n',
             "example/case/before/profile.yml": before,
@@ -167,7 +168,7 @@ def ledger(checker, tmp_path, monkeypatch):
         if after is None:
             texts |= {
                 "check.py": CHECK,
-                "guide.md": "Do it.\n",
+                "guide.md": "# Do it\n",
                 "example/case/remaining.yml": "[]\n",
             }
         else:

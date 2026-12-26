@@ -1,6 +1,7 @@
 row: deployment
 format: 14
 kind: automatic
+title: '`profile.yml` says which logins see an app'
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-

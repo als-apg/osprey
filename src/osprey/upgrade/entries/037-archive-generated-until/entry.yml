@@ -1,6 +1,7 @@
 row: deployment
 format: 37
 kind: notice
+title: A generated archive is rebuilt once
 refuse_from: "2026.12"
 note: >-
   A generated archive now names the end of its history `generated_until`,

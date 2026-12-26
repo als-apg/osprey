@@ -1,6 +1,7 @@
 row: deployment
 format: 38
 kind: notice
+title: '`osprey init --revalidate` no longer upgrades a repository'
 refuse_from: "2026.12"
 note: >-
   `osprey init --revalidate` no longer upgrades a repository. It takes in what

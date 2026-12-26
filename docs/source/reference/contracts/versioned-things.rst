@@ -59,7 +59,8 @@ the upgrade tests see only what stops an upgrade, a validation or a build.
    after it takes them.
 
 2. Write the folder. The docstring of the ``osprey_facility.ledger`` module says
-   what it holds. ``refuse_from`` is the framework release the change ships in.
+   what it holds. Its title says what changes for the facility, not what the step
+   does; the release page shows it. ``refuse_from`` is the framework release the change ships in.
 
 3. For an automatic or guided entry, put an old spelling into ``lay()`` in
    ``tests/upgrade/hand_edited_<YYYY>_<MM>.py``. For a guided one, also add the
@@ -100,8 +101,8 @@ archived deployments of the last final release, the **snapshots**:
   the edit. Correct the edit, the guide or the check.
 - **A list of entries differs** — an entry found nothing to change in the
   hand-edited deployment, or ``ANSWERS`` is out of order. When the deployment
-  cannot hold the old spelling of an automatic entry beside its other edits, add
-  the entry to ``APPLIED_ELSEWHERE`` in the test module and test it on its own.
+  cannot hold the old spelling, add the entry to ``APPLIED_ELSEWHERE``, or a guided
+  one to ``STOPS_ELSEWHERE``, in the test module and test it on its own.
 - **test_every_snapshot_is_upgraded** — the archives and ``UNEDITED`` differ. Add
   a missing archive to ``UNEDITED`` as ``<name>-<release>``, with the edits its
   stops ask for, or ``{}`` for none.

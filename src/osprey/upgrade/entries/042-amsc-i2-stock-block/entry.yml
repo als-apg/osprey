@@ -1,6 +1,7 @@
 row: deployment
 format: 42
 kind: automatic
+title: The provider `amsc-i2` is removed
 refuse_from: "2026.12"
 files: ["providers.yml", "profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-

@@ -50,7 +50,7 @@ def ledgers(tmp_path: Path) -> dict[str, Path]:
     write_files(
         found["facility"] / "002-three-files",
         {
-            "entry.yml": "row: facility\nformat: 2\nkind: automatic\n"
+            "entry.yml": "row: facility\nformat: 2\nkind: automatic\ntitle: Three files\n"
             'refuse_from: "2026.12"\nfiles: ["*"]\nnote: Three files.\n',
             "step.py": _STEP,
             "example/before/a.txt": "before\n",

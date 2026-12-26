@@ -1,6 +1,7 @@
 row: facility
 format: 7
 kind: automatic
+title: '`nominal` is now `start`'
 refuse_from: "2026.12"
 files: ["simulation/behaviours.yaml", "records/channels.yaml", "imported/*/channels.yaml", "provenance/fixes.yaml"]
 note: >-

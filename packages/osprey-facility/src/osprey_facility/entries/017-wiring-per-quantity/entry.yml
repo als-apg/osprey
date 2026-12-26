@@ -1,6 +1,7 @@
 row: facility
 format: 17
 kind: automatic
+title: A model's wiring has one record per quantity
 refuse_from: "2026.12"
 files: ["simulation/models.yaml", "imported/*/models.yaml", "records/channels.yaml", "imported/*/channels.yaml", "records/devices.yaml", "imported/*/devices.yaml", "provenance/fixes.yaml"]
 note: >-

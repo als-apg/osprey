@@ -1,6 +1,7 @@
 row: facility
 format: 8
 kind: automatic
+title: Channel faults are listed by fault word
 refuse_from: "2026.12"
 files: ["simulation/scenarios/*.yaml"]
 note: >-

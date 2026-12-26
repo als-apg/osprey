@@ -1,6 +1,7 @@
 row: deployment
 format: 18
 kind: automatic
+title: A login names the machine it starts on
 refuse_from: "2026.12"
 files: ["tiers/*.yml"]
 note: >-

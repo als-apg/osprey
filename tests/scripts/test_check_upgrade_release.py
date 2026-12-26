@@ -49,7 +49,7 @@ def _folder(row: str, folder: str) -> str:
 
 def _notice(row: str, folder: str, date: str) -> dict[str, str]:
     text = (
-        f"row: {row}\nformat: {int(folder[:3])}\nkind: notice\n"
+        f"row: {row}\nformat: {int(folder[:3])}\nkind: notice\ntitle: A change\n"
         f'refuse_from: "{date}"\nnote: Something changed.\n'
     )
     return {f"{_folder(row, folder)}/entry.yml": text}
@@ -57,7 +57,7 @@ def _notice(row: str, folder: str, date: str) -> dict[str, str]:
 
 def _windowed(row: str, folder: str, warn_from: str, refuse_from: str) -> dict[str, str]:
     entry = (
-        f"row: {row}\nformat: {int(folder[:3])}\nkind: automatic\n"
+        f"row: {row}\nformat: {int(folder[:3])}\nkind: automatic\ntitle: A file goes\n"
         f'warn_from: "{warn_from}"\nrefuse_from: "{refuse_from}"\n'
         'files: ["*.txt"]\nnote: A file goes.\n'
     )

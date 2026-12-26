@@ -1,6 +1,7 @@
 row: deployment
 format: 2
 kind: automatic
+title: The files at the deployment root move into four folders
 refuse_from: "2026.12"
 files: ["rules/**", "skills/**", "agents/**", "commands/**", "output-styles/**", "hooks/**", "web-terminal-context/**", "watchdogs/**", "mcp_servers/**", "services/**", "project/**", "scripts/**", "osprey.service", "ci-extra.yml", "data/**", "agent/**", "ops/**", "facility/**", "web/**", "var/runtime/**", "canopy_payload/**", "*.whl", "profile.yml", "tiers/*.yml", "personas/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml", ".dockerignore"]  # retired-spelling
 note: >-

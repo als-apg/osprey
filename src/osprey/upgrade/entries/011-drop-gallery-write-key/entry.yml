@@ -1,6 +1,7 @@
 row: deployment
 format: 11
 kind: automatic
+title: The scaffold gallery no longer changes artifacts
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-

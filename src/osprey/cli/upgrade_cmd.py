@@ -55,6 +55,13 @@ class _Row:
     entries: list[dict[str, Any]] = field(default_factory=list)
 
 
+def _hanging(note: str) -> str:
+    """A note as it stands under its entry: every line after the first is indented."""
+    return "\n".join(
+        f"    {line}" if number and line else line for number, line in enumerate(note.splitlines())
+    )
+
+
 def _entry_document(entry: LedgerEntry) -> dict[str, Any]:
     return {"format": entry.format, "kind": entry.kind, "slug": entry.slug, "note": entry.note}
 
@@ -223,7 +230,7 @@ def _print_human(document: dict[str, Any]) -> None:
         output.report(f"{row['row']}: {row['message']}")
         for entry in row["entries"]:
             output.report(
-                f"  {entry['format']:03d}-{entry['slug']} ({entry['kind']}): {entry['note']}"
+                f"  {entry['format']:03d}-{entry['slug']} ({entry['kind']}): {_hanging(entry['note'])}"
             )
         if row["remedy"]:
             output.report(f"  → {row['remedy']}")
@@ -297,7 +304,9 @@ def _print_run(report: UpgradeReport) -> None:
                 output.report(f"  {outcome.stop.message}")
             for item in elsewhere.pending:
                 entry = item.entry
-                output.report(f"  {entry.format:03d}-{entry.slug} ({entry.kind}): {entry.note}")
+                output.report(
+                    f"  {entry.format:03d}-{entry.slug} ({entry.kind}): {_hanging(entry.note)}"
+                )
             if outcome.sentence:
                 output.report(f"  → {outcome.sentence}")
         elif outcome.stop is not None:
@@ -309,7 +318,7 @@ def _print_run(report: UpgradeReport) -> None:
         output.report("Applied automatically:")
         for applied in report.applied:
             output.report(f"  {applied.format:03d}-{applied.slug} ({applied.row})")
-            output.report(f"    {applied.note}")
+            output.report(f"    {_hanging(applied.note)}")
             for name in applied.files:
                 output.report(f"    {name}")
         if report.moved_from:
@@ -334,7 +343,9 @@ def _print_run(report: UpgradeReport) -> None:
     if report.notices:
         output.report("Notices:")
         for notice in report.notices:
-            output.report(f"  {notice.format:03d}-{notice.slug} ({notice.row}): {notice.note}")
+            output.report(
+                f"  {notice.format:03d}-{notice.slug} ({notice.row}): {_hanging(notice.note)}"
+            )
     if report.not_reached:
         output.report("Not reached:")
         for skipped in report.not_reached:

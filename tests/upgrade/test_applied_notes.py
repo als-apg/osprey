@@ -15,10 +15,9 @@ from click.testing import CliRunner
 
 import osprey.upgrade.stamp as deployment_stamp
 import osprey_facility.format_stamp as facility_stamp
+from osprey.cli import upgrade_cmd
 from osprey.cli.main import cli
 from osprey.upgrade.engine import run_upgrade
-from osprey.upgrade.stamp import ledger_directory
-from osprey_facility.ledger import load_ledger
 
 _NO_WORK = "def plan(_root):\n    return {}\n"
 
@@ -42,7 +41,7 @@ def _entry(ledgers: Path, row: str, number: int, slug: str, code: str) -> None:
     folder = ledgers / row / f"{number:03d}-{slug}"
     folder.mkdir(parents=True)
     (folder / "entry.yml").write_text(
-        f"row: {row}\nformat: {number}\nkind: automatic\n"
+        f"row: {row}\nformat: {number}\nkind: automatic\ntitle: Title\n"
         'refuse_from: "2026.12"\nfiles: ["*"]\n'
         f"note: >-\n  What {slug} changed,\n  and what it leaves.\n",
         encoding="utf-8",
@@ -140,11 +139,10 @@ def test_the_report_as_json_carries_the_note(repo: Path, ledgers: Path) -> None:
     ]
 
 
-@pytest.mark.parametrize("row", ["deployment", "facility"])
-def test_every_shipped_note_of_an_automatic_entry_is_one_line(row: str) -> None:
-    """The run prints a note as one indented line, so a line break would leave the entry."""
-    entries, errors = load_ledger(ledger_directory(row), row)
-    assert not errors
-    notes = {entry.slug: entry.note for entry in entries if entry.kind == "automatic"}
-    assert notes
-    assert [slug for slug, note in notes.items() if len(note.splitlines()) != 1] == []
+def test_every_line_of_a_note_stands_under_its_entry() -> None:
+    note = "What changed:\n\n- one thing;\n- another."
+    assert upgrade_cmd._hanging(note).splitlines()[1:] == [
+        "",
+        "    - one thing;",
+        "    - another.",
+    ]

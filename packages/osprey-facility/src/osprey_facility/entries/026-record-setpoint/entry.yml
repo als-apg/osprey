@@ -1,6 +1,7 @@
 row: facility
 format: 26
 kind: automatic
+title: A record of several inputs names its own setpoint
 refuse_from: "2026.12"
 files: ["simulation/models.yaml", "imported/*/models.yaml", "provenance/fixes.yaml", "records/channels.yaml", "imported/*/channels.yaml"]
 note: >-

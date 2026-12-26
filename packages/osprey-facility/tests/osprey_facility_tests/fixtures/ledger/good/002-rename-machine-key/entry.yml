@@ -1,6 +1,7 @@
 row: facility
 format: 2
 kind: automatic
+title: 'The machine is named under `machine:`'
 warn_from: "2026.9"
 refuse_from: "2026.10"
 files: ["profile.yml"]

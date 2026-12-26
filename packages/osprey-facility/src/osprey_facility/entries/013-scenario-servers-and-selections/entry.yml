@@ -1,20 +1,24 @@
 row: facility
 format: 13
 kind: automatic
+title: A scenario names channels, no longer servers or models
 refuse_from: "2026.12"
 files: ["simulation/scenarios/*.yaml", "simulation/models.yaml", "imported/*/models.yaml", "records/channels.yaml", "imported/*/channels.yaml", "records/devices.yaml", "imported/*/devices.yaml", "records/groups.yaml", "imported/*/groups.yaml", "records/places.yaml", "imported/*/places.yaml", "provenance/fixes.yaml"]
-note: >-
+note: |-
   A scenario names the channels it silences or stills, no longer a simulated
   server or a model. The step replaces each stopped server by the channels it
-  served, under `channel_faults.unreachable`, and each selection by `model`
-  under `still` by its addresses. Such a list does not grow when the model
-  gains a channel. What the facility's own files do not decide is left to you
-  in `stopped-servers`, `scenario-selection-place-or-group` and
-  `scenario-start-set`. Four things can differ in the simulator. A stopped
-  server of a model your deployment does not simulate had no effect; its
-  channels can now give no answer. A stopped `sim-texture` also silenced the
-  channels of a model left out of `simulation.models`; they answer again
-  unless you list them. A stopped server's own status and health addresses
-  answer again; correct a `description` that says otherwise. Two scenarios
-  that could be active together may now be refused together, such as one that
-  silences a channel and one that sets it.
+  served, under `channel_faults.unreachable`, and each selection by `model` under
+  `still` by its addresses. Such a list does not grow when the model gains a
+  channel. What the facility's own files do not decide is left to you in
+  `stopped-servers`, `scenario-selection-place-or-group` and `scenario-start-set`.
+
+  Four things can differ in the simulator:
+
+  - A stopped server of a model your deployment does not simulate had no effect;
+    its channels can now give no answer.
+  - A stopped `sim-texture` also silenced the channels of a model left out of
+    `simulation.models`; they answer again unless you list them.
+  - A stopped server's own status and health addresses answer again; correct a
+    `description` that says otherwise.
+  - Two scenarios that could be active together may now be refused together, such
+    as one that silences a channel and one that sets it.

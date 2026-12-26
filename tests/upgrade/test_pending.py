@@ -48,6 +48,7 @@ def _entry(
         warn_from=warn_from,
         refuse_from=refuse_from,
         files=() if kind == "notice" else ("profile.yml",),
+        title=f"Title {number}",
         note=f"Entry {number}.",
         path=folder,
     )

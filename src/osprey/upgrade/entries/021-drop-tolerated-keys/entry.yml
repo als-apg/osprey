@@ -1,6 +1,7 @@
 row: deployment
 format: 21
 kind: automatic
+title: Profile keys that do nothing are deleted
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-

@@ -1,6 +1,7 @@
 row: deployment
 format: 5
 kind: automatic
+title: '`requires_osprey_version` is gone from the profile'
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "personas/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]  # retired-spelling
 note: >-

@@ -42,12 +42,14 @@ def _write_entry(directory: Path, row: str, number: int, kind: str, slug: str) -
     lines = [f"row: {row}", f"format: {number}", f"kind: {kind}", 'refuse_from: "2026.12"']
     if kind != "notice":
         lines.append('files: ["profile.yml"]')
+    if kind != "guided":
+        lines.append(f"title: Title of {slug}")
     lines.append(f"note: Note of {slug}.")
     (folder / "entry.yml").write_text("\n".join(lines) + "\n", encoding="utf-8")
     if kind == "automatic":
         (folder / "step.py").write_text("def plan(_root):\n    return {}\n", encoding="utf-8")
     if kind == "guided":
-        (folder / "guide.md").write_text("Do it by hand.\n", encoding="utf-8")
+        (folder / "guide.md").write_text("# Do it by hand\n", encoding="utf-8")
         (folder / "check.py").write_text("def remaining(_root):\n    return []\n", encoding="utf-8")
     if kind != "notice":
         for side in ("before", "after"):

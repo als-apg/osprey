@@ -51,6 +51,8 @@ PATHS_HEADING = "Where each path goes"
 
 _BY_HAND = "-by-hand"
 _MARK = " (a step may be left to you)"
+#: What the entries of a row change, as a heading.
+_ROWS = {"deployment": "The deployment repository", "facility": "The facility files"}
 
 _PYTHON_API = "Python API only"
 #: The reasons for having no entry that a facility needs to read about, in page order.
@@ -90,7 +92,8 @@ class _Topic(NamedTuple):
 
     @property
     def title(self) -> str:
-        return _sentence(self.entry.slug.replace("-", " "))
+        """The title as Markdown: it can hold code spans."""
+        return self.entry.title
 
 
 #: The topic of each entry, by its row and slug.
@@ -151,7 +154,10 @@ def page_source(repo: Path, release: str | None) -> str:
         ]
         if shown:
             page += [_heading(heading, "-"), about]
-            page += [_render(topic, topics) for topic in shown]
+            for row in ENTRIES:
+                if of_row := [topic for topic in shown if topic.entry.row == row]:
+                    page += [_heading(_ROWS[row], "~")]
+                    page += [_render(topic, topics) for topic in of_row]
     if any(breaks.values()):
         page += [
             _heading("Other breaking changes", "-"),
@@ -234,15 +240,21 @@ def _answer(change: Change) -> EntryLine:
 def _render(topic: _Topic, topics: _Topics) -> str:
     parts = []
     for entry in topic.entries:
-        parts += [f"``{entry.path.name} ({entry.row})``", _rst(entry.note, topics, topic)]
+        note = entry.note
+        if entry is topic.by_hand:
+            note = note.replace(f"`{topic.entry.slug}`", "the step")
+        parts.append(_rst(note, topics, topic))
         if entry.kind == "guided" and (paths := _paths(entry)):
             parts += [f".. rubric:: {PATHS_HEADING}", _rst(paths, topics, topic)]
+    names = ", ".join(f"``{entry.path.name} ({entry.row})``" for entry in topic.entries)
+    parts.append(f"In the output of the command: {names}")
     body = "\n\n".join(parts)
     label = f".. _{topic.label}:"
+    title = _rst(topic.title, topics, topic)
     if topic.entry.kind != "automatic":
-        return "\n\n".join([label, _heading(topic.title, "~"), body])
+        return "\n\n".join([label, _heading(title, "^"), body])
     mark = _MARK if _leaves_a_step(topic, topics) else ""
-    return f"{label}\n\n.. dropdown:: {topic.title}{mark}\n\n{indent(body, '   ')}"
+    return f"{label}\n\n.. dropdown:: {title}{mark}\n\n{indent(body, '   ')}"
 
 
 def _leaves_a_step(topic: _Topic, topics: _Topics) -> bool:
@@ -278,8 +290,8 @@ def _message(change: Change) -> str:
 def _rst(markdown: str, topics: _Topics, own: _Topic | None = None) -> str:
     """The Markdown of notes, guides and fragments: paragraphs, lists, tables, code and bold.
 
-    The slug of an entry in backticks becomes a link to its topic, except within
-    the topic *own*.
+    The slug of an entry in backticks becomes a link that reads as the title of its
+    topic, except within the topic *own*.
     """
     row = own.entry.row if own else None
 
@@ -292,7 +304,11 @@ def _rst(markdown: str, topics: _Topics, own: _Topic | None = None) -> str:
             code = " ".join(match["code"].split())
             topic = _named(code, row, topics)
             linked = topic is not None and topic != own
-            role = f":ref:`{code} <{topic.label}>`" if topic and linked else f"``{code}``"
+            role = (
+                f":ref:`{topic.title.replace('`', '')} <{topic.label}>`"
+                if topic and linked
+                else f"``{code}``"
+            )
             # reStructuredText ends inline markup only before a space or punctuation.
             return role + ("\\ " if match.string[match.end() :][:1].isalnum() else "")
 

@@ -1,6 +1,7 @@
 row: deployment
 format: 15
 kind: automatic
+title: Instruction texts are placed without being listed
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-

@@ -1,6 +1,7 @@
 row: deployment
 format: 12
 kind: automatic
+title: The stand-in is called `standin` everywhere
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-

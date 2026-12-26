@@ -1,6 +1,7 @@
 row: deployment
 format: 55
 kind: notice
+title: A login's image is built on the deployment's image
 refuse_from: "2026.12"
 note: >-
   A login's container image is now built on top of the deployment's image. If

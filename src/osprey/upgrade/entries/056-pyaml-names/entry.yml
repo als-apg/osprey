@@ -1,6 +1,7 @@
 row: deployment
 format: 56
 kind: notice
+title: pyAML scripts use new names
 refuse_from: "2026.12"
 note: >-
   Change pyAML scripts of your own. A magnet is named after its device, no

@@ -45,12 +45,14 @@ def _entry(
     lines = [f"row: {row}", f"format: {number}", f"kind: {kind}", 'refuse_from: "2026.12"']
     if kind != "notice":
         lines.append('files: ["*"]')
+    if kind != "guided":
+        lines.append(f"title: Title of {slug}")
     lines.append(f"note: Note of {slug}.")
     (folder / "entry.yml").write_text("\n".join(lines) + "\n", encoding="utf-8")
     if kind == "automatic":
         (folder / "step.py").write_text(textwrap.dedent(code or _NO_WORK), encoding="utf-8")
     if kind == "guided":
-        (folder / "guide.md").write_text(f"Guide of {slug}.\n", encoding="utf-8")
+        (folder / "guide.md").write_text(f"# Guide of {slug}\n", encoding="utf-8")
         (folder / "check.py").write_text(textwrap.dedent(code or _DONE), encoding="utf-8")
     if kind != "notice":
         for side in ("before", "after"):
@@ -215,7 +217,7 @@ def test_a_guided_entry_with_work_stops_the_run_and_a_rerun_after_the_hand_fix_c
     assert not stopped.ok
     assert stopped.release is None
     assert [tuple(item) for item in stopped.left] == [
-        ("deployment", 2, "by-hand", "Guide of by-hand.\n", ["create done.txt"])
+        ("deployment", 2, "by-hand", "# Guide of by-hand\n", ["create done.txt"])
     ]
     assert [tuple(item) for item in stopped.not_reached] == [
         ("deployment", 3, "later", "automatic"),

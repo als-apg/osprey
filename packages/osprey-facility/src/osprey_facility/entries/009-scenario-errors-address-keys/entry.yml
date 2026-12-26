@@ -1,6 +1,7 @@
 row: facility
 format: 9
 kind: automatic
+title: Scenario errors are stated by where they sit
 refuse_from: "2026.12"
 files: ["simulation/scenarios/*.yaml", "simulation/models.yaml", "imported/*/models.yaml", "records/channels.yaml", "imported/*/channels.yaml", "records/devices.yaml", "imported/*/devices.yaml", "records/places.yaml", "imported/*/places.yaml", "records/relations.yaml", "imported/*/relations.yaml", "limits.yaml", "provenance/fixes.yaml"]
 note: >-

@@ -1,6 +1,7 @@
 row: deployment
 format: 54
 kind: notice
+title: Each simulator has active scenarios of its own
 refuse_from: "2026.12"
 note: >-
   A stand-in that runs beside the simulator now has active scenarios of its

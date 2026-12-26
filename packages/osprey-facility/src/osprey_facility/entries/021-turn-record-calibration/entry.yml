@@ -1,6 +1,7 @@
 row: facility
 format: 21
 kind: automatic
+title: A turn-by-turn record states no `calibration`
 refuse_from: "2026.12"
 files: ["simulation/models.yaml", "imported/*/models.yaml", "provenance/fixes.yaml"]
 note: >-

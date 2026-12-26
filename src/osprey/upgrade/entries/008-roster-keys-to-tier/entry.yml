@@ -1,6 +1,7 @@
 row: deployment
 format: 8
 kind: automatic
+title: The roster says `tier`, no longer `persona`
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-

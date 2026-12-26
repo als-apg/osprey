@@ -811,6 +811,7 @@ def _raising(ledger: Path, files: tuple[str, ...]) -> LedgerEntry:
         warn_from=None,
         refuse_from="2026.12",
         files=files,
+        title="Title 2",
         note="Entry 2.",
         path=folder,
     )

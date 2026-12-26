@@ -278,6 +278,7 @@ def notice_pending(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
                 "row: deployment",
                 f"format: {number}",
                 "kind: notice",
+                "title: A notice",
                 'refuse_from: "2026.12"',
                 "note: The gate test's notice.",
             ]

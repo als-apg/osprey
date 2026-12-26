@@ -46,12 +46,14 @@ def _entry(
     lines = [f"row: {row}", f"format: {number}", f"kind: {kind}", 'refuse_from: "2026.12"']
     if kind != "notice":
         lines.append('files: ["*"]')
+    if kind != "guided":
+        lines.append(f"title: Title of {slug}")
     lines.append(f"note: Note of {slug}.")
     (folder / "entry.yml").write_text("\n".join(lines) + "\n", encoding="utf-8")
     if kind == "automatic":
         (folder / "step.py").write_text(code or _NO_WORK, encoding="utf-8")
     if kind == "guided":
-        (folder / "guide.md").write_text(f"Guide of {slug}.\n", encoding="utf-8")
+        (folder / "guide.md").write_text(f"# Guide of {slug}\n", encoding="utf-8")
         (folder / "check.py").write_text(code or _HAND, encoding="utf-8")
     if kind != "notice":
         for side in ("before", "after"):
@@ -158,7 +160,7 @@ def test_a_guided_step_is_left_with_its_guide_and_what_is_left(
     assert result.exit_code == 1
     assert "Left for you:" in result.output
     assert "002-by-hand (deployment)" in result.output
-    assert "Guide of by-hand." in result.output
+    assert "# Guide of by-hand" in result.output
     assert "create done.txt" in result.output
     assert "Not reached:" in result.output
     assert "002-rename (facility, automatic)" in result.output

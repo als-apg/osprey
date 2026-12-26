@@ -1,6 +1,7 @@
 row: facility
 format: 2
 kind: automatic
+title: The facility files move into three folders
 refuse_from: "2026.12"
 files: ["classes.yaml", "signals.yaml", "models.yaml", "seeds.yaml", "decks/**", "measurement/**", "scenarios/**", "fixes.yaml", "documents.yaml", "policy.yaml", "benchmarks/**", "vocabulary/**", "simulation/**", "provenance/**"]
 note: >-

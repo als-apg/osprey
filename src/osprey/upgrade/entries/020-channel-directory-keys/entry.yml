@@ -1,6 +1,7 @@
 row: deployment
 format: 20
 kind: automatic
+title: The channel directory's keys and tools have new names
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-

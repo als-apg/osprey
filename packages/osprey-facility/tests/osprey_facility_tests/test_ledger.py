@@ -61,6 +61,7 @@ def test_the_good_ledger_loads_clean_in_format_order() -> None:
             warn_from="2026.9",
             refuse_from="2026.10",
             files=("profile.yml",),
+            title="The machine is named under `machine:`",
             note="The profile names its machine under `machine:`; the step renames the key.",
             path=GOOD / AUTOMATIC,
         ),
@@ -72,6 +73,7 @@ def test_the_good_ledger_loads_clean_in_format_order() -> None:
             warn_from=None,
             refuse_from="2026.12",
             files=("agent/**",),
+            title="Move the agent prompts",
             note="Agent prompts move under `agent/`; the guide says which prompt goes where.",
             path=GOOD / GUIDED,
         ),
@@ -83,6 +85,7 @@ def test_the_good_ledger_loads_clean_in_format_order() -> None:
             warn_from=None,
             refuse_from="2026.12",
             files=(),
+            title="Retired flags are ignored",
             note="Retired flags are ignored from this release on.",
             path=GOOD / NOTICE,
         ),
@@ -252,6 +255,14 @@ def test_a_directory_with_three_faults_reports_all_three() -> None:
             id="notice-warn",
         ),
         pytest.param(AUTOMATIC, "kind: automatic\n", "", "`kind` is required", id="kind-missing"),
+        pytest.param(AUTOMATIC, "title: ", "# title: ", "`title` is required", id="title-missing"),
+        pytest.param(NOTICE, "flags are ignored'", "flags go.'", "no full stop", id="title-stop"),
+        pytest.param(
+            NOTICE, "flags are ignored'", f"{'flags ' * 12}'", "at most 72", id="title-long"
+        ),
+        pytest.param(
+            GUIDED, "kind: guided", "kind: guided\ntitle: x", "remove `title`", id="title-guided"
+        ),
         pytest.param(
             NOTICE, 'refuse_from: "2026.12"\n', "", "`refuse_from` is required", id="refuse-missing"
         ),
@@ -1257,3 +1268,14 @@ def test_a_write_inside_a_destination_is_judged_where_the_move_takes_it(tree: Pa
     (tree / "data" / "deep" / "link.yml").symlink_to("seeds.yaml")
     says = _refusal(tree, {"simulation": "data", "simulation/deep/link.yml": b"x"})
     assert "writes `simulation/deep/link.yml`, which is a symlink" in says
+
+
+@pytest.mark.parametrize("first", ["Move the prompts.", "## Move the prompts", "# "])
+def test_a_guide_starts_with_the_title_of_its_entry(tmp_path: Path, first: str) -> None:
+    directory = tmp_path / "ledger"
+    shutil.copytree(GOOD, directory)
+    guide = directory / GUIDED / "guide.md"
+    guide.write_text(f"{first}\n\nThe rest.\n", encoding="utf-8")
+    entries, errors = load_ledger(directory, "facility")
+    assert GUIDED not in {entry.path.name for entry in entries}
+    assert any("starts with its title" in error for error in errors), errors

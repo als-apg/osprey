@@ -85,6 +85,7 @@ WINDOWED_ENTRY = {
         row: deployment
         format: 2
         kind: automatic
+        title: A file is written
         warn_from: "2031.1"
         refuse_from: "2031.3"
         files: ["*"]

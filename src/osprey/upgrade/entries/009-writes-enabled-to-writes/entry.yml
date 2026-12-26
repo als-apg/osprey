@@ -1,6 +1,7 @@
 row: deployment
 format: 9
 kind: automatic
+title: One key says how far a login may write
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-

@@ -48,12 +48,15 @@ A later step renames `new/`.
 """
 
 
-def _entry(row: str, folder: str, kind: str, note: str, guide: str = "Do it.\n") -> dict[str, str]:
+def _entry(
+    row: str, folder: str, kind: str, note: str, guide: str = "# Do it\n\nProse.\n"
+) -> dict[str, str]:
     """The files of a valid entry folder."""
     root = f"{ENTRIES[row]}/{folder}"
     files = {
         f"{root}/entry.yml": f"row: {row}\nformat: {int(folder[:3])}\nkind: {kind}\n"
         f'refuse_from: "2026.12"\nnote: >-\n  {note}\n'
+        + ("" if kind == "guided" else f"title: The `{folder[4:]}` title\n")
         + ("" if kind == "notice" else 'files: ["a.yml"]\n')
     }
     if kind != "notice":
@@ -177,8 +180,9 @@ def test_only_the_entries_the_baseline_lacks_are_shown(repo: Path) -> None:
 def test_an_entry_added_to_the_folder_appears(repo: Path) -> None:
     write_files(repo, _entry("facility", "005-new-notice", "notice", "Something new."))
     topic = _topic(page_source(repo, None), "facility-new-notice")
-    assert topic.startswith("\nNew notice\n~~~~~~~~~~\n\n``005-new-notice (facility)``\n")
-    assert "Something new." in topic
+    title = "The ``new-notice`` title"
+    assert topic.startswith(f"\n{title}\n{'^' * len(title)}\n\nSomething new.\n")
+    assert "In the output of the command: ``005-new-notice (facility)``" in topic
 
 
 def test_each_kind_has_its_section(repo: Path) -> None:
@@ -197,30 +201,41 @@ def test_each_kind_has_its_section(repo: Path) -> None:
 def test_a_twin_joins_its_topic_and_marks_the_title(repo: Path) -> None:
     page = page_source(repo, None)
     topic = _topic(page, "deployment-move-files")
-    assert f".. dropdown:: Move files ({MARK})\n" in topic
-    assert "\n   ``004-move-files-by-hand (deployment)``\n" in topic
-    # Its own name is no link to itself.
-    assert "What ``move-files`` leaves to you." in topic
+    assert f".. dropdown:: The ``move-files`` title ({MARK})\n" in topic
+    names = "``003-move-files (deployment)``, ``004-move-files-by-hand (deployment)``"
+    assert f"\n   In the output of the command: {names}\n" in topic
+    assert "What the step leaves to you." in topic
     assert "move-files-by-hand:" not in page
 
 
 def test_a_topic_that_leaves_nothing_has_no_mark(repo: Path) -> None:
     topic = _topic(page_source(repo, None), "deployment-drop-key")
-    assert ".. dropdown:: Drop key\n" in topic
+    assert ".. dropdown:: The ``drop-key`` title\n" in topic
     assert MARK not in topic
 
 
 def test_a_note_that_names_a_guided_entry_marks_the_title(repo: Path) -> None:
     topic = _topic(page_source(repo, None), "facility-tidy-facts")
-    assert f".. dropdown:: Tidy facts ({MARK})\n" in topic
+    assert f".. dropdown:: The ``tidy-facts`` title ({MARK})\n" in topic
+
+
+def test_each_row_has_its_heading(repo: Path) -> None:
+    done = _section(page_source(repo, None), "Done for you")
+    order = [
+        "The deployment repository\n~",
+        "_upgrade-deployment-drop-key:",
+        "The facility files\n~",
+    ]
+    assert [done.index(one) for one in order] == sorted(done.index(one) for one in order)
+    assert "The facility files" not in _section(page_source(repo, None), "Know this")
 
 
 def test_a_slug_in_backticks_becomes_a_link(repo: Path) -> None:
     page = page_source(repo, None)
-    link = ":ref:`renamed-host <upgrade-deployment-renamed-host>`"
+    link = ":ref:`The renamed-host title <upgrade-deployment-renamed-host>`"
     assert link in _topic(page, "deployment-move-files")
     # An entry of the other row as well.
-    link = ":ref:`drop-key <upgrade-deployment-drop-key>`"
+    link = ":ref:`The drop-key title <upgrade-deployment-drop-key>`"
     assert link in _topic(page, "facility-choose-fact")
     assert "``a_key``" in _topic(page, "deployment-drop-key")
 
@@ -243,6 +258,8 @@ def test_the_table_of_paths_is_all_that_is_shown_of_a_guide(repo: Path) -> None:
         - not tracked
 
    A later step renames ``new/``.
+
+   In the output of the command: ``003-move-files (deployment)``, ``004-move-files-by-hand (deployment)``
 
 """)
     for other in ("Prose of the guide", "How to finish", "Move the rest", "Do it."):
@@ -312,7 +329,7 @@ def test_the_text_of_a_change_keeps_its_shape(repo: Path) -> None:
     more
   - two\\_
 
-  The :ref:`drop-key <upgrade-deployment-drop-key>` end
+  The :ref:`The drop-key title <upgrade-deployment-drop-key>` end
 """)
 
 

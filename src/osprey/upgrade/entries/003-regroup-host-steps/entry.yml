@@ -1,18 +1,23 @@
 row: deployment
 format: 3
 kind: notice
+title: Update the systemd unit and the boot hook on each host
 refuse_from: "2026.12"
-note: >-
+note: |-
   The systemd unit is now `ops/osprey.service` and the boot hook
-  `ops/scripts/osprey-boot-hook.sh`. The upgrade cannot change what is
-  installed on a host. When it is finished, do this on each deploy host that
-  uses them, from the deployment root. Run `osprey build`. For the unit,
-  delete `~/.config/systemd/user/osprey.service` if it is a link to the old
-  file, then run `cp ops/osprey.service ~/.config/systemd/user/`, `systemctl
-  --user daemon-reload` and `systemctl --user enable --now osprey.service`.
-  For the boot hook, run `crontab -e` and correct every path to it in the
-  `@reboot` line; until then the deployment does not start after a reboot.
-  Correct any other crontab line or unit of your own that names a moved file.
+  `ops/scripts/osprey-boot-hook.sh`. The upgrade cannot change what is installed
+  on a host. When it is finished, do this on each deploy host that uses them, from
+  the deployment root:
+
+  - Run `osprey build`.
+  - For the unit, delete `~/.config/systemd/user/osprey.service` if it is a link
+    to the old file, then run `cp ops/osprey.service ~/.config/systemd/user/`,
+    `systemctl --user daemon-reload` and
+    `systemctl --user enable --now osprey.service`.
+  - For the boot hook, run `crontab -e` and correct every path to it in the
+    `@reboot` line; until then the deployment does not start after a reboot.
+  - Correct any other crontab line or unit of your own that names a moved file.
+
   In the repository, check `ops/ci-extra.yml`, each
-  `ops/services/<name>/Dockerfile` and the scripts in `ops/scripts/`: the
-  paths written inside them are not rewritten.
+  `ops/services/<name>/Dockerfile` and the scripts in `ops/scripts/`: the paths
+  written inside them are not rewritten.

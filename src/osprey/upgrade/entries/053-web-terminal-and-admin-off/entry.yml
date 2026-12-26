@@ -1,6 +1,7 @@
 row: deployment
 format: 53
 kind: notice
+title: The raw terminal and the admin login are off by default
 refuse_from: "2026.12"
 note: >-
   Two things are now off unless the profile turns them on. `web.terminal:

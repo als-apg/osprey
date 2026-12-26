@@ -1,6 +1,7 @@
 row: deployment
 format: 40
 kind: automatic
+title: '`response_delay_ms` is only for the simulator that runs in process'
 refuse_from: "2026.12"
 files: ["profile.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-

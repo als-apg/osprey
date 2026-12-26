@@ -7,10 +7,13 @@ The folder is named ``<format:03d>-<slug>`` and holds ``entry.yml``::
     row: facility              # the row of the directory it sits in
     format: 2                  # the number the row reaches once this entry is done
     kind: guided               # automatic | guided | notice
+    title: Files move          # what changes, in a few words; not on a guided entry
     warn_from: "2026.10"       # optional; forbidden on a notice
     refuse_from: "2026.12"     # required; on a notice, the release the behaviour changed
     files: ["profile.yml"]     # globs relative to the row's root; required unless notice
     note: One paragraph a facility reads.
+
+A guided entry has its title in its ``guide.md``, whose first line is ``# <title>``.
 
 Dates are quoted strings ``<year>.<month>`` naming framework releases, compared
 as ``(year, month)``. Beside ``entry.yml`` sit the slots its kind needs:
@@ -92,7 +95,8 @@ _DATE = re.compile(r"^(\d{4})\.([1-9]|1[0-2])$")
 _STRING_TAG = "tag:yaml.org,2002:str"
 _ENTRY_FILE = "entry.yml"
 _REQUIRED = ("row", "format", "kind", "refuse_from", "note")
-_KNOWN = (*_REQUIRED, "warn_from", "files")
+_KNOWN = (*_REQUIRED, "title", "warn_from", "files")
+_TITLE_LENGTH = 72
 _FIRST_FORMAT = 2
 _STEP = "step.py"
 _CHECK = "check.py"
@@ -114,7 +118,8 @@ class LedgerEntry:
     """One entry folder that meets the entry format.
 
     ``slug`` is the folder name after its ``NNN-`` prefix; ``path`` is the
-    folder. ``warn_from`` is None when the entry sets none, and ``files`` is
+    folder. ``title`` says in a few words what changes, or what a guided entry
+    asks for. ``warn_from`` is None when the entry sets none, and ``files`` is
     empty on a notice that names none.
     """
 
@@ -125,6 +130,7 @@ class LedgerEntry:
     warn_from: str | None
     refuse_from: str
     files: tuple[str, ...]
+    title: str
     note: str
     path: Path
 
@@ -276,11 +282,13 @@ def _check_folder(
     if "note" in document and not (isinstance(note, str) and note.strip()):
         problems.append("`note` must be a paragraph of text")
 
+    title = _title(folder, document, kind, problems)
+
     if kind in _KINDS:
         problems.extend(_check_slots(folder, kind))
         problems.extend(_check_code(folder, kind, row))
 
-    if problems or not isinstance(kind, str) or not isinstance(note, str):
+    if problems or not isinstance(kind, str) or not isinstance(note, str) or title is None:
         return None, problems
     return (
         LedgerEntry(
@@ -291,6 +299,7 @@ def _check_folder(
             warn_from=document.get("warn_from"),
             refuse_from=document["refuse_from"],
             files=tuple(files or ()),
+            title=title,
             note=note.strip(),
             path=folder,
         ),
@@ -340,6 +349,39 @@ def _date(document: dict, key: str, problems: list[str]) -> tuple[int, int] | No
         )
         return None
     return int(match.group(1)), int(match.group(2))
+
+
+def _title(
+    folder: Path, document: dict[str, object], kind: object, problems: list[str]
+) -> str | None:
+    """The entry's title: its ``title``, or the first line of a guided entry's guide."""
+    if kind == "guided":
+        if "title" in document:
+            problems.append(
+                f"the title of a guided entry is the first line of {_GUIDE}; remove `title`"
+            )
+        try:
+            first = (folder / _GUIDE).read_text(encoding="utf-8").partition("\n")[0]
+        except (OSError, UnicodeDecodeError):
+            return None  # the slots say what is missing
+        if not first.startswith("# ") or not first[2:].strip():
+            problems.append(f"{_GUIDE} starts with its title, `# <title>`; write one")
+            return None
+        return first[2:].strip()
+    if kind not in _KINDS:
+        return None  # which file holds the title follows from the kind
+    if "title" not in document:
+        problems.append(f"`title` is required; add it to {_ENTRY_FILE}")
+        return None
+    title = document["title"]
+    if not isinstance(title, str) or not title.strip() or "\n" in title.strip():
+        problems.append("`title` must be one line of text")
+        return None
+    title = title.strip()
+    if len(title) > _TITLE_LENGTH or title.endswith("."):
+        problems.append(f"`title` must be at most {_TITLE_LENGTH} characters, with no full stop")
+        return None
+    return title
 
 
 def _check_slots(folder: Path, kind: str) -> list[str]:

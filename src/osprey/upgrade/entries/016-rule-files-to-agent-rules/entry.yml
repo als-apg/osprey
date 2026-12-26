@@ -1,6 +1,7 @@
 row: deployment
 format: 16
 kind: automatic
+title: Your own rule files are read from `agent/rules/`
 refuse_from: "2026.12"
 files:
   - "agent/rules/**/*.md"

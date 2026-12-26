@@ -1,6 +1,7 @@
 row: facility
 format: 20
 kind: automatic
+title: The files an import creates for you open with a new line
 refuse_from: "2026.12"
 files: ["**/*.yaml", "**/*.yml", "**/*.md"]
 note: >-

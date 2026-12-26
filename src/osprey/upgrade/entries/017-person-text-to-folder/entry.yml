@@ -1,6 +1,7 @@
 row: deployment
 format: 17
 kind: automatic
+title: A person's own text moves to `agent/context/<user>/extra.md`
 refuse_from: "2026.12"
 files: ["agent/context/*.md", "agent/context/*/extra.md", "users/*.yml"]
 note: >-

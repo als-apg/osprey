@@ -1,6 +1,7 @@
 row: deployment
 format: 46
 kind: notice
+title: The active-scenario file on each host says `applied_at`
 refuse_from: "2026.12"
 note: >-
   The simulator's active-scenario file now says `applied_at=` where it said

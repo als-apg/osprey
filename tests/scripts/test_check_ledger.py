@@ -31,7 +31,7 @@ def _notice(directory: Path, row: str, number: int, slug: str = "change") -> Pat
     folder = directory / f"{number:03d}-{slug}"
     folder.mkdir(parents=True)
     (folder / "entry.yml").write_text(
-        f'row: {row}\nformat: {number}\nkind: notice\nrefuse_from: "2026.12"\n'
+        f'row: {row}\nformat: {number}\nkind: notice\ntitle: A change\nrefuse_from: "2026.12"\n'
         "note: The behaviour changed.\n",
         encoding="utf-8",
     )
@@ -51,7 +51,7 @@ def _automatic(directory: Path, row: str, number: int, step: str, after: str) ->
     folder = directory / f"{number:03d}-rename"
     folder.mkdir(parents=True)
     (folder / "entry.yml").write_text(
-        f'row: {row}\nformat: {number}\nkind: automatic\nrefuse_from: "2026.12"\n'
+        f'row: {row}\nformat: {number}\nkind: automatic\ntitle: A key is renamed\nrefuse_from: "2026.12"\n'
         'files: ["profile.yml"]\nnote: The key is renamed.\n',
         encoding="utf-8",
     )
