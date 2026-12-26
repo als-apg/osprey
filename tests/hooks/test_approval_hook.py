@@ -33,7 +33,7 @@ from tests._guarded_run import (
     lock_path,
     plant_kind,
 )
-from tests.hooks.conftest import hook_audit_records, pending_review_items
+from tests.hooks.conftest import hook_audit_records, pending_review_items, unwrapped
 
 # Default hook_config matching the original hard-coded OSPREY_PREFIXES
 DEFAULT_APPROVAL_CONFIG = {
@@ -177,7 +177,7 @@ def _section_sentence(value):
 def _deny_reason(result):
     output = result["hookSpecificOutput"]
     assert output["permissionDecision"] == "deny"
-    return output["permissionDecisionReason"]
+    return unwrapped(output["permissionDecisionReason"])
 
 
 @pytest.mark.parametrize(("tool_name", "tool_input"), SWITCH_CALLS)
@@ -1913,7 +1913,7 @@ def _run_guarded(hook_runner, make_config, tmp_path, tool_input, *, tool="execut
 
 
 def _reason(result):
-    return result["hookSpecificOutput"]["permissionDecisionReason"]
+    return unwrapped(result["hookSpecificOutput"]["permissionDecisionReason"])
 
 
 def _updated(result):
@@ -2264,7 +2264,7 @@ def _measure(hook_runner, make_config, tmp_path, tool_input, *, block=None, cwd=
 
 def _denied_reason(result):
     assert _decision(result) == "deny"
-    return result["hookSpecificOutput"]["permissionDecisionReason"]
+    return unwrapped(result["hookSpecificOutput"]["permissionDecisionReason"])
 
 
 def test_the_measurement_prompt_shows_the_view_and_every_stepping_argument(
@@ -3268,6 +3268,7 @@ def test_a_dispatch_run_at_allowed_sends_an_ask_carrying_the_binding(dispatch_ru
     result = dispatch_run.run(EXECUTE, READWRITE_CODE, "allowed")
 
     assert _decision(result) == "ask"
+    assert "\nTool: execute | Write switch: allowed\n" in _reason(result)
     assert _updated(result)["approved_target"] == "va"
     stamp = dispatch_run.stamp()
     assert stamp["approver"] == "dispatch_policy"

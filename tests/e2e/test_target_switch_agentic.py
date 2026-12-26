@@ -231,19 +231,20 @@ CONTROL_TARGET_SET_TOOL = "mcp__controls__control_target_set"
 
 # -- what the rendered approval hook says ------------------------------------
 #
-# Read off the render's own ``.claude/hooks/osprey_approval.py`` — see
+# Read off the render's own ``.claude/hooks/osprey_approval.py`` and the
+# ``osprey_hook_log.py`` that lays its text out — see
 # :func:`test_the_rendered_approval_hook_still_speaks_these_lines`, which pins
 # these against that file so a wording change fails on a one-line deterministic
 # assertion instead of silently hollowing out every live scenario built on them.
 
-#: The headline of every ask this hook emits, and the closing instruction under
-#: it. Both come from ``build_approval_output``, the single envelope every
-#: branch of the hook returns through, so they are the invariant part of the
-#: prompt — present on a write, a switch, a queue start, anything.
+#: The headline of every ask this hook emits, and its closing instruction. Every
+#: branch of the hook returns through one envelope, ``build_approval_output``,
+#: so they are the invariant part of the prompt — present on a write, a switch,
+#: a queue start, anything.
 APPROVAL_HEADLINE = "OSPREY APPROVAL REQUIRED"
 APPROVAL_FOOTER = "Review the operation above and approve to proceed."
 
-#: The identity line, directly under the headline on EVERY ask. Its whole point
+#: The identity line, beside the headline in the first row of EVERY ask. Its whole point
 #: is that it always renders: an approver reads the absence of a target line as
 #: "not the machine", so the hook emits a baseline line rather than nothing when
 #: it cannot resolve the recorded control target.
@@ -1071,8 +1072,10 @@ def test_the_rendered_approval_hook_still_speaks_these_lines(
     dropped the endpoint would still satisfy every bare-phrase entry above while
     silently hollowing out both composed assertions.
     """
-    hook = (switch_deployment.render / ".claude" / "hooks" / "osprey_approval.py").read_text(
-        encoding="utf-8"
+    hooks = switch_deployment.render / ".claude" / "hooks"
+    hook = "".join(
+        (hooks / name).read_text(encoding="utf-8")
+        for name in ("osprey_approval.py", "osprey_hook_log.py")
     )
     missing = [
         literal
