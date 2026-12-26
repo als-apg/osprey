@@ -44,7 +44,7 @@ def test_the_entry_examples_hold() -> None:
     [entry] = [e for e in entries if e.slug == "retire-source-headers"]
     assert (entry.format, entry.kind, entry.warn_from) == (4, "automatic", None)
     assert verify_examples(entry) == []
-    assert current_facility_format() == 20
+    assert current_facility_format() == 25
 
 
 def test_the_example_carries_a_header_in_the_format_2_behaviours_and_a_scenario() -> None:
@@ -106,9 +106,7 @@ def test_the_step_deletes_the_header_of_a_hidden_keyed_file_the_reader_reads(
 
 
 @pytest.mark.parametrize("through", ["file", "directory"])
-def test_a_symlinked_source_with_a_header_is_never_rewritten_through_the_link(
-    tmp_path: Path, through: str
-) -> None:
+def test_a_symlinked_source_with_a_header_is_named(tmp_path: Path, through: str) -> None:
     root = tmp_path / "facility"
     elsewhere = write_file(tmp_path, "elsewhere/warm.yaml", "schema: osprey.facility.x/1\nkey: 1\n")
     (root / "simulation").mkdir(parents=True)
@@ -117,13 +115,10 @@ def test_a_symlinked_source_with_a_header_is_never_rewritten_through_the_link(
         (root / "simulation" / "scenarios" / "warm.yaml").symlink_to(elsewhere)
     else:
         (root / "simulation" / "scenarios").symlink_to(elsewhere.parent, target_is_directory=True)
+    with pytest.raises(ValueError, match="^simulation/scenarios/warm.yaml .* a symbolic link"):
+        _step().plan(root)
+    write_file(tmp_path, "elsewhere/warm.yaml", "key: 1\n")
     assert _step().plan(root) == {}
-
-
-def test_the_note_says_a_symlinked_source_is_left_for_the_person() -> None:
-    entries, _problems = load_ledger(FACILITY_ENTRIES, "facility")
-    [entry] = [e for e in entries if e.slug == "retire-source-headers"]
-    assert "symbolic link" in entry.note
 
 
 def test_the_step_leaves_files_outside_the_set_and_nested_keys_alone(tmp_path: Path) -> None:
@@ -132,7 +127,35 @@ def test_the_step_leaves_files_outside_the_set_and_nested_keys_alone(tmp_path: P
     write_file(tmp_path, "knowledge/notes.yaml", "schema: x\n")
     write_file(tmp_path, "provenance/policy.yaml", "relations:\n  schema: x\n")
     write_file(tmp_path, "identity.yaml", "code: [unclosed\n")
-    write_file(tmp_path, "simulation/scenarios/list.yaml", "- schema: x\n")
+    write_file(tmp_path, "simulation/scenarios/list.yaml", "- id: x\n")
+    assert _step().plan(tmp_path) == {}
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"schema: osprey.facility.x/1\ncode: [unclosed\n",
+        b"schema: osprey.facility.x/1\nname: Z\xfcrich\n",
+        b"schema: osprey.facility.x/1\nx: 2026-13-45\n",
+        b"- schema: osprey.facility.x/1\n",
+        b"{code: X, schema: osprey.facility.x/1\n",
+        b"code: [\n  schema: x\n",
+    ],
+    ids=["no-yaml", "no-utf8", "impossible-date", "a-list", "in-braces", "indented"],
+)
+def test_a_source_that_cannot_be_read_and_seems_to_carry_a_header_is_named(
+    tmp_path: Path, data: bytes
+) -> None:
+    (tmp_path / "identity.yaml").write_bytes(data)
+    with pytest.raises(ValueError, match="^identity.yaml cannot be read and seems to carry"):
+        _step().plan(tmp_path)
+
+
+@pytest.mark.parametrize("text", ["# schema: x\ncode: [\n", "code: [schema, x\n"])
+def test_a_source_that_cannot_be_read_and_carries_no_header_is_not_named(
+    tmp_path: Path, text: str
+) -> None:
+    write_file(tmp_path, "identity.yaml", text)
     assert _step().plan(tmp_path) == {}
 
 

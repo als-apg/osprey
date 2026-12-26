@@ -5,10 +5,10 @@ reader reads as mappings, plus the fixes file, each under its format-2
 spelling and its current one, hidden files included, as the reader reads
 them. The header is found as the reader finds it (a top-level ``schema`` key
 of the parsed document) and removed by deleting its line and that line's
-indented continuation; every other byte stays. A source that is a symbolic
-link, or lies under one, is never rewritten through the link. A header that
-deleting its line does not remove is refused naming the file, so the tree is
-never stamped with a header left in it.
+indented continuation; every other byte stays. A header the step does not
+delete is refused naming the file: one that is no line of its own, one in a
+source that is a symbolic link or lies under one, and one a source that cannot
+be read as a mapping seems to carry.
 """
 
 from __future__ import annotations
@@ -43,6 +43,9 @@ _KEYED_DIRS = (
     "simulation/measurement",
 )
 
+#: The header's key in a source that cannot be read, outside a comment.
+_MENTION = re.compile(r"""(?<![\w/-])schema["']?\s*:""")
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
 _HEADER_LINE = re.compile(r"^schema[ \t]*:")
 
 #: What :func:`_load` returns for text that does not parse; the reader reports it.
@@ -53,13 +56,27 @@ def plan(root: Path) -> dict[str, bytes | None]:
     changes: dict[str, bytes | None] = {}
     for path in _sources(root):
         rel = path.relative_to(root).as_posix()
+        data = path.read_bytes()
         try:
-            text = path.read_bytes().decode("utf-8")
+            text = data.decode("utf-8")
+            document = _load(text)
         except UnicodeDecodeError:
+            document = _UNPARSED
+        if not isinstance(document, dict):
+            text = data.replace(b"\0", b"").decode("utf-8", errors="ignore")
+            if _MENTION.search(_COMMENT.sub(r"\1", text)):
+                raise ValueError(
+                    f"{rel} cannot be read and seems to carry a `schema:` header; "
+                    "repair the file, then run the upgrade again"
+                )
             continue
-        document = _load(text)
-        if not isinstance(document, dict) or "schema" not in document:
+        if "schema" not in document:
             continue
+        if _through_link(path, root):
+            raise ValueError(
+                f"{rel} carries a `schema:` header and is reached through a symbolic link; "
+                "delete its `schema:` line in the file the link points to"
+            )
         stripped = _without_header(text)
         expected = {key: value for key, value in document.items() if key != "schema"}
         if not _loads_as(stripped, expected):
@@ -77,15 +94,11 @@ def _sources(root: Path) -> list[Path]:
         directory = root / dirname
         if directory.is_dir():
             found.extend(sorted(directory.glob("*.yaml")))
-    return [path for path in found if path.is_file() and not _through_link(path, root)]
+    return [path for path in found if path.is_file()]
 
 
 def _through_link(path: Path, root: Path) -> bool:
-    """Whether ``path`` is a symbolic link or lies under one inside ``root``.
-
-    The reader follows such a link, but the step never rewrites through one:
-    the header is left where the link points, for the person to delete.
-    """
+    """Whether ``path`` is a symbolic link or lies under one inside ``root``."""
     parts = path.relative_to(root).parts
     return any(root.joinpath(*parts[:depth]).is_symlink() for depth in range(1, len(parts) + 1))
 
