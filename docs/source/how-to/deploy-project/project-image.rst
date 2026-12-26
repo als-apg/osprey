@@ -212,7 +212,8 @@ A hand-run build pinning a beta needs ``--build-arg OSPREY_PIP_PRE=1`` for the
 same reason. The ``.gitlab-ci.yml`` that ``osprey scaffold ci`` writes follows
 the same rule. It installs exactly the OSPREY release recorded in
 ``.osprey/format``, and passes ``--pre`` when that release is a pre-release.
-CI moves to a new release only when ``osprey upgrade`` records one there.
+CI moves to a new release only when ``osprey upgrade`` records one there
+(:ref:`upgrading-osprey`).
 
 The **host** side of the build reads its own settings from the shell, not from
 ``config.yml``. ``osprey build`` installs the project's virtual environment

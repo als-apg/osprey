@@ -608,7 +608,8 @@ Two files appear:
    it authenticates the deploy job and is never part of the deployment's own
    environment, which is why it is not in ``env.required``. The pipeline
    installs the OSPREY release recorded in ``.osprey/format``, so commit that
-   file; a released ``osprey init`` or ``osprey upgrade`` records it.
+   file; a released ``osprey init`` or ``osprey upgrade`` records it
+   (:ref:`upgrading-osprey`).
 
 ``ops/scripts/verify.sh``
    The post-deploy health check, under ``ops/``: every container of the

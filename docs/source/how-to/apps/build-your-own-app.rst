@@ -719,7 +719,7 @@ file says ``lists: add`` (the default), and hidden under ``lists: own``. A
 written line is the whole list: without ``host`` the app is off the host
 render, and ``shown: []`` shows it to nobody. A login file carries no
 ``apps:``; ``osprey upgrade`` moves an older one onto the app's line and lists
-what is left to move by hand.
+what is left to move by hand (:ref:`upgrading-osprey`).
 
 A card whose apps differ from the rest of its tier gets a render and an image
 of its own, named after the tier and the app: if alice runs ``readonly``, hers

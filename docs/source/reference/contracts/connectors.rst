@@ -533,7 +533,8 @@ Earlier releases armed writes per connector type, with
 ``control_system.writes_enabled`` and
 ``control_system.connector.<type>.writes_enabled``. Those keys are retired.
 
-- **Run** ``osprey upgrade``. It rewrites every layer to the tier key in place:
+- **Run** ``osprey upgrade`` (:ref:`upgrading-osprey`). It rewrites every
+  layer to the tier key in place:
   a layer with a literal ``true`` in its flat or any per-type key becomes
   ``writes: allowed`` --- for every control target, not only the type it
   named; any other value becomes ``never``. A shared login always becomes

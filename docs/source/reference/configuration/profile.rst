@@ -664,7 +664,8 @@ under ``provenance:``, or the one you name:
    osprey init --revalidate --preset demo              # or name it
 
 Your deployment's own selections are left for you and named in the output. A
-repository in an older format is brought up with ``osprey upgrade`` first.
+repository in an older format is brought up with ``osprey upgrade`` first
+(:ref:`upgrading-osprey`).
 
 .. _profile-mcp-servers:
 
@@ -1460,7 +1461,7 @@ by ``osprey up`` and served from the lattice the build renders (see
        ``va_standin`` slot (``10090`` at the default base — see
        :ref:`reference-ports`); a number pins it somewhere else. Absent means
        one machine. The old name ``live_standin`` is refused;
-       ``osprey upgrade`` renames it.
+       ``osprey upgrade`` renames it (:ref:`upgrading-osprey`).
    * - ``pva_port``
      - ``5075``
      - pvAccess port the simulator publishes its model surface on. Like

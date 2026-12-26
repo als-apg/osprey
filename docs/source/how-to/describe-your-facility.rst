@@ -74,9 +74,9 @@ filled and the fixes applied. Both are described in full under
 :ref:`cli-osprey-facility`.
 
 A tree in an older format is refused before anything is read. Run
-``osprey upgrade``: it moves and rewrites the files, and lists what it leaves to
-you. ``osprey init --revalidate`` refuses such a tree too
-(:ref:`--revalidate <cli-osprey-init-revalidate>`).
+``osprey upgrade`` (:ref:`upgrading-osprey`): it moves and rewrites the files,
+and lists what it leaves to you. ``osprey init --revalidate`` refuses such a
+tree too (:ref:`--revalidate <cli-osprey-init-revalidate>`).
 
 Identity
 ========
