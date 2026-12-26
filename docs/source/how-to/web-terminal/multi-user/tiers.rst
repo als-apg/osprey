@@ -479,7 +479,7 @@ credential.
 
 **It is the tier that creates optimizer environments** in the OPTIMIZER panel:
 the knobs, ranges and measurements that every login's runs may use
-(:doc:`/how-to/optimizer-environments`). The agent cannot do it in the admin's
+(:doc:`/how-to/optimizer/environments`). The agent cannot do it in the admin's
 session either.
 
 So the admin tier's real distinction is not a wider set of live knobs. It is

@@ -451,7 +451,7 @@ that target: ``create_draft`` and ``update_draft`` refuse a config naming
 another. The service also refuses a draft with a knob the channel limits refuse.
 
 No tool creates, changes or deletes an environment. An admin does that in the
-OPTIMIZER panel (:doc:`/how-to/optimizer-environments`), and the panel's service
+OPTIMIZER panel (:doc:`/how-to/optimizer/environments`), and the panel's service
 refuses such a request from the agent in an admin's session too.
 
 **Tools:**
