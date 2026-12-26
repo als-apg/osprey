@@ -53,7 +53,13 @@ _RENDERED = "`facility/`, `canopy/` or `landing/`"
 
 _PIPELINE = ".gitlab-ci.yml"
 _DATA = "data"
-_DATA_LINE = re.compile(r"data\s*:(?P<value>.*)")
+#: The key and its value in a file no reader takes, and the base such a file names.
+_DATA_KEY = re.compile(r"""(?<![\w/-])data["']?\s*:\s*(?P<value>[^\n,]*)""")
+_EXTENDS = re.compile(
+    r"""(?<!\S)#.*|(?<![\w./-])extends["']?\s*:(?:\s*(?:\[|[-&!|>]\S*(?=\s)|#.*))*"""
+    r"""\s*["']?([^"'#\r\n,\]}]+)"""
+)
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
 _LAYER_DIRS = ("tiers", "personas", "profiles")  # retired-spelling
 _STR_TAG = "tag:yaml.org,2002:str"
 
@@ -61,7 +67,7 @@ _STR_TAG = "tag:yaml.org,2002:str"
 _ROOTS = ("./", "$CI_PROJECT_DIR/", "${CI_PROJECT_DIR}/")
 
 #: A command that takes a unit's name, up to the name it is given.
-_UNIT_COMMAND = re.compile(r"\b(?:systemctl|journalctl)\b[^;|&]*$")
+_UNIT_COMMAND = re.compile(r"\b(?:systemctl|journalctl)\b[^;|&,]*$")
 
 
 def _pattern() -> re.Pattern[str]:
@@ -214,7 +220,7 @@ def _documents(root: Path) -> dict[str, str]:
 def _read(root: Path, rel: str) -> str | None:
     """The text of the file *rel*, or ``None`` when there is none to read."""
     try:
-        return (root / rel).read_bytes().decode("utf-8")
+        return (root / rel).read_bytes().replace(b"\0", b"").decode("utf-8", errors="ignore")
     except (OSError, ValueError):  # no path holds a NUL
         return None
 
@@ -229,32 +235,39 @@ def _compose(text: str) -> yaml.MappingNode | None:
 
 def _bases(text: str) -> list[str]:
     tree = _compose(text)
-    for key, value in tree.value if tree is not None else ():
+    if tree is None:
+        return [base.strip() for base in _EXTENDS.findall(text) if base]
+    for key, value in tree.value:
         if isinstance(key, yaml.ScalarNode) and key.value == "extends":
             items = value.value if isinstance(value, yaml.SequenceNode) else [value]
             return [item.value for item in items if isinstance(item, yaml.ScalarNode)]
     return []
 
 
+def _bare(value: str) -> str:
+    """A value as its line spells it, without its quotes and brackets."""
+    return value.strip(" \t\r[]{},\"'")
+
+
 def _data_lines(text: str) -> list[tuple[int, str, str | None]]:
     """Each top-level ``data:`` of a document: its line, what it says, and its string value.
 
-    A document that is no YAML mapping is read line by line, so the key is
+    A document that is no YAML mapping is searched for the key, so it is
     still seen in a file no reader takes.
     """
     tree = _compose(text)
     if tree is None:
+        text = _COMMENT.sub(r"\1", text)
         return [
-            (number, match["value"].strip(), None)
-            for number, line in enumerate(text.splitlines(), start=1)
-            if (match := _DATA_LINE.match(line)) is not None
+            (text.count("\n", 0, match.start()) + 1, _bare(match["value"]), _bare(match["value"]))
+            for match in _DATA_KEY.finditer(text)
         ]
     found = []
     for key, value in tree.value:
         if isinstance(key, yaml.ScalarNode) and key.value == _DATA:
-            string = isinstance(value, yaml.ScalarNode) and value.tag == _STR_TAG
-            said = value.value if isinstance(value, yaml.ScalarNode) else "..."
-            found.append((key.start_mark.line + 1, said, value.value if string else None))
+            strings = [node.value for _path, node in _scalars(value)]
+            line = key.start_mark.line + 1
+            found += [(line, string, string) for string in strings] or [(line, "...", None)]
     return found
 
 

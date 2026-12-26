@@ -4,10 +4,6 @@ The root's sources moved under `agent/`, `ops/`, `facility/` and `web/`.
 OSPREY never writes `.gitlab-ci.yml`, and it never follows a `data:` value into
 another repository, so both are left to you.
 
-## Already done?
-
-When nothing is listed under "What is left", there is nothing to do.
-
 ## How to finish
 
 1. **Pipeline lines.** If OSPREY wrote your `.gitlab-ci.yml` and you never

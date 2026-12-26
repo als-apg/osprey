@@ -3,4 +3,7 @@ format: 30
 kind: guided
 refuse_from: "2026.12"
 files: [".gitlab-ci.yml", "profile.yml", "tiers/*.yml", "personas/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]  # retired-spelling
-note: The regroup of the deployment root never writes `.gitlab-ci.yml` and never follows a `data:` value into another repository; the pipeline lines naming an old path are changed here, and the content such a `data:` names is brought into this repository.
+note: >-
+  OSPREY never writes `.gitlab-ci.yml`: change each listed line that names an
+  old path. If your `data:` line named another repository, bring what the
+  build read from there into this one.

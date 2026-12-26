@@ -1,13 +1,8 @@
 # Finish regrouping the deployment root
 
-The step before this one, `regroup-deployment-root`, moved the root's sources
-under `agent/`, `ops/`, `facility/` and `web/`. It never overwrites a file and
-never moves another git repository, so what it could not decide is listed below
-for you. The next entries read the new paths only, so finish this list first.
-
-## Already done?
-
-When nothing is listed under "What is left", there is nothing to do.
+The step `regroup-deployment-root` moved the root's sources under `agent/`,
+`ops/`, `facility/` and `web/`. It never overwrites a file and never moves
+another git repository. What it left is listed below.
 
 ## Where each path goes
 
@@ -47,9 +42,10 @@ When `data:` named another directory of this repository, `facility/`,
 5. An **`extends:` base, `machine:` tree, value, command or pattern naming an old
    path**: change it as listed. The later `lifecycle` phases run in the rendered
    tree, whose paths did not change, so only `pre_build` steps are listed.
-6. Run `osprey upgrade` again.
+6. A file that is **not valid YAML**: repair it, and the next run lists each old
+   path in it.
+7. Run `osprey upgrade` again.
 
-Read these yourself, since nothing looks inside them: `ops/ci-extra.yml`, each
-`ops/services/<name>/Dockerfile` and the scripts in `ops/scripts/`. Tooling
-that spells image paths as `/app/<project>/data/...` now spells them
-`/app/<project>/facility/...` or `/app/<project>/web/...`.
+In the files that `regroup-host-steps` asks you to check, a path in an image
+that began `/app/<project>/data/` now begins `/app/<project>/facility/` or
+`/app/<project>/web/`.

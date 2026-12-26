@@ -4,7 +4,8 @@ Named: each old path that still holds a file, what ``data/`` or the directory
 ``data:`` names holds beside them, each ``data:`` line that names a directory
 of this repository, each ``extends:`` value whose base and each ``machine:``
 value whose tree lies elsewhere since the move, and each profile path value,
-``pre_build`` command and ``.dockerignore`` pattern that names an old path.
+``pre_build`` command and ``.dockerignore`` pattern that names an old path. A
+document that is not valid YAML is named when its text holds an old path.
 Finder files count as nothing. A ``data:`` value naming another repository, and
 the pipeline file, are a later entry's.
 """
@@ -56,7 +57,13 @@ _RENDERED_MOVES = (
 _QUERIES = ("facility/benchmarks/cross_paradigm/queries", "facility/benchmarks/channel_finder")
 
 _DATA = "data"
-_DATA_LINE = re.compile(r"data\s*:(?P<value>.*)")
+#: The word ``data`` in a file no reader takes, outside a path and a comment, and what it says.
+#: What may state ``data:`` in a file no reader takes: the word outside a path and
+#: a comment, a base named by an alias, or an escape, which may spell either.
+_DATA_WORD = re.compile(
+    r"""(?<![\w/-])data(?![\w/-])(?:["']?\s*:(?P<value>.*))?"""
+    r"""|(?<![\w./-])extends["']?\s*:[\s\[-]*\*|\\(?:[xuU]|\s*\n)"""
+)
 _FINDER_FILE = ".DS_Store"
 
 #: The entries of a format-2 root; a ``data:`` value at, above or below one
@@ -108,6 +115,20 @@ _COMMANDS = ("lifecycle", "pre_build")
 #: How a path value spells the deployment root when it is not relative to it.
 _PROJECT_ROOT = "{project_root}/"
 
+#: The base a file names, also one that is not valid YAML.
+_EXTENDS = re.compile(
+    r"""(?<!\S)#.*|(?<![\w./-])extends["']?\s*:(?:\s*(?:\[|[-&!|>]\S*(?=\s)|#.*))*"""
+    r"""\s*["']?([^"'#\r\n,\]}]+)"""
+)
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
+#: In a document that is not valid YAML, a word with a slash, and the value of a path key.
+_SLASHED = re.compile(r"""[^\s;|&<>()"'`=,\[\]{}]*/[^\s;|&<>()"'`=,\[\]{}]*""")
+_KEYED = re.compile(
+    r"""(?<![\w-])(?:"""
+    + "|".join(sorted({key.rpartition(".")[2] for key in _PATH_KEYS} - {"*"}) + ["machine"])
+    + r""")["']?\s*:\s*["']?([^\s"',{}\[\]]+)"""
+)
+
 _LAYER_DIRS = ("tiers", "personas", "profiles")  # retired-spelling
 _STR_TAG = "tag:yaml.org,2002:str"
 _IGNORE_LINE = re.compile(r"\s*!?(?:\./|/)?(?P<body>[^\s#]\S*?)/?\s*")
@@ -137,6 +158,9 @@ def remaining(root: Path) -> list[str]:
             )
     left += [
         f"`{rel}` line {number} holds `{_DATA}: {said}`{_data_remedy(root, value)}"
+        if said is not None
+        else f"`{rel}` cannot be read and may state `{_DATA}:` on line {number}, so what the "
+        "build read there was not moved; repair the file first"
         for rel, number, said, value in lines
         if not _foreign(root, value)
     ]
@@ -271,7 +295,7 @@ def _documents(root: Path) -> dict[str, str]:
         if text is None:
             continue
         found[rel] = text
-        for base in _bases(text):
+        for _line, base in _bases(text):
             for anchor in _base_anchors(rel):
                 path = os.path.normpath(os.path.join(anchor, base))
                 if not os.path.isabs(path) and not path.startswith(".."):
@@ -291,14 +315,12 @@ def _base_anchors(rel: str) -> list[str]:
 
 def _old_bases(root: Path, rel: str, text: str, table: list[tuple[str, str]]) -> list[str]:
     """Each ``extends`` value of the document *rel* whose base stands at its new path only."""
-    tree = _compose(text)
     found = []
-    for node in _base_nodes(tree) if tree is not None else ():
-        new = _new_base(root, rel, node.value, table)
+    for line, base in _bases(text):
+        new = _new_base(root, rel, base, table)
         if new is not None:
             found.append(
-                f"`{rel}` line {node.start_mark.line + 1} extends `{node.value}`, which is not "
-                f"there; change it to `{new}`"
+                f"`{rel}` line {line} extends `{base}`, which is not there; change it to `{new}`"
             )
     return found
 
@@ -356,17 +378,20 @@ def _machine_nodes(tree: yaml.Node, inside: tuple[int, ...] = ()) -> Iterator[ya
     if id(tree) in inside:
         return
     for key, value in _pairs(tree):
-        if key == "machine" and isinstance(value, yaml.ScalarNode) and value.tag == _STR_TAG:
-            yield value
+        if key == "machine":
+            yield from (node for _path, node in _scalars(value))
         elif key == "<<":
             for merged in value.value if isinstance(value, yaml.SequenceNode) else [value]:
                 yield from _machine_nodes(merged, (*inside, id(tree)))
 
 
 def _read(root: Path, rel: str) -> str | None:
-    """The text of the file *rel*, or ``None`` when there is none to read."""
+    """The text of the file *rel*, or ``None`` when there is none to read.
+
+    In a file that is not UTF-8 text the bytes that are not are left out.
+    """
     try:
-        return (root / rel).read_bytes().decode("utf-8")
+        return (root / rel).read_bytes().replace(b"\0", b"").decode("utf-8", errors="ignore")
     except (OSError, ValueError):  # no path holds a NUL
         return None
 
@@ -379,40 +404,47 @@ def _compose(text: str) -> yaml.MappingNode | None:
     return tree if isinstance(tree, yaml.MappingNode) else None
 
 
-def _bases(text: str) -> list[str]:
+def _bases(text: str) -> list[tuple[int, str]]:
+    """Each file the document's ``extends:`` names, with its line."""
     tree = _compose(text)
-    return [node.value for node in _base_nodes(tree)] if tree is not None else []
+    if tree is not None:
+        return [(node.start_mark.line + 1, node.value) for node in _base_nodes(tree)]
+    return [
+        (text.count("\n", 0, named.start(1)) + 1, named.group(1).strip())
+        for named in _EXTENDS.finditer(text)
+        if named.group(1)
+    ]
 
 
 def _base_nodes(tree: yaml.MappingNode) -> list[yaml.ScalarNode]:
     """The scalar of each file the document's ``extends:`` names."""
     for key, value in tree.value:
         if isinstance(key, yaml.ScalarNode) and key.value == "extends":
-            items = value.value if isinstance(value, yaml.SequenceNode) else [value]
-            return [item for item in items if isinstance(item, yaml.ScalarNode)]
+            return [node for _path, node in _scalars(value)]
     return []
 
 
 def _states(text: str, name: str) -> bool:
     tree = _compose(text)
-    return tree is not None and any(
-        isinstance(key, yaml.ScalarNode) and key.value == name for key, _ in tree.value
-    )
+    if tree is None:
+        return re.search(rf"""(?<![\w/-]){name}["']?\s*:""", _COMMENT.sub(r"\1", text)) is not None
+    return any(isinstance(key, yaml.ScalarNode) and key.value == name for key, _ in tree.value)
 
 
-def _data_lines(text: str) -> list[tuple[int, str, str | None]]:
+def _data_lines(text: str) -> list[tuple[int, str | None, str | None]]:
     """Each top-level ``data:`` of a document: its line, what it says, and its string value.
 
-    A document that is no YAML mapping is read line by line, so the key is
-    still seen in a file no reader takes.
+    In a document that is no YAML mapping it is each line that spells the key,
+    else the first one that may state it, which then says ``None``.
     """
     tree = _compose(text)
     if tree is None:
-        return [
-            (number, match["value"].strip(), None)
-            for number, line in enumerate(text.splitlines(), start=1)
-            if (match := _DATA_LINE.match(line)) is not None
+        text = _COMMENT.sub(r"\1", text)
+        held = [
+            (text.count("\n", 0, match.start()) + 1, match["value"] and match["value"].strip(), None)
+            for match in _DATA_WORD.finditer(text)
         ]
+        return [line for line in held if line[1] is not None] or held[:1]
     found = []
     for key, value in tree.value:
         if isinstance(key, yaml.ScalarNode) and key.value == _DATA:
@@ -500,10 +532,16 @@ def _scalars(
 
 
 def _holds_path(path: tuple[str, ...]) -> bool:
+    """Whether a path is stated at *path*, one in a list or a block of its own included."""
+    bare = [name for name in path if name != "*"]
     return any(
-        len(parts) == len(path)
-        and all(want in ("*", got) for want, got in zip(parts, path, strict=True))
-        for parts in (pattern.split(".") for pattern in _PATH_KEYS)
+        len(parts) <= len(stated)
+        and all(want in ("*", got) for want, got in zip(parts, stated, strict=False))
+        for pattern in _PATH_KEYS
+        for parts, stated in (
+            (pattern.split("."), path),
+            ([part for part in pattern.split(".") if part != "*"], bare),
+        )
     )
 
 
@@ -511,7 +549,9 @@ def _old_values(root: Path, rel: str, text: str, table: list[tuple[str, str]]) -
     """Each path value and ``pre_build`` command of the document *rel* naming an old path."""
     tree = _compose(text)
     if tree is None:
-        return []
+        names = ", ".join(f"`{old}`" for old in _old_words(root, text, table))
+        said = f"`{rel}` is not valid YAML and seems to name {names} by its old path"
+        return [f"{said}; repair the file first"] if names else []
     found = []
     for path, node in _scalars(tree):
         if not _holds_path(path):
@@ -530,6 +570,17 @@ def _old_values(root: Path, rel: str, text: str, table: list[tuple[str, str]]) -
         for old in dict.fromkeys(_stale_words(root, node.value, table))
     ]
     return found
+
+
+def _old_words(root: Path, text: str, table: list[tuple[str, str]]) -> list[str]:
+    """Each old path *text*, which is not valid YAML, names; its ``extends:`` and comments aside."""
+    text = _EXTENDS.sub("", _COMMENT.sub(r"\1", text)).replace(_PROJECT_ROOT, "")
+    found = []
+    for word in (*_SLASHED.findall(text), *_KEYED.findall(text)):
+        bare = _from_root(root, ("",), word)[1]
+        if bare is not None and _moved(bare.rstrip("/"), table) is not None:
+            found.append(word)
+    return list(dict.fromkeys(found))
 
 
 def _from_root(root: Path, path: tuple[str, ...], value: str) -> tuple[str, str | None]:

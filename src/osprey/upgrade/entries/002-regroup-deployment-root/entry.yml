@@ -3,4 +3,9 @@ format: 2
 kind: automatic
 refuse_from: "2026.12"
 files: ["rules/**", "skills/**", "agents/**", "commands/**", "output-styles/**", "hooks/**", "web-terminal-context/**", "watchdogs/**", "mcp_servers/**", "services/**", "project/**", "scripts/**", "osprey.service", "ci-extra.yml", "data/**", "agent/**", "ops/**", "facility/**", "web/**", "var/runtime/**", "canopy_payload/**", "*.whl", "profile.yml", "tiers/*.yml", "personas/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml", ".dockerignore"]  # retired-spelling
-note: The deployment root is regrouped under `agent/`, `ops/`, `facility/` and `web/`, and the `data/` directory and the `data:` profile key are retired; the step moves the files, rewrites the profile path values, `extends:` bases, `machine:` trees and `.dockerignore` patterns that name them, deletes the `data:` line and the canopy payload and wheels an older build left at the root, and never writes `.gitlab-ci.yml`. A path in another git repository, a `data:` line whose directory is a link or another repository, a file present at both its old and its new path, and anything else in `data/` stay where they are for the by-hand entry.
+note: >-
+  The sources at the deployment root move under `agent/`, `ops/`, `facility/`
+  and `web/`. The `data/` directory, the `data:` profile key and the CANOPY
+  copies an older build left at the root are gone. The step also rewrites the
+  paths in the profile files and in `.dockerignore`; the lines of
+  `.gitlab-ci.yml` are left to you in `regroup-pipeline-and-foreign-data`.

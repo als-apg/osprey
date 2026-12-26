@@ -11,7 +11,8 @@ Left untouched, for the by-hand entry that follows to name: a path that is, or
 holds, another git repository; a file present at its old and its new path; a
 relative link that would no longer reach its target; everything else in
 ``data/``; a ``data:`` value that names a link or no single directory of this
-repository; and every value naming a path that stays. The pipeline file is
+repository, or stands in a file that cannot be read; every value naming a path
+that stays; and a file that cannot be read. The pipeline file is
 never written.
 """
 
@@ -135,6 +136,17 @@ _SHIPPED_READMES = frozenset(
 _CANOPY_PAYLOAD = "canopy_payload"
 _CANOPY_WHEELS = ("canopy-", "pydmconverter-")
 
+#: The base a file names, also one that is not valid YAML.
+_EXTENDS = re.compile(
+    r"""(?<!\S)#.*|(?<![\w./-])extends["']?\s*:(?:\s*(?:\[|[-&!|>]\S*(?=\s)|#.*))*"""
+    r"""\s*["']?([^"'#\r\n,\]}]+)"""
+)
+#: What may state ``data:`` in a file no reader takes: the word outside a path and
+#: a comment, a base named by an alias, or an escape, which may spell either.
+_DATA_WORD = re.compile(
+    r"""(?<![\w/-])data(?![\w/-])|(?<![\w./-])extends["']?\s*:[\s\[-]*\*|\\(?:[xuU]|\s*\n)"""
+)
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
 _IGNORE_LINE = re.compile(r"(?P<lead>\s*!?(?:\./|/)?)(?P<body>[^\s#]\S*?)(?P<tail>/?\s*)")
 
 
@@ -142,7 +154,11 @@ def plan(root: Path) -> dict[str, bytes | str | None]:
     """The moves, rewrites and deletes that bring *root* to format 2; ``{}`` when none is due."""
     root = Path(os.path.abspath(root))
     documents = _documents(root)
-    keys = [value for text in documents.values() for value in _data_values(text)]
+    keys = [
+        value if _read(root, rel) is not None else None
+        for rel, text in documents.items()
+        for value in _data_values(text)
+    ]
     anchor = _anchor(root, keys)
     table = list(_ROOT_MOVES)
     if anchor is not None:
@@ -158,7 +174,7 @@ def plan(root: Path) -> dict[str, bytes | str | None]:
         bases = _moved_bases(root, rel, text, moves)
         machines = _moved_machines(root, text, table, left)
         edited = _edit_document(text, table, left, bases, machines, delete_data=not keep_line)
-        if edited != text:
+        if edited != text and _read(root, rel) is not None:
             target = _after(rel, moves)
             if target in changes:  # the file itself moves: write it there, delete it here
                 changes[rel] = None
@@ -380,7 +396,10 @@ def _canopy(root: Path) -> list[str]:
 
 
 def _documents(root: Path) -> dict[str, str]:
-    """The text of ``profile.yml``, its in-repository bases, and each layer and variant file."""
+    """The text of ``profile.yml``, its in-repository bases, and each layer and variant file.
+
+    A file that is not UTF-8 text stands without the bytes that are not.
+    """
     found: dict[str, str] = {}
     waiting = ["profile.yml"]
     for dirname in _LAYER_DIRS:
@@ -395,7 +414,7 @@ def _documents(root: Path) -> dict[str, str]:
         rel = waiting.pop(0)
         if rel in found:
             continue
-        text = _read(root, rel)
+        text = _read(root, rel, errors="ignore")
         if text is None:
             continue
         found[rel] = text
@@ -457,15 +476,19 @@ def _moved_machines(
     return found
 
 
-def _read(root: Path, rel: str) -> str | None:
+def _read(root: Path, rel: str, errors: str = "strict") -> str | None:
     """The text of the file *rel* when this repository owns it and it can be read."""
     path = root / rel
     if not _reachable(root, rel) or path.is_symlink() or not path.is_file():
         return None
     try:
-        return path.read_bytes().decode("utf-8")
+        text = path.read_bytes().decode("utf-8", errors=errors)
     except (OSError, UnicodeDecodeError):
         return None
+    # Another encoding of plain letters has a NUL beside each, which no YAML holds.
+    if errors == "strict":
+        return text if "\0" not in text else None
+    return text.replace("\0", "")
 
 
 def _compose(text: str) -> yaml.MappingNode | None:
@@ -478,7 +501,9 @@ def _compose(text: str) -> yaml.MappingNode | None:
 
 def _bases(text: str) -> list[str]:
     tree = _compose(text)
-    return [node.value for node in _named_nodes(tree, "extends")] if tree is not None else []
+    if tree is not None:
+        return [node.value for node in _named_nodes(tree, "extends")]
+    return [base.strip() for base in _EXTENDS.findall(text) if base]
 
 
 def _named_nodes(tree: yaml.MappingNode, name: str) -> list[yaml.ScalarNode]:
@@ -499,10 +524,13 @@ def _data_nodes(tree: yaml.MappingNode) -> list[tuple[yaml.Node, yaml.Node]]:
 
 
 def _data_values(text: str) -> list[str | None]:
-    """What each top-level ``data:`` of a document holds; ``None`` for anything but a string."""
+    """What each top-level ``data:`` of a document holds; ``None`` for anything but a string.
+
+    ``None`` too for a document that is not valid YAML and may state one.
+    """
     tree = _compose(text)
     if tree is None:
-        return []
+        return [None] if _DATA_WORD.search(_COMMENT.sub(r"\1", text)) else []
     return [
         value.value if isinstance(value, yaml.ScalarNode) and value.tag == _STR_TAG else None
         for _, value in _data_nodes(tree)

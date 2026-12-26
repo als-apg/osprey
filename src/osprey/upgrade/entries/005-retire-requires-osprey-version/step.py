@@ -13,6 +13,14 @@ import yaml
 _UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
 
 _KEY = re.compile(r"^requires_osprey_version\s*:")
+#: The key in a file that cannot be read or holds no mapping.
+_MENTION = re.compile(r"(?<![\w/-])requires_osprey_version(?![\w/-])")
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
+#: The base a file names, also one that is not valid YAML.
+_EXTENDS = re.compile(
+    r"""(?<!\S)#.*|(?<![\w./-])extends["']?\s*:(?:\s*(?:\[|[-&!|>]\S*(?=\s)|#.*))*"""
+    r"""\s*["']?([^"'#\r\n,\]}]+)"""
+)
 _EMITTED_COMMENT = "# Minimum OSPREY release that understands this profile's keys."
 _LAYER_DIRS = ("tiers", "personas", "profiles")  # retired-spelling
 _YAML_SUFFIXES = (".yml", ".yaml")
@@ -21,11 +29,21 @@ _YAML_SUFFIXES = (".yml", ".yaml")
 def plan(root: Path) -> dict[str, bytes | None]:
     root = Path(os.path.normpath(root))
     changes: dict[str, bytes | None] = {}
+    left: list[str] = []
     for path in _profile_files(root):
-        text = path.read_text(encoding="utf-8")
-        stripped = _without_key(text)
-        if stripped != text:
-            changes[path.relative_to(root).as_posix()] = stripped.encode("utf-8")
+        # A byte that is no UTF-8 is carried through as it is.
+        text = path.read_bytes().decode("utf-8", errors="surrogateescape")
+        stripped = _without_key(text) if _inside(path, root) else text
+        rel = path.relative_to(root).as_posix()
+        if _holds(stripped):
+            left.append(f"`{rel}`")
+        elif stripped != text:
+            changes[rel] = stripped.encode("utf-8", errors="surrogateescape")
+    if left:
+        raise ValueError(
+            f"{', '.join(left)} still holds `requires_osprey_version` where the step does not "
+            "delete it; delete the key there by hand, in the file a link points to"
+        )
     return changes
 
 
@@ -45,7 +63,7 @@ def _profile_files(root: Path) -> list[Path]:
             )
     while pending:
         path = pending.pop(0)
-        if not path.is_file() or path in found or not _inside(path, root):
+        if not path.is_file() or path in found or not path.is_relative_to(root):
             continue
         found.append(path)
         # A base is named relative to its layer; normalised, ``../base.yml`` is
@@ -77,9 +95,10 @@ def _inside(path: Path, root: Path) -> bool:
 
 def _extends(path: Path) -> list[str]:
     try:
-        document = yaml.safe_load(path.read_text(encoding="utf-8"))
+        text = path.read_bytes().replace(b"\0", b"").decode("utf-8", errors="ignore")
+        document = yaml.safe_load(text)
     except _UNREADABLE:
-        return []
+        return [base.strip() for base in _EXTENDS.findall(text) if base]
     if not isinstance(document, dict):
         return []
     bases = document.get("extends")
@@ -88,6 +107,18 @@ def _extends(path: Path) -> list[str]:
     if isinstance(bases, list):
         return [base for base in bases if isinstance(base, str)]
     return []
+
+
+def _holds(text: str) -> bool:
+    """Whether *text* holds the key, or seems to where it reads as no mapping."""
+    try:
+        document = yaml.safe_load(text)
+    except _UNREADABLE:
+        document = text
+    if isinstance(document, dict):
+        return "requires_osprey_version" in document
+    text = _COMMENT.sub(r"\1", text.replace("\0", ""))
+    return document is not None and _MENTION.search(text) is not None
 
 
 def _without_key(text: str) -> str:
