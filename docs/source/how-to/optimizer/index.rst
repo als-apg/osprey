@@ -1,8 +1,8 @@
 .. _how-to-optimizer:
 
-=================================
-Optimize with the OPTIMIZER Panel
-=================================
+=========
+Optimizer
+=========
 
 Tuning by hand means changing a setpoint, waiting, reading a measurement and
 deciding what to try next. The optimizer does this loop for you. You choose the
