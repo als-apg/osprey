@@ -18,7 +18,7 @@ import yaml
 
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
-_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+_UNREADABLE = (yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError)
 
 _SCENARIOS = "simulation/scenarios"
 _OLD = "stopped_servers"
@@ -57,7 +57,7 @@ def remaining(root: Path) -> list[str]:
             continue
         try:
             top = yaml.compose(raw.decode("utf-8"), Loader=yaml.SafeLoader)
-        except (UnicodeDecodeError, yaml.YAMLError):
+        except (yaml.YAMLError, ValueError, OverflowError):
             top = None
         if not isinstance(top, yaml.MappingNode):
             seems = any(any(_stated(item)) for item in _listed(top))

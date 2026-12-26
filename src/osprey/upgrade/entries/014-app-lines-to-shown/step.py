@@ -24,7 +24,7 @@ import yaml
 
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
-_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+_UNREADABLE = (yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError)
 
 _PROFILE = "profile.yml"
 _VARIANTS = "profiles"
@@ -93,7 +93,7 @@ def plan(root: Path) -> dict[str, bytes | None]:
                 pass
         for rel in repo.tiers:
             texts[rel] = _without_empty_block(texts[rel], _writable(root / rel, root))
-    except (_Undecided, OSError, UnicodeDecodeError, yaml.YAMLError, RecursionError):
+    except (_Undecided, OSError, yaml.YAMLError, ValueError, OverflowError, RecursionError):
         return {}
     return {rel: text.encode("utf-8") for rel, text in texts.items() if text != original[rel]}
 
@@ -525,7 +525,7 @@ def _check_edit(text: str, edited: str, name: str, line: dict[str, Any] | None) 
     """Refuse *edited* unless it is *text* with *line* for *name*, or for ``None`` without it."""
     try:
         got = yaml.safe_load(edited) or {}
-    except yaml.YAMLError as unreadable:
+    except (yaml.YAMLError, ValueError, OverflowError) as unreadable:
         raise _Undecided from unreadable
     want = yaml.safe_load(text) or {}
     apps = _apps(want)
@@ -669,7 +669,7 @@ def _without_empty_block(text: str, writable: bool) -> str:
         want = yaml.safe_load(text)
         del want["apps"]
         return dropped if (yaml.safe_load(dropped) or {}) == want else text
-    except (_Undecided, yaml.YAMLError):
+    except (_Undecided, yaml.YAMLError, ValueError, OverflowError):
         return text
 
 

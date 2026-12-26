@@ -48,7 +48,7 @@ import yaml
 
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
-_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+_UNREADABLE = (yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError)
 
 _SCENARIOS = "simulation/scenarios"
 _MODELS = "simulation/models.yaml"
@@ -95,7 +95,7 @@ def plan(root: Path) -> dict[str, bytes | None]:
             facility = _Facility(root)
         try:
             rewritten = _rewrite(text, document, facility)
-        except (_Left, ValueError, yaml.YAMLError, RecursionError):
+        except (_Left, yaml.YAMLError, ValueError, OverflowError, RecursionError):
             # The last: a block that holds itself has no end to compare.
             continue
         if rewritten != text:

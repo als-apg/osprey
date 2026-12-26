@@ -24,7 +24,7 @@ import yaml
 
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
-_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+_UNREADABLE = (yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError)
 
 _SCENARIOS = "simulation/scenarios"
 _BLOCK = "channel_faults"
@@ -49,7 +49,7 @@ def plan(root: Path) -> dict[str, bytes | None]:
         try:
             text = path.read_bytes().decode("utf-8")
             rewritten = _by_word(text) if _BLOCK in text else text
-        except (_Left, OSError, UnicodeDecodeError, yaml.YAMLError, RecursionError):
+        except (_Left, OSError, yaml.YAMLError, ValueError, OverflowError, RecursionError):
             # The last: a block that holds itself has no end to compare.
             continue
         if rewritten != text:

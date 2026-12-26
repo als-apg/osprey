@@ -23,7 +23,7 @@ import yaml
 
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
-_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+_UNREADABLE = (yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError)
 
 _DELAY = "response_delay_ms"
 _CONNECTOR = ("control_system", "connector")

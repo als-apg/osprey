@@ -44,7 +44,7 @@ import yaml
 
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
-_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+_UNREADABLE = (yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError)
 
 _SCENARIOS = "simulation/scenarios"
 _MODELS = "simulation/models.yaml"
@@ -102,7 +102,7 @@ def _rewrite(text: str, facility: _Facility) -> str:
     for edit in edits:
         try:
             work = edit(work, newline)
-        except (_Left, ValueError, yaml.YAMLError, RecursionError):
+        except (_Left, yaml.YAMLError, ValueError, OverflowError, RecursionError):
             # The last: a block that holds itself has no end to compare.
             continue
     return work if ended else work.removesuffix(newline)

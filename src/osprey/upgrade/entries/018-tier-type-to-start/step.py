@@ -34,7 +34,7 @@ def plan(root: Path) -> dict[str, bytes | None]:
         try:
             text = path.read_bytes().decode("utf-8")
             rewritten = _rewrite(text)
-        except (UnicodeDecodeError, yaml.YAMLError):
+        except (yaml.YAMLError, ValueError, OverflowError):
             continue
         if rewritten != text:
             changes[path.relative_to(root).as_posix()] = rewritten.encode("utf-8")

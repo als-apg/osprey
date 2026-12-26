@@ -125,12 +125,20 @@ def _error(path: Path, sentence: str) -> StampRead:
     return StampRead(present=True, number=None, unknown_rows={}, error=f"{path}: {sentence}")
 
 
-_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError, RecursionError)
+_UNREADABLE = (
+    yaml.YAMLError,
+    ValueError,
+    OverflowError,
+    LookupError,
+    AttributeError,
+    RecursionError,
+)
 """What PyYAML raises on text it cannot read.
 
 Only its own errors are :class:`yaml.YAMLError`. An impossible date, a tag its
-value does not fit and nesting past the recursion limit surface as the plain
-Python error they ran into.
+value does not fit, an escape past the last character and nesting past the
+recursion limit surface as the plain Python error they ran into. For the escape
+that is an ``OverflowError`` before Python 3.13 and a ``ValueError`` since.
 """
 
 
@@ -138,6 +146,8 @@ def _not_yaml(path: Path, row: str, exc: Exception) -> StampRead:
     """The error for a stamp whose text raised one of :data:`_UNREADABLE`."""
     if isinstance(exc, yaml.YAMLError):
         problem = getattr(exc, "problem", None) or str(exc).splitlines()[0]
+    elif isinstance(exc, OverflowError) or str(exc).startswith("chr()"):
+        problem = "an escape names a character that does not exist"
     elif isinstance(exc, ValueError):
         problem = str(exc)
     elif isinstance(exc, RecursionError):

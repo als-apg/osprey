@@ -160,7 +160,9 @@ UNREADABLE_VALUES = [
     pytest.param("later: !!timestamp foo\n", "does not fit its tag", id="tagged-timestamp"),
     pytest.param("later: {[a]: 1}\n", "found unhashable key", id="unhashable-key"),
     pytest.param("later: " + "[" * 5000 + "]" * 5000 + "\n", "nests too deeply", id="deep"),
-    pytest.param('later: "\\UFFFFFFFF"\n', "chr()", id="impossible-character"),
+    pytest.param(
+        'later: "\\UFFFFFFFF"\n', "character that does not exist", id="impossible-character"
+    ),
 ]
 
 

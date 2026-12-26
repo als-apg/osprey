@@ -311,7 +311,7 @@ def _trigger_tool_names(profile: BuildProfile, root: Path) -> Iterator[tuple[str
         return
     try:
         _config, triggers = load_triggers(str(source.path))
-    except (OSError, ValueError, yaml.YAMLError):
+    except (OSError, ValueError, OverflowError, yaml.YAMLError):
         # A trigger file that does not load is refused by the profile's own checks.
         return
     for trigger in triggers:

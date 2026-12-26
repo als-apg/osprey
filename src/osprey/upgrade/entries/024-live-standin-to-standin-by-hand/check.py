@@ -16,7 +16,7 @@ import yaml
 
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
-_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+_UNREADABLE = (yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError)
 
 _OLD = "live_standin"
 _NEW = "standin"
@@ -52,7 +52,7 @@ def remaining(root: Path) -> list[str]:
 def _places(text: str, rel: str) -> list[str]:
     try:
         document = _tree(text, *((*parent, _OLD) for parent in _PARENTS))
-    except yaml.YAMLError as fault:
+    except (yaml.YAMLError, ValueError, OverflowError) as fault:
         if _OLD not in _COMMENT.sub(r"\1", text):
             return []
         return [f"`{rel}` {_why(fault)} and says `{_OLD}`: repair it and write `{_NEW}`."]
@@ -162,7 +162,7 @@ def _tree(text: str, *targets: tuple[str, ...]) -> yaml.Node | None:
     return tree
 
 
-def _why(fault: yaml.YAMLError) -> str:
+def _why(fault: Exception) -> str:
     return str(fault) if isinstance(fault, _Listed) else "is not valid YAML"
 
 

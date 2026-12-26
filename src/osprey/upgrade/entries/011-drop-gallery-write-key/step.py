@@ -19,7 +19,7 @@ import yaml
 
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
-_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+_UNREADABLE = (yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError)
 
 _BLOCK = ("config", "web", "scaffold_gallery")
 _KEY = (*_BLOCK, "write_enabled")
@@ -91,7 +91,7 @@ def _rewrite(text: str) -> str:
     rewritten = _edited(text, _document_removal(text, document, doomed))
     try:
         yaml.compose(rewritten)
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError, OverflowError):
         return text  # an anchor inside the deleted block is used elsewhere
     return rewritten
 

@@ -26,7 +26,7 @@ _MENTION = re.compile(r"""(?:^|[-\s{,"'?])inputs["']?\s*(?::|$)""", re.MULTILINE
 _COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
-_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError, RecursionError)
+_UNREADABLE = (yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError, RecursionError)
 
 _CHANNELS = "records/channels.yaml"
 _MODELS = "simulation/models.yaml"

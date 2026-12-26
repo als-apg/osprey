@@ -156,7 +156,7 @@ def _line_of_machine(file: Path) -> int | None:
     """The line stating ``machine:`` in *file*'s mapping; the last, as YAML reads a repeated key."""
     try:
         tree = yaml.compose(file.read_text(encoding="utf-8"), Loader=yaml.SafeLoader)
-    except (OSError, ValueError, yaml.YAMLError):
+    except (OSError, ValueError, OverflowError, yaml.YAMLError):
         return None
     if not isinstance(tree, yaml.MappingNode):
         return None
@@ -234,7 +234,8 @@ def _load(file: Path) -> Any:
     """The YAML document in *file*, or ``None`` when it cannot be read."""
     try:
         return yaml.safe_load(file.read_text(encoding="utf-8"))
-    except (OSError, ValueError, LookupError, AttributeError, yaml.YAMLError):
+    except (OSError, ValueError, OverflowError, LookupError, AttributeError, yaml.YAMLError):
         # An impossible date is a bare ValueError; an unreadable ``!!bool`` or ``!!timestamp``
-        # a KeyError or an AttributeError.
+        # a KeyError or an AttributeError; an escape past the last character an OverflowError
+        # before Python 3.13.
         return None

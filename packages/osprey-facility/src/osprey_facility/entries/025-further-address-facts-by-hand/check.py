@@ -69,7 +69,7 @@ _ALSO = re.compile(r"(?<![\w-])also[\"']?\s*:")
 _COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a value that is not of the type its tag names.
-_UNREADABLE = (OSError, yaml.YAMLError, ValueError, LookupError, AttributeError, RecursionError)
+_UNREADABLE = (OSError, yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError, RecursionError)
 #: What a file holds that is there and is not what it is to hold.
 _UNREAD = object()
 

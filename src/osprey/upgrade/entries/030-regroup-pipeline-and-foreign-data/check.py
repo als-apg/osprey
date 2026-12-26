@@ -152,7 +152,7 @@ def _path_spans(text: str) -> dict[int, list[tuple[int, int]]]:
     """
     try:
         tree = yaml.compose(text, Loader=yaml.SafeLoader)
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError, OverflowError):
         return {}
     spans: dict[int, list[tuple[int, int]]] = {}
     for path, node in _scalars(tree) if tree is not None else ():
@@ -230,7 +230,7 @@ def _compose(text: str) -> yaml.MappingNode | None:
     """The document *text* states, each block with what a merge (``<<``) brings into it."""
     try:
         tree = yaml.compose(text, Loader=yaml.SafeLoader)
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError, OverflowError):
         return None
     if not isinstance(tree, yaml.MappingNode):
         return None

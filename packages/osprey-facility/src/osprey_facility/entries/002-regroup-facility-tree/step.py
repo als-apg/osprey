@@ -67,7 +67,7 @@ def _edit_decks(text: str, left: list[str]) -> str:
     """*text* with each top-level model's ``deck:`` naming its deck's new path."""
     try:
         tree = yaml.compose(text, Loader=yaml.SafeLoader)
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError, OverflowError):
         return text
     spans: dict[tuple[int, int], str] = {}
     for model in tree.value if isinstance(tree, yaml.SequenceNode) else ():

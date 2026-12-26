@@ -22,7 +22,7 @@ import yaml
 
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
-_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+_UNREADABLE = (yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError)
 
 _POLICIES = ("approval", "tools")
 _LAYER_DIRS = ("tiers", "profiles")
@@ -347,7 +347,7 @@ def _rewrite(text: str, before: Any) -> str:
         after = yaml.safe_load(rewritten)
         commented = _rewrite_comments(rewritten)
         return commented if yaml.safe_load(commented) == after else rewritten
-    except (_Undecided, yaml.YAMLError, RecursionError):
+    except (_Undecided, yaml.YAMLError, ValueError, OverflowError, RecursionError):
         # The last: a block that holds itself has no end to compare.
         return text
 

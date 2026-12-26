@@ -393,7 +393,7 @@ def _compose(text: str) -> yaml.MappingNode | None:
     """The document *text* states, each block with what a merge (``<<``) brings into it."""
     try:
         tree = yaml.compose(text, Loader=yaml.SafeLoader)
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError, OverflowError):
         return None
     if not isinstance(tree, yaml.MappingNode):
         return None

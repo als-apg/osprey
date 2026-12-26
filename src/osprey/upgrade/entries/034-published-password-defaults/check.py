@@ -34,7 +34,7 @@ def remaining(root: Path) -> list[str]:
     for name, text in _documents(root):
         try:
             tree = _tree(text, (*_TARGET, "*"))
-        except yaml.YAMLError as fault:
+        except (yaml.YAMLError, ValueError, OverflowError) as fault:
             left.extend(
                 f"`{name}` {_why(fault)} and names `{found.group(1)}` on line {number}: "
                 "repair the file, then remove the password from `env.defaults`."
@@ -81,7 +81,7 @@ def _tree(text: str, *targets: tuple[str, ...]) -> yaml.Node | None:
     return tree
 
 
-def _why(fault: yaml.YAMLError) -> str:
+def _why(fault: Exception) -> str:
     return str(fault) if isinstance(fault, _Listed) else "is not valid YAML"
 
 
@@ -157,7 +157,7 @@ def _bases(text: str) -> list[str]:
     """What *text* extends, read also from a file that is not valid YAML."""
     try:
         tree = yaml.compose(text, Loader=yaml.SafeLoader)
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError, OverflowError):
         return [base.strip() for base in _EXTENDS.findall(text) if base]
     return [
         base.value

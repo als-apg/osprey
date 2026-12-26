@@ -17,7 +17,7 @@ import yaml
 
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
-_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+_UNREADABLE = (yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError)
 
 _OLD_SECTION, _NEW_SECTION = "pv_directory", "channel_directory"
 _OLD_SUFFIXES, _NEW_SUFFIXES = "ioc_health_suffixes", "server_health_suffixes"
@@ -48,7 +48,7 @@ def plan(root: Path) -> dict[str, bytes | None]:
         try:
             text = path.read_bytes().decode("utf-8")
             document = yaml.compose(text, Loader=yaml.SafeLoader)
-        except (yaml.YAMLError, UnicodeDecodeError):
+        except (yaml.YAMLError, ValueError, OverflowError):
             continue
         renamed = _renamed(text, document)
         if renamed != text:

@@ -23,7 +23,7 @@ import yaml
 
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
-_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+_UNREADABLE = (yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError)
 
 _BUILD = "build"
 _CONFIG = "config.yml"
@@ -397,7 +397,7 @@ def _header(text: str) -> dict[str, Any] | None:
     block = match.group(0).strip().removeprefix("---").removesuffix("---")
     try:
         header = yaml.load(block, Loader=yaml.BaseLoader)
-    except (yaml.YAMLError, RecursionError):
+    except (yaml.YAMLError, ValueError, OverflowError, RecursionError):
         return None
     if header is None:
         return {}

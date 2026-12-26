@@ -149,7 +149,7 @@ def _old_decks(models: Path) -> list[tuple[int, str]]:
     """
     try:
         tree = yaml.compose(models.read_text(encoding="utf-8"), Loader=yaml.SafeLoader)
-    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+    except (OSError, yaml.YAMLError, ValueError, OverflowError):
         return []
     found = {  # a deck merged in twice is met twice
         value.start_mark.index: (value.start_mark.line + 1, value.value)
@@ -199,7 +199,7 @@ def _hides_a_deck(models: Path) -> bool:
         tree = yaml.compose(text, Loader=yaml.SafeLoader)
     except OSError:
         return False
-    except (UnicodeDecodeError, yaml.YAMLError):
+    except (yaml.YAMLError, ValueError, OverflowError):
         text = models.read_bytes().replace(b"\0", b"").decode("utf-8", errors="ignore")
         return _MENTION.search(_COMMENT.sub(r"\1", text)) is not None
     hidden: list[yaml.Node] = []

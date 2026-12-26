@@ -28,7 +28,7 @@ import yaml
 
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
-_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+_UNREADABLE = (yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError)
 
 _SECTION = "control_system"
 _CONNECTOR = (_SECTION, "connector")
@@ -557,7 +557,7 @@ def _rewrite(text: str, shared: bool | None) -> str:
         while (again := _rewrite_comments(commented)) != commented:
             commented = again
         return commented if yaml.safe_load(commented) == after else rewritten
-    except (_Undecided, yaml.YAMLError, RecursionError):
+    except (_Undecided, yaml.YAMLError, ValueError, OverflowError, RecursionError):
         # The last: a block that holds itself has no end to compare.
         return text
 

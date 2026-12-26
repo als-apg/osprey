@@ -33,11 +33,11 @@ import yaml
 
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
-_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+_UNREADABLE = (yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError)
 
 #: What leaves a file as it is: a value that cannot be read, and a block that
 #: holds itself, which has no end to compare.
-_LEFT = (yaml.YAMLError, ValueError, RecursionError)
+_LEFT = (yaml.YAMLError, ValueError, OverflowError, RecursionError)
 
 _PROFILE = "profile.yml"
 _TIERS = "tiers"
@@ -432,7 +432,7 @@ def _extends(path: Path) -> list[str]:
         return []
     try:
         document = yaml.compose(text, Loader=yaml.SafeLoader)
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError, OverflowError):
         return [base.strip() for base in _EXTENDS.findall(text) if base]
     return [
         base.value

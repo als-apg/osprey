@@ -28,7 +28,7 @@ import yaml
 
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read, a block that holds itself.
-_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError, RecursionError)
+_UNREADABLE = (yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError, RecursionError)
 
 _KEY = ("channel_directory", "display", "server_health_suffixes")
 _ROLES = ("heartbeat", "uptime", "engineer")

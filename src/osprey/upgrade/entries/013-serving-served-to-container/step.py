@@ -20,7 +20,7 @@ import yaml
 
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
-_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+_UNREADABLE = (yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError)
 
 _CONNECTOR = ("config", "control_system", "connector")
 _SERVING = (*_CONNECTOR, "virtual_accelerator", "serving")
@@ -177,7 +177,7 @@ def _rewrite(text: str) -> str:
     rewritten = _edited(text, edits)
     try:
         yaml.compose(rewritten)
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError, OverflowError):
         return text  # an anchor inside a deleted pair is used elsewhere
     return rewritten
 

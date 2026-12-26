@@ -24,7 +24,7 @@ import yaml
 
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
-_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+_UNREADABLE = (yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError)
 
 #: The keys under ``config:``, with everything below them.
 _CONFIG_KEYS = (
@@ -177,7 +177,7 @@ def _names_the_app(document: Any) -> bool:
 def _parses_to(text: str, wanted: Any) -> bool:
     try:
         return bool(yaml.safe_load(text) == wanted)
-    except (yaml.YAMLError, RecursionError):  # a block that holds itself has no end to compare
+    except (yaml.YAMLError, ValueError, OverflowError, RecursionError):  # a block that holds itself has no end to compare
         return False
 
 

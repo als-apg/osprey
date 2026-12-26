@@ -79,7 +79,7 @@ def _places(path: Path, root: Path) -> list[str]:
     rel = path.relative_to(root).as_posix()
     try:
         document = _tree(text, *(target for target, _new in _RENAMED), _USERS, (*_CATALOG, _ANY), (_ANY, _ANY))
-    except yaml.YAMLError as fault:
+    except (yaml.YAMLError, ValueError, OverflowError) as fault:
         code = _COMMENT.sub(r"\1", text)
         if _WORD.search(code):
             return [
@@ -186,7 +186,7 @@ def _field(root: Path, rel: tuple[str, ...], value: yaml.Node) -> str | None:
 def _top_keys(login: Path) -> set[str]:
     try:
         document = yaml.compose(login.read_text(encoding="utf-8"))
-    except (OSError, ValueError, yaml.YAMLError):
+    except (OSError, yaml.YAMLError, ValueError, OverflowError):
         return set()
     return {key.value for key, _value in _pairs(document)}
 
@@ -298,7 +298,7 @@ def _extends(path: Path) -> list[str]:
         return []
     try:
         document = yaml.compose(text, Loader=yaml.SafeLoader)
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError, OverflowError):
         return [base.strip() for base in _EXTENDS.findall(text) if base]
     return [
         base.value
@@ -347,7 +347,7 @@ def _tree(text: str, *targets: tuple[str, ...]) -> yaml.Node | None:
     return tree
 
 
-def _why(fault: yaml.YAMLError) -> str:
+def _why(fault: Exception) -> str:
     return str(fault) if isinstance(fault, _Listed) else "is not valid YAML"
 
 

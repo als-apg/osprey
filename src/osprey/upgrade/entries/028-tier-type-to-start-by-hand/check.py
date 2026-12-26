@@ -39,7 +39,7 @@ def remaining(root: Path) -> list[str]:
 def _places(text: str, rel: str) -> list[str]:
     try:
         document = _tree(text, ("config", *_TYPE))
-    except yaml.YAMLError as fault:
+    except (yaml.YAMLError, ValueError, OverflowError) as fault:
         if not _seems_to_set_the_type(text):
             return []
         return [
@@ -101,7 +101,7 @@ def _tree(text: str, *targets: tuple[str, ...]) -> yaml.Node | None:
     return tree
 
 
-def _why(fault: yaml.YAMLError) -> str:
+def _why(fault: Exception) -> str:
     return str(fault) if isinstance(fault, _Listed) else "is not valid YAML"
 
 

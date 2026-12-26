@@ -20,7 +20,7 @@ import yaml
 
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
-_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+_UNREADABLE = (yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError)
 
 _KEYS = ("rules", "claude_md_template")
 _EXCLUDE = "exclude"
@@ -122,7 +122,7 @@ def _rewrite(text: str, document: Any) -> str:
         if not wanted and not tree.flow_style:
             rewritten += "{}\n"
         return rewritten if yaml.safe_load(rewritten) == wanted else text
-    except (yaml.YAMLError, RecursionError):  # a block that holds itself has no end to compare
+    except (yaml.YAMLError, ValueError, OverflowError, RecursionError):  # a block that holds itself has no end to compare
         return text
 
 

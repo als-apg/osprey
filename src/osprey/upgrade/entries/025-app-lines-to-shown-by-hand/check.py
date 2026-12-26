@@ -23,7 +23,7 @@ import yaml
 
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
-_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+_UNREADABLE = (yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError)
 
 _PROFILE = "profile.yml"
 _VARIANTS = "profiles"
@@ -330,7 +330,7 @@ def _place(layers: list[Path], key: tuple[str, ...], root: Path) -> str:
     path = next((path for path in reversed(layers) if _spells(_load(path), key)), layers[-1])
     try:
         tree = yaml.compose(_text(path) or "", Loader=yaml.SafeLoader)
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError, OverflowError):
         tree = None
     return f"`{path.relative_to(root).as_posix()}` line {_line(tree, *key)}"
 

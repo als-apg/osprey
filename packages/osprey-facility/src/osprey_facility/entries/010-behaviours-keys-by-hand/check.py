@@ -50,7 +50,7 @@ def remaining(root: Path) -> list[str]:
             continue
         try:
             document = yaml.compose(data.decode("utf-8"), Loader=yaml.SafeLoader)
-        except (UnicodeDecodeError, yaml.YAMLError):
+        except (yaml.YAMLError, ValueError, OverflowError):
             if word := _RETIRED.search(held):
                 left.append(f"`{rel}` is no valid YAML and holds `{word[0].decode()}`; correct it")
             continue

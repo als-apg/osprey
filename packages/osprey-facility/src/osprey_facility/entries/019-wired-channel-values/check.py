@@ -38,7 +38,7 @@ _LISTED = ("wiring", *_SIDES)
 _NAMING = ("also",)
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a value that is not of the type its tag names.
-_UNREADABLE = (OSError, yaml.YAMLError, ValueError, LookupError, AttributeError)
+_UNREADABLE = (OSError, yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError)
 
 
 class _Block(dict[Any, Any]):

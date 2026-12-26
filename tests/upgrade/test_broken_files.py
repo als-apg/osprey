@@ -265,7 +265,12 @@ _SHAPES: dict[str, Callable[[yaml.Node], yaml.Node | None]] = {
     "nothing": lambda _old: _scalar("null", "")(),
 }
 #: Lines that end any file and leave all it held in place.
-_TAILS = {"no-yaml": b"x-extra: [\n", "no-utf8": "x-extra: Z\u00fcrich\n".encode("latin-1")}
+_TAILS = {
+    "no-yaml": b"x-extra: [\n",
+    "no-utf8": "x-extra: Z\u00fcrich\n".encode("latin-1"),
+    # PyYAML raises what ``chr`` does: an OverflowError before Python 3.13, a ValueError since.
+    "impossible-character": b'x-extra: "\\UFFFFFFFF"\n',
+}
 
 
 def _in_braces(document: yaml.MappingNode) -> str:

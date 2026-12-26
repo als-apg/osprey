@@ -36,7 +36,7 @@ _NESTED = ("fields", "record", "simulation")
 _LISTED = ("archiver", "events", "fixes")
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a value that is not of the type its tag names.
-_UNREADABLE = (OSError, yaml.YAMLError, ValueError, LookupError, AttributeError, RecursionError)
+_UNREADABLE = (OSError, yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError, RecursionError)
 #: What a file holds that is there and is not what it is to hold.
 _UNREAD = object()
 
@@ -266,7 +266,7 @@ def _scalars(text: str) -> Iterator[tuple[list[str | None], str]]:
                 yield keys, value
             if keys:
                 keys[-1] = None
-    except (yaml.YAMLError, RecursionError):
+    except (yaml.YAMLError, ValueError, OverflowError, RecursionError):
         return
 
 

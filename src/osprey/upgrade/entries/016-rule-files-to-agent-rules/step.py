@@ -27,7 +27,7 @@ import yaml
 
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a ``!!bool``, ``!!int`` or ``!!timestamp`` that cannot be read.
-_UNREADABLE = (yaml.YAMLError, ValueError, LookupError, AttributeError)
+_UNREADABLE = (yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError)
 
 _BUILD = "build"
 _CONFIG = "config.yml"
@@ -216,7 +216,7 @@ def _drop_listed(
     scaffold = {**config["scaffold"], "user_owned": left}
     try:
         whole = yaml.safe_load(rewritten) == {**config, "scaffold": scaffold}
-    except (yaml.YAMLError, RecursionError):  # a block that holds itself has no end to compare
+    except (yaml.YAMLError, ValueError, OverflowError, RecursionError):  # a block that holds itself has no end to compare
         whole = False
     if whole:
         changes[path.relative_to(root).as_posix()] = rewritten.encode("utf-8")

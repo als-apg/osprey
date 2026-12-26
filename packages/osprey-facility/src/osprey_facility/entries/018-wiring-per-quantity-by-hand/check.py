@@ -33,7 +33,7 @@ _SIDES = ("inputs", "reads")
 _NAME = "`<model>/<device or place>/<quantity>`"
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a value that is not of the type its tag names.
-_UNREADABLE = (OSError, yaml.YAMLError, ValueError, LookupError, AttributeError)
+_UNREADABLE = (OSError, yaml.YAMLError, ValueError, OverflowError, LookupError, AttributeError)
 
 
 class _Block(dict[Any, Any]):

@@ -495,7 +495,7 @@ def _read(root: Path, rel: str, errors: str = "strict") -> str | None:
 def _compose(text: str) -> yaml.MappingNode | None:
     try:
         tree = yaml.compose(text, Loader=yaml.SafeLoader)
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError, OverflowError):
         return None
     return tree if isinstance(tree, yaml.MappingNode) else None
 
@@ -668,7 +668,7 @@ def _edit_document(
 def _parses(text: str) -> bool:
     try:
         yaml.compose(text, Loader=yaml.SafeLoader)
-    except yaml.YAMLError:
+    except (yaml.YAMLError, ValueError, OverflowError):
         return False
     return True
 

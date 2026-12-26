@@ -39,7 +39,7 @@ def remaining(root: Path) -> list[str]:
             continue
         try:
             top = yaml.compose(raw.decode("utf-8"), Loader=yaml.SafeLoader)
-        except (UnicodeDecodeError, yaml.YAMLError):
+        except (yaml.YAMLError, ValueError, OverflowError):
             top = None
         if not isinstance(top, yaml.MappingNode):
             text = _COMMENT.sub(r"\1", raw.replace(b"\0", b"").decode("utf-8", errors="ignore"))

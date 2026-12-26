@@ -76,7 +76,7 @@ def plan(root: Path) -> dict[str, bytes | None]:
                 continue
             text = data.decode("utf-8")
             document = yaml.compose(text, Loader=yaml.SafeLoader)
-        except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        except (OSError, yaml.YAMLError, ValueError, OverflowError):
             broken.add(rel)
             continue
         if rel == _FIXES and not _in_shape(document):
