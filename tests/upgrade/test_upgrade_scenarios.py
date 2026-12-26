@@ -234,13 +234,15 @@ def test_a_source_left_at_its_old_path_is_moved_and_the_staging_line_printed(
         f"  {DEPLOYMENT_REGROUP} (deployment)\n    {note}\n    rules → agent/rules\n"
     ) in result.output
     assert (
-        "Stage the moves from the repository root:\n"
+        "Stage the moves from the top of the git work tree:\n"
         "  git rm -rq --cached --ignore-unmatch -- rules && git add -A -- agent/rules\n"
     ) in result.output
-    notice = result.output.partition("003-regroup-host-steps (deployment):")[2].partition("\n")[0]
+    notice = result.output.partition("003-regroup-host-steps (deployment):")[2].partition("\n  0")[
+        0
+    ]
     for place in ("`ops/ci-extra.yml`", "`ops/services/<name>/Dockerfile`", "`ops/scripts/`"):
         assert place in notice, notice
-    assert "the paths written inside them are not rewritten" in notice
+    assert "the paths written inside them are not rewritten" in " ".join(notice.split())
     assert git("diff", "--cached", "--name-only", cwd=fresh).stdout == ""
     after = snapshot(fresh)
     assert {rel: held for rel, held in after.items() if not rel.startswith(".git/")} == before

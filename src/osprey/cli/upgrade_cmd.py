@@ -114,7 +114,9 @@ def _judged_row(location: RowLocation, entries: list[LedgerEntry]) -> _Row:
     state = location.state
     base.state = state
     if state is RowState.OLDER:
-        base.message = f"{said}; this release reads format {current}{location.older_because or ''}"
+        base.message = f"{said}; this release reads format {current}"
+        if location.older_because is not None:
+            base.message += f", and {location.older_because}"
         base.remedy = location.remedy_there if location.foreign else "run `osprey upgrade`"
         base.entries = [_entry_document(e) for e in entries_between(entries, number, current)]
     else:
@@ -188,9 +190,8 @@ def check_document(start: Path) -> dict[str, Any]:
 
     One row per known stamp row, each followed by one per unknown key of its
     stamp file; a profile-less machine repository has no deployment row.
-    ``ok`` is true only when every row is ``current`` or ``no_tree``, the rows
-    of a tree only overlays this host does not build name, outside this
-    repository, set aside; ``contracts`` never changes it.
+    ``ok`` is true only when every row that is not advisory is ``current`` or
+    ``no_tree``; ``contracts`` never changes it.
 
     Raises:
         RepoNotFoundError: Discovery found no repository to check.
@@ -322,7 +323,7 @@ def _print_run(report: UpgradeReport) -> None:
             for name in applied.files:
                 output.report(f"    {name}")
         if report.moved_from:
-            output.report("Stage the moves from the repository root:")
+            output.report("Stage the moves from the top of the git work tree:")
             output.report(f"  {_staging_line(report.moved_from, report.moved_to)}")
             if report.moved_to:
                 output.report(

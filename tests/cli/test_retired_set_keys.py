@@ -88,6 +88,7 @@ def test_a_renamed_key_names_the_pair_to_pass(pair: str, current: str) -> None:
         "config.services.telemetry_gateway.port=4318",
         "config.services.telemetry_store.retention_days=5",
         "config.web.feedback.max_store_bytes=1000",
+        "config.phoebus.host=127.0.0.1",
     ],
 )
 def test_a_key_nothing_replaced_is_told_to_drop_the_pair(pair: str) -> None:

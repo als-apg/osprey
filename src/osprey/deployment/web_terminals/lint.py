@@ -355,6 +355,7 @@ def lint_web_terminals(
     findings.extend(_check_listener_ports(root, web_terminals))
     findings.extend(_check_auth_transport(root, web_terminals))
     findings.extend(_check_auth_oidc(root, web_terminals))
+    findings.extend(_check_landing_groups(web_terminals))
     findings.extend(_check_landing_names(web_terminals))
     findings.extend(_check_landing_visibility(web_terminals))
     findings.extend(_check_auth_credential_collisions(web_terminals, users))
@@ -2886,10 +2887,9 @@ def _check_privileged_tier_exposure(
 
 #: The two fixed ends of ``control_system.connector.<type>.writes_enabled``,
 #: which this module matches one path segment at a time. The section comes from
-#: the tier key the runtime reads and the retired leaf from the build's
-#: migration code, the one place that still reads that spelling; the
-#: ``connector`` hop in the middle is spelled here because neither keeps a
-#: constant for it.
+#: the tier key the runtime reads and the retired leaf from the build's parse
+#: point, which refuses that spelling in every profile file; the ``connector``
+#: hop in the middle is spelled here because neither keeps a constant for it.
 _CONTROL_SYSTEM_SECTION = WRITES_KEY.split(".")[0]
 _CONNECTOR_TABLE_KEY = "connector"
 
@@ -3080,8 +3080,8 @@ def _check_readonly_tier_inherits_writes(
     ``control_system.writes`` is one deployment-wide key, so a tier layer that
     writes ``never`` — the line an operator scans for — overrides whatever the
     document underneath it says, and the retired per-type leaves that could
-    arm a machine behind the flat key are rewritten to the tier key per
-    document before any merge. The read-only-looking tier that inherited an
+    arm a machine behind the flat key are refused in every document before any
+    merge. The read-only-looking tier that inherited an
     armed connector block is therefore closed by construction. This check
     stays as the guard on that claim: it reads the posture the author wrote in
     the AUTHORED layer and the posture the chain resolves to — each layer read
@@ -5380,6 +5380,32 @@ def _check_notice_docs(root: dict[str, Any], web_terminals: dict[str, Any]) -> l
                 )
             )
     return findings
+
+
+#: The section types the landing page renders.
+_LANDING_GROUP_TYPES = ("users", "shared", "links")
+
+
+def _check_landing_groups(web_terminals: dict[str, Any]) -> list[Finding]:
+    """Every ``landing.groups`` entry has a type the landing page renders.
+
+    The render passes over any other entry, so its section would be missing
+    from the page without a word.
+    """
+    groups = as_dict(web_terminals.get("landing")).get("groups")
+    return [
+        Finding(
+            severity="error",
+            code="web_terminals.invalid_landing_group",
+            message=(
+                f"modules.web_terminals.landing.groups[{i}].type is "
+                f"{as_dict(entry).get('type')!r}; expected {', '.join(_LANDING_GROUP_TYPES[:-1])} "
+                f"or {_LANDING_GROUP_TYPES[-1]}. The section would not be shown."
+            ),
+        )
+        for i, entry in enumerate(groups if isinstance(groups, list) else [])
+        if as_dict(entry).get("type") not in _LANDING_GROUP_TYPES
+    ]
 
 
 def _check_landing_names(web_terminals: dict[str, Any]) -> list[Finding]:

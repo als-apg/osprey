@@ -78,6 +78,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
 
+from osprey import repo_layout
 from osprey.upgrade.stamp import (
     DEPLOYMENT_STAMP,
     OK_STATES,
@@ -98,7 +99,7 @@ __all__ = ["RowLocation", "RowLocations", "RowStop", "locate_rows", "unknown_key
 _IDENTITY = "identity.yaml"
 
 #: Where a deployment and a machine repository keep their facility tree.
-_FACILITY = "facility"
+_FACILITY = repo_layout.entry("facility").path
 
 
 @dataclass(frozen=True)
@@ -130,8 +131,8 @@ class RowLocation:
 
     ``root`` is the directory holding the row's stamp file, ``None`` when there
     is no tree or it cannot be told. ``state`` is a :class:`RowState`;
-    ``older_because`` is the clause of a row that is older because its tree
-    still lies where an earlier release kept it. ``command`` is the command that
+    ``older_because`` says so when the row is older because its tree still
+    lies where an earlier release kept it. ``command`` is the command that
     upgrades a foreign root in its own directory; ``sentence`` says why a
     foreign root without one cannot be upgraded from its own directory.
     ``stop`` is the row's :class:`RowStop` when it cannot be taken any further,
@@ -481,12 +482,10 @@ def _round_trip(
 
 def _moved_place(tree: Path) -> Path | None:
     """Where a deployment's upgrade moves the tree it kept at ``tree``; ``None`` for any other."""
-    from osprey import repo_layout
-
     former = tuple(repo_layout.FORMER_FACILITY_DIR.split("/"))
     if tree.parts[-len(former) :] != former:
         return None
-    return tree.parents[len(former) - 1] / repo_layout.entry("facility").path
+    return tree.parents[len(former) - 1] / _FACILITY
 
 
 def _machine_edit(repository: Path, overlays: tuple[str, ...], place: Path) -> str:
@@ -494,17 +493,16 @@ def _machine_edit(repository: Path, overlays: tuple[str, ...], place: Path) -> s
 
     The value keeps the spelling of the line when that reaches ``place``.
     """
-    from osprey import repo_layout
     from osprey.repo_roots import overlay_machine_line
 
-    former, now = repo_layout.FORMER_FACILITY_DIR, repo_layout.entry("facility").path
+    former = repo_layout.FORMER_FACILITY_DIR
     edits: list[str] = []
     for overlay in overlays:
         line = overlay_machine_line(repository, overlay)
         if line is None:
             continue
         written = line.value.rstrip("/")
-        value = written.removesuffix(former) + now
+        value = written.removesuffix(former) + _FACILITY
         if not written.endswith(former) or (repository / value).resolve() != place:
             value = str(place) if os.path.isabs(written) else os.path.relpath(place, repository)
         at = f"line {line.line} of {line.file}" if line.line else line.file
@@ -652,7 +650,6 @@ def _facility_at(
 
 
 def _facility_row(context: _Context) -> RowLocation:
-    from osprey import repo_layout
     from osprey.cli.machine_missing import machine_missing_remedy
     from osprey.repo_roots import ProfileRootsUnread, profile_facility_roots
     from osprey_facility.format_stamp import FORMAT_STAMP_NAME, current_facility_format
@@ -691,7 +688,6 @@ def _facility_row(context: _Context) -> RowLocation:
         return _facility_at(context, machine)
     if holds_machine_facts(roots.content):
         return _facility_at(context, roots.content)
-    facility = repo_layout.entry("facility")
     former = repo_layout.FORMER_FACILITY_DIR
     earlier = repository.joinpath(*former.split("/"))
     if holds_machine_facts(earlier):
@@ -699,8 +695,8 @@ def _facility_row(context: _Context) -> RowLocation:
             context,
             earlier,
             older_because=(
-                f", and the facility tree is still at {former}/, where an earlier "
-                f"release kept it, not at {facility.path}/"
+                f"the facility tree is still at {former}/, where an earlier "
+                f"release kept it, not at {_FACILITY}/"
             ),
         )
     return RowLocation("facility", None, None, current, RowState.NO_TREE, None)

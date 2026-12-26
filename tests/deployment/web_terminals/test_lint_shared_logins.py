@@ -4,8 +4,8 @@ A shared login is a file in ``tiers/`` like any login. Lint reads it the way the
 build renders it — sealed read-only — so a shared login whose own file arms
 writes is the build's refusal, reported before any render, and one whose file
 says nothing about writes holds no deployment-editing door whatever the host
-opens. The landing section shared cards show in is ``type: shared``; the retired
-``type: apps`` is an error naming ``osprey init --revalidate``.
+opens. The landing section shared cards show in is ``type: shared``; a
+section of a type the page does not know is an error.
 """
 
 from __future__ import annotations
@@ -107,3 +107,19 @@ def test_a_person_named_like_a_tier_is_not_a_shared_login_clash(tmp_path: Path) 
     codes = {f.code for f in lint_profile_config(config, profile_root=repo)}
 
     assert "web_terminals.user_named_like_app" not in codes
+
+
+@pytest.mark.parametrize("entry", [{"type": "apps"}, {"label": "Tools"}, "users"])
+def test_a_landing_section_the_page_would_not_show_is_refused(tmp_path: Path, entry: Any) -> None:
+    known = [{"type": "users"}, {"type": "shared"}, {"type": "links", "links": []}]
+    config = _config(landing={"groups": [*known, entry]})
+
+    findings = [
+        finding
+        for finding in lint_profile_config(config, profile_root=_repo(tmp_path, "lists: own\n"))
+        if finding.code == "web_terminals.invalid_landing_group"
+    ]
+
+    assert [finding.severity for finding in findings] == ["error"]
+    assert "landing.groups[3].type" in findings[0].message
+    assert "users, shared or links" in findings[0].message

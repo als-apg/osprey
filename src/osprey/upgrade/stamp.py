@@ -69,7 +69,6 @@ absent, which means the framework ships no entry and the deployment format
 is 1.
 """
 
-
 UNSTAMPED_FORMAT: Final = 1
 """The format of a row whose stamp file is absent, or holds no such row."""
 
@@ -132,9 +131,8 @@ def evaluate(read: StampRead, current: int) -> RowState:
     """Place the file's own row against ``current``, the installed release's number.
 
     An unreadable file is :attr:`RowState.UNREADABLE`; any other is at its
-    :func:`row_format`. Keys of other rows never change
-    the result; this function returns only ``current``, ``older``, ``newer``
-    or ``unreadable``.
+    :func:`row_format`. Keys of other rows never change the result; this
+    function returns only ``current``, ``older``, ``newer`` or ``unreadable``.
     """
     if read.error is not None:
         return RowState.UNREADABLE

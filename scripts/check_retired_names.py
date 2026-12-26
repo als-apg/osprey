@@ -97,6 +97,7 @@ ALLOWED_NAMES: dict[tuple[str, str], Allowed] = {
             {
                 "config.claude_code.servers.pv-directory",
                 "config.modules.web_terminals.personas",  # retired-spelling
+                "config.phoebus",
                 "config.pv_directory",
                 "config.pv_directory.display.ioc_health_suffixes",
                 "config.services.live_standin",

@@ -389,6 +389,7 @@ _RETIRED_SET_KEYS: dict[str, str | None] = {
     "config.modules.web_terminals.personas": None,  # retired-spelling
     "config.modules.web_terminals.reader_origin": "config.modules.web_terminals.history_origin",
     "config.modules.web_terminals.reader_port": "config.modules.web_terminals.history_port",
+    "config.phoebus": None,
     # The section's one renamed key, ahead of the section: the first match answers.
     "config.pv_directory.display.ioc_health_suffixes": (
         "config.channel_directory.display.server_health_suffixes"

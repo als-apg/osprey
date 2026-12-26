@@ -39,8 +39,9 @@ stops it, and neither it nor the unknown keys of its stamp make the run fail. A 
 unknown-row stamp, an unloadable ledger and a missing mounted tree each stop
 their row with the :class:`~osprey.upgrade.locate.RowStop` located with it,
 the words ``osprey upgrade --check`` and the build gate print; a tree still
-where an earlier release kept it stops its row with the move left by hand. The OSPREY release that wrote the deployment
-stamp is recorded once, when the deployment row ends current.
+where an earlier release kept it stops its row with the move left by hand. The
+OSPREY release that wrote the deployment stamp is recorded once, when the
+deployment row ends current.
 
 The module imports nothing from the build.
 """
@@ -188,9 +189,8 @@ class UpgradeReport:
     deployment row. ``ok`` is true exactly when ``osprey upgrade --check`` on
     the result would be: every row that is not advisory ``current`` or
     ``no_tree``, and no stamp of such a row holding a row this release does not
-    know. ``moved_from`` holds, once each,
-    where what the run moved lay before it, and ``moved_to`` every place to
-    add after it, relative to the git work tree its row lies in: to stage the
+    know. ``moved_from`` holds, once each, where what the run moved lay before
+    it, and ``moved_to`` every place to add after it, relative to the git work tree its row lies in: to stage the
     moves, the first leave git's index and the second enter it. Whether git
     tracked or ignores a place is not looked up. ``moved_to`` leaves out a
     target a later step deleted, so it may be empty when ``moved_from`` is not.
@@ -221,19 +221,16 @@ def run_upgrade(start: Path, *, ledgers: Mapping[str, Path] | None = None) -> Up
         RepoNotFoundError: Discovery found no deployment or machine repository.
     """
     run = _Run(ledgers, running_release())
-    first = locate_rows(start, ledgers=ledgers)
-    unknown = list(first.stopping_unknown)
+    locations = locate_rows(start, ledgers=ledgers)
+    unknown = list(locations.stopping_unknown)
     release: ReleaseRecorded | None = None
-    if first.deployment:
-        deployment = first.row("deployment")
-        assert deployment is not None
+    deployment = locations.row("deployment")
+    if deployment is not None:
+        repository = locations.repository
         if run.row(deployment):
-            release = run.record_release(first.repository, deployment.current)
-        again = locate_rows(start, repo_root=first.repository, ledgers=ledgers)
-        unknown.extend(item for item in again.stopping_unknown if item not in unknown)
-        locations = again
-    else:
-        locations = first
+            release = run.record_release(repository, deployment.current)
+        locations = locate_rows(start, repo_root=repository, ledgers=ledgers)
+        unknown.extend(item for item in locations.stopping_unknown if item not in unknown)
     waiting = run.stopped
     for facility in locations.rows:
         if facility.row != "facility":
@@ -314,7 +311,7 @@ class _Run:
         """A tree still where an earlier release kept it: report the move, write nothing."""
         assert location.read is not None
         number = row_format(location.read)
-        clause = (location.older_because or "").removeprefix(", and ").strip()
+        clause = location.older_because or ""
         remedy = (
             "move it by hand to where this release reads it, as the deployment's guided "
             "entry describes, then run `osprey upgrade` again"

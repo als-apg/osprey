@@ -250,7 +250,7 @@ class _Walk:
 
 @pytest.fixture(scope="module")
 def walked(tmp_path_factory: pytest.TempPathFactory) -> _Walk:
-    """The hand-edited deployment, upgraded to current; the tests only read it."""
+    """The hand-edited deployment, upgraded to current; only its ``build/`` changes after."""
     repo = _unpack("demo-2026.11.0", tmp_path_factory.mktemp("hand-edited"))
     lay(repo)
     return _Walk(repo, _upgrade_to_current(repo, ANSWERS))

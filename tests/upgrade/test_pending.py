@@ -96,7 +96,7 @@ def _verdicts(judged: list[Pending]) -> list[tuple[int, str]]:
     return [(item.entry.format, item.verdict) for item in judged]
 
 
-# --- the warning window (D2) -------------------------------------------------------------
+# --- the warning window -------------------------------------------------------------
 
 
 @pytest.mark.parametrize(

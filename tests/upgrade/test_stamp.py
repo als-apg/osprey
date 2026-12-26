@@ -47,8 +47,6 @@ def test_the_deployment_stamp_is_format_inside_the_osprey_directory() -> None:
 
 
 def test_the_shipped_entries_sit_beside_the_module() -> None:
-    import osprey.upgrade.stamp as stamp
-
     assert DEPLOYMENT_ENTRIES == Path(stamp.__file__).parent / "entries"
 
 
@@ -325,7 +323,7 @@ def test_evaluate_returns_only_the_own_row_states() -> None:
         StampRead(present=True, number=None, error="bad"),
     ]
     produced = {evaluate(read, current) for read in reads for current in (1, 5, 9)}
-    assert produced <= {RowState.CURRENT, RowState.OLDER, RowState.NEWER, RowState.UNREADABLE}
+    assert produced == {RowState.CURRENT, RowState.OLDER, RowState.NEWER, RowState.UNREADABLE}
 
 
 def test_the_row_states_are_their_names() -> None:

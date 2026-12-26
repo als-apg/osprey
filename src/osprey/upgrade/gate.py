@@ -12,7 +12,9 @@ the profile when the repository is not one this release can read as it stands:
   ``block`` names each such entry and its kind, and the command that does the
   work: ``cd <root> && osprey upgrade`` for a row of this repository, the
   machine repository's own command (or the sentence saying why there is none)
-  for a facility tree that lies outside it.
+  for a facility tree that lies outside it;
+- a facility tree still where an earlier release kept it, in a deployment no
+  other row stops, prints where it lies: this release would read no tree there.
 
 Every stop of one repository is one refusal. ``warn`` verdicts and notices
 above a stamp print as warnings and let the command go on. A row with no stamp
@@ -40,10 +42,12 @@ from typing import IO, TYPE_CHECKING, Any
 
 import click
 
-from osprey.upgrade.stamp import RowState
+from osprey.upgrade.stamp import RowState, ledger_directory
 
 if TYPE_CHECKING:
     from osprey.upgrade.locate import RowLocation
+    from osprey.upgrade.pending import Pending
+    from osprey_facility.ledger import LedgerEntry
 
 __all__ = ["UpgradeRefused", "refuse_pending_upgrade"]
 
@@ -78,10 +82,8 @@ def refuse_pending_upgrade(repo_root: Path) -> None:
         UpgradeRefused: With every stop of every row, in one message.
     """
     from osprey.cli import output
-    from osprey.upgrade import stamp
     from osprey.upgrade.locate import locate_rows
-    from osprey.upgrade.pending import pending, running_release
-    from osprey_facility.ledger import load_ledger
+    from osprey.upgrade.pending import running_release
 
     locations = locate_rows(repo_root, repo_root=repo_root)
     release = running_release()
@@ -98,21 +100,22 @@ def refuse_pending_upgrade(repo_root: Path) -> None:
             continue
         if location.state is not RowState.OLDER:
             continue
-        entries, _errors = load_ledger(stamp.ledger_directory(location.row), location.row)
-        judged = pending(location, entries, release)
+        judged = _judged(location, release)
         blocked = [item for item in judged if item.verdict == "block"]
         for item in judged:
             entry = item.entry
-            named = f"{entry.format:03d}-{entry.slug} ({entry.kind})"
             if item.verdict == "warn":
                 output.warn(
-                    f"{location.label}: {named} has work left; releases from "
+                    f"{location.label}: {_named(entry)} has work left; releases from "
                     f"{entry.refuse_from} refuse to build until it is done",
                     "\n".join([*item.left, f"→ {_remedy(location, locations.repository)}"]),
                 )
             elif item.verdict == "notice":
-                output.warn(f"{location.label}: {named}", entry.note)
+                output.warn(f"{location.label}: {_named(entry)}", entry.note)
         if not blocked:
+            if location.older_because is not None and not stops:
+                stops.append(f"  {location.label}: {location.older_because}")
+                stops.append(f"  → {_remedy(location, locations.repository)}")
             continue
         where = (
             f"{location.label} at {location.root} (outside this repository)"
@@ -120,8 +123,7 @@ def refuse_pending_upgrade(repo_root: Path) -> None:
             else location.label
         )
         for item in blocked:
-            entry = item.entry
-            stops.append(f"  {where}: {entry.format:03d}-{entry.slug} ({entry.kind})")
+            stops.append(f"  {where}: {_named(item.entry)}")
             stops.extend(f"    - {line}" for line in item.left)
         stops.append(f"  → {_remedy(location, locations.repository)}")
     if stops:
@@ -136,25 +138,33 @@ def refuse_pending_upgrade(repo_root: Path) -> None:
         )
 
 
+def _judged(location: RowLocation, release: tuple[int, int] | None) -> list[Pending]:
+    """The entries above a row's stamp, judged; a ledger that does not load is the row's stop."""
+    from osprey.upgrade.pending import pending
+    from osprey_facility.ledger import load_ledger
+
+    entries, _errors = load_ledger(ledger_directory(location.row), location.row)
+    return pending(location, entries, release)
+
+
+def _named(entry: LedgerEntry) -> str:
+    """How a line of the gate names an entry: its folder and its kind."""
+    return f"{entry.path.name} ({entry.kind})"
+
+
 def _warn_advisory(location: RowLocation, release: tuple[int, int] | None) -> None:
     """Print what would stop an advisory row as one warning; nothing when nothing would."""
     from osprey.cli import output
-    from osprey.upgrade import stamp
-    from osprey.upgrade.pending import pending
-    from osprey_facility.ledger import load_ledger
 
     said: list[str] = []
     if location.stop is not None:
         said.append(location.stop.message)
     elif location.state is RowState.OLDER:
-        entries, _errors = load_ledger(stamp.ledger_directory(location.row), location.row)
-        for item in pending(location, entries, release):
-            entry = item.entry
-            named = f"{entry.format:03d}-{entry.slug} ({entry.kind})"
+        for item in _judged(location, release):
             if item.verdict == "notice":
-                said.append(f"{named}: {entry.note}")
+                said.append(f"{_named(item.entry)}: {item.entry.note}")
             elif item.has_work:
-                said.extend([named, *(f"  - {line}" for line in item.left)])
+                said.extend([_named(item.entry), *(f"  - {line}" for line in item.left)])
     if said:
         output.warn(
             f"{location.label} at {location.root} (outside this repository) needs attention; "

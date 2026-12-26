@@ -8,7 +8,6 @@ was.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
@@ -19,6 +18,7 @@ from osprey.upgrade.locate import RowLocations, RowStop, locate_rows
 from osprey.upgrade.stamp import DEPLOYMENT_STAMP, RowState
 from osprey_facility.format_stamp import FORMAT_STAMP_NAME
 from tests.fixtures.machine_repository import git_init, make_machine_repository
+from tests.upgrade.entry_steps import snapshot
 from tests.upgrade.stamp_files import write_deployment_stamp_text, write_facility_stamp_text
 
 # --- helpers -----------------------------------------------------------------------------
@@ -37,16 +37,6 @@ def _machine(root: Path) -> Path:
     return root
 
 
-def _snapshot(root: Path) -> dict[str, bytes | None]:
-    found: dict[str, bytes | None] = {}
-    for dirpath, _dirnames, filenames in os.walk(root):
-        here = Path(dirpath)
-        found[here.relative_to(root).as_posix() + "/"] = None
-        for name in filenames:
-            found[(here / name).relative_to(root).as_posix()] = (here / name).read_bytes()
-    return found
-
-
 def _facility(locations: RowLocations):
     row = locations.row("facility")
     assert row is not None
@@ -54,10 +44,10 @@ def _facility(locations: RowLocations):
 
 
 def _refused(start: Path, guarded: Path) -> str:
-    before = _snapshot(guarded)
+    before = snapshot(guarded)
     with pytest.raises(RepoNotFoundError) as refused:
         locate_rows(start)
-    assert _snapshot(guarded) == before
+    assert snapshot(guarded) == before
     return str(refused.value.message)
 
 

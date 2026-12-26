@@ -10,8 +10,8 @@ loaded at all, so a current row runs no entry code.
 **Has work.** An automatic entry has work when ``plan(root)`` returns a
 non-empty dict, each key a path whose value is new bytes, ``None`` (delete) or
 the ``str`` path it moves from; the values are held to their rules when the
-plan is applied, not here. A guided entry when ``remaining(root)`` returns a non-empty
-list, whose sentences are what is left by hand. A notice never has work and
+plan is applied, not here. A guided entry has work when ``remaining(root)``
+returns a non-empty list, whose sentences are what is left by hand. A notice never has work and
 runs no code.
 
 **Verdicts.** An entry with work is ``block``, unless it names ``warn_from``
@@ -173,9 +173,9 @@ def entry_answer(entry: LedgerEntry, root: Path) -> dict[object, object] | list[
 
     Raises :class:`EntryCodeError` when the code cannot be loaded, refuses (the
     message is then the entry's own), raises anything else (the message then
-    names the first of the entry's ``files`` that does not load), or answers in a shape other than its kind's: a dict for ``plan`` (its keys
-    and values are checked when it is applied), a list of strings for
-    ``remaining``.
+    names the first of the entry's ``files`` that does not load), or answers in
+    a shape other than its kind's: a dict for ``plan`` (its keys and values are
+    checked when it is applied), a list of strings for ``remaining``.
     """
     function = _entry_function(entry)
     _filename, name = _CODE[entry.kind]

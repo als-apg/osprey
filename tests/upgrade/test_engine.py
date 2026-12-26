@@ -1035,7 +1035,7 @@ def test_the_run_report_prints_moves_and_one_staging_line(
     ) in out
     assert out.count("--cached") == 1
     assert (
-        "Stage the moves from the repository root:\n"
+        "Stage the moves from the top of the git work tree:\n"
         "  git rm -rq --cached --ignore-unmatch -- facility/data/seeds.yaml"
         " && git add -A -- facility/simulation/seeds.yaml\n"
         "  A file git ignores at its new place is not staged: git names it and stages the rest.\n"

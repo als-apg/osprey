@@ -5,7 +5,7 @@ is read: a newer stamp or an unknown row names the package to install newer and
 the stamp file; an unreadable stamp says why; a ledger entry above the stamp
 that still has work and whose verdict is ``block`` is named with its kind and
 the command that does it, ``cd <repo> && osprey upgrade``. One unfinished
-``002`` change is one refusal, never followed by the retired-layout refusal.
+``002`` change is one refusal.
 
 The repo here is a demo deployment as ``osprey init`` writes it, so stamped
 current; removing its deployment stamp and moving ``agent/rules`` back to
@@ -69,7 +69,7 @@ def _person_file(repo: Path) -> Path:
     return person
 
 
-#: Every validate form a retired layout is refused on, and the person-file form.
+#: Every form ``osprey validate`` takes for a file of a deployment.
 VALIDATE_FORMS = [
     ["validate", "--repo", "{repo}"],
     ["validate", "{repo}"],
@@ -91,7 +91,6 @@ def _assert_one_regroup_refusal(output: str, repo: Path) -> None:
     assert output.count(REGROUP) == 1, output
     assert f"run `cd {repo.resolve()} && osprey upgrade`" in output, output
     assert "Error:" not in output, output
-    assert "retired paths" not in output, output
     assert "Unexpected error" not in output, output
 
 
@@ -167,6 +166,19 @@ def test_check_upgrade_and_build_print_one_stop_for_an_unreadable_stamp(current:
         flat = " ".join(result.output.split())
         assert f"the stamp at {DEPLOYMENT_STAMP} cannot be read" in flat, (name, result.output)
         assert f"→ {' '.join(stop.remedy.split())}" in flat, (name, result.output)
+
+
+def test_a_tree_where_an_earlier_release_kept_it_is_refused(current: Path) -> None:
+    from osprey.repo_layout import FORMER_FACILITY_DIR
+
+    former = current / FORMER_FACILITY_DIR
+    former.parent.mkdir(exist_ok=True)
+    (current / "facility").rename(former)
+    with pytest.raises(UpgradeRefused) as refused:
+        refuse_pending_upgrade(current)
+    message = refused.value.format_message()
+    assert f"the facility tree is still at {FORMER_FACILITY_DIR}/" in message
+    assert f"run `cd {current.resolve()} && osprey upgrade`" in message
 
 
 def test_refusal_prints_without_error_prefix(unfinished: Path) -> None:
