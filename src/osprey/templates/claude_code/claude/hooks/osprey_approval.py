@@ -4755,24 +4755,19 @@ def _pyaml_measure_lines(tool_input, hook_input) -> tuple[list[str], str] | None
     modulation = tool_input.get("modulation") or (
         _PYAML_GROUP_MODULATION if by == _PYAML_GROUP else _PYAML_DEFAULT_MODULATION
     )
-    lines = [
-        f"Model: {model}",
-        f"Kind: {kind}",
-        f"Modulation: {_prompt_text(modulation)}",
-    ]
-    if by is not None:
-        lines.append(f"By: {_prompt_text(by)}")
-        if by == _PYAML_GROUP:
-            for role, array in sorted(stepped.items()):
-                if role == _PYAML_RF:
-                    continue
-                count = len(groups.get(role) or [])
-                lines.append(f"  group {array} steps {count} setpoints as one knob")
-    lines.append(f"pyAML view: {relative}")
-    lines.append(f"  sha256 {digest}")
     shared = {str(address) for address in block.get("shared_supplies") or []}
     written = [address for address in setpoints if address in shared]
     resplit = _preview_rows(tool_input, hook_input, model, kind, digest, written) if written else {}
+    # What the run writes comes first and the digests last, since a terminal may cut
+    # a longer prompt after ten rows. One shared supply fits a prompt it shows whole.
+    lines = [f"Model: {model} | Kind: {kind}"]
+    if written:
+        lines.append(
+            "Shared supplies: the first step moves each from the setpoint it holds to "
+            "pyAML's split of its magnet's strengths, as shown, and steps from there. "
+            "The run writes each back when it completes, stops or fails; a killed run "
+            "leaves each where it stopped."
+        )
     lines.append(f"Setpoints written: {len(setpoints)}")
     for address in setpoints:
         line = f"  {_prompt_text(address)}"
@@ -4785,14 +4780,18 @@ def _pyaml_measure_lines(tool_input, hook_input) -> tuple[list[str], str] | None
                 shown = f" {unit if plain else _prompt_text(unit)}"
             line += f": {_prompt_text(before)} -> {_prompt_text(after)}{shown} (shared supply)"
         lines.append(line)
+    lines.append(f"Modulation: {_prompt_text(modulation)}")
+    if by is not None:
+        lines.append(f"By: {_prompt_text(by)}")
+        if by == _PYAML_GROUP:
+            for role, array in sorted(stepped.items()):
+                if role == _PYAML_RF:
+                    continue
+                count = len(groups.get(role) or [])
+                lines.append(f"  group {array} steps {count} setpoints as one knob")
     if written:
         lines.append(f"Record: {tool_input.get('record')}")
-        lines.append(
-            "Shared supplies: the first step moves each from the setpoint it holds to "
-            "pyAML's split of its magnet's strengths, as shown, and steps from there. "
-            "The run writes each back when it completes, stops or fails; a killed run "
-            "leaves each where it stopped."
-        )
+    lines.append(f"pyAML view: {relative}, sha256 {digest}")
     return lines, digest
 
 
@@ -4857,15 +4856,10 @@ def _pyaml_apply_lines(tool_input, hook_input) -> tuple[list[str], str]:
     def pair(key):
         return _prompt_text(record.get(key))
 
+    # The order of a measurement's lines, on few enough rows that a terminal shows a
+    # correction of one setpoint whole.
     lines = [
-        f"Model: {model}",
-        f"Correction: {_prompt_text(record.get('tool'))}",
-        f"Present: {pair('present')} ({_prompt_text(record.get('present_from'))})",
-        f"Target: {pair('target')}",
-        f"Predicted: {pair('predicted')}",
-        f"Record: {name}",
-        f"pyAML view: {relative}",
-        f"  sha256 {digest}",
+        f"Model: {model} | Correction: {_prompt_text(record.get('tool'))}",
         f"Setpoints written: {len(rows)}",
     ]
     lines.extend(
@@ -4873,6 +4867,13 @@ def _pyaml_apply_lines(tool_input, hook_input) -> tuple[list[str], str]:
         f"{_prompt_text(row.get('before'))} -> {_prompt_text(row.get('after'))}"
         for row in rows
     )
+    lines += [
+        f"Present: {pair('present')} ({_prompt_text(record.get('present_from'))})",
+        f"Target: {pair('target')}",
+        f"Predicted: {pair('predicted')}",
+        f"Record: {name}",
+        f"pyAML view: {relative}, sha256 {digest}",
+    ]
     return lines, digest
 
 

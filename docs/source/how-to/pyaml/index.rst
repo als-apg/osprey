@@ -108,9 +108,9 @@ Every ``pyaml_measure`` call for a kind the model's file lists asks for
 approval. The prompt shows these:
 
 - the model and the kind;
+- every setpoint the call steps;
 - the modulation;
-- the pyAML view's path and digest;
-- every setpoint the call steps.
+- the pyAML view's path and digest.
 
 A prompt lists at most 500 setpoints. A call that would step more is refused
 without asking.
