@@ -39,7 +39,7 @@ def hook_log():
 
 def _shown(hook_log) -> list[str]:
     """Every character of Unicode the hook leaves as it is."""
-    return [c for c in map(chr, range(sys.maxunicode + 1)) if hook_log._visible(c) == c]
+    return [c for c in map(chr, range(sys.maxunicode + 1)) if hook_log._visible(f"{c}.") == f"{c}."]
 
 
 def test_the_hook_names_the_ranges_the_sweep_measured(hook_log):
