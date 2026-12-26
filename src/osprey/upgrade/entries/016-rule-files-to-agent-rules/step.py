@@ -312,7 +312,28 @@ def _config(render: Path) -> dict[Any, Any] | None:
         document = yaml.safe_load((render / _CONFIG).read_bytes().decode("utf-8"))
     except (OSError, *_UNREADABLE):
         return None
-    return document if isinstance(document, dict) else {}
+    if not _in_form(document):
+        return None
+    return document or {}
+
+
+def _in_form(document: Any) -> bool:
+    """Whether the blocks that name the renders and the list of claims are what a build writes."""
+    if not isinstance(document, dict | None):
+        return False
+    node, scaffold = document, (document or {}).get("scaffold")
+    for key in ("modules", "web_terminals", "renders"):
+        node = (node or {}).get(key)
+        if not isinstance(node, dict | None):
+            return False
+    if not all(isinstance(spec, dict | None) for spec in (node or {}).values()):
+        return False
+    if not isinstance(scaffold, dict | None):
+        return False
+    listed = (scaffold or {}).get("user_owned")
+    return isinstance(listed, list | None) and not any(
+        isinstance(name, dict | list) for name in listed or ()
+    )
 
 
 def _listed(config: dict[Any, Any]) -> list[Any]:

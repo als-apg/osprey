@@ -2,11 +2,11 @@
 
 Named are every rule file of the deployment's own that a build still holds in
 its ``.claude/rules/``, whatever ``agent/rules/`` holds beside it, every
-``CLAUDE.md`` of its own, in a build or kept under ``var/``, every copy of an
-OSPREY text in ``agent/rules/`` whose frontmatter does not state ``based_on``,
-and every file in ``agent/rules/`` the build refuses for its place or its kind:
-one in a subdirectory, and one that is not Markdown. An ownership entry whose file is gone protects nothing and is not
-named, and neither is a copy without frontmatter, which is read as it is.
+``CLAUDE.md`` of its own, in a build or kept under ``var/``, and every file in
+``agent/rules/`` the build refuses: for its place, its kind, its name, its
+frontmatter or its text. An ownership entry whose file is gone protects nothing
+and is not named, and neither is a copy without frontmatter, which is read as it
+is.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import re
+from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -35,8 +36,18 @@ _CLAUDE_MD_CLAIM = "claude-md"
 _CLAUDE_MD_COPIES = "var/agent_data/claude-md"
 
 _FRONTMATTER = re.compile(r"\A---\n.*?\n---\n+", re.DOTALL)
-_HEAD = re.compile(r"\A---\n(.*?)^---$", re.DOTALL | re.MULTILINE)
-_BASED_ON = re.compile(r"^based_on:", re.MULTILINE)
+
+#: The rules the build has for a file in ``agent/rules/``.
+_PIECE_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_PERSON = "person-"
+_BASED_ON = "based_on"
+_OWN_KEYS = ("audience", "read", "description", "logins")
+_AUDIENCES = ("everyone", "main")
+_READS = ("always", "on-demand")
+_TEMPLATE_MARKS = ("{{", "{%", "{#")
+_SHARED_TEXT = "agent/context/base.md"
+#: The shared web-terminal text, which has a place of its own, and its retired file.
+_SHARED_NAMES = ("web-terminal-base", "web-terminal-context")
 
 #: The digest of every facility description a build wrote, its whitespace collapsed.
 _SEEDED_FACILITY = (
@@ -107,6 +118,151 @@ _FACTS = {
     "workflows": "1c2e4e69fed416deb4304a571c45d2c11c0ba9609b0fac1407cf6a9f764f1b37",
 }
 
+#: Every other OSPREY text a file in ``agent/rules/`` replaces when it has its name.
+_PARTS = """
+control-system-safety-connections control-system-safety-write-switch helper-channel-finder
+helper-channel-finder-directory helper-channel-finder-graph
+helper-channel-finder-graph-terminology helper-channel-finder-guidelines
+helper-channel-finder-hierarchical helper-channel-finder-hierarchical-absent
+helper-channel-finder-hierarchical-levels helper-channel-finder-hierarchical-levels-discover
+helper-channel-finder-hierarchical-levels-every
+helper-channel-finder-hierarchical-levels-known
+helper-channel-finder-hierarchical-levels-left-out
+helper-channel-finder-hierarchical-levels-navigate
+helper-channel-finder-hierarchical-selection helper-channel-finder-hierarchical-terminology
+helper-channel-finder-hierarchical-terminology-by-number
+helper-channel-finder-hierarchical-terminology-classes
+helper-channel-finder-hierarchical-terminology-conventions
+helper-channel-finder-hierarchical-terminology-no-classes
+helper-channel-finder-hierarchical-terminology-table
+helper-channel-finder-hierarchical-terminology-tree
+helper-channel-finder-hierarchical-verification helper-channel-finder-in-context
+helper-channel-finder-in-context-terminology
+helper-channel-finder-in-context-terminology-classes
+helper-channel-finder-in-context-terminology-guidance
+helper-channel-finder-in-context-terminology-no-classes
+helper-channel-finder-in-context-terminology-table helper-channel-finder-middle-layer
+helper-channel-finder-middle-layer-terminology
+helper-channel-finder-middle-layer-terminology-classes
+helper-channel-finder-middle-layer-terminology-navigation
+helper-channel-finder-middle-layer-terminology-no-classes
+helper-channel-finder-middle-layer-terminology-table helper-data-visualizer
+helper-facility-knowledge helper-facility-knowledge-concept-links
+helper-facility-knowledge-graph helper-facility-knowledge-graph-answering
+helper-facility-knowledge-graph-submitting helper-facility-knowledge-graph-terminology
+helper-graph-snapshot helper-graph-terminology helper-handback helper-handback-artifact-body
+helper-handback-pictures helper-logbook-attachments helper-logbook-attachments-caption
+helper-logbook-attachments-content helper-logbook-attachments-hand-back
+helper-logbook-attachments-heading helper-logbook-attachments-view
+helper-logbook-deep-research helper-logbook-deep-research-analysis
+helper-logbook-deep-research-guidelines helper-logbook-deep-research-guidelines-batch
+helper-logbook-deep-research-guidelines-sql helper-logbook-deep-research-rules
+helper-logbook-deep-research-search helper-logbook-deep-research-search-refining
+helper-logbook-deep-research-search-sql helper-logbook-deep-research-tools
+helper-logbook-deep-research-tools-attachment-view
+helper-logbook-deep-research-tools-reading helper-logbook-deep-research-tools-sql
+helper-logbook-search helper-logbook-search-strategy helper-logbook-search-synthesis
+helper-logbook-search-tools helper-logbook-search-tools-attachment-view
+helper-pyat-specialist helper-pyat-specialist-channels helper-pyat-specialist-element-access
+helper-pyat-specialist-element-access-by-name
+helper-pyat-specialist-element-access-by-name-line
+helper-pyat-specialist-element-access-by-name-ring
+helper-pyat-specialist-element-access-by-type-line
+helper-pyat-specialist-element-access-by-type-ring
+helper-pyat-specialist-element-access-missing-name helper-pyat-specialist-models
+helper-pyat-specialist-models-line-deck helper-pyat-specialist-models-line-decks
+helper-pyat-specialist-models-load helper-pyat-specialist-models-load-unloadable
+helper-pyat-specialist-models-other helper-pyat-specialist-models-ring-deck
+helper-pyat-specialist-models-ring-decks helper-pyat-specialist-models-single-pass-served
+helper-pyat-specialist-optics helper-pyat-specialist-results
+helper-pyat-specialist-ring-recipe helper-pyat-specialist-rules helper-pyat-specialist-scope
+helper-pyat-specialist-scope-heavy-runs helper-pyat-specialist-single-pass
+helper-pyat-specialist-single-pass-entrance output-style-control-operator
+output-style-structural-answers skill-artifacts skill-artifacts-best-practices
+skill-artifacts-creating-artifacts skill-artifacts-directing-user-attention
+skill-artifacts-math-in-markdown-artifacts skill-artifacts-notebook-artifacts
+skill-artifacts-plotting skill-artifacts-python-execution skill-artifacts-reuse-first
+skill-artifacts-subagent-hand-backs skill-bluesky-plans
+skill-bluesky-plans-checking-what-a-plan skill-bluesky-plans-reuse-first-author-only
+skill-bluesky-plans-the-plans-this-deployment
+skill-bluesky-plans-the-plans-this-deployment-authority
+skill-bluesky-plans-the-plans-this-deployment-no-listing
+skill-bluesky-plans-the-plans-this-deployment-none-visible
+skill-bluesky-plans-the-plans-this-deployment-table
+skill-bluesky-plans-the-plans-this-deployment-tier
+skill-bluesky-plans-the-plans-this-deployment-unreadable
+skill-bluesky-plans-what-the-subsystem-holds skill-canopy-operator
+skill-canopy-panel-builder skill-canopy-screens skill-canopy-screens-finding-a-screen
+skill-canopy-screens-finding-a-screen-tools-heading skill-canopy-screens-the-screens
+skill-canopy-screens-the-screens-details skill-canopy-screens-the-screens-details-only
+skill-canopy-screens-the-screens-none skill-control-system-connections
+skill-control-system-connections-choosing-the-right-tool
+skill-control-system-connections-choosing-the-right-tool-no-queue
+skill-control-system-connections-choosing-the-right-tool-queue
+skill-control-system-connections-choosing-the-right-tool-write-paths
+skill-control-system-connections-measurements-through-the-queue
+skill-control-system-connections-opcua-methods
+skill-control-system-connections-prohibited-ca
+skill-control-system-connections-prohibited-doocs
+skill-control-system-connections-prohibited-generic
+skill-control-system-connections-prohibited-opcua
+skill-control-system-connections-prohibited-opcua-sync
+skill-control-system-connections-prohibited-tango skill-control-system-connections-pvaccess
+skill-control-system-connections-raw-put-refusal
+skill-control-system-connections-why-this-matters
+skill-control-system-connections-write-operations skill-demo-gallery skill-demo-ui
+skill-diagnose skill-logbook-deep-research skill-logbook-deep-research-important-rules
+skill-logbook-deep-research-important-rules-read-only
+skill-logbook-deep-research-important-rules-search
+skill-logbook-deep-research-important-rules-search-sql
+skill-logbook-deep-research-phase-1-plan skill-logbook-deep-research-phase-2-search
+skill-logbook-deep-research-phase-2-search-browse
+skill-logbook-deep-research-phase-2-search-pictures
+skill-logbook-deep-research-phase-2-search-sql skill-logbook-deep-research-phase-3-analyze
+skill-logbook-deep-research-phase-4-synthesize skill-operating-bluesky-plans
+skill-operating-optimizer skill-operating-optimizer-after-a-cancel-or
+skill-operating-optimizer-bounds-on-periodic-variables skill-operating-optimizer-workflow
+skill-operating-optimizer-workflow-no-panel skill-operating-optimizer-workflow-panel
+skill-operating-optimizer-workflow-review skill-pyaml-tools
+skill-pyaml-tools-correct-through-pyaml-correct
+skill-pyaml-tools-measure-through-pyaml-measure
+skill-pyaml-tools-measure-through-pyaml-measure-by
+skill-pyaml-tools-measure-through-pyaml-measure-correctors
+skill-pyaml-tools-measure-through-pyaml-measure-kinds
+skill-pyaml-tools-measure-through-pyaml-measure-modulation
+skill-pyaml-tools-measure-through-pyaml-measure-tail
+skill-pyaml-tools-read-the-model-through skill-pyaml-tools-read-through-pyaml-in
+skill-pyaml-tools-read-through-pyaml-in-tail skill-reported-events skill-session-report
+skill-setup-mode skill-setup-mode-common-issues-catalog skill-setup-mode-config-reference
+skill-setup-mode-config-reference-environment skill-setup-mode-diagnostic-protocol
+skill-setup-mode-diagnostic-protocol-ask skill-setup-mode-diagnostic-protocol-compare
+skill-setup-mode-diagnostic-protocol-container
+skill-setup-mode-diagnostic-protocol-container-drafts
+skill-setup-mode-diagnostic-protocol-drafts skill-setup-mode-diagnostic-protocol-host
+skill-setup-mode-escalation-rules skill-setup-mode-hot-vs-cold-changes skill-test-ioc-safety
+skill-test-ioc-safety-correct-startup-pattern skill-test-ioc-safety-db-file-authoring-rules
+skill-test-ioc-safety-decision-tree-for-common skill-test-ioc-safety-stopping-a-test-ioc
+skill-test-ioc-safety-the-six-rules skill-test-ioc-safety-validation-before-any-action
+skill-test-ioc-safety-why-the-defaults-are skill-test-ioc-safety-why-this-matters
+skill-writing-bluesky-plans
+"""
+
+#: The OSPREY texts computed from settings, which no file replaces.
+_COMPUTED = """
+helper-channel-finder-hierarchical-terminology-levels
+helper-channel-finder-hierarchical-terminology-roles
+helper-channel-finder-hierarchical-terminology-rows
+helper-channel-finder-in-context-terminology-rows
+helper-channel-finder-middle-layer-terminology-rows helper-pyat-specialist-models-decks
+helper-pyat-specialist-models-unloadable helper-pyat-specialist-single-pass-decks
+skill-bluesky-plans-the-plans-this-deployment-rows
+skill-canopy-screens-finding-a-screen-tools skill-canopy-screens-the-screens-detail-list
+skill-canopy-screens-the-screens-list
+skill-pyaml-tools-measure-through-pyaml-measure-kind-list
+skill-pyaml-tools-read-through-pyaml-in-single-pass skill-pyaml-tools-views
+skill-setup-mode-config-reference-servers skill-setup-mode-diagnostic-protocol-profile
+"""
+
 
 def remaining(root: Path) -> list[str]:
     root = Path(os.path.normpath(root))
@@ -121,7 +277,6 @@ def remaining(root: Path) -> list[str]:
         for path in sorted(copies.rglob(_CLAUDE_MD))
         if path.is_file()
     )
-    left.extend(_left_copies(root))
     left.extend(_left_refused(root))
     return left
 
@@ -151,60 +306,155 @@ def _rule_file_left(root: Path, render: Path, rel: str) -> str:
     source = render / _RULES / rel
     here = source.relative_to(root).as_posix()
     place = f"{_PIECES}/{rel}"
-    if not os.path.lexists(root / place):
-        if _refused(rel):
-            return _refused_in_render(here)
-        return f"`{here}` is your own text; move it to `{place}`"
     text, held = _text(source), _text(root / place)
     if text is not None and held is not None and _same(rel.removesuffix(".md"), text, held):
         return f"`{here}` says the same as `{place}`; delete `{here}`"
     if _refused(rel):
-        return _refused_in_render(here)
+        return (
+            f"`{here}` is your own, and `{_PIECES}/` takes only Markdown files directly in it; make "
+            f"it one Markdown file directly in `{_PIECES}/`, or move it out of the build"
+        )
+    if not os.path.lexists(root / place):
+        return f"`{here}` is your own text; move it to `{place}`"
     return (
         f"`{here}` is your own text and `{place}` holds different text; merge the two into "
         f"`{place}`, then delete `{here}`"
     )
 
 
-def _left_copies(root: Path) -> list[str]:
-    left: list[str] = []
-    for name, fact in _FACTS.items():
-        place = f"{_PIECES}/{name}.md"
-        text = _text(root / place)
-        head = _HEAD.match(text) if text is not None else None
-        if head is not None and not _BASED_ON.search(head.group(1)):
-            left.append(
-                f"`{place}` replaces OSPREY's text of that name, so its frontmatter may state only "
-                f"`based_on`; replace the frontmatter with `based_on: {fact}`"
-            )
-    return left
-
-
-def _refused_in_render(here: str) -> str:
-    return (
-        f"`{here}` is your own, and `{_PIECES}/` takes only Markdown files directly in it; make "
-        f"it one Markdown file directly in `{_PIECES}/`, or move it out of the build"
-    )
-
-
 def _left_refused(root: Path) -> list[str]:
-    """The files in ``agent/rules/`` the build refuses for their place or their kind.
+    """The files in ``agent/rules/`` the build refuses.
 
     The build passes over a hidden file and everything in a hidden directory.
     """
     pieces = root / _PIECES
+    if pieces.is_file():
+        return [
+            f"`{_PIECES}` is a file, and the build refuses it; move its text into a Markdown file "
+            f"in a folder `{_PIECES}/`"
+        ]
     left: list[str] = []
     for path in sorted(pieces.rglob("*")):
         rel = path.relative_to(pieces)
         if any(part.startswith(".") for part in rel.parts) or not path.is_file():
             continue
+        place = f"{_PIECES}/{rel.as_posix()}"
         reason = _refused(rel.as_posix())
-        if reason is not None:
+        if reason is None:
+            left.extend(f"`{place}` {problem}" for problem in _problems(path))
+        else:
             left.append(
-                f"`{_PIECES}/{rel.as_posix()}` {reason}, and the build refuses it; make it one "
+                f"`{place}` {reason}, and the build refuses it; make it one "
                 f"Markdown file directly in `{_PIECES}/`, or move it out of `{_PIECES}/`"
             )
     return left
+
+
+def _problems(path: Path) -> list[str]:
+    """Why the build refuses the Markdown file *path* directly in ``agent/rules/``, and the way out."""
+    name = path.stem
+    if not _PIECE_NAME.match(name):
+        return [
+            "has a name the build refuses; rename it to lower-case words joined by hyphens, "
+            "for example `beam-operations.md`"
+        ]
+    if name.startswith(_PERSON):
+        person = name.removeprefix(_PERSON)
+        return [
+            f"has a name kept for a person's own text; move that text to "
+            f"`agent/context/{person}/extra.md`, or rename the file"
+        ]
+    if name in _SHARED_NAMES:
+        return [
+            f"has a name kept for the text every web-terminal login reads; move that text to "
+            f"`{_SHARED_TEXT}`, or rename the file"
+        ]
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ["cannot be read as UTF-8 text; save it as UTF-8, or move it out of the folder"]
+    header, body = _header(text), _body(text)
+    if header is None:
+        return [
+            "has frontmatter that is not a YAML mapping; correct the block between the `---` "
+            "lines, or remove it"
+        ]
+    if not body.strip():
+        return ["has no text; write the text, or delete the file"]
+    marks = [
+        f"holds the template mark `{mark}`, and no template is filled in here; write the plain text"
+        for mark in _TEMPLATE_MARKS
+        if mark in body
+    ]
+    return marks + _header_problems(name, header, body)
+
+
+def _header(text: str) -> dict[str, Any] | None:
+    """The frontmatter of *text*, every value a string, or None when it is not a mapping."""
+    match = _FRONTMATTER.match(text)
+    if match is None:
+        return {}
+    block = match.group(0).strip().removeprefix("---").removesuffix("---")
+    try:
+        header = yaml.load(block, Loader=yaml.BaseLoader)
+    except (yaml.YAMLError, RecursionError):
+        return None
+    if header is None:
+        return {}
+    return header if isinstance(header, dict) else None
+
+
+def _header_problems(name: str, header: dict[str, Any], body: str) -> list[str]:
+    if name in _COMPUTED.split():
+        return ["has the name of a text OSPREY computes from settings; rename the file"]
+    if name in _FACTS or name in _PARTS.split():
+        extra = sorted(set(header) - {_BASED_ON})
+        if not extra:
+            return []
+        only = "replaces OSPREY's text of that name, so its frontmatter may state only `based_on`"
+        if name in _FACTS and _BASED_ON not in header:
+            return [f"{only}; replace the frontmatter with `based_on: {_FACTS[name]}`"]
+        return [f"{only}; remove {_quoted(extra)}, or rename the file to add a text of your own"]
+    unknown = sorted(set(header) - set(_OWN_KEYS))
+    if unknown:
+        return [
+            f"has frontmatter the build refuses; remove {_quoted(unknown)} (it may state only "
+            f"{_quoted(_OWN_KEYS)})"
+        ]
+    wrong = _wrong_values(header, body)
+    return [f"has frontmatter the build refuses; {'; '.join(wrong)}"] if wrong else []
+
+
+def _wrong_values(header: dict[str, Any], body: str) -> list[str]:
+    """What to correct in the frontmatter of a text of the deployment's own."""
+    wrong: list[str] = []
+    audience, read = header.get("audience", "everyone"), header.get("read", "always")
+    if audience not in _AUDIENCES:
+        wrong.append("set `audience` to `everyone` or `main`, or remove it")
+    if read not in _READS:
+        wrong.append("set `read` to `always` or `on-demand`, or remove it")
+    elif read == "on-demand" and audience != "main":
+        wrong.append("`read: on-demand` needs `audience: main`")
+    description = header.get("description")
+    if description and not isinstance(description, str):
+        wrong.append("write `description` as one line of text")
+    elif not (description or _first_line(body)).strip():
+        wrong.append("add a `description` of one line, as the text has no words to take it from")
+    logins = header.get("logins")
+    if logins is not None and not (
+        isinstance(logins, list) and logins and all(isinstance(x, str) and x for x in logins)
+    ):
+        wrong.append("write `logins` as a list of login names, or remove it")
+    return wrong
+
+
+def _first_line(body: str) -> str:
+    lines = (line.strip().lstrip("#").strip() for line in body.splitlines())
+    return next((line for line in lines if line), "")
+
+
+def _quoted(keys: Iterable[str]) -> str:
+    return ", ".join(f"`{key}`" for key in keys)
 
 
 def _refused(rel: str) -> str | None:
@@ -244,14 +494,28 @@ def _config(render: Path) -> dict[Any, Any] | None:
         document = yaml.safe_load((render / _CONFIG).read_bytes().decode("utf-8"))
     except (OSError, *_UNREADABLE):
         return None
-    return document if isinstance(document, dict) else {}
+    if not _in_form(document):
+        return None
+    return document or {}
 
 
-def _listed(config: dict[Any, Any]) -> list[Any]:
-    """The list ``scaffold.user_owned`` of a configuration."""
-    scaffold = config.get("scaffold")
-    listed = scaffold.get("user_owned") if isinstance(scaffold, dict) else None
-    return listed if isinstance(listed, list) else []
+def _in_form(document: Any) -> bool:
+    """Whether the blocks that name the renders and the list of claims are what a build writes."""
+    if not isinstance(document, dict | None):
+        return False
+    node, scaffold = document, (document or {}).get("scaffold")
+    for key in ("modules", "web_terminals", "renders"):
+        node = (node or {}).get(key)
+        if not isinstance(node, dict | None):
+            return False
+    if not all(isinstance(spec, dict | None) for spec in (node or {}).values()):
+        return False
+    if not isinstance(scaffold, dict | None):
+        return False
+    listed = (scaffold or {}).get("user_owned")
+    return isinstance(listed, list | None) and not any(
+        isinstance(name, dict | list) for name in listed or ()
+    )
 
 
 def _recorded(render: Path) -> dict[str, Any]:
@@ -265,7 +529,9 @@ def _recorded(render: Path) -> dict[str, Any]:
 
 
 def _claims(render: Path, config: dict[Any, Any]) -> list[str]:
-    return [name for name in (*_listed(config), *_recorded(render)) if isinstance(name, str)]
+    """Every ownership entry of the render, from its configuration and from its manifest."""
+    listed = (config.get("scaffold") or {}).get("user_owned") or ()
+    return [name for name in (*listed, *_recorded(render)) if isinstance(name, str)]
 
 
 def _own_rule_files(render: Path, claims: list[str]) -> list[str]:

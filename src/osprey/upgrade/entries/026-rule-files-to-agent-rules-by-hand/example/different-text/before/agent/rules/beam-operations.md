@@ -1,5 +1,5 @@
 ---
-paths: ['other/**']
+audience: main
 ---
 
 # Beam operations

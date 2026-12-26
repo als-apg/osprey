@@ -10,14 +10,7 @@ files:
   - "build/**/CLAUDE.md"
   - "var/agent_data/claude-md/**/CLAUDE.md"
 note: >-
-  A rule file of your own is read from `agent/rules/` only; `.claude/rules/` in
-  a build is no longer read. The step moves every rule file a build holds as
-  yours to `agent/rules/`, and drops the ownership entries of rules and of
-  `CLAUDE.md`. A `CLAUDE.md` you had claimed is copied to
-  `var/agent_data/claude-md/`, because the next build composes that file again.
-  A file named like an OSPREY text is written as a copy of it, whose frontmatter
-  states `based_on` and nothing else, and copies already in `agent/rules/` are
-  rewritten the same way. Where `agent/rules/` already holds different text,
-  both files are left for the entry `rule-files-to-agent-rules-by-hand`. The
-  entry carries part of the breaking change "OSPREY places the assistant's
-  instruction text by what a login enables".
+  Your own rule files are read from `agent/rules/` only, no longer from
+  `.claude/rules/` in a build; the step moves them. Every build now composes
+  `CLAUDE.md`, so one you had claimed is copied to
+  `var/agent_data/claude-md/`.

@@ -19,7 +19,7 @@ import pytest
 import yaml
 
 from osprey.cli.build_profile_load import load_profile
-from osprey.cli.profile_conventions import validate_convention_sources
+from osprey.cli.profile_conventions import deployment_piece_problems, validate_convention_sources
 from osprey.cli.templates.claude_code import owned_rule_files
 from osprey.cli.templates.manager import TemplateManager
 from osprey.upgrade.stamp import DEPLOYMENT_ENTRIES
@@ -44,7 +44,7 @@ remaining = load_entry_function(
 
 FACILITY = "---\nsummary: The operator's guidance\n---\n\n# Facility\n\nTwelve sectors.\n"
 SAFETY = "# Safety Rules\n\nNever move the kicker without the shift lead.\n"
-OPS = "---\npaths: ['ops/**']\n---\n\n# Beam ops\n\nOur own rule.\n"
+OPS = "---\ndescription: The ops crew\n---\n\n# Beam ops\n\nOur own rule.\n"
 
 
 def _read(path: Path) -> str:
@@ -107,16 +107,35 @@ def test_each_retired_key_goes_and_every_other_byte_stays(
         "name: x\nconfig:\n  rules: [a]\n  exclude:\n    rules: [a]\n",
         "name: x\nskills: [rules, claude_md_template]\n",
         "name: x\nexclude: rules\n",
-        "name: x\nrules: [a\n",
-        "name: x\nrules: &kept [a]\nskills: *kept\n",
-        "- rules: [a]\n",
     ],
-    ids=["nested", "a-value", "not-a-mapping", "not-yaml", "anchor-used-elsewhere", "a-list"],
+    ids=["nested", "a-value", "not-a-mapping"],
 )
-def test_a_document_without_the_keys_or_that_cannot_lose_them_is_left(
-    text: str, tmp_path: Path
-) -> None:
+def test_a_document_without_the_keys_is_left(text: str, tmp_path: Path) -> None:
     assert _after_keys(tmp_path, text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "why"),
+    [
+        ("name: x\nrules: &kept [a]\nskills: *kept\n", "holds `rules` in a block an anchor"),
+        ("- rules: [a]\n", "cannot be read and seems to hold `rules`"),
+        ("exclude:\n- rules: [a]\n", "cannot be read and seems to hold `exclude: rules`"),
+    ],
+    ids=["anchor-used-elsewhere", "a-list", "exclude-in-a-list"],
+)
+def test_a_document_that_cannot_lose_a_key_is_named_and_left(
+    text: str, why: str, tmp_path: Path
+) -> None:
+    with pytest.raises(ValueError, match=f"`profile.yml` {why}"):
+        _after_keys(tmp_path, text)
+    assert _read(tmp_path / "profile.yml") == text
+
+
+def test_an_unreadable_document_that_holds_a_key_is_named_and_left(tmp_path: Path) -> None:
+    text = "name: x\nrules: [a\n"
+    with pytest.raises(ValueError, match="`profile.yml` cannot be read"):
+        _after_keys(tmp_path, text)
+    assert _read(tmp_path / "profile.yml") == text
 
 
 def test_the_keys_go_from_every_layer_variant_and_base_in_the_repository(tmp_path: Path) -> None:
@@ -132,13 +151,9 @@ def test_the_keys_go_from_every_layer_variant_and_base_in_the_repository(tmp_pat
             "tiers/readonly.yml": old,
             "profiles/night.yaml": old,
             "tiers/.hidden.yml": old,
-            "machine/.git": "gitdir: elsewhere\n",
-            "machine/base.yml": old,
-            "profiles/day.yml": "extends: ../machine/base.yml\n",
         },
     )
     write_files(tmp_path, {"outside.yml": old})
-    (root / "tiers" / "linked.yml").symlink_to(tmp_path / "outside.yml")
 
     assert apply_step(plan_keys, root) == [
         "bases/one.yml",
@@ -147,6 +162,27 @@ def test_the_keys_go_from_every_layer_variant_and_base_in_the_repository(tmp_pat
         "tiers/readonly.yml",
     ]
     assert _read(tmp_path / "outside.yml") == old
+
+
+def test_a_link_and_a_file_of_another_repository_that_hold_a_key_are_named(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    old = "name: x\nclaude_md_template: CLAUDE.md.j2\n"
+    write_files(
+        root,
+        {
+            "profile.yml": "extends: machine/base.yml\nrules: [a]\n",
+            "machine/.git": "gitdir: elsewhere\n",
+            "machine/base.yml": old,
+            "tiers/ops.yml": "name: Ops\n",
+        },
+    )
+    write_files(tmp_path, {"outside.yml": old})
+    (root / "tiers" / "linked.yml").symlink_to(tmp_path / "outside.yml")
+    with pytest.raises(ValueError) as refused:
+        apply_step(plan_keys, root)
+    for file in ("machine/base.yml", "tiers/linked.yml"):
+        assert f"`{file}` holds `claude_md_template` and is a link or a file" in str(refused.value)
+    assert "`profile.yml`" not in str(refused.value)
 
 
 @pytest.mark.parametrize("tier", PREVIOUS_TIERS, ids=lambda path: path.name)
@@ -323,7 +359,7 @@ def test_a_copy_is_the_same_whatever_its_frontmatter_and_an_own_rule_is_not(tmp_
         tmp_path,
         {
             "agent/rules/safety.md": f"---\nsummary: S\n---\n\n{SAFETY}",
-            "agent/rules/ops.md": OPS.replace("ops/**", "other/**"),
+            "agent/rules/ops.md": OPS.replace("ops crew", "other crew"),
             "build/config.yml": _config("rules/safety", "rules/ops"),
             "build/.claude/rules/safety.md": SAFETY,
             "build/.claude/rules/ops.md": OPS,
@@ -334,7 +370,7 @@ def test_a_copy_is_the_same_whatever_its_frontmatter_and_an_own_rule_is_not(tmp_
 
     assert not (root / "build" / ".claude" / "rules" / "safety.md").exists()
     assert list(_meta(root / "agent" / "rules" / "safety.md")[0]) == ["based_on"]
-    assert "other/**" in _read(root / "agent" / "rules" / "ops.md")
+    assert "other crew" in _read(root / "agent" / "rules" / "ops.md")
     assert _read(root / "build" / ".claude" / "rules" / "ops.md") == OPS
     assert len(remaining(root)) == 1
 
@@ -445,6 +481,26 @@ def test_a_file_out_of_reach_is_left_and_named(case: str, tmp_path: Path) -> Non
     ]
 
 
+@pytest.mark.parametrize(
+    "config",
+    [
+        "- scaffold: {user_owned: [rules/ops]}\n",
+        "scaffold: [{user_owned: [rules/ops]}]\n",
+        "scaffold: {user_owned: rules/ops}\n",
+        "scaffold: {user_owned: [[rules/ops]]}\n",
+        "modules: {web_terminals: {renders: [{project_path: build/night}]}}\n",
+    ],
+)
+def test_a_build_configuration_of_the_wrong_shape_moves_nothing_and_is_named(
+    tmp_path: Path, config: str
+) -> None:
+    root = write_files(tmp_path, {"build/config.yml": config, "build/.claude/rules/ops.md": OPS})
+    assert plan_rules(root) == {}
+    assert [left.partition(",")[0] for left in remaining(root)] == [
+        "`build/config.yml` cannot be read"
+    ]
+
+
 def test_a_repository_never_built_has_no_work(tmp_path: Path) -> None:
     root = write_files(tmp_path, {"profile.yml": "name: x\n", "agent/rules/ours.md": "Ours.\n"})
     assert plan_rules(root) == {}
@@ -486,6 +542,117 @@ def test_a_file_is_named_exactly_when_the_build_refuses_its_place_or_kind(
     with pytest.raises(BuildProfileError) as refusal:
         validate_convention_sources(root)
     assert f"agent/rules/{rel}" in str(refusal.value)
+
+
+#: One file, or more where the rule has several forms, per rule the build has
+#: for a file in ``agent/rules/``, each with what the check says about it.
+REFUSED_TEXTS = {
+    "Beam_Notes.md": ("Text.\n", "lower-case words joined by hyphens"),
+    "beam notes.md": ("Text.\n", "lower-case words joined by hyphens"),
+    "notes-.md": ("Text.\n", "lower-case words joined by hyphens"),
+    "person-alice.md": ("Text.\n", "`agent/context/alice/extra.md`"),
+    "web-terminal-base.md": ("Text.\n", "`agent/context/base.md`"),
+    "skill-pyaml-tools-views.md": ("Text.\n", "OSPREY computes"),
+    "latin.md": (b"Gerauschlos \xe4\n", "UTF-8"),
+    "open-list.md": ("---\naudience: [main\n---\n\nText.\n", "not a YAML mapping"),
+    "a-list.md": ("---\n- one\n---\n\nText.\n", "not a YAML mapping"),
+    "just-words.md": ("---\nsome words\n---\n\nText.\n", "not a YAML mapping"),
+    "empty.md": ("", "has no text"),
+    "blank.md": ("\n  \n", "has no text"),
+    "header-only.md": ("---\naudience: main\n---\n\n", "has no text"),
+    "safety.md": ("---\nbased_on: 0f\nread: always\n---\n\nText.\n", "remove `read`"),
+    "facility.md": ("---\nsummary: S\n---\n\nText.\n", "with `based_on: "),
+    "helper-logbook-search.md": ("---\naudience: main\n---\n\nText.\n", "remove `audience`"),
+    "a-variable.md": ("Hello {{ name }}.\n", "`{{`"),
+    "a-branch.md": ("{% if x %}\n", "`{%`"),
+    "a-note.md": ("{# x #}\n", "`{#`"),
+    "two-keys.md": ("---\npaths: x\nglobs: y\n---\n\nText.\n", "remove `globs`, `paths`"),
+    "copied.md": ("---\nbased_on: 0f\n---\n\nText.\n", "remove `based_on`"),
+    "audience.md": ("---\naudience: helpers\n---\n\nText.\n", "`audience`"),
+    "no-audience.md": ("---\naudience:\n---\n\nText.\n", "`audience`"),
+    "read.md": ("---\nread: sometimes\n---\n\nText.\n", "`read`"),
+    "on-demand.md": ("---\nread: on-demand\n---\n\nText.\n", "`audience: main`"),
+    "description.md": ("---\ndescription: [a]\n---\n\nText.\n", "`description`"),
+    "no-first-line.md": ("###\n\n#\n", "`description`"),
+    "logins.md": ("---\nlogins: operator\n---\n\nText.\n", "`logins`"),
+    "no-logins.md": ("---\nlogins: []\n---\n\nText.\n", "`logins`"),
+}
+
+ACCEPTED_TEXTS = {
+    "ours.md": "Announce every dump.\n",
+    "crlf.md": "---\r\naudience: main\r\n---\r\n\r\nText.\r\n",
+    "handover.md": "---\naudience: main\nread: on-demand\ndescription: Shifts\nlogins: [ops]\n---\n\nX.\n",
+    "described.md": "---\ndescription: Two rules\n---\n\n###\n",
+    "empty-header.md": "---\n# nothing set\n---\n\nText.\n",
+    "a-rule-line.md": "Text.\n\n---\npaths: x\n---\n\nText.\n",
+    "a-brace.md": "Ask {facility_name} for a set {a, b}.\n",
+    "safety.md": "---\nbased_on: 0f\n---\n\nText.\n",
+    "timezone.md": "Text.\n",
+    "workflows.md": "---\n# nothing set\n---\n\nText.\n",
+    "helper-logbook-search.md": "---\nbased_on: 0f\n---\n\nText.\n",
+}
+
+
+def _lay(root: Path, texts: dict[str, str | bytes]) -> Path:
+    for name, text in texts.items():
+        path = root / "agent" / "rules" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
+    return root
+
+
+def _build_refuses(root: Path) -> bool:
+    try:
+        return bool(deployment_piece_problems(root))
+    except UnicodeDecodeError:
+        return True
+
+
+def test_the_check_names_the_files_the_build_refuses(tmp_path: Path) -> None:
+    texts = {name: text for name, (text, _) in REFUSED_TEXTS.items()}
+    texts |= {name: text for name, text in ACCEPTED_TEXTS.items() if name not in texts}
+    refused = {name for name in texts if _build_refuses(_lay(tmp_path / name, {name: texts[name]}))}
+
+    left = remaining(_lay(tmp_path / "all", texts))
+
+    assert {sentence.split("`")[1].removeprefix("agent/rules/") for sentence in left} == refused
+    assert refused == set(REFUSED_TEXTS)
+
+
+@pytest.mark.parametrize("name", REFUSED_TEXTS)
+def test_the_sentence_says_what_to_do(name: str, tmp_path: Path) -> None:
+    text, says = REFUSED_TEXTS[name]
+    (sentence,) = remaining(_lay(tmp_path, {name: text}))
+    assert sentence.startswith(f"`agent/rules/{name}` ")
+    assert says in sentence
+
+
+def test_a_folder_the_build_accepts_is_not_named(tmp_path: Path) -> None:
+    root = _lay(tmp_path, ACCEPTED_TEXTS)
+    validate_convention_sources(root)
+    assert remaining(root) == []
+
+
+def test_every_problem_of_one_file_is_named(tmp_path: Path) -> None:
+    root = _lay(tmp_path, {"notes.md": "---\nread: x\nlogins: y\n---\n\n{{ a }} {% b %}\n"})
+    text = " ".join(remaining(root))
+    assert all(what in text for what in ("`{{`", "`{%`", "`read`", "`logins`"))
+
+
+def test_the_name_of_the_retired_web_terminal_text_is_refused(tmp_path: Path) -> None:
+    root = _lay(tmp_path, {"web-terminal-context.md": "Text.\n"})
+    with pytest.raises(BuildProfileError, match=r"agent/rules/web-terminal-context\.md"):
+        validate_convention_sources(root)
+    (sentence,) = remaining(root)
+    assert "`agent/rules/web-terminal-context.md`" in sentence
+
+
+def test_a_file_in_place_of_the_folder_is_named(tmp_path: Path) -> None:
+    root = write_files(tmp_path, {"agent/rules": "Text.\n"})
+    with pytest.raises(BuildProfileError, match="agent/rules is a file"):
+        validate_convention_sources(root)
+    (sentence,) = remaining(root)
+    assert sentence.startswith("`agent/rules` is a file")
 
 
 # ── A whole deployment ───────────────────────────────────────────────────────
