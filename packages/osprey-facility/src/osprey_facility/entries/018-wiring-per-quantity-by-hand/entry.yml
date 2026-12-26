@@ -2,5 +2,8 @@ row: facility
 format: 18
 kind: guided
 refuse_from: "2026.12"
-files: ["simulation/models.yaml", "imported/*/models.yaml", "records/channels.yaml", "imported/*/channels.yaml", "provenance/fixes.yaml"]
-note: What `wiring-per-quantity` leaves for a person is finished here, namely each wiring record and each wiring fix that still names one channel address instead of one quantity, such as those of a quantity two setpoints set.
+files: ["simulation/models.yaml", "imported/*/models.yaml", "records/channels.yaml", "imported/*/channels.yaml", "records/devices.yaml", "imported/*/devices.yaml", "provenance/fixes.yaml"]
+note: >-
+  What `wiring-per-quantity` leaves to you: each wiring record and each fix
+  that still names one channel address, such as those of a quantity two
+  setpoints set.

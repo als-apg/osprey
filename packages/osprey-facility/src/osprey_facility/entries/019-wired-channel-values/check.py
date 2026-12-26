@@ -9,13 +9,16 @@ Both are judged with the fixes applied, as the build does: a fix may replace the
 behaviour a layer states, or take a channel out of a layer's wiring. What a fix
 repeats under ``was`` is no statement of its own.
 
-A file that does not load names nothing; its reader reports it.
+A file that cannot be read as the records it is to hold is named when it seems to
+state such a key, and beside a file that does: whether a channel is wired depends
+on it.
 """
 
 from __future__ import annotations
 
+import os
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +28,14 @@ _BEHAVIOURS = "simulation/behaviours.yaml"
 _FIXES = "provenance/fixes.yaml"
 _KEYS = ("linear", "gate", "pulse", "topoff_lifetime")
 _SIDES = ("inputs", "reads")
+#: One of the keys in a file that cannot be read.
+_MENTION = re.compile(rf"""(?:^|[-\s{{,"'])({"|".join(_KEYS)})["']?\s*:""", re.MULTILINE)
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
+#: What a record states as one value, as a mapping, as a list of records, and as names.
+_ONE_VALUE = ("address", "device", "id", "kind", "name", "op", "place")
+_NESTED = ("on", "fields", "record", "simulation")
+_LISTED = ("wiring", *_SIDES)
+_NAMING = ("also",)
 #: What loading a file its reader refuses raises: broken YAML, an impossible date,
 #: a value that is not of the type its tag names.
 _UNREADABLE = (OSError, yaml.YAMLError, ValueError, LookupError, AttributeError)
@@ -78,7 +89,17 @@ def remaining(root: Path) -> list[str]:
         for key in _KEYS
         if key in block
     ]
-    if not stated:
+    unread = [
+        rel
+        for rel in (
+            _BEHAVIOURS,
+            *(rel for rel, _held in _layers(root, "records", "channels.yaml")),
+            _FIXES,
+            *(rel for rel, _held in _layers(root, "simulation", "models.yaml")),
+        )
+        if not _reads(root, rel)
+    ]
+    if not stated and not any(_seems_to_state(root / rel) for rel in unread):
         return []
     wired = _wired(root, [channel for _rel, channels in layers for channel in channels], fixes)
     files = list(dict.fromkeys(rel for rel, *_rest in stated))
@@ -89,6 +110,11 @@ def remaining(root: Path) -> list[str]:
             stated, key=lambda one: (files.index(one[0]), one[1])
         )
         if address in wired
+    ]
+    left += [
+        f"`{rel}` cannot be read, and which channels give themselves a value depends on it; "
+        "repair it first"
+        for rel in unread
     ]
     return list(dict.fromkeys(left))  # an aliased record is met more than once
 
@@ -143,6 +169,57 @@ def _load(path: Path) -> Any:
         return yaml.load(path.read_bytes().decode("utf-8"), Loader=_Loader)
     except _UNREADABLE:
         return None
+
+
+def _reads(root: Path, rel: str) -> bool:
+    """Whether the file *rel* is missing, or loads as the records it is to hold."""
+    try:
+        held = yaml.load((root / rel).read_bytes().decode("utf-8"), Loader=_Loader)
+        if rel == _BEHAVIOURS:
+            return held is None or isinstance(held, dict) and _are_mappings(held.values())
+        if rel == _FIXES:
+            return held is None or isinstance(held, dict) and _are_records(held.get("fixes"))
+        return _are_records(held)
+    except FileNotFoundError:
+        return not any(
+            step.is_symlink() and not os.path.exists(step)
+            for step in (root / rel, *(root / rel).parents)
+            if step.is_relative_to(root) and step != root
+        )
+    except (*_UNREADABLE, RecursionError):
+        return False
+
+
+def _seems_to_state(path: Path) -> bool:
+    """Whether the file at *path*, which cannot be read, seems to state one of the keys."""
+    try:
+        text = path.read_bytes().replace(b"\0", b"").decode("utf-8", errors="ignore")
+    except OSError:
+        return False
+    return _MENTION.search(_COMMENT.sub(r"\1", text)) is not None
+
+
+def _are_mappings(values: Iterable[Any]) -> bool:
+    return all(isinstance(value, dict | None) for value in values)
+
+
+def _are_records(value: Any) -> bool:
+    return value is None or (isinstance(value, list) and all(map(_is_record, value)))
+
+
+def _is_record(value: Any) -> bool:
+    """Whether *value* is a mapping whose names, lists and nested records have their shape."""
+    return (
+        isinstance(value, dict)
+        and not any(isinstance(value.get(key), dict | list) for key in _ONE_VALUE)
+        and all(_is_record(value[key]) for key in _NESTED if value.get(key) is not None)
+        and all(_are_records(value.get(key)) for key in _LISTED)
+        and all(
+            isinstance(value.get(key), list | None)
+            and not any(isinstance(item, dict | list) for item in value.get(key) or ())
+            for key in _NAMING
+        )
+    )
 
 
 def _layers(root: Path, folder: str, name: str) -> Iterator[tuple[str, Any]]:

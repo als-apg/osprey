@@ -4,4 +4,10 @@ kind: automatic
 refuse_from: "2026.12"
 files: ["simulation/models.yaml", "imported/*/models.yaml", "records/channels.yaml", "imported/*/channels.yaml", "records/devices.yaml", "imported/*/devices.yaml", "provenance/fixes.yaml"]
 note: >-
-  A model's wiring states one record per quantity of a device or place, with the channel that sets it under `inputs` and those that read it back under `reads`, where it stated one record per channel address. The step joins the records of each quantity and rewrites the wiring fixes to name the joined records, one fix per record. The build puts every wired channel on a device or place, so a wired channel on neither gets a device named `<model>/<address>` in `records/devices.yaml`. Rename such a device where the facility has a better name. The channels of a quantity move together. One the files do not decide, such as one that two setpoints set, stays as it is for a person to finish in `wiring-per-quantity-by-hand`.
+  A model's wiring now states one record per quantity, with the channel that
+  sets it under `inputs` and those that read it back under `reads`, no longer
+  one record per channel address. A wired channel on no device or place gets a
+  device named `<model>/<address>` in `records/devices.yaml`; rename it where
+  the facility has a better name. In the simulator, a readback that states no
+  slice weights now follows its setpoint where that states some; it used to
+  stay at its start value.

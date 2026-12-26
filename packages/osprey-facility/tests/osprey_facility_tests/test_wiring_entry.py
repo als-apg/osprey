@@ -214,6 +214,7 @@ def test_the_entry_examples_hold() -> None:
     [entry] = [e for e in entries if e.slug == "wiring-per-quantity"]
     assert (entry.format, entry.kind) == (17, "automatic")
     assert "<model>/<address>" in entry.note
+    assert "follows its setpoint" in entry.note
     assert verify_examples(entry) == []
 
 
@@ -336,7 +337,6 @@ def test_two_setpoints_of_one_signal_are_two_settings(tmp_path: Path) -> None:
     [
         [{**BPM, "unit": "mm"}],
         [{**BPM, "calibration": None}],
-        [{**BPM, "also": "RACK:A"}],
         [BPM, dict(BPM)],
         [{**BPM, "address": "NOBODY:X"}],
         [{"address": "BPM1:X"}, {"address": "BPM1:X2"}],
@@ -412,13 +412,11 @@ def test_a_channel_two_models_wire_is_given_one_device(tmp_path: Path) -> None:
     assert _served(root)["LOOSE:SP"]["on"] == {"device": "LINE/LOOSE:SP"}
 
 
-@pytest.mark.parametrize("reason", ["devices-file", "device", "other-model"])
+@pytest.mark.parametrize("reason", ["device", "other-model"])
 def test_a_channel_that_cannot_be_placed_stays(tmp_path: Path, reason: str) -> None:
     tree = _tree(LOOSE, QD, channels=[{"id": "LOOSE:SP", "role": "setpoint"}])
     stays = ["LOOSE:SP"]
-    if reason == "devices-file":
-        tree[DEVICES] = "devices: {}\n"
-    elif reason == "device":
+    if reason == "device":
         tree[DEVICES].append({"id": "SR/LOOSE:SP"})
     else:
         tree[MODELS][0]["wiring"] = [LQ, {**LOOSE, "unit": "A"}]
@@ -663,7 +661,6 @@ def test_an_authored_record_lets_go_of_a_dropped_channel(tmp_path: Path) -> None
         ([_set("QD:SP", {"element": "QFA"}, was=_was("element", "QD"))], "QD"),
         ([_set("QF:SP", {"slices": BOTH[::-1]}, was=_was("slices", BOTH))], "QF"),
         ([_set("QF:SP", {"slices": BOTH[:1]}, was=_was("slices", BOTH))], "QF"),
-        ([_set("QF:SP", {"slices": "QFA"}, was=_was("slices", BOTH))], "QF"),
         ([_set("QF:RB", {"slices": HALVES}, was=_was("slices", BOTH))], "QF"),
         ([_fix("drop", "QD:SP")], "QD"),
         ([_fix("add", "QD:SP", record=_wired(QD))], "QD"),
@@ -672,7 +669,7 @@ def test_an_authored_record_lets_go_of_a_dropped_channel(tmp_path: Path) -> None
     ],
     ids=[
         *("stale-was", "missing-was", "was-of-nothing", "two-fixes", "no-fields", "element"),
-        *("slices-turned", "other-slices", "slices-no-list", "slices-of-a-reading"),
+        *("slices-turned", "other-slices", "slices-of-a-reading"),
         *("setpoint-with-a-calibration-its-reading-lacks", "added-twice", "second-setpoint"),
         "another-address",
     ],
@@ -1185,6 +1182,76 @@ def test_nothing_moves_while_a_file_does_not_load(tmp_path: Path, rel: str, text
     (root / rel).parent.mkdir(exist_ok=True)
     (root / rel).write_bytes(text.encode("latin-1"))
     assert plan(root) == {}
+
+
+@pytest.mark.parametrize("rel", [MODELS, LAYER, CHANNELS, DEVICES, FIXES])
+@pytest.mark.parametrize("fault", ["dangling-link", "dangling-directory", "directory"])
+def test_nothing_moves_while_a_file_cannot_be_opened(tmp_path: Path, rel: str, fault: str) -> None:
+    root = _write(tmp_path / "facility", _tree(QD, fixes=[_fix("drop", "GONE:SP")]))
+    path = root / rel if fault != "dangling-directory" else (root / rel).parent
+    path.rename(tmp_path / "aside")
+    if fault == "directory":
+        path.mkdir()
+    else:
+        path.symlink_to(tmp_path / "nowhere")
+    assert plan(root) == {}
+
+
+#: A value of each shape, laid where another one belongs.
+SHAPES = [{"a": "b"}, ["a"], 5, "a", True]
+NEW_BPM = {"reads": [{"address": "BPM1:X"}], "element": "BPM1", "engine": STEERING}
+
+
+@pytest.mark.parametrize(
+    ("place", "takes"),
+    [
+        *(((LAYER,), list), ((LAYER, 0, "name"), str), ((LAYER, 0, "wiring"), list)),
+        *(((LAYER, 0, "wiring", 0, key), str) for key in ("address", "element")),
+        *(((LAYER, 0, "wiring", 0, key), dict) for key in ("engine", "calibration")),
+        *(((LAYER, 0, "wiring", 0, key), list) for key in ("also", "slices")),
+        *(((LAYER, 0, "wiring", 2, key), None) for key in ("inputs", "reads")),
+        *(((LAYER, 0, "wiring", 2, "reads", 0, "address"), str), ((LAYER, 0, "wiring", 2), dict)),
+        *(((CHANNELS,), list), ((CHANNELS, 0, "role"), str), ((CHANNELS, 0, "id"), str)),
+        *(((CHANNELS, 0, "on"), dict), ((CHANNELS, 0, "on", "device"), str), ((DEVICES,), list)),
+        *(((FIXES,), dict), ((FIXES, "fixes"), list), ((FIXES, "fixes", 0), dict)),
+        *(((FIXES, "fixes", 0, key), str) for key in ("op", "kind", "id")),
+        *(((FIXES, "fixes", 0, "fields", key), list) for key in ("also", "slices")),
+        *(((FIXES, "fixes", 1, "fields", key), None) for key in ("inputs", "reads")),
+        *(
+            ((FIXES, "fixes", 1, "was", "reads", "mml"), None),
+            ((FIXES, "fixes", 2, "record"), dict),
+        ),
+        *(((FIXES, "fixes", 2, "record", key), None) for key in ("inputs", "reads")),
+        ((FIXES, "fixes", 3, "record", "wiring"), None),
+    ],
+    ids=lambda place: "-".join(map(str, place)) if isinstance(place, tuple) else "",
+)
+def test_nothing_moves_while_a_value_has_the_wrong_shape(
+    tmp_path: Path, place: tuple[Any, ...], takes: type | None
+) -> None:
+    """*takes* is the shape that belongs at *place*; ``None`` for a list of mappings."""
+    reads = [{"address": "BPM1:X", "also": ["RACK:A"]}]
+    fixes = [
+        _set("QD:SP", {"calibration": CAL}),
+        _set(BPM_ID, {"reads": reads}, was=_was("reads", NEW_BPM["reads"])),
+        _fix("add", "SR/QD/QD.PolynomB[0]", record=_wired(QD, engine=STEERING)),
+        {"op": "add", "kind": "model", "id": "X", "record": {"wiring": [LQ]}, "why": "."},
+    ]
+    good = _write(tmp_path / "good", _tree(QD, QF, NEW_BPM, fixes=fixes))
+    assert plan(good)
+
+    for number, value in enumerate(SHAPES):
+        if takes is not None and isinstance(value, takes) and value != ["a"]:
+            continue
+        if value == ["a"] and place[-1] in ("also", "slices"):
+            continue  # an address, an element
+        tree = copy.deepcopy(_tree(QD, QF, NEW_BPM, fixes=fixes))
+        held: Any = tree
+        for step in place[:-1]:
+            held = held[step]
+        held[place[-1]] = value
+        root = _write(tmp_path / str(number), tree)
+        assert plan(root) == {}, value
 
 
 def test_nothing_moves_while_a_block_holds_itself(tmp_path: Path) -> None:

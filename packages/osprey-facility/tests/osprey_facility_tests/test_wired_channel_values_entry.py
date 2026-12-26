@@ -331,7 +331,12 @@ def test_a_file_that_states_no_key_changes_nothing(tmp_path: Path, rel: str, tex
     root = _facility(tmp_path, {BEHAVIOURS: f"'BPM1:X': {{{SUM}}}\n", rel: text})
     assert _named(root) == {("BPM1:X", "linear")}
     write_files(root, {BEHAVIOURS: text})
-    assert remaining(root) == []
+    if "linear" not in text:
+        assert remaining(root) == []
+        return
+    # Where a list belongs a mapping is no file anybody can read, and it holds a key.
+    held = {line.split("`")[1] for line in remaining(root)}
+    assert held == ({rel} if rel != FIXES else set())
 
 
 def test_a_tree_without_files_and_one_that_is_no_text_name_nothing(tmp_path: Path) -> None:
@@ -339,7 +344,28 @@ def test_a_tree_without_files_and_one_that_is_no_text_name_nothing(tmp_path: Pat
     root = _facility(tmp_path, {})
     (root / BEHAVIOURS).parent.mkdir()
     (root / BEHAVIOURS).write_bytes(f"'BPM1:X': {{{SUM}}} # \xff\n".encode("latin-1"))
-    assert remaining(root) == []
+    [left] = remaining(root)
+    assert left.startswith(f"`{BEHAVIOURS}` cannot be read")
+
+
+@pytest.mark.parametrize("fault", ["x: [\n", "x: \udcff\n"], ids=["no-yaml", "no-utf8"])
+@pytest.mark.parametrize("rel", [BEHAVIOURS, CHANNELS, MML_CHANNELS, FIXES])
+def test_a_broken_file_that_seems_to_state_a_key_is_named(
+    tmp_path: Path, rel: str, fault: str
+) -> None:
+    root = _facility(tmp_path, {})
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    for text, named in ((f"a: {{{SUM}}}\n", True), (f"# {SUM}\nlinearity: 1\n", False)):
+        path.write_bytes((text + fault).encode("utf-8", errors="surrogateescape"))
+        assert [line.split("`")[1] for line in remaining(root)] == [rel] * named
+
+
+@pytest.mark.parametrize("rel", [MODELS, FIXES, CHANNELS])
+def test_a_broken_file_is_named_while_another_states_a_key(tmp_path: Path, rel: str) -> None:
+    root = _facility(tmp_path, {BEHAVIOURS: f"'BPM1:X': {{{SUM}}}\n"})
+    write_files(root, {rel: "x: [\n"})
+    assert remaining(root)[-1].startswith(f"`{rel}` cannot be read")
 
 
 # -- what the guide says --------------------------------------------------------
@@ -347,7 +373,7 @@ def test_a_tree_without_files_and_one_that_is_no_text_name_nothing(tmp_path: Pat
 
 def _blocks(section: str) -> list[str]:
     guide = (ENTRY / "guide.md").read_text(encoding="utf-8")
-    part = guide.partition(section)[2] if section else guide.partition("## Already")[0]
+    part = guide.partition(section)[2] if section else guide.partition("## Which one")[0]
     return [dedent(block) for block in re.findall(r"```yaml\n(.*?)```", part, flags=re.S)]
 
 

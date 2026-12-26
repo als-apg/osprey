@@ -28,10 +28,6 @@ BPM1:X:
   noise: {absolute: 0.01}
 ```
 
-## Already done?
-
-When nothing is listed under "What is left", there is nothing to do.
-
 ## Which one gives the channel its value?
 
 Decide this for each listed channel.

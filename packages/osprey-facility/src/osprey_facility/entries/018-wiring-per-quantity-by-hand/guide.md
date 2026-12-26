@@ -41,27 +41,31 @@ A fix in `provenance/fixes.yaml` names a record as
 `SR/SR/QD/QD.PolynomB[1]`: model `SR`, device `SR/QD`, attribute `PolynomB` with
 index 1 on element `QD`.
 
-## Already done?
-
-When nothing is listed under "What is left", there is nothing to do.
-
 ## How to finish
 
 Take one quantity at a time: its records in every models file, and its fixes.
 
-1. **The list names nearly every record of the facility**: a facility file does
-   not load, so the step changed nothing. Repair the file, set `facility` in
-   `.osprey-format` at the root of the facility tree to `16`, and run
-   `osprey upgrade` again. The step then does its work.
-2. **Two setpoints for one quantity**, in one file or in two. A model takes one
-   record that sets a quantity, whatever device its channels are on.
+1. **A file to repair**: the step changed nothing because it could not read the
+   file, or because a value has the wrong shape, such as text where a list
+   belongs. Repair it, set `facility` in `.osprey-format` at the root of the
+   facility tree to `16`, and run `osprey upgrade` again. The step then does its
+   work.
+2. **Two setpoints for one quantity**, in one file or in two, or a `sum`. A model
+   takes one record that sets a quantity, whatever device its channels are on.
    - When their values add up, as for a main and a trim supply on one magnet,
      list both under `inputs` of one record, the main one first. Both need the
      same unit. When the second counts differently, give it a `weight`. Only the
      `pyat` engine takes more than one input.
+   - When the record states a `sum`, list each of its terms under `inputs` too,
+     after the record's own channel, with the term's `weight`, and delete `sum`.
+     State the record's `on` when a term is on another device or place. A term's
+     own record that names no `element`, `slices` or `engine` goes, in the new
+     form too: move its `also` beside the term. So does such a record of a
+     channel that a `weight` names.
    - When they are two names of one setpoint, list the second under `also` of
-     the first. The build then names each key its channel record no longer
-     states, such as `role`.
+     the first. What the second's channel record still states, such as `role`, is
+     settled later in this upgrade, by `further-address-facts` and
+     `further-address-facts-by-hand`.
    - Otherwise keep the setpoint that drives the element and delete the other
      record.
 
@@ -99,7 +103,8 @@ Take one quantity at a time: its records in every models file, and its fixes.
     the wiring.
 11. **Anything else**: write the record in the new form by hand. Add a channel to
     the record of its quantity when there is one already. Delete a key that is
-    empty or that no record has. Write out any YAML anchor or alias you move.
+    empty or that no record has; a `sum` is item 2. Write out any YAML anchor or
+    alias you move.
 12. When the file is a link or lies in another git repository, change it there
     and commit in that repository.
 13. Run `osprey upgrade` again, then `osprey build`. The build names each record

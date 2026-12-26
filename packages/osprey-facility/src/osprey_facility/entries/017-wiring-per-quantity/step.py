@@ -26,6 +26,8 @@ would refuse the joined record: two setpoints for one quantity in any files,
 channels whose slices differ, two files that contradict each other, a fix that
 is stale or changes what the record is, a record some file states in the new
 form already. ``_Left`` marks each such place. What this leaves is for a person.
+Nothing is rewritten while one of the files cannot be read or states a value of
+the wrong shape: any quantity may depend on what it means to say.
 
 Only the lines of the records and fixes that change are written. A key that
 keeps its value keeps its text; a comment whose line is gone stands above the
@@ -44,7 +46,7 @@ import os
 import re
 from bisect import bisect_right
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
@@ -60,6 +62,7 @@ _MODELS = "simulation/models.yaml"
 _CHANNELS = "records/channels.yaml"
 _DEVICES = "records/devices.yaml"
 _FIXES = "provenance/fixes.yaml"
+_IMPORTED = "imported"
 _AUTHORED = "authored"
 
 _INPUTS, _READS = "inputs", "reads"
@@ -87,7 +90,7 @@ class _Left(Exception):
 
 
 class _Unreadable(Exception):
-    """A file of the tree does not load; the whole tree is left."""
+    """A file of the tree cannot be read or has the wrong shape; the whole tree is left."""
 
 
 def plan(root: Path) -> dict[str, bytes | None]:
@@ -144,6 +147,132 @@ def _load(text: str) -> Any:
     return yaml.load(text, Loader=_FastLoader)
 
 
+# -- the shape of a file ----------------------------------------------------------
+#
+# Each says whether a value has the shape this step reads it by; one not stated has.
+
+
+def _listed(value: Any, fits: Callable[[dict[Any, Any]], bool]) -> bool:
+    """Whether *value* is a list of mappings that each fit."""
+    if value is None:
+        return True
+    return isinstance(value, list) and all(isinstance(item, dict) and fits(item) for item in value)
+
+
+def _states(record: dict[Any, Any], kind: type, *keys: str) -> bool:
+    """Whether every one of *keys* the record states is a *kind*."""
+    return all(record.get(key) is None or isinstance(record[key], kind) for key in keys)
+
+
+def _states_any(record: dict[Any, Any], kind: Any, *keys: str) -> bool:
+    """Whether one of *keys* the record states is a *kind*."""
+    return any(isinstance(record.get(key), kind) for key in keys)
+
+
+def _states_texts(record: dict[Any, Any], key: str) -> bool:
+    return _states(record, list, key) and all(isinstance(i, str) for i in record.get(key) or [])
+
+
+def _is_placed(record: dict[Any, Any]) -> bool:
+    return _states(record, dict, "on") and _states(record.get("on") or {}, str, "device", "place")
+
+
+def _is_channel(record: dict[Any, Any]) -> bool:
+    return isinstance(record.get("id"), str) and _states(record, str, "role") and _is_placed(record)
+
+
+def _is_device(record: dict[Any, Any]) -> bool:
+    return isinstance(record.get("id"), str)
+
+
+def _is_model(record: dict[Any, Any]) -> bool:
+    return isinstance(record.get("name"), str) and _listed(record.get("wiring"), _is_wiring)
+
+
+def _is_wiring(record: dict[Any, Any]) -> bool:
+    """A wiring record in either form, or some of its fields."""
+    slices = record.get("slices")
+    if isinstance(slices, list):  # an element is named in a mapping or alone
+        slices = [{"element": part} if isinstance(part, str) else part for part in slices]
+    return (
+        _states(record, str, "address", "element")
+        and _states(record, dict, "engine")
+        and _has_words(record.get("engine"))
+        and not _states_any(record.get("engine") or {}, dict | list, "attribute", "index", *_BARE_WORDS)
+        and _is_calibration(record.get("calibration"))
+        and _states_texts(record, "also")
+        and _listed(slices, lambda part: _states(part, str, "element"))
+        and all(_listed(record.get(side), _is_entry) for side in _SIDES)
+        and _is_placed(record)
+    )
+
+
+def _is_entry(entry: dict[Any, Any]) -> bool:
+    """One channel under ``inputs`` or ``reads``."""
+    return (
+        _states(entry, str, "address")
+        and _is_calibration(entry.get("calibration"))
+        and _states_texts(entry, "also")
+    )
+
+
+def _is_calibration(value: Any) -> bool:
+    if value is None:
+        return True
+    if not isinstance(value, dict) or not _states(value, dict, "curve", "inverse"):
+        return False
+    curves = [value.get(key) or {} for key in ("curve", "inverse")]
+    return all(
+        _states(curve, dict, "linear", "table")
+        and not _states_any(curve.get("linear") or {}, dict | list, "gain", "offset")
+        and _states(curve.get("table") or {}, list, "grid", "values")
+        for curve in curves
+    )
+
+
+def _has_words(value: Any) -> bool:
+    """Whether every key in *value*, at any depth, is a word."""
+    if isinstance(value, dict):
+        return all(isinstance(key, str) and _has_words(held) for key, held in value.items())
+    return not isinstance(value, list) or all(map(_has_words, value))
+
+
+def _is_fix(fix: dict[Any, Any]) -> bool:
+    named = all(isinstance(fix.get(key), str) for key in ("op", "kind", "id"))
+    if not (named and _states(fix, dict, "fields", "record", "was")):
+        return False
+    parts = [fix.get("fields") or {}, fix.get("record") or {}]
+    if fix["kind"] == "channel":
+        return all(_is_channel({"id": fix["id"], **part}) for part in parts)
+    if fix["kind"] == "model":
+        return all(_listed(part.get("wiring"), _is_wiring) for part in parts)
+    if fix["kind"] != "wiring":
+        return True
+    was = fix.get("was") or {}
+    if not all(isinstance(held, dict) for held in was.values()):
+        return False
+    parts += [{key: value} for key, held in was.items() for value in held.values()]
+    return all(map(_is_wiring, parts))
+
+
+def _is_fixes(document: Any) -> bool:
+    if document is None:
+        return True
+    return isinstance(document, dict) and _listed(document.get("fixes"), _is_fix)
+
+
+#: Whether what a file holds has its shape, by the name of the file.
+_SHAPES: dict[str, Callable[[Any], bool]] = {
+    "models.yaml": lambda document: _listed(document, _is_model),
+    "channels.yaml": lambda document: _listed(document, _is_channel),
+    "devices.yaml": lambda document: _listed(document, _is_device),
+    "fixes.yaml": _is_fixes,
+}
+
+
+# -- the text of a file -----------------------------------------------------------
+
+
 #: Text of the file from one index to another, or text written new.
 _Piece = tuple[int, int] | str
 
@@ -155,12 +284,21 @@ class _Doc:
         self.path = root / rel
         self.rel = rel
         self.writable = _own(self.path, root)
-        self.exists = self.path.is_file()
         try:
-            raw = self.path.read_bytes().decode("utf-8") if self.exists else ""
-            self.data: Any = _load(raw)
-        except (OSError, *_UNREADABLE) as error:
+            raw = self.path.read_bytes().decode("utf-8")
+        except FileNotFoundError as error:
+            # A link that leads nowhere is a file nobody can read, not a missing one.
+            if any(map(_leads_nowhere, _steps(self.path, root))):
+                raise _Unreadable(rel) from error
+            raw = ""
+        except (OSError, ValueError) as error:
             raise _Unreadable(rel) from error
+        try:
+            self.data: Any = _load(raw)
+        except _UNREADABLE as error:
+            raise _Unreadable(rel) from error
+        if not _SHAPES[self.path.name](self.data):
+            raise _Unreadable(rel)
         self.raw = raw
         self.newline = "\r\n" if "\r\n" in raw else "\n"
         self.ended = not raw or raw.endswith("\n")
@@ -303,9 +441,38 @@ class _Doc:
 
 def _own(path: Path, root: Path) -> bool:
     """Whether *path* is reached through no link and through no other git repository."""
-    parts = path.relative_to(root).parts
-    steps = [root.joinpath(*parts[:depth]) for depth in range(1, len(parts) + 1)]
+    steps = _steps(path, root)
     return not any(step.is_symlink() or os.path.lexists(step / ".git") for step in steps)
+
+
+def _steps(path: Path, root: Path) -> list[Path]:
+    """Every directory below *root* on the way to *path*, then *path*."""
+    parts = path.relative_to(root).parts
+    return [root.joinpath(*parts[:depth]) for depth in range(1, len(parts) + 1)]
+
+
+def _leads_nowhere(path: Path) -> bool:
+    return path.is_symlink() and not os.path.exists(path)
+
+
+def _layers(root: Path) -> list[str]:
+    """The imported layers by name, a link that leads nowhere included, an editor's lock file not.
+
+    Raises:
+        _Unreadable: ``imported`` is there and is no directory.
+    """
+    found = root / _IMPORTED
+    try:
+        inside = sorted(found.iterdir())
+    except OSError as error:
+        if os.path.lexists(found):
+            raise _Unreadable(_IMPORTED) from error
+        return []
+    return [
+        path.name
+        for path in inside
+        if path.is_dir() or (_leads_nowhere(path) and not path.name.startswith("."))
+    ]
 
 
 def _pairs(node: yaml.Node | None) -> list[tuple[yaml.Node, yaml.Node]]:
@@ -473,25 +640,19 @@ class _Tree:
     """The files of a facility the step reads."""
 
     def __init__(self, root: Path) -> None:
-        self.models: list[tuple[str, _Doc]] = []
-        self.channels: list[_Doc] = []
-        self.devices: list[_Doc] = []
-        if (root / _MODELS).is_file():
-            self.models.append((_AUTHORED, _Doc(root, _MODELS)))
-        for path in sorted((root / "imported").glob("*/models.yaml")):
-            if path.is_file():
-                rel = path.relative_to(root).as_posix()
-                self.models.append((path.parent.name, _Doc(root, rel)))
-        for name, docs in ((_CHANNELS, self.channels), (_DEVICES, self.devices)):
-            docs.append(_Doc(root, name))
-            for path in sorted((root / "imported").glob(f"*/{Path(name).name}")):
-                if path.is_file():
-                    docs.append(_Doc(root, path.relative_to(root).as_posix()))
-        self.fixes = _Doc(root, _FIXES)
+        layers = _layers(root)
 
-    @property
-    def docs(self) -> list[_Doc]:
-        return [*(doc for _layer, doc in self.models), *self.channels, *self.devices, self.fixes]
+        def docs(own: str) -> list[_Doc]:
+            """The facility's own file, then that of each imported layer."""
+            name = Path(own).name
+            return [
+                _Doc(root, rel) for rel in (own, *(f"{_IMPORTED}/{at}/{name}" for at in layers))
+            ]
+
+        self.models = list(zip((_AUTHORED, *layers), docs(_MODELS), strict=True))
+        self.channels = docs(_CHANNELS)
+        self.devices = docs(_DEVICES)
+        self.fixes = _Doc(root, _FIXES)
 
     def model_names(self) -> list[str]:
         """Every model the files and the fixes that add one name, each once."""
@@ -743,9 +904,8 @@ def _model_channels(
     def take(address: str, entry: _Entry) -> _Channel:
         channel = channels.setdefault(address, _Channel(address, facts.setpoint(address)))
         fields = entry.fields
-        lists = all(isinstance(fields.get(key, []), list) for key in ("also", "slices"))
         stated = fields.keys() <= _OLD_KEYS and None not in fields.values()
-        if not (lists and stated) or any(e.source is entry.source for e in channel.entries):
+        if not stated or any(e.source is entry.source for e in channel.entries):
             left.add(address)
         channel.entries.append(entry)
         return channel
@@ -758,7 +918,7 @@ def _model_channels(
             if several or not source.editable:
                 left.add(fields["address"])
     fixes = _fixes(tree.fixes.data)
-    times = Counter((fix.get("kind"), str(fix.get("id"))) for fix in _dicts(fixes))
+    times = Counter((fix["kind"], fix["id"]) for fix in fixes)
     for at, fix in enumerate(fixes):
         record = _part(fix, "add", "wiring")
         name, _slash, address = str(_id(fix)).partition("/")
@@ -774,7 +934,7 @@ def _model_channels(
         if address not in channels:
             continue
         channel = channels[address]
-        if times[("wiring", str(fix.get("id")))] > 1 or not isinstance(fix.get("why"), str):
+        if times[("wiring", fix["id"])] > 1 or not isinstance(fix.get("why"), str):
             left.add(address)
         if at in channel.fixes:
             continue
@@ -810,8 +970,6 @@ def _applies(fix: dict[str, Any], channel: _Channel) -> bool:
     fields = channel.change
     if not fields or not fields.keys() <= _SETTABLE:
         return False
-    if any(not isinstance(fields.get(key, []), list) for key in ("also", "slices")):
-        return False
     holds = {
         key: {
             entry.source.layer: _held(key, entry.fields[key])
@@ -820,9 +978,7 @@ def _applies(fix: dict[str, Any], channel: _Channel) -> bool:
         }
         for key in fields
     }
-    was = fix.get("was", {})
-    if not isinstance(was, dict) or not all(isinstance(held, dict) for held in was.values()):
-        return False
+    was = fix.get("was") or {}
     stated = {k: {layer: _held(k, v) for layer, v in held.items()} for k, held in was.items()}
     return stated == {key: held for key, held in holds.items() if held}
 
@@ -1543,8 +1699,8 @@ class _Edits:
     def _put(self, address: str, device: str, quantity: _Quantity) -> None:
         """Put a channel on its device, where the facility's own files state it."""
         authored = self.tree.channels[0]
-        for at, record in enumerate(authored.data if isinstance(authored.data, list) else []):
-            if isinstance(record, dict) and record.get("id") == address:
+        for at, record in enumerate(authored.data or []):
+            if record["id"] == address:
                 self._touch(authored, quantity)
                 self.homes[at] = device
                 return
@@ -1695,8 +1851,6 @@ class _Edits:
 
     def _lay_devices(self, doc: _Doc) -> None:
         """Add the devices at the end of the authored list."""
-        if doc.data is not None and not isinstance(doc.data, list):
-            raise _Left
         column = doc.items(doc.root)[0] if doc.data else 0
         new = [
             {

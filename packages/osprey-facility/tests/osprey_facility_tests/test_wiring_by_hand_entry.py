@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.combine import combine
 from osprey_facility.format_stamp import FACILITY_ENTRIES
 from osprey_facility.ledger import (
@@ -213,26 +214,86 @@ def test_a_layer_that_is_not_this_repositorys_is_named(tmp_path: Path, held: str
     assert left.startswith(f"`{LAYER}` line 4: ")
 
 
-@pytest.mark.parametrize(
-    "text",
-    [
-        *("", "word\n", "{}\n", "- word\n- {name: SR, wiring: x}\n", "- {name: SR, wiring: [x]}\n"),
-        *("x: [unclosed\n", "- {d: 2026-13-45}\n", "&a [*a]\n", "\0"),
-        "- &a {name: SR, wiring: [&r {engine: *r}], <<: *a}\n",
-    ],
-)
-@pytest.mark.parametrize("rel", [LAYER, CHANNELS, FIXES])
-def test_a_file_that_wires_nothing_names_nothing(tmp_path: Path, rel: str, text: str) -> None:
-    write_files(tmp_path, {MODELS: _sr(OLD), rel: text})
+def test_a_file_that_wires_nothing_names_nothing(tmp_path: Path) -> None:
+    assert remaining(tmp_path) == []
+    write_files(tmp_path, {MODELS: _sr(OLD), LAYER: "", CHANNELS: "[]\n", FIXES: "{}\n"})
     [left] = remaining(tmp_path)
     assert left.startswith(f"`{MODELS}` line 4: ")
 
 
-def test_a_file_that_is_no_text_and_a_tree_without_files_name_nothing(tmp_path: Path) -> None:
+# -- the files the step does not read -------------------------------------------
+
+#: Texts no file of a facility may hold, and that seem to wire nothing.
+BROKEN = [
+    *("word\n", "- word\n- {name: SR, wiring: x}\n", "- {name: SR, wiring: [x]}\n"),
+    *("x: [unclosed\n", "- {d: 2026-13-45}\n", "&a [*a]\n", "\0"),
+    "- &a {name: SR, wiring: [&r {engine: *r}], <<: *a}\n",
+]
+
+
+@pytest.mark.parametrize("text", BROKEN)
+@pytest.mark.parametrize("rel", [LAYER, CHANNELS, "records/devices.yaml", FIXES])
+def test_the_file_that_kept_the_step_from_its_work_is_named_first(
+    tmp_path: Path, rel: str, text: str
+) -> None:
+    write_files(tmp_path, {MODELS: _sr(OLD), CHANNELS: RECORDS, rel: text})
+    assert plan(tmp_path) == {}
+    first, left = remaining(tmp_path)
+    assert first.startswith(f"`{rel}`") and first.endswith("; repair it")
+    assert left.startswith(f"`{MODELS}` line 4: ")
+
+
+def _put_a_link_to_nowhere(root: Path, rel: str) -> None:
+    (root / rel).parent.mkdir(parents=True, exist_ok=True)
+    (root / rel).symlink_to(root / "nowhere")
+
+
+@pytest.mark.parametrize("rel", ["imported", "imported/mml", LAYER, "provenance", FIXES])
+def test_a_link_to_nowhere_is_named_where_wiring_may_lie_behind_it(
+    tmp_path: Path, rel: str
+) -> None:
+    _put_a_link_to_nowhere(tmp_path, rel)
+    [left] = remaining(tmp_path)
+    assert left.startswith(f"`{rel}` ") and left.endswith("; repair it")
+
+
+@pytest.mark.parametrize("rel", [LAYER, FIXES])
+def test_an_unreadable_file_that_seems_to_wire_a_channel_is_named(tmp_path: Path, rel: str) -> None:
+    text = {LAYER: _sr(OLD), FIXES: _fix("drop", "SR/QD:SP")}[rel]
+    write_files(tmp_path, {rel: text})
+    (tmp_path / rel).write_bytes(text.encode() + b"# \xff\n")
+    assert remaining(tmp_path) == [f"`{rel}` cannot be read; repair it"]
+
+
+@pytest.mark.parametrize("text", BROKEN)
+@pytest.mark.parametrize("rel", [CHANNELS, "imported/mml/channels.yaml"])
+def test_a_broken_file_that_wires_nothing_is_left_to_the_build(
+    tmp_path: Path, rel: str, text: str
+) -> None:
+    write_files(tmp_path, {LAYER: _sr(NEW), rel: text})
     assert remaining(tmp_path) == []
-    write_files(tmp_path, {MODELS: _sr(OLD)})
-    (tmp_path / MODELS).write_bytes((tmp_path / MODELS).read_bytes() + b"# \xff\n")
-    assert remaining(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    ("rel", "text", "line"),
+    [
+        (LAYER, _sr(NEW, OLD.replace("element: QD", "element: {a: b}")), 5),
+        (LAYER, _sr("{inputs: ['QD:SP'], element: QD}", OLD), 4),
+        (LAYER, _sr("{reads: 5, element: QD}", OLD), 4),
+        (LAYER, "- name: SR\n  wiring: {address: 'QD:SP'}\n", 1),
+        (CHANNELS, RECORDS + "- {id: 'X:SP', role: [setpoint]}\n", 7),
+        (FIXES, "fixes:\n- {op: set, kind: [wiring], id: SR/QD, why: Because.}\n", 2),
+        (FIXES, _fix("set", QD_ID, "fields: {reads: 5}, "), 2),
+    ],
+    ids=["element", "inputs", "reads", "wiring", "role", "kind", "fields"],
+)
+def test_a_value_of_the_wrong_shape_is_named_by_its_line(
+    tmp_path: Path, rel: str, text: str, line: int
+) -> None:
+    write_files(tmp_path, {MODELS: _sr(OLD), CHANNELS: RECORDS, rel: text})
+    assert plan(tmp_path) == {}
+    first = remaining(tmp_path)[0]
+    assert first == f"`{rel}` line {line}: a value here has the wrong shape; repair it"
 
 
 # -- what the guide says --------------------------------------------------------
@@ -280,6 +341,40 @@ def test_two_setpoints_that_add_up_are_the_inputs_of_one_record(tmp_path: Path, 
     write_files(tmp_path, dict.fromkeys(records, "- {name: SR, wiring: []}\n"))
     write_files(tmp_path, {LAYER: _sr(record)})
     assert [i["address"] for i in _wiring(tmp_path)[QD_ID]["inputs"]] == ["QD:SP", "TRIM:SP"]
+
+
+@pytest.mark.parametrize("own", ["TRIM:RACK", None])
+def test_a_sum_becomes_further_inputs(tmp_path: Path, own: str | None) -> None:
+    """The step has put the bare record of the term in the new form already."""
+    main = OLD.replace("element: QD", "element: QD, sum: [{address: 'TRIM:SP', weight: 0.5}]")
+    also = f", also: ['{own}']" if own else ""
+    old = _sr(main, OLD.replace("SP", "RB"), f"{{address: 'TRIM:SP'{also}}}")
+    write_files(tmp_path, {CHANNELS: RECORDS, LAYER: old})
+    _step(tmp_path)
+    assert ["`QD:SP`" in left or "`QD:RB`" in left for left in remaining(tmp_path)] == [True, True]
+    assert f"inputs:\n      - {{address: 'TRIM:SP'{also}}}" in (tmp_path / LAYER).read_text()
+
+    inputs = f"inputs: [{{address: 'QD:SP'}}, {{address: 'TRIM:SP', weight: 0.5{also}}}]"
+    record = f"{{{inputs}, reads: [{{address: 'QD:RB'}}], on: {{device: SR/QD}}, element: QD, {GRADIENT}}}"
+    write_files(tmp_path, {LAYER: _sr(record)})
+    wiring = _wiring(tmp_path)
+    assert list(wiring) == [QD_ID]
+    main_entry, term, readback = wired_channels(list(wiring.values()))
+    assert main_entry["inputs"] == [
+        {"address": "QD:SP", "weight": 1.0},
+        {"address": "TRIM:SP", "weight": 0.5},
+    ]
+    assert (term["address"], term["held"], term.get("also")) == ("TRIM:SP", True, own and [own])
+    assert readback["address"] == "QD:RB"
+
+
+def test_the_guide_never_drops_a_sum() -> None:
+    items = re.split(r"^(?=\d+\. )", _guide(), flags=re.M)
+    [second] = [item for item in items if item.startswith("2. ")]
+    [anything] = [item for item in items if item.startswith("11. ")]
+    assert "`sum`" in second and "`weight`" in second
+    assert "`sum`" in anything
+    assert "`further-address-facts-by-hand`" in second
 
 
 def _slices(a: str, b: str) -> str:
