@@ -3,4 +3,7 @@ format: 3
 kind: guided
 refuse_from: "2026.12"
 files: ["classes.yaml", "signals.yaml", "models.yaml", "seeds.yaml", "decks/**", "measurement/**", "scenarios/**", "fixes.yaml", "documents.yaml", "policy.yaml", "benchmarks/**", "vocabulary/**", "simulation/**", "provenance/**"]
-note: What `regroup-facility-tree` leaves for a person is finished here, namely a file present at both its old and its new path, a path that is or holds another git repository, and each `deck:` value still under `decks/`.
+note: >-
+  What `regroup-facility-tree` leaves to you: a path it could not move, such
+  as one present at both its old and its new place, and each `deck:` value
+  that still names `decks/`.

@@ -109,6 +109,14 @@ def test_the_facility_check_counts_exactly_its_guides_old_paths() -> None:
     assert sorted(olds) == sorted(FACILITY_OLDS)
 
 
+def test_the_facility_guides_table_says_where_a_later_step_takes_a_file() -> None:
+    """The table is shown beside the finished tree, so it names the file's last place too."""
+    guide = (FACILITY_ENTRY / "guide.md").read_text(encoding="utf-8")
+    [row] = [line for line in guide.splitlines() if line.startswith("| `seeds.yaml`")]
+    for path in ("`simulation/seeds.yaml`", "`simulation/behaviours.yaml`"):
+        assert path in row.split("|")[2]
+
+
 @pytest.mark.parametrize("side", ["before", "after"])
 def test_the_facility_check_agrees_with_the_detector_on_its_examples(side: str) -> None:
     root = FACILITY_STEP / "example" / "regroup" / side
@@ -163,9 +171,24 @@ def test_an_old_deck_value_is_named_with_its_line(tmp_path: Path, models: str) -
     assert _facility_named(root) == _facility_detected(root)
 
 
-def test_an_unreadable_models_file_holds_no_deck_value(tmp_path: Path) -> None:
-    root = write_files(tmp_path / "tree", {"simulation/models.yaml": "deck: decks/a.json\n: ["})
-    assert facility_remaining(root) == []
+@pytest.mark.parametrize(
+    ("text", "named"),
+    [
+        ("- deck: decks/a.json\n: [", True),
+        ("- {name: SR, deck: decks/a.json\n", True),
+        ("deck: decks/a.json\n", True),
+        ("- [{deck: decks/a.json}]\n", True),
+        ("- {name: SR, deck: [decks/a.json]}\n", True),
+        ("- deck: simulation/decks/a.json  # was decks/a.json\n: [", False),
+        ("- {name: SR, note: {deck: decks/a.json}}\n", False),
+    ],
+)
+def test_a_models_file_that_cannot_be_read_as_models_is_named_with_an_old_deck(
+    tmp_path: Path, text: str, named: bool
+) -> None:
+    root = write_files(tmp_path / "tree", {"simulation/models.yaml": text})
+    left = facility_remaining(root)
+    assert [line.split("`")[1] for line in left] == ["simulation/models.yaml"] * named
 
 
 # --- deployment ---------------------------------------------------------------

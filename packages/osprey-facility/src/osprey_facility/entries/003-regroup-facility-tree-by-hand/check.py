@@ -1,7 +1,8 @@
 """What a facility tree still holds in the layout before facility format 2.
 
 Named: each old path of the regroup that still holds a source, and each
-authored ``deck:`` value under the old decks directory. A source is a file
+authored ``deck:`` value under the old decks directory, one in a models file
+that cannot be read or has another shape included. A source is a file
 whose name, and every directory name between it and the old path, does not
 start with ``.``. Later entries rename some format-2 paths again and check
 their own.
@@ -10,6 +11,7 @@ their own.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -34,6 +36,9 @@ _MOVES = (
 _MODELS = ("simulation/models.yaml", "models.yaml")
 _OLD_DECKS = "decks/"
 _NEW_DECKS = "simulation/decks/"
+#: An old deck value in a models file that cannot be read.
+_MENTION = re.compile(r"(?<![\w./-])decks/")
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
 _FINDER_FILE = ".DS_Store"
 _STR_TAG = "tag:yaml.org,2002:str"
 
@@ -47,6 +52,12 @@ def remaining(root: Path) -> list[str]:
         f"change it to `{_NEW_DECKS}{deck[len(_OLD_DECKS) :]}`"
         for models in _MODELS
         for line, deck in _old_decks(root / models)
+    ]
+    left += [
+        f"`{models}` cannot be read as a list of models and names a deck under `{_OLD_DECKS}`; "
+        f"correct the file, and write the deck under `{_NEW_DECKS}`"
+        for models in _MODELS
+        if _hides_a_deck(root / models)
     ]
     return left
 
@@ -141,11 +152,72 @@ def _old_decks(models: Path) -> list[tuple[int, str]]:
         return []
     return [
         (value.start_mark.line + 1, value.value)
+        for value in _deck_values(tree)
+        if value.value.startswith(_OLD_DECKS)
+    ]
+
+
+def _deck_values(tree: yaml.Node | None) -> list[yaml.ScalarNode]:
+    """The text each top-level model of a models file states under ``deck``."""
+    return [
+        value
         for model in (tree.value if isinstance(tree, yaml.SequenceNode) else ())
         for key, value in (model.value if isinstance(model, yaml.MappingNode) else ())
         if isinstance(key, yaml.ScalarNode)
         and key.value == "deck"
         and isinstance(value, yaml.ScalarNode)
         and value.tag == _STR_TAG
-        and value.value.startswith(_OLD_DECKS)
     ]
+
+
+def _hides_a_deck(models: Path) -> bool:
+    """Whether *models* names an old deck where :func:`_old_decks` cannot see it."""
+    try:
+        text = models.read_bytes().decode("utf-8", errors="strict")
+        tree = yaml.compose(text, Loader=yaml.SafeLoader)
+    except OSError:
+        return False
+    except (UnicodeDecodeError, yaml.YAMLError):
+        text = models.read_bytes().replace(b"\0", b"").decode("utf-8", errors="ignore")
+        return _MENTION.search(_COMMENT.sub(r"\1", text)) is not None
+    hidden: list[yaml.Node] = []
+    if not isinstance(tree, yaml.SequenceNode):
+        hidden += _stated_decks(tree)
+    else:
+        for model in tree.value:
+            decks = _stated_decks(model) if not isinstance(model, yaml.MappingNode) else [
+                value for key, value in model.value if getattr(key, "value", None) == "deck"
+            ]
+            hidden += [deck for deck in decks if model.id != "mapping" or deck.id != "scalar"]
+    return any(
+        isinstance(node, yaml.ScalarNode) and node.value.startswith(_OLD_DECKS)
+        for deck in hidden
+        for node in _below(deck)
+    )
+
+
+def _stated_decks(node: yaml.Node | None) -> list[yaml.Node]:
+    """What any mapping in *node* states under ``deck``."""
+    return [
+        value
+        for block in _below(node)
+        if isinstance(block, yaml.MappingNode)
+        for key, value in block.value
+        if isinstance(key, yaml.ScalarNode) and key.value == "deck"
+    ]
+
+
+def _below(node: yaml.Node | None) -> list[yaml.Node]:
+    """*node* and every value inside it, each once."""
+    found: dict[int, yaml.Node] = {}
+    waiting = [node] if node is not None else []
+    while waiting:
+        node = waiting.pop()
+        if id(node) in found:
+            continue
+        found[id(node)] = node
+        if isinstance(node, yaml.SequenceNode):
+            waiting.extend(node.value)
+        elif isinstance(node, yaml.MappingNode):
+            waiting.extend(value for _key, value in node.value)
+    return list(found.values())

@@ -1,13 +1,8 @@
 # Finish regrouping the facility tree
 
-The step before this one, `regroup-facility-tree`, moved the tree's files into
-`vocabulary/`, `simulation/` and `provenance/`. It never overwrites a file and
-never moves another git repository, so what it could not decide is listed below
-for you. The next entries read the new paths only, so finish this list first.
-
-## Already done?
-
-When nothing is listed under "What is left", there is nothing to do.
+The step `regroup-facility-tree` moved the tree's files into `vocabulary/`,
+`simulation/` and `provenance/`. It never overwrites a file and never moves
+another git repository. What it left is listed below.
 
 ## Where each path goes
 
@@ -17,7 +12,8 @@ root of a machine repository).
 | Old path | New path |
 | --- | --- |
 | `classes.yaml`, `signals.yaml` | `vocabulary/<same>` |
-| `models.yaml`, `seeds.yaml` | `simulation/<same>` |
+| `models.yaml` | `simulation/models.yaml` |
+| `seeds.yaml` | `simulation/seeds.yaml`, which a later step renames to `simulation/behaviours.yaml` |
 | `decks/`, `measurement/`, `scenarios/` | `simulation/<same>/` |
 | `fixes.yaml`, `documents.yaml`, `policy.yaml` | `provenance/<same>` |
 | `benchmarks/cross_paradigm/queries/` | `benchmarks/channel_finder/` |
@@ -30,5 +26,4 @@ root of a machine repository).
    `git mv <old> <new>` when it is a submodule, else with `mv`.
 3. A **`deck:` value**: change it as listed, once the deck file is under
    `simulation/decks/`.
-4. Run `osprey upgrade` again. A later entry renames `simulation/seeds.yaml`;
-   leave it as it is here.
+4. Run `osprey upgrade` again.
