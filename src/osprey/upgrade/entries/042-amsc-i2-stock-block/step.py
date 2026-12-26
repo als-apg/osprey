@@ -86,7 +86,7 @@ def _is_unused(root: Path) -> bool:
             document = yaml.safe_load(path.read_bytes().decode("utf-8"))
             if document is None:
                 continue
-            if not isinstance(document, dict) or _states_provider(document):
+            if not _in_form(document) or _states_provider(document):
                 return False
             base = document.get("extends")
             if base is None:
@@ -113,6 +113,25 @@ def _files(folder: Path, suffixes: tuple[str, ...]) -> list[Path]:
         for path in sorted(folder.iterdir())
         if path.suffix in suffixes and not path.name.startswith(".") and path.is_file()
     ]
+
+
+def _in_form(document: Any) -> bool:
+    """Whether every place of *document* that may name a provider holds one word."""
+    if not isinstance(document, dict) or not isinstance(document.get("config"), dict | None):
+        return False
+    pending, seen = [document], set()
+    while pending:
+        value = pending.pop()
+        if isinstance(value, dict | list) and id(value) not in seen:
+            seen.add(id(value))
+            pending.extend(value.values() if isinstance(value, dict) else value)
+            if isinstance(value, dict) and not all(
+                isinstance(named, str | None)
+                for key, named in value.items()
+                if isinstance(key, str) and key.endswith("provider")
+            ):
+                return False
+    return True
 
 
 def _states_provider(document: Any) -> bool:

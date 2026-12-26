@@ -60,8 +60,10 @@ _AGENT_FILES = "agent/agents"
 
 #: One of the names in a file that does not load, outside a comment.
 _NAMED = re.compile(
-    rf"^[^#]*?(?<![\w./-])({'|'.join(map(re.escape, (_OLD, *_MODELS)))})(?![\w./@-])"
+    rf"(?<![\w./-])({'|'.join(map(re.escape, (_OLD, *_MODELS)))})(?![\w./@-])"
 )
+
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
 
 _Path = tuple[str, ...]
 
@@ -126,7 +128,25 @@ def remaining(root: Path) -> list[str]:
     left += [place for file in read for place in _names_in_text(file)]
     for (name, line, keys, model), readers in _asked(root, builds, logins).items():
         left.append((name, line, _old_model(keys, model) + readers))
-    return [f"`{name}` line {line} {says}" for name, line, says in sorted(set(left))]
+    said = [f"`{name}` line {line} {says}" for name, line, says in sorted(set(left))]
+    return [*said, *_undecided(read, {(name, line) for name, line, _says in left})]
+
+
+def _undecided(read: list[_File], said: set[tuple[str, int]]) -> Iterator[str]:
+    """Each file that cannot be read and may name the provider of an old model elsewhere."""
+    waiting = {
+        f"`{text.file}`": None
+        for file in read
+        for _keys, provider, text in _texts(file.content)
+        if text in _MODELS and provider is None and (text.file, text.line) not in said
+    }
+    for file in read if waiting else ():
+        fault = file.fault or _misstated(file)
+        if fault is not None and not file.name.startswith("tiers/"):
+            yield (
+                f"`{file.name}` {fault}, and may name the provider of the old models in "
+                f"{_and([*waiting])}: repair the file first."
+            )
 
 
 def _old_model(keys: str, model: str) -> str:
@@ -191,12 +211,12 @@ def _load(path: Path, name: str) -> _File:
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
-        text = data.decode("utf-8", errors="replace")
+        text = data.replace(b"\0", b"").decode("utf-8", errors="ignore")
         return _File(path, name, text, {}, "is not UTF-8 text")
     try:
         content = _parsed(text, name)
     except _UNREADABLE:
-        return _File(path, name, text, {}, "is not valid YAML")
+        return _File(path, name, text.replace("\0", ""), {}, "is not valid YAML")
     if content is not None and not isinstance(content, dict):
         return _File(path, name, text, {}, "holds no mapping")
     return _File(path, name, text, content or {}, None)
@@ -235,13 +255,32 @@ def _documents(files: _Files, root: Path) -> tuple[list[_File], list[str]]:
         if file in logins and isinstance(base, str) and files.at(root / "tiers" / base):
             folders = [root / "tiers", *([root] if files.at(root / base) else [])]
         faults += [files.bases(file.name, base, folder)[1] for folder in folders]
+    faults += [f"`{file.name}` {why}" for file in files.read.values() if (why := _misstated(file))]
     return [file for file in logins if file.fault is None], [*dict.fromkeys(filter(None, faults))]
+
+
+def _misstated(file: _File) -> str | None:
+    """Why *file*, which loads, may still name a provider no reader sees."""
+    if not isinstance(file.content.get("config"), dict | None):
+        return "states a `config` that is no block"
+    pending: list[Any] = [file.content]
+    seen: set[int] = set()
+    while pending:
+        value = pending.pop()
+        if not isinstance(value, dict | list) or id(value) in seen:
+            continue
+        seen.add(id(value))
+        pending.extend(value.values() if isinstance(value, dict) else value)
+        for key, named in value.items() if isinstance(value, dict) else ():
+            if str(key).endswith("provider") and not isinstance(named, str | None):
+                return f"states a `{key}` that is no name"
+    return None
 
 
 def _names_in_text(file: _File) -> Iterator[tuple[str, int, str]]:
     """The lines of a file that does not load that hold one of the names."""
     for number, line in enumerate(file.text.splitlines(), start=1) if file.fault else ():
-        found = _NAMED.search(line)
+        found = _NAMED.search(_COMMENT.sub(r"\1", line))
         if found:
             says = f"names `{found.group(1)}`, and the file {file.fault}: repair the file first."
             yield file.name, number, says
@@ -258,6 +297,9 @@ def _catalog(root: Path, faults: list[str]) -> Iterator[tuple[str, int, str]]:
     file = _load(path, _CATALOG)
     yield from _names_in_text(file)
     providers = file.content.get("providers")
+    if isinstance(providers, list):
+        listed = file._replace(fault="lists its providers instead of naming each")
+        yield from _names_in_text(listed)
     for name, block in providers.items() if isinstance(providers, dict) else ():
         if name == _OLD:
             says = f"holds the block of `{_OLD}`, a provider that is gone."

@@ -4,9 +4,6 @@ kind: guided
 refuse_from: "2026.12"
 files: ["profile.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-
-  Each `response_delay_ms` that `response-delay` left where a build may refuse
-  it: one build that reads it runs the simulator in process and another does
-  not, a file that decides where the simulator runs is not here or cannot be
-  read, another block shares the key, or its file is a link or belongs to
-  another repository. A key is not listed when every build that inherits it runs
-  the simulator in process.
+  What `response-delay` leaves to you: each `response_delay_ms` that a build
+  may refuse, most often because one build runs the simulator in process and
+  another in its container. If no build needs the delay, delete the key.

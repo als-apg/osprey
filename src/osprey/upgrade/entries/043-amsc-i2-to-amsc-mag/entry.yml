@@ -4,9 +4,7 @@ kind: guided
 refuse_from: "2026.12"
 files: ["providers.yml", "profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml", "agent/agents/*.md"]
 note: >-
-  What is left of the provider `amsc-i2`, whose service was discontinued: each
-  value that names it, a block of it in `providers.yml`, and each model name of
-  it, `claude-haiku`, `claude-sonnet` or `claude-opus`, that a build or a login
-  still asks its replacement `amsc-mag` for. A person moves the deployment,
-  because `amsc-mag` needs an account and a key of its own, and sends the name
-  of the user with each call unless told not to.
+  The service behind the provider `amsc-i2` was switched off. Replace the
+  provider and the names of its models by those of `amsc-mag`, or of another
+  provider. `amsc-mag` needs an account and a key of its own, and it receives
+  the user's name with each call unless you turn that off.

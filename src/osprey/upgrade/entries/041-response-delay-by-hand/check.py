@@ -52,9 +52,13 @@ _PRESETS: dict[str, dict[str, Any]] = {
 }
 
 #: The base a file names, read from one that does not load.
-_EXTENDS = re.compile(r"""^\ufeff?(["']?)extends\1\s*:[ \t]*["']?([^"'#\r\n]+)""", re.MULTILINE)
+_EXTENDS = re.compile(
+    r"""(?<!\S)#.*|(?<![\w./-])extends["']?\s*:(?:\s*(?:\[|[-&!|>]\S*(?=\s)|#.*))*"""
+    r"""\s*["']?([^"'#\r\n,\]}]+)"""
+)
 _NULLS = ("", "~", "null")
-_DELAY_LINE = re.compile(rf"""^[^#]*\b{_DELAY}["']?\s*:""")
+_DELAY_WORD = re.compile(rf"\b{_DELAY}\b")
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
 _MERGE_TAG = "tag:yaml.org,2002:merge"
 
 _KEEP = "keep the key only where the simulator runs in process"
@@ -75,8 +79,9 @@ class _File(NamedTuple):
         """The base this file names, also when it does not load; ``None`` for none."""
         if self.fault is None:
             return self.content.get("extends")
-        found = _EXTENDS.search(self.text)
-        base = found.group(2).strip() if found else ""
+        named = [base.strip() for base in _EXTENDS.findall(self.text) if base]
+        # A server states an `extends` too, which names no file.
+        base = max(named, key=lambda base: base.endswith((".yml", ".yaml")), default="")
         return None if base in _NULLS else base
 
     def venue(self) -> dict[str, Any]:
@@ -117,7 +122,7 @@ def _places(file: _File, builds: list[_Build]) -> Iterator[tuple[int, str]]:
     """The line of each key of *file* that has to change, and what to say of it."""
     if file.fault is not None:
         for number, text in enumerate(file.text.splitlines(), start=1):
-            if _DELAY_LINE.match(text):
+            if _DELAY_WORD.search(_COMMENT.sub(r"\1", text)):
                 yield number, f"`{_DELAY}`, and the file {file.fault}: repair the file, and {_KEEP}"
         return
     for name, config in _pairs(yaml.compose(file.text, Loader=yaml.SafeLoader)):
@@ -186,14 +191,36 @@ def _load(data: bytes) -> tuple[str, dict[str, Any], str | None]:
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
-        return data.decode("utf-8", errors="replace"), {}, "is not UTF-8 text"
+        return data.replace(b"\0", b"").decode("utf-8", errors="ignore"), {}, "is not UTF-8 text"
     try:
         content = yaml.safe_load(text)
     except _UNREADABLE:
-        return text, {}, "is not valid YAML"
+        return text.replace("\0", ""), {}, "is not valid YAML"
     if content is not None and not isinstance(content, dict):
         return text, {}, "holds no mapping"
+    if not _has_shape(content or {}):
+        return text, {}, "states the simulator's keys in a form no build reads"
     return text, content or {}, None
+
+
+def _in_shape(node: Any, target: tuple[str, ...], path: tuple[str, ...] = ()) -> bool:
+    """Whether every block of *node* on the way to *target* is a mapping."""
+    if not isinstance(node, dict):
+        return node is None
+    below = [((*path, *key.split(".")), value) for key, value in node.items() if type(key) is str]
+    return all(
+        _in_shape(value, target, full)
+        for full, value in below
+        if len(full) < len(target) and target[: len(full)] == full
+    )
+
+
+def _has_shape(document: Any) -> bool:
+    """Whether each key that is read stands in blocks, and the venue is one word."""
+    config = (document or {}).get("config") if isinstance(document, dict) else None
+    return all(_in_shape(document, ("config", *key)) for key in (*_DELAYS, _SERVING, _TYPE)) and all(
+        isinstance(value, str | None) for names, value in _keys(config if isinstance(config, dict) else {}) if names == _SERVING
+    )
 
 
 def _builds(files: _Files, root: Path) -> list[_Build]:

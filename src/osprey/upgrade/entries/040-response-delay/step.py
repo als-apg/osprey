@@ -56,6 +56,11 @@ _PRESETS: dict[str, dict[str, Any]] = {
     "control-assistant": _DEMO,
 }
 
+#: The base a file names, also one that is not valid YAML.
+_EXTENDS = re.compile(
+    r"""(?<!\S)#.*|(?<![\w./-])extends["']?\s*:(?:\s*(?:\[|[-&!|>]\S*(?=\s)|#.*))*"""
+    r"""\s*["']?([^"'#\r\n,\]}]+)"""
+)
 _COMMA = re.compile(r"\s*,")
 
 _Path = tuple[str, ...]
@@ -112,7 +117,7 @@ class _Documents:
                     return None
                 text = path.read_bytes().decode("utf-8")
                 document = yaml.safe_load(text)
-                if document is not None and not isinstance(document, dict):
+                if not _has_shape(document):
                     return None
                 self.texts[path], self.loaded[path] = text, document or {}
         except _UNREADABLE:
@@ -131,6 +136,26 @@ class _Documents:
             return False
         parents = list(path.relative_to(self.root).parents)[:-1]
         return not any(os.path.lexists(self.root / parent / ".git") for parent in parents)
+
+
+def _in_shape(node: Any, target: tuple[str, ...], path: tuple[str, ...] = ()) -> bool:
+    """Whether every block of *node* on the way to *target* is a mapping."""
+    if not isinstance(node, dict):
+        return node is None
+    below = [((*path, *key.split(".")), value) for key, value in node.items() if type(key) is str]
+    return all(
+        _in_shape(value, target, full)
+        for full, value in below
+        if len(full) < len(target) and target[: len(full)] == full
+    )
+
+
+def _has_shape(document: Any) -> bool:
+    """Whether each key that is read stands in blocks, and the venue is one word."""
+    config = _config(document)
+    return all(_in_shape(document, ("config", *key)) for key in (_VA_DELAY, _STANDIN_DELAY, _SERVING, _TYPE)) and all(
+        isinstance(value, str | None) for _path, names, value in _keys(config, 4) if names == _SERVING
+    )
 
 
 def _builds(documents: _Documents, root: Path) -> list[_Build]:
@@ -152,7 +177,8 @@ def _builds(documents: _Documents, root: Path) -> list[_Build]:
 def _build(documents: _Documents, root: Path, named: list[Path]) -> _Build:
     """The build of the documents *named*, laid over each other and then over their base."""
     top = [path for path in map(documents.read, named) if path is not None]
-    bases, preset, complete = _bases(documents, root, top)
+    unread = _base_in_text(named[-1]) if documents.read(named[-1]) is None else None
+    bases, preset, complete = _bases(documents, root, top, unread)
     files = [*top, *bases]
     if len(top) < len(named):  # the one that cannot be read has the last word
         return _Build(files, None)
@@ -168,14 +194,24 @@ def _build(documents: _Documents, root: Path, named: list[Path]) -> _Build:
         return _Build(files, None)
 
 
+def _base_in_text(path: Path) -> str | None:
+    """The base the document at *path*, which cannot be read, names; ``None`` for none."""
+    text = path.read_bytes().replace(b"\0", b"").decode("utf-8", errors="ignore")
+    named = [base.strip() for base in _EXTENDS.findall(text) if base]
+    # A server states an `extends` too, which names no file.
+    base = max(named, key=lambda base: base.endswith((".yml", ".yaml")), default="")
+    return None if base in ("", "~", "null") else base
+
+
 def _bases(
-    documents: _Documents, root: Path, top: list[Path]
+    documents: _Documents, root: Path, top: list[Path], unread: str | None
 ) -> tuple[list[Path], dict[str, Any], bool]:
     """The bases under *top*, nearest first, what the preset below them says, and whether
-    every base could be read.
+    every base could be read. *unread* is the base a document of *top* that cannot be
+    read names, which has the last word.
     """
     stated = [documents.loaded[path] for path in top if "extends" in documents.loaded[path]]
-    base = stated[-1]["extends"] if stated else None
+    base = unread or (stated[-1]["extends"] if stated else None)
     bases: list[Path] = []
     folder = root
     while base is not None:

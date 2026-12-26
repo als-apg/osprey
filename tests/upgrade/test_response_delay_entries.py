@@ -376,9 +376,9 @@ def test_a_block_that_holds_itself_ends(tmp_path: Path) -> None:
     assert plan(tmp_path) == {}
 
 
-def test_the_note_says_when_the_key_stays() -> None:
+def test_the_note_says_where_the_key_goes() -> None:
     note = yaml.safe_load((STEP / "entry.yml").read_text(encoding="utf-8"))["note"]
-    for name in ("in process", "cannot be read", "anchor", "merge", "link", "another repository"):
+    for name in ("in process", "stand-in", "every build runs it in its container"):
         assert name in note
 
 

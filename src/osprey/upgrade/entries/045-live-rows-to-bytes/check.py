@@ -44,7 +44,8 @@ _PLACES = (
 _PRESETS = frozenset({"hello-world", "demo", "control-assistant"})
 
 #: The key in a file that does not load, outside a comment.
-_SPELLED = re.compile(rf"""^[^#]*\b{_ROWS}["']?\s*:""")
+_SPELLED = re.compile(rf"\b{_ROWS}\b")
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
 
 
 class _Text(str):
@@ -67,7 +68,7 @@ _Loader.add_constructor("tag:yaml.org,2002:str", _placed)
 
 
 class _File(NamedTuple):
-    """One YAML file. ``fault`` says why it cannot be read; its ``content`` is then empty."""
+    """One YAML file. ``fault`` says why it cannot be read as it stands."""
 
     path: Path
     name: str
@@ -131,7 +132,7 @@ def _read_by(readers: list[str], file: _File, builds: int) -> str:
 def _in_text(file: _File) -> Iterator[_Finding]:
     """The lines of a file that does not load that spell the key."""
     for number, line in enumerate(file.text.splitlines(), start=1) if file.fault else ():
-        if _SPELLED.match(line):
+        if _SPELLED.search(_COMMENT.sub(r"\1", line)):
             says = f"sets `{_ROWS}`, and the file {file.fault}: repair the file first."
             yield file.name, number, says
 
@@ -192,15 +193,30 @@ def _load(path: Path, name: str) -> _File:
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
-        text = data.decode("utf-8", errors="replace")
+        text = data.replace(b"\0", b"").decode("utf-8", errors="ignore")
         return _File(path, name, text, {}, "is not UTF-8 text")
     try:
         content = yaml.load(text, Loader=_Loader)
     except _UNREADABLE:
-        return _File(path, name, text, {}, "is not valid YAML")
+        return _File(path, name, text.replace("\0", ""), {}, "is not valid YAML")
     if content is not None and not isinstance(content, dict):
         return _File(path, name, text, {}, "holds no mapping")
-    return _File(path, name, text, content or {}, None)
+    fault = "holds a list where a block belongs" if _lists_a_block(content, ()) else None
+    return _File(path, name, text, content or {}, fault)
+
+
+def _lists_a_block(node: Any, names: _Path) -> bool:
+    """Whether a list stands in place of a block that leads to one of the places."""
+    if isinstance(node, list):
+        return True
+    below = node.items() if isinstance(node, dict) else ()
+    return any(
+        _lists_a_block(value, full)
+        for key, value in below
+        if isinstance(key, str)
+        for full in ((*names, *(key.split(".") if names else (key,))),)
+        if any(len(full) < len(place) and place[: len(full)] == full for place in _PLACES)
+    )
 
 
 def _listed(folder: Path) -> list[Path]:

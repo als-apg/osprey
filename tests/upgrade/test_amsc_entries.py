@@ -356,9 +356,9 @@ def test_bases_and_blocks_that_lead_back_to_themselves_end(tmp_path: Path) -> No
     assert plan(_lay(tmp_path / "used", files)) == {}
 
 
-def test_the_note_says_when_the_block_stays() -> None:
+def test_the_note_says_when_the_block_goes_and_what_is_left() -> None:
     note = yaml.safe_load((STEP / "entry.yml").read_text(encoding="utf-8"))["note"]
-    for name in ("edited", "cannot be read", "anchor", "merge", "a link", "AMSC_I2_API_KEY"):
+    for name in ("never edited", "nothing uses", f"`{BY_HAND.name[4:]}`", "AMSC_I2_API_KEY"):
         assert name in note
 
 

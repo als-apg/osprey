@@ -4,13 +4,7 @@ kind: automatic
 refuse_from: "2026.12"
 files: ["providers.yml", "profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-
-  The provider `amsc-i2` is removed, because the service behind it was
-  discontinued. The step deletes its block from `providers.yml` when the block
-  holds the values OSPREY 2026.11 wrote and nothing uses the provider. A use is
-  any value `amsc-i2`, under any key, in `profile.yml`, a login file, a variant
-  in `profiles/` or an `extends` base of one of them. The comment directly above
-  the block goes with it, unless another key follows on the next line. The block
-  stays when you edited it, when one of those files cannot be read, when it
-  carries a YAML anchor that another block uses, when it arrives through a merge
-  (`<<`), or when `providers.yml` is a link. If the block is gone, delete
+  The provider `amsc-i2` is removed. The step deletes its block from
+  `providers.yml` when you never edited it and nothing uses the provider;
+  otherwise follow `amsc-i2-to-amsc-mag`. Once the block is gone, delete
   `AMSC_I2_API_KEY` from `.env`.
