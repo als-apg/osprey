@@ -104,8 +104,12 @@ def test_a_read_only_login_with_the_switch_off_is_asked(hook_runner, deployment)
     reason = ask_reason(_run(hook_runner, deployment))
 
     assert "Application: share" in reason
-    assert f"Tool: {TOOL}" in reason
-    assert "This call acts outside the control system." in reason
+    assert "Tool: propose_screen" in reason
+    assert reason.split("\n")[1] == (
+        "Application: share | Tool: propose_screen | "
+        "Acts outside the control system; the write switch does not decide it."
+    )
+    assert reason.split("\n")[2] == "> Propose vacuum/overview: Vacuum overview"
     assert "Propose vacuum/overview: Vacuum overview" in reason
     assert "This call writes." not in reason
     assert "Write switch:" not in reason
@@ -117,7 +121,7 @@ def test_the_ask_lists_a_list_of_the_call(hook_runner, deployment):
     result = _run(hook_runner, deployment, {"draft_ids": ["a/one", "b/two"]}, entry=entry)
 
     assert (
-        "Propose (input.draft_ids, listed below)\ninput.draft_ids (2):\n  - a/one\n  - b/two\n"
+        "> Propose (input.draft_ids, listed below)\n> input.draft_ids (2):\n>   - a/one\n>   - b/two\n"
     ) in ask_reason(result)
 
 

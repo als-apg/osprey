@@ -77,6 +77,15 @@ test('an unknown kind reads as the real machine, words and all', () => {
   expect(line?.textContent).not.toContain('nothing moves');
 });
 
+test('markup in the approval text is shown as text, escaped or not', () => {
+  const reason = 'M1: 1.0 -> 2.0\n<img src=x onerror=alert(1)>\n&lt;b>bold&lt;/b>';
+  const card = createApprovalCard(ask({ reason }), hooks());
+  const text = card.el.querySelector('.op-card-reason');
+  expect(text?.textContent).toBe(reason);
+  expect(text?.childElementCount).toBe(0);
+  expect(card.el.querySelector('img, b')).toBeNull();
+});
+
 test('the target line sits after the reason, before the summary', () => {
   const card = createApprovalCard(
     ask({

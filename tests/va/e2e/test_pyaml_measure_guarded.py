@@ -213,10 +213,10 @@ async def test_a_killed_measurement_leaves_the_machine_where_it_stopped(
     asked = gm.ask(deployment, "pyaml_measure", arguments)
 
     assert asked.decision == "ask", asked.reason
-    assert f"Model: {MODEL}\nKind: {arguments['kind']}\n" in asked.reason
-    assert f"  sha256 {_view_digest(deployment)}\n" in asked.reason
-    listed = "".join(f'\n  "{address}"' for address in stepped)
-    assert f"Setpoints written: {len(stepped)}{listed}" in asked.reason
+    assert f"\n> Model: {MODEL}\n> Kind: {arguments['kind']}\n" in asked.reason
+    assert f"\n>   sha256 {_view_digest(deployment)}\n" in asked.reason
+    listed = "".join(f'\n>   "{address}"' for address in stepped)
+    assert f"\n> Setpoints written: {len(stepped)}{listed}\n" in asked.reason
     assert asked.updated_input["approved_view_sha256"] == _view_digest(deployment)
 
     answer, left = await gm.signalled_after_first_write(
@@ -238,7 +238,7 @@ async def test_a_killed_measurement_leaves_the_machine_where_it_stopped(
         following = gm.ask(deployment, "pyaml_measure", _next_input(deployment))
         assert following.decision == "ask", following.reason
         _, restepped = _corrector(deployment, -1)
-        assert f"Setpoints written: {len(restepped)}\n" in following.reason, following.reason
+        assert f"\n> Setpoints written: {len(restepped)}\n" in following.reason, following.reason
         assert "interrupted run" not in following.reason
         next_answer = await gm.call("pyaml_measure", following.updated_input, following.tool_use_id)
         assert next_answer.error is None, next_answer.text
@@ -338,8 +338,8 @@ async def test_a_tune_correction_brings_the_detuned_tune_back(
         assert {row["address"] for row in record["setpoints"]} <= set(quads)
 
         asked, applied = await gm.approved(deployment, "pyaml_apply", {"record": record["record"]})
-        assert f"Record: {record['record']}\n" in asked.reason
-        assert f"Setpoints written: {len(record['setpoints'])}\n" in asked.reason
+        assert f"\n> Record: {record['record']}\n" in asked.reason
+        assert f"\n> Setpoints written: {len(record['setpoints'])}\n" in asked.reason
         assert applied.error is None and applied.result is not None, applied.text
         assert applied.result["completed"] is True, applied.text
 
