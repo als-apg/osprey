@@ -536,9 +536,9 @@ def check_drift(repo_root: Path) -> DriftReport:
 
     stamped_version = creation.get("osprey_version")
     if predates_vocabulary(stamped_version):
-        # Judged before the fingerprint on purpose: a profile spelled the
-        # retired way hashes identically to its login-vocabulary rewrite, so the hash
-        # would read CLEAN over a render whose config still says the old words.
+        # Judged before the fingerprint on purpose: a render this old is not
+        # trusted whatever the hash says, because its own config still spells
+        # words this release does not read.
         return report(
             DriftState.UNRESOLVABLE,
             pre_vocabulary_message(stamped_version),

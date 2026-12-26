@@ -36,6 +36,7 @@ from osprey_connectors.workspace import (
 )
 from tests._builds import BuiltProject, copy_build, run_build
 from tests.fixtures.lifecycle_repo import preserved_environ
+from tests.upgrade.entry_steps import snapshot
 
 pytestmark = [pytest.mark.slow]
 
@@ -82,19 +83,11 @@ def old(tmp_path: Path, built_demo: BuiltProject) -> Path:
     return repo
 
 
-def _bytes_under(directory: Path) -> dict[str, bytes | None]:
-    """Every path under *directory*; files with their bytes."""
-    return {
-        path.relative_to(directory).as_posix(): path.read_bytes() if path.is_file() else None
-        for path in directory.rglob("*")
-    }
-
-
 def test_web_refuses_an_old_repo_before_it_touches_anything(
     old: Path, tmp_path: Path, served: list[dict[str, Any]]
 ) -> None:
     """Run from elsewhere: ``osprey`` itself loads the ``.env`` of the directory it runs in."""
-    before = _bytes_under(old / BUILD_DIR_NAME)
+    before = snapshot(old / BUILD_DIR_NAME)
     elsewhere = tmp_path.resolve() / "elsewhere"
     elsewhere.mkdir()
     os.chdir(elsewhere)
@@ -108,7 +101,7 @@ def test_web_refuses_an_old_repo_before_it_touches_anything(
     assert Path.cwd() == elsewhere
     assert "OSPREY_CONFIG" not in os.environ
     assert FROM_DOTENV not in os.environ
-    assert _bytes_under(old / BUILD_DIR_NAME) == before
+    assert snapshot(old / BUILD_DIR_NAME) == before
 
 
 def test_web_starts_from_the_tree_an_image_holds(

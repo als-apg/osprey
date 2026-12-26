@@ -16,9 +16,7 @@ way to be wrong.
 noun group, and both spellings are documented surface. Only the INTERFACE
 differs — a required TARGET there, an optional one plus ``--repo`` here — so the
 check itself lives once, in :func:`check_profile_file`, and both commands
-resolve a profile file and hand it over. The two used to be copy-pasted bodies
-and had already drifted into two failure headers, two next-step lines and two
-wordings of the same refusal.
+resolve a profile file and hand it over, so a refusal reads the same from both.
 """
 
 from __future__ import annotations

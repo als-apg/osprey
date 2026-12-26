@@ -58,6 +58,7 @@ def test_the_good_ledger_loads_clean_in_format_order() -> None:
             row="facility",
             format=2,
             kind="automatic",
+            # As text "2026.9" comes after "2026.10"; as a month it comes before.
             warn_from="2026.9",
             refuse_from="2026.10",
             files=("profile.yml",),
@@ -90,13 +91,6 @@ def test_the_good_ledger_loads_clean_in_format_order() -> None:
             path=GOOD / NOTICE,
         ),
     ]
-
-
-def test_a_month_compares_as_a_number_so_2026_9_warns_before_2026_10() -> None:
-    # As strings "2026.9" > "2026.10"; as (year, month) it comes first.
-    entries, errors = load_ledger(GOOD, "facility")
-    assert errors == []
-    assert (entries[0].warn_from, entries[0].refuse_from) == ("2026.9", "2026.10")
 
 
 def test_a_missing_directory_holds_no_entry(tmp_path: Path) -> None:
@@ -369,14 +363,6 @@ def test_a_slot_of_another_kind_is_refused(
     error = _only_error(directory)
     assert error.startswith(f"{directory / folder}: ")
     assert says in error
-
-
-def test_an_example_file_deep_in_the_slot_counts(tmp_path: Path) -> None:
-    directory = _copy(tmp_path)
-    # The guided example/before holds only prompts/system.md, one level down.
-    entries, errors = load_ledger(directory, "facility")
-    assert errors == []
-    assert (directory / GUIDED / "example" / "before" / "prompts" / "system.md").is_file()
 
 
 # --- entry code, read statically --------------------------------------------
@@ -811,8 +797,6 @@ def test_entries_between_takes_after_exclusive_and_upto_inclusive(
 
 
 def test_the_facility_entries_this_package_ships_meet_the_format() -> None:
-    if not FACILITY_ENTRIES.is_dir():
-        pytest.skip("osprey-facility ships no facility entry yet")
     entries, errors = load_ledger(FACILITY_ENTRIES, "facility")
     assert errors == []
     assert entries, f"{FACILITY_ENTRIES} holds no entry folder"

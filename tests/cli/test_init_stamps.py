@@ -272,7 +272,7 @@ def test_revalidate_writes_no_stamp(tmp_path: Path) -> None:
 
     result = CliRunner().invoke(cli, ["init", str(repo), "--revalidate"])
 
-    assert "Traceback" not in result.output, result.output
+    assert result.exit_code == 0, result.output
     assert not (repo / DEPLOYMENT_STAMP).exists()
     assert not (repo / FACILITY / FORMAT_STAMP_NAME).exists()
 

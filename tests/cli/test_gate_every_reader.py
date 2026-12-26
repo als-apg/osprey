@@ -32,6 +32,7 @@ from osprey_facility.format_stamp import FORMAT_STAMP_NAME
 from tests._builds import init_project
 from tests._former_root_layout import FORMER_LOGIN_DIR
 from tests.fixtures.machine_repository import git_init
+from tests.upgrade.entry_steps import snapshot
 
 pytestmark = [pytest.mark.slow]
 
@@ -156,6 +157,36 @@ EXEMPT: dict[str, str] = {
     "write-authorization revoke": "acts on the running deployment's grants",
     "knowledge seed-from-ttl": "reads the build's graph and writes the bundle it is given",
     "upgrade": "reports the stamp; reads an unmigrated repo by design",
+    # Every command of these two groups works from the config of the build.
+    **dict.fromkeys(
+        (
+            "ariel attachments backfill",
+            "ariel enhance",
+            "ariel ingest",
+            "ariel migrate",
+            "ariel models",
+            "ariel purge",
+            "ariel qmd-resync",
+            "ariel quickstart",
+            "ariel reembed",
+            "ariel search",
+            "ariel status",
+            "ariel sync",
+            "ariel vocab-check",
+            "ariel watch",
+            "ariel web",
+        ),
+        "works on the logbook store the build's config names",
+    ),
+    **dict.fromkeys(
+        (
+            "channel-finder benchmark",
+            "channel-finder preview",
+            "channel-finder validate",
+            "channel-finder web",
+        ),
+        "reads the channel databases of the build",
+    ),
     # Resolve no deployment repo.
     "health": "checks the host and the services it finds",
     "theme-lab": "runs without a deployment",
@@ -175,9 +206,6 @@ EXEMPT: dict[str, str] = {
     "scaffold": "prints help",
     "scaffold web-terminals": "prints help",
 }
-
-#: Command groups whose own name runs no command: each subcommand is listed.
-_GROUP_PREFIXES = ("channel-finder", "ariel")
 
 
 def _commands() -> list[str]:
@@ -203,7 +231,7 @@ def _commands() -> list[str]:
 
 
 def test_every_command_is_gated_or_exempt_with_a_reason() -> None:
-    commands = {command for command in _commands() if not command.startswith(_GROUP_PREFIXES)}
+    commands = set(_commands())
     gated = {form.split(" --", 1)[0] for form in GATED}
     classified = gated | set(EXEMPT)
     assert not gated & set(EXEMPT)
@@ -301,16 +329,6 @@ def _marker(repo: Path) -> Path:
     return repo.parent / "pre_build_ran"
 
 
-def _snapshot(repo: Path) -> dict[str, bytes | None]:
-    """Every path in the deployment, dot-files included; files with their bytes."""
-    return {
-        path.relative_to(repo).as_posix(): (
-            path.read_bytes() if path.is_file() and not path.is_symlink() else None
-        )
-        for path in sorted(repo.rglob("*"))
-    }
-
-
 def _invocation(repo: Path, tmp_path: Path, args: list[str]) -> list[str]:
     export = tmp_path / "export.csv"
     export.write_text("address\nSR:NEW:CHANNEL\n", encoding="utf-8")
@@ -336,7 +354,7 @@ def _invocation(repo: Path, tmp_path: Path, args: list[str]) -> list[str]:
 def test_command_refuses_a_repo_with_blocking_work(
     unfinished: Path, tmp_path: Path, args: list[str]
 ) -> None:
-    before = _snapshot(unfinished)
+    before = snapshot(unfinished)
     result = CliRunner().invoke(cli, _invocation(unfinished, tmp_path, args))
     output = result.output
     assert result.exit_code == 1, output
@@ -344,10 +362,9 @@ def test_command_refuses_a_repo_with_blocking_work(
     assert output.count(REGROUP) == 1, output
     assert f"run `cd {unfinished.resolve()} && osprey upgrade`" in output, output
     assert "Error:" not in output, output
-    assert "retired paths" not in output, output
     assert "Unexpected error" not in output, output
     assert "not_a_profile_key" not in output, output
-    assert _snapshot(unfinished) == before
+    assert snapshot(unfinished) == before
     assert not _marker(unfinished).exists()
 
 
@@ -362,14 +379,14 @@ def test_command_refuses_a_repo_whose_facility_row_alone_is_behind(
     current: Path, tmp_path: Path, args: list[str]
 ) -> None:
     _old_facility_tree(current / "facility")
-    before = _snapshot(current)
+    before = snapshot(current)
     result = CliRunner().invoke(cli, _invocation(current, tmp_path, args))
     output = result.output
     assert result.exit_code == 1, output
     assert output.count(REFUSED) == 1, output
     assert f"  facility: {FACILITY_REGROUP} (automatic)" in output, output
     assert "  deployment: " not in output, output
-    assert _snapshot(current) == before
+    assert snapshot(current) == before
 
 
 def test_a_machine_only_an_overlay_names_is_judged_and_upgraded(current: Path) -> None:
@@ -430,7 +447,7 @@ def test_an_overlay_tree_git_cannot_answer_for_stops_only_the_host_that_builds_i
         assert result.exit_code == 0, result.output
 
     _old_facility_tree(machine)
-    before = _snapshot(machine)
+    before = snapshot(machine)
     for exit_code in (0, 1):
         for args in (["validate"], ["upgrade", "--check"], ["upgrade"]):
             result = run(*args)
@@ -439,7 +456,7 @@ def test_an_overlay_tree_git_cannot_answer_for_stops_only_the_host_that_builds_i
             assert f"profiles/lab.yml names {machine.resolve()}, and git cannot answer" in said
             assert "not a git repository" in said
         (current / ".env.variant").write_text("OSPREY_PROFILE_VARIANT=lab\n", encoding="utf-8")
-    assert _snapshot(machine) == before
+    assert snapshot(machine) == before
 
 
 @pytest.mark.parametrize("directory", ["tiers", "apps", "profiles", FORMER_LOGIN_DIR])

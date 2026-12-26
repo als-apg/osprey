@@ -110,12 +110,12 @@ def is_tree_metadata(rel: PurePath) -> bool:
 def is_machine_entry(roots: FacilityRoots, rel: PurePath) -> bool:
     """True when ``rel`` (relative to ``roots.machine``) is a machine fact.
 
-    Tree metadata (:func:`is_tree_metadata`) never is. When mounted, a top-level content directory is not
-    either, because the deployment's own copy in the content root is the one
-    read; a content name deeper down (``imported/x/knowledge/a.yaml``) stays a
-    machine entry. A single tree keeps its content directories, as today. A
-    declared engine path or wheel, and everything under it, never is, mounted or
-    not.
+    Tree metadata (:func:`is_tree_metadata`) never is. When mounted, a top-level
+    content directory is not either, because the deployment's own copy in the
+    content root is the one read; a content name deeper down
+    (``imported/x/knowledge/a.yaml``) stays a machine entry. A single tree keeps
+    its content directories. A declared engine path or wheel, and everything
+    under it, never is, mounted or not.
     """
     if is_tree_metadata(rel):
         return False

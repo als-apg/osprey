@@ -1077,8 +1077,7 @@ def _pin_write_switches(config: dict[str, Any]) -> dict[str, Any]:
     leaf is pinned: the tier key alone states the posture, and a per-type pin
     would keep a retired key alive in every shared render. Dropping a leaf prunes
     a connector block it was the only key of; a host's resolved profile holds
-    no such block, because the normalizer has already removed its retired
-    leaves (and judged the emptied block).
+    no such block, because the parse point refuses a retired leaf.
     """
     from osprey_connectors.types import WRITES_KEY
 

@@ -54,6 +54,7 @@ from release_history import (
     entry_trees,
     final_releases,
     last_final_release,
+    month,
     text_at,
 )
 
@@ -297,14 +298,9 @@ def release_before(repo: Path, version: str) -> str | None:
     earlier = [
         tag
         for tag in final_releases(repo, "deployment")
-        if _month(tag.removeprefix(prefix)) < _month(version)
+        if month(tag.removeprefix(prefix)) < month(version)
     ]
     return earlier[-1] if earlier else None
-
-
-def _month(version: str) -> tuple[int, int]:
-    year, month = version.split(".")[:2]
-    return int(year), int(month)
 
 
 def read_changes(repo: Path, since: str) -> tuple[list[Change], list[str]]:

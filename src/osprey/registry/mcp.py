@@ -1429,9 +1429,9 @@ def plan_mode_denied_tools(servers: list[dict]) -> list[str]:
 
     Computed at render time from resolved servers because only there are
     ``extends`` clones renamed and custom servers resolved. The result is the
-    ``plan_mode_denied`` list of each enabled server, in resolved order. A custom server's tool is in it when the server lists
-    it under ``permissions.ask`` or declares it in ``writes``; a tool in
-    neither is not.
+    ``plan_mode_denied`` list of each enabled server, in resolved order. A
+    custom server's tool is in it when the server lists it under
+    ``permissions.ask`` or declares it in ``writes``; a tool in neither is not.
 
     Args:
         servers: Output of :func:`resolve_servers`.

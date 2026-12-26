@@ -30,6 +30,7 @@ from osprey_facility.format_stamp import (
     write_facility_stamp,
     write_stamp_file,
 )
+from osprey_facility_tests._harness import REPO_ROOT
 
 HEADER = "# Written by OSPREY; never edit by hand.\n"
 
@@ -326,8 +327,9 @@ def test_the_default_entries_directory_sits_in_the_package() -> None:
 
 DEPLOYMENT = Path(".osprey") / "format"
 
-#: D5's read of the recorded release, exactly as the generated pipeline runs it.
+#: The ``sed`` script the generated pipeline reads the recorded release with.
 SED_READ = r's/^osprey_release: "\(.*\)"$/\1/p'
+PIPELINE = REPO_ROOT / "src/osprey/templates/deploy/gitlab-ci.yml.j2"
 
 
 def _deployment(tmp_path: Path, text: str | None = None) -> Path:
@@ -594,6 +596,10 @@ def test_the_release_in_a_facility_stamp_is_kept_as_an_unknown_row(tmp_path: Pat
     path = _stamp(tmp_path, HEADER + 'facility: 1\nosprey_release: "x"\n')
     write_stamp_file(path, "facility", 2, current=2)
     assert read_stamp_file(path, "facility").unknown_rows == {"osprey_release": "x"}
+
+
+def test_the_generated_pipeline_reads_the_release_with_this_script() -> None:
+    assert f"sed -n '{SED_READ}' {DEPLOYMENT}" in PIPELINE.read_text(encoding="utf-8")
 
 
 @pytest.mark.skipif(shutil.which("sed") is None, reason="needs sed")

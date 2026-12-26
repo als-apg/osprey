@@ -152,10 +152,9 @@ PERSON_KEYS: frozenset[str] = frozenset({"config", "skills"})
 class PersonDocument:
     """One person file, ``users/<name>.yml``, as written.
 
-    Read by :func:`load_person_document` with no retired-spelling normalizer,
-    so a retired or governed spelling is still here for the person-layer rules
-    to refuse. Only the shapes are checked: what each key may set is judged
-    against the person's access level by those rules.
+    Read by :func:`load_person_document`, which refuses an unsafe spelling and
+    otherwise checks only the shapes: what each key may set is judged against
+    the person's access level by the person-layer rules.
 
     Attributes:
         raw: The document as parsed; only ``config`` and ``skills`` keys, each
@@ -203,8 +202,8 @@ class PersonDocument:
 def load_person_document(path: Path) -> PersonDocument:
     """Read a person file into a :class:`PersonDocument`.
 
-    The file is parsed at the pipeline's one parse point, which refuses a
-    retired spelling there as it does in every profile file, never through
+    The file is parsed at the pipeline's one parse point, which refuses an
+    unsafe spelling there as it does in every profile file, never through
     :func:`_parse_profile` or validation: a person file is not a profile, and
     it is anchored at ``path.parent.parent`` without resolving a profile root
     (which refuses person files).
@@ -217,10 +216,10 @@ def load_person_document(path: Path) -> PersonDocument:
 
     Raises:
         BuildProfileError: When *path* is not a person file, on invalid YAML,
-            on a retired spelling, on a document that is not a mapping, on a top-level key other than
-            ``config`` and ``skills`` (each named with its line), when
-            ``skills:`` is not a list of skill names, or when ``config:`` is
-            not a mapping.
+            on an unsafe spelling, on a document that is not a mapping, on a
+            top-level key other than ``config`` and ``skills`` (each named
+            with its line), when ``skills:`` is not a list of skill names, or
+            when ``config:`` is not a mapping.
     """
     path = Path(path)
     if person_name(path) is None:
@@ -528,9 +527,10 @@ def known_profile_keys(kind: ProfileKind) -> frozenset[str]:
 
 
 #: The ``provenance:`` key earlier releases read as the tag of the
-#: ``# <TAG>: <why>`` comments that excused a difference from the preset. Nothing
-#: reads it now: a profile that still carries it loads, and ``osprey init
-#: --revalidate`` drops it.
+#: ``# <TAG>: <why>`` comments that excused a difference from the preset. A
+#: profile that still carries it loads. Only ``osprey init --revalidate`` reads
+#: it, for the ``providers.yml`` entries such a comment claims absent, and drops
+#: it.
 RETIRED_PROVENANCE_KEY = "deviation_marker"
 
 # Keys recognized inside the ``provenance:`` block. Closed like the others, so a

@@ -33,33 +33,28 @@ from osprey_connectors.workspace import BUILD_DIR_NAME
 from osprey_facility.format_stamp import FORMAT_STAMP_NAME, current_facility_format
 from tests._builds import BuiltProject, copy_build, run_build
 from tests.fixtures.machine_repository import git_init
+from tests.upgrade.entry_steps import write_file
 from tests.upgrade.stamp_files import write_deployment_stamp_text, write_facility_stamp_text
 
 FACILITY_STAMP = f"facility/{FORMAT_STAMP_NAME}"
 
 
-def _write(path: Path, text: str) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-    return path
-
-
 def _tree(root: Path, *, current: bool) -> Path:
     """A facility tree, stamped ``current`` or with work for the first facility entry."""
-    _write(root / "identity.yaml", "code: M\n")
+    write_file(root, "identity.yaml", "code: M\n")
     if current:
         write_facility_stamp_text(root, f"facility: {current_facility_format()}\n")
     else:
-        _write(root / "classes.yaml", "classes: {}\n")
+        write_file(root, "classes.yaml", "classes: {}\n")
     return root
 
 
 def _overlay(deployment: Path, machine: str) -> None:
-    _write(deployment / "profiles" / "lab.yml", f"machine: {machine}\n")
+    write_file(deployment, "profiles/lab.yml", f"machine: {machine}\n")
 
 
 def _select(deployment: Path) -> None:
-    _write(deployment / ".env.variant", "OSPREY_PROFILE_VARIANT=lab\n")
+    write_file(deployment, ".env.variant", "OSPREY_PROFILE_VARIANT=lab\n")
 
 
 @pytest.fixture
@@ -67,9 +62,9 @@ def deployment(tmp_path: Path) -> Path:
     """A deployment in its own git repository, current in both rows."""
     root = tmp_path / "deploy"
     _tree(root / "facility", current=True)
-    _write(root / PROFILE_FILENAME, "name: demo\n")
+    write_file(root, PROFILE_FILENAME, "name: demo\n")
     write_deployment_stamp_text(root, f"deployment: {current_deployment_format()}\n")
-    _write(root / ".osprey" / "other.txt", "bookkeeping\n")
+    write_file(root, ".osprey/other.txt", "bookkeeping\n")
     git_init(root)
     return root.resolve()
 
@@ -83,7 +78,7 @@ def staged_image(deployment: Path, parent: Path, *, project_ignore: str = "") ->
     """
     image = parent / "image"
     shipped = resources.files("osprey").joinpath("templates/project/dockerignore").read_text()
-    _write(image / BUILD_DIR_NAME / ".dockerignore", shipped + project_ignore)
+    write_file(image, f"{BUILD_DIR_NAME}/.dockerignore", shipped + project_ignore)
     _stage_source_zone(
         deployment,
         image,
@@ -130,7 +125,7 @@ def _assert_same_file(image: Path, deployment: Path, relative: str) -> None:
 def test_the_repos_dockerignore_never_takes_a_stamp_out_of_the_image(
     deployment: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], ignore: str
 ) -> None:
-    _write(deployment / ".dockerignore", ignore)
+    write_file(deployment, ".dockerignore", ignore)
 
     image = staged_image(deployment, tmp_path)
 
@@ -142,7 +137,7 @@ def test_the_repos_dockerignore_never_takes_a_stamp_out_of_the_image(
 def test_an_excluded_osprey_directory_gives_up_everything_but_its_stamp(
     deployment: Path, tmp_path: Path
 ) -> None:
-    _write(deployment / ".dockerignore", ".osprey\n")
+    write_file(deployment, ".dockerignore", ".osprey\n")
 
     image = staged_image(deployment, tmp_path)
 
@@ -153,7 +148,7 @@ def test_an_excluded_osprey_directory_gives_up_everything_but_its_stamp(
 def test_a_pattern_naming_a_build_input_is_still_refused(
     deployment: Path, tmp_path: Path, pattern: str
 ) -> None:
-    _write(deployment / ".dockerignore", f"{pattern}\n")
+    write_file(deployment, ".dockerignore", f"{pattern}\n")
 
     with pytest.raises(BuildProfileError, match="narrow the pattern"):
         staged_image(deployment, tmp_path)
@@ -167,7 +162,7 @@ def test_each_tree_the_image_holds_keeps_its_own_stamp(
     (deployment / "machines").mkdir()
     (deployment / "machines" / "b").symlink_to("../trees/b")
     _overlay(deployment, "machines/b")
-    _write(deployment / ".dockerignore", "**/.osprey*\n")
+    write_file(deployment, ".dockerignore", "**/.osprey*\n")
 
     image = staged_image(deployment, tmp_path)
 
@@ -182,7 +177,7 @@ def test_an_excluded_tree_leaves_no_lone_stamp(
 ) -> None:
     _tree(deployment / "machines" / "c", current=True)
     _overlay(deployment, "machines/c")
-    _write(deployment / ".dockerignore", ignore)
+    write_file(deployment, ".dockerignore", ignore)
 
     assert not (staged_image(deployment, tmp_path) / "machines" / "c").exists()
 
@@ -207,8 +202,8 @@ def test_an_excluded_directory_gives_nothing_back(
     deployment: Path, tmp_path: Path, folder: str, lines: str
 ) -> None:
     """The build spells ``!config.yml`` for every depth; the facility wrote it for the root."""
-    _write(deployment / folder / "config.yml", "password: secret\n")
-    _write(deployment / folder / "deep" / "config.yml", "password: secret\n")
+    write_file(deployment, f"{folder}/config.yml", "password: secret\n")
+    write_file(deployment, f"{folder}/deep/config.yml", "password: secret\n")
 
     image = staged_image(deployment, tmp_path, project_ignore=f"\n{lines}\n")
 
@@ -253,7 +248,7 @@ def test_a_tree_mounted_as_its_own_repository_is_left_out(
 ) -> None:
     mount = deployment / "machines" / "older"
     _tree(mount / "facility", current=False)
-    _write(mount / "README.md", "the machine\n")
+    write_file(mount, "README.md", "the machine\n")
     git_init(mount)
     _overlay(deployment, "machines/older/facility")
     # Where git answers, the gate warns and goes on; without it the same files are refused.
@@ -292,12 +287,12 @@ def test_a_tree_holding_a_base_of_the_profile_keeps_that_base_alone(
 ) -> None:
     """Also under a second name, which is the one ``extends:`` spells."""
     shared = _tree(deployment / "shared", current=False)
-    _write(shared / "bases" / "site.yml", "name: site\n")
-    _write(shared / "bases" / "other.yml", "name: other\n")
+    write_file(shared, "bases/site.yml", "name: site\n")
+    write_file(shared, "bases/other.yml", "name: other\n")
     write_facility_stamp_text(shared, "facility: 1\n")
     git_init(shared)
     (deployment / "lnk").symlink_to("shared")
-    _write(deployment / PROFILE_FILENAME, "extends: lnk/bases/site.yml\nname: demo\n")
+    write_file(deployment, PROFILE_FILENAME, "extends: lnk/bases/site.yml\nname: demo\n")
     _overlay(deployment, "shared")
 
     image = staged_image(deployment, tmp_path)
@@ -316,9 +311,9 @@ def test_a_tree_holding_the_profiles_own_machine_keeps_it_whole(
     outer = _tree(deployment / "machines" / "older", current=False)
     git_init(outer)
     inner = _tree(outer / "ring", current=True)
-    _write(deployment / "decks" / "lattice.yaml", "lattice: {}\n")
+    write_file(deployment, "decks/lattice.yaml", "lattice: {}\n")
     (inner / "decks").symlink_to("../../../decks")
-    _write(deployment / PROFILE_FILENAME, "name: demo\nmachine: machines/older/ring\n")
+    write_file(deployment, PROFILE_FILENAME, "name: demo\nmachine: machines/older/ring\n")
     _overlay(deployment, "machines/older")
 
     image = staged_image(deployment, tmp_path)
@@ -370,9 +365,9 @@ def test_every_context_of_a_build_carries_the_stamps_and_passes_the_gate(
     older = _tree(repo / "machines" / "older", current=False)
     git_init(older)
     _overlay(repo, "machines/older")
-    _write(repo / ".dockerignore", ".osprey\n**/.osprey-format\n")
+    write_file(repo, ".dockerignore", ".osprey\n**/.osprey-format\n")
     shipped = resources.files("osprey").joinpath("templates/project/dockerignore").read_text()
-    _write(repo / "ops" / "project" / ".dockerignore", f"{shipped}\n.osprey*\n")
+    write_file(repo, "ops/project/.dockerignore", f"{shipped}\n.osprey*\n")
 
     built = run_build(repo)
 

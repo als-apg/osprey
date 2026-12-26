@@ -74,6 +74,12 @@ def final_releases(repo: Path, row: str, before: str | None = None) -> list[str]
     return [f"{prefix}{version}" for version in sorted(versions, key=version_key)]
 
 
+def month(version: str) -> tuple[int, int]:
+    """Year and month of a version, or of an entry's ``<year>.<month>`` date."""
+    year, number = version.split(".")[:2]
+    return int(year), int(number)
+
+
 def last_final_release(repo: Path, before: str | None = None) -> str:
     """The tag of the newest final framework release."""
     return final_releases(repo, "deployment", before)[-1]

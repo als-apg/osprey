@@ -380,8 +380,7 @@ def test_a_person_given_a_shared_login_as_tier_is_refused():
 
 
 def test_a_tier_file_carrying_its_top_level_knobs_builds(tmp_path: Path):
-    """B27: `extra_mounts`, `seed_base` and `image` at the top of a tier file —
-    where `osprey init --revalidate` moves them from the retired catalog — are
+    """`extra_mounts`, `seed_base` and `image` at the top of a tier file are
     keys a tier file takes, so the build accepts them."""
     repo = _with_readwrite_knobs(build_exemplar_repo(tmp_path / PROJECT))
     with preserved_environ():

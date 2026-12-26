@@ -1173,8 +1173,9 @@ class ClaudeCodeModelResolver:
         Raises:
             ValueError: If the provider serves no chat, if the provider name is
                 not in CLAUDE_CODE_PROVIDERS and not in api_providers, if a
-                provider that declares ``requires_base_url`` resolves no endpoint, if no main model can
-                be named, or if a configured model is a bare alias word.
+                provider that declares ``requires_base_url`` resolves no
+                endpoint, if no main model can be named, or if a configured
+                model is a bare alias word.
         """
         provider_name = claude_code_config.get("provider")
         if not provider_name:

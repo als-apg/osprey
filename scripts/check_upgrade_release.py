@@ -61,6 +61,7 @@ from release_history import (
     final_releases,
     git,
     last_final_release,
+    month,
     released_entries,
 )
 from release_streams import CANONICAL_VERSION, TAG_REF_PREFIX, StreamError, stream_for
@@ -139,7 +140,7 @@ def month_problems(root: Path, version: str) -> list[str]:
     if (
         isinstance(stated, str)
         and _CALENDAR_VERSION.fullmatch(stated)
-        and _month(stated) == _month(version)
+        and month(stated) == month(version)
     ):
         return []
     says = (
@@ -150,12 +151,6 @@ def month_problems(root: Path, version: str) -> list[str]:
         f"{_PLAN} {says}, but the tag is for {final}; write `{NEXT_FRAMEWORK} = "
         f'"{final}"` and read the "Upgrading to" page of the docs again'
     ]
-
-
-def _month(date: str) -> tuple[int, int]:
-    """Year and month of a version or of an entry's date."""
-    year, month = date.split(".")[:2]
-    return int(year), int(month)
 
 
 # --- the ledger ----------------------------------------------------------------------
@@ -175,7 +170,7 @@ def date_findings(root: Path, tag: str, release: str) -> tuple[list[str], list[s
         for entry in entries:
             folder = entry.path.name
             key, date = _first_date(entry)
-            if _month(date) == _month(release):
+            if month(date) == month(release):
                 continue
             says = f'{directory}/{folder}/entry.yml: `{key}` is "{date}"'
             if folder not in released:
@@ -211,7 +206,7 @@ def overdue_problems(release: str) -> list[str]:
         f"{entry.refuse_from} on; make it refuse the old spelling and remove its row or the "
         "entry's name from ALLOWED_NAMES in scripts/check_retired_names.py"
         for file, symbol, entry in rows
-        if _month(entry.refuse_from) <= _month(release)
+        if month(entry.refuse_from) <= month(release)
     ]
 
 
@@ -226,7 +221,7 @@ def snapshot_problems(root: Path, tag: str) -> list[str]:
     ]
     problems = []
     for release in releases:
-        if _month(release) != _month(releases[-1]):
+        if month(release) != month(releases[-1]):
             continue
         folder = snapshot_folder(release).relative_to(SNAPSHOT_ROOT)
         missing = [
@@ -306,7 +301,7 @@ def main(argv: list[str] | None = None) -> int:
             problems += month_problems(REPO_ROOT, version)
         # A facility tag without a planned release has no date to compare anything with.
         if package == "framework" or not problems:
-            release = "{}.{}".format(*_month(version))
+            release = "{}.{}".format(*month(version))
             found, notes = date_findings(REPO_ROOT, tag, release)
             for note in notes:
                 print(note)

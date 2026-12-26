@@ -3,8 +3,7 @@
 An importer works out, one channel at a time, the element or slices and the
 engine block the channel reads or sets. A wiring record is one quantity of a
 node, so the channels of one node that name the same quantity are one record:
-the setpoint, and the entries of its ``sum``, under ``inputs``, every other
-channel under ``reads``.
+the setpoint under ``inputs``, every other channel under ``reads``.
 """
 
 from __future__ import annotations
@@ -54,20 +53,6 @@ class _Channels:
         self.entries = list(entries)
         self.channels = channels
         self.placed = placed
-        summed = {
-            value
-            for entry in self.entries
-            for term in entry.get("sum") or []
-            if isinstance(term, Mapping)
-            for value in (term.get("address"), term.get("weight"))
-            if isinstance(value, str)
-        }
-        #: The entries that only add to a sum, by address; the sum's record takes them in.
-        self.held = {
-            self.address(position): position
-            for position, entry in enumerate(self.entries)
-            if self.address(position) in summed and not _names_quantity(entry)
-        }
 
     def joined(self) -> tuple[list[dict[str, Any]], list[str]]:
         """The records the entries join into, and what does not join, a line each."""
@@ -107,8 +92,6 @@ class _Channels:
         groups: dict[tuple[str, str], list[int]] = {}
         for position, entry in enumerate(self.entries):
             address = self.address(position)
-            if address in self.held:
-                continue
             node = self.node(address)
             if node is None and address in self.channels and self.placed is not None:
                 node = self.placed[address] = self._device(position)
@@ -140,11 +123,7 @@ class _Channels:
         old = self.entries
         clashing: set[int] = set()
         problems: list[str] = []
-        written = [
-            p
-            for p in range(len(old))
-            if self.address(p) not in self.held and self.is_setpoint(self.address(p))
-        ]
+        written = [p for p in range(len(old)) if self.is_setpoint(self.address(p))]
         for number, position in enumerate(written):
             if position in clashing:
                 continue
@@ -181,7 +160,7 @@ class _Channels:
             p
             for p in members
             if _text(self.entries[p].get("slices")) != _text(slices)
-            # A read that weighs nothing itself was served with its setpoint's weights.
+            # A read that weighs nothing itself is served with its setpoint's weights.
             and not (setpoints and _bare_slices_of(self.entries[p].get("slices"), slices))
         ]
         if not other:
@@ -208,10 +187,9 @@ class _Channels:
         differ = any(_text(old[p].get("calibration")) != _text(calibration) for p in reads)
         if not setpoints and differ:
             calibration = None
-        inputs = self._inputs(lead) if setpoints else []
         read_entries = []
         for position in reads:
-            item = _channel(old[position])
+            item: dict[str, Any] = {"address": old[position]["address"]}
             own = old[position].get("calibration")
             if own is not None and _text(own) != _text(calibration):
                 item["calibration"] = copy.deepcopy(own)
@@ -219,54 +197,15 @@ class _Channels:
         record: dict[str, Any] = {}
         for name, value in old[members[0]].items():
             if name == "address":
-                if inputs:
-                    record[INPUTS] = inputs
-                if len(inputs) > 1:
-                    # The summing setpoint stays the quantity's own.
-                    record["setpoint"] = inputs[0]["address"]
+                if setpoints:
+                    record[INPUTS] = [{"address": old[lead]["address"]}]
                 if read_entries:
                     record[READS] = read_entries
-            elif name not in ("also", "sum", "calibration"):
+            elif name != "calibration":
                 record[name] = copy.deepcopy(old[lead][name] if name == "slices" else value)
         if calibration is not None:
             record["calibration"] = copy.deepcopy(calibration)
-        if self._apart(inputs) and "on" not in record:
-            # A sum that takes a channel of another node is its setpoint's quantity.
-            device = (self.placed or {}).get(self.address(lead))
-            record["on"] = (
-                {"device": device}
-                if device is not None
-                else copy.deepcopy(self.channels[self.address(lead)]["on"])
-            )
         return record
-
-    def _inputs(self, lead: int) -> list[dict[str, Any]]:
-        """The setpoint at *lead* and the entries of its ``sum``, as a record lists them."""
-        inputs = [_channel(self.entries[lead])]
-        for term in self.entries[lead].get("sum") or []:
-            item: dict[str, Any] = {"address": term.get("address")}
-            if term.get("weight") is not None:
-                item["weight"] = term["weight"]
-            source = self.held.get(str(term.get("address")))
-            extra = self.entries[source].get("also") if source is not None else None
-            if extra:
-                item["also"] = list(extra)
-            inputs.append(item)
-        return inputs
-
-    def _apart(self, inputs: list[dict[str, Any]]) -> bool:
-        """Whether *inputs* take a channel of another node than the first one's."""
-        nodes = [
-            self.node(name)
-            for item in inputs
-            for name in (item.get("address"), item.get("weight"))
-            if isinstance(name, str)
-        ]
-        return (
-            bool(nodes)
-            and nodes[0] is not None
-            and any(node not in (None, nodes[0]) for node in nodes)
-        )
 
 
 def _bare_slices_of(slices: Any, setpoint: Any) -> bool:
@@ -300,8 +239,8 @@ def records_by_quantity(
     Args:
         model: The model's name.
         entries: One entry per channel: ``address``, the element or slices
-            and engine block it names, with ``also``, ``sum`` and
-            ``calibration`` where they apply.
+            and engine block it names, and its ``calibration`` where it has
+            one.
         channels: The channel record of each address, for its ``role`` and
             the node it is ``on``.
         placed: Where given, a channel on no node is given a device named
@@ -327,18 +266,6 @@ def records_by_quantity(
     if problems:
         raise ValueError("; ".join(problems))
     return records
-
-
-def _names_quantity(entry: Mapping[str, Any]) -> bool:
-    """Whether a channel entry names an element, slices or an engine block."""
-    return "element" in entry or bool(entry.get("slices")) or bool(entry.get("engine"))
-
-
-def _channel(entry: Mapping[str, Any]) -> dict[str, Any]:
-    item: dict[str, Any] = {"address": entry["address"]}
-    if entry.get("also"):
-        item["also"] = list(entry["also"])
-    return item
 
 
 def _text(value: Any) -> str:

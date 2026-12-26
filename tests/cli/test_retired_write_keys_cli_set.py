@@ -4,10 +4,8 @@ A command line's pairs are checked like a file (as a root named ``--set``)
 before they edit the resolved profile, so a retired-key pair is refused naming
 the tier key and the pair to pass instead, on every path a ``--set`` edit
 takes: the preset build, ``osprey init --set`` and ``osprey set``. A command
-line has no file for ``osprey init --revalidate`` to rewrite, so no refusal
-there promises one. A command line spelling both forms is refused naming the
-pair to keep, or, when the two disagree, the pair to drop; an invalid tier
-value is refused.
+line spelling both forms is refused naming the pair to keep, or, when the two
+disagree, the pair to drop; an invalid tier value is refused.
 """
 
 from __future__ import annotations

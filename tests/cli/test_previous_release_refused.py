@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -36,6 +35,7 @@ from tests.cli.test_gate_every_reader import GATED, _invocation
 from tests.fixtures.lifecycle_repo import exemplar_source_files
 from tests.fixtures.machine_repository import commit_all, git, git_init, make_machine_repository
 from tests.fixtures.previous_release import previous_release_repo
+from tests.upgrade.entry_steps import snapshot, write_files
 
 pytestmark = [pytest.mark.slow]
 
@@ -114,6 +114,12 @@ GIT_ENV = {
     "GIT_COMMITTER_NAME": "OSPREY",
     "GIT_AUTHOR_EMAIL": "osprey@example.org",
     "GIT_COMMITTER_EMAIL": "osprey@example.org",
+    # No detached auto-gc: it repacks the objects a test is copying.
+    "GIT_CONFIG_COUNT": "2",
+    "GIT_CONFIG_KEY_0": "gc.auto",
+    "GIT_CONFIG_VALUE_0": "0",
+    "GIT_CONFIG_KEY_1": "maintenance.auto",
+    "GIT_CONFIG_VALUE_1": "false",
 }
 
 
@@ -126,39 +132,6 @@ def _git_env() -> Iterator[None]:
         yield
 
 
-def _git(root: Path, *args: str) -> str:
-    # No detached auto-gc: it repacks the objects a test is copying.
-    return subprocess.run(
-        [
-            "git",
-            "-c",
-            "commit.gpgsign=false",
-            "-c",
-            "gc.auto=0",
-            "-c",
-            "maintenance.auto=false",
-            *args,
-        ],
-        cwd=root,
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    ).stdout
-
-
-def _commit_all(root: Path, message: str) -> None:
-    _git(root, "add", "-A")
-    _git(root, "commit", "-q", "-m", message)
-
-
-def _write(root: Path, files: dict[str, str]) -> None:
-    for rel, text in files.items():
-        path = root / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-
-
 def _extend(repo: Path) -> None:
     """Add to the previous release's repo what a deployment in service also holds."""
     ci = exemplar_source_files(with_ci=True)
@@ -168,7 +141,7 @@ def _extend(repo: Path) -> None:
         pipeline = pipeline.replace(current, retired)
     assert RETIRED_INCLUDE in pipeline
     ci[".gitlab-ci.yml"] = pipeline
-    _write(repo, {old: ci[new] for new, old in CI_FILES.items()})
+    write_files(repo, {old: ci[new] for new, old in CI_FILES.items()})
     # The scaffolder writes the current paths; the previous release kept the
     # same files at the retired ones. The scaffolder reads the profile, which
     # the loader refuses in its previous-release spelling, so it reads the
@@ -186,10 +159,10 @@ def _extend(repo: Path) -> None:
     for new, old in SCAFFOLDED.items():
         (repo / new).rename(repo / old)
     shutil.rmtree(repo / "ops")
-    _write(repo, OPERATOR_FILES)
-    _write(repo, {rel: f"minted {rel}\n" for rel in CERTIFICATES})
-    _write(repo, dict.fromkeys(CANOPY, "staged\n"))
-    _write(repo, {".dockerignore": DOCKERIGNORE})
+    write_files(repo, OPERATOR_FILES)
+    write_files(repo, {rel: f"minted {rel}\n" for rel in CERTIFICATES})
+    write_files(repo, dict.fromkeys(CANOPY, "staged\n"))
+    write_files(repo, {".dockerignore": DOCKERIGNORE})
     text = profile.read_text(encoding="utf-8")
     assert text.count("\nconfig:\n") == 1
     assert text.count(HOME_SCREEN) == 1
@@ -201,23 +174,13 @@ def _retired_tree(parent: Path) -> Path:
     """The extended previous-release repo, committed to its own repository."""
     repo = previous_release_repo(parent / PROJECT)
     _extend(repo)
-    _git(repo, "init", "-q")
-    _commit_all(repo, "previous release, in service")
+    git_init(repo)
+    commit_all(repo, "previous release, in service")
     return repo
 
 
 def _copy(repo: Path, parent: Path) -> Path:
     return Path(shutil.copytree(repo, parent / PROJECT, symlinks=True))
-
-
-def _snapshot(repo: Path) -> dict[str, bytes | None]:
-    """Every path in the deployment, git's directory and the state zone included."""
-    return {
-        path.relative_to(repo).as_posix(): (
-            path.read_bytes() if path.is_file() and not path.is_symlink() else None
-        )
-        for path in sorted(repo.rglob("*"))
-    }
 
 
 #: The entry that names a root the regroup has not finished.
@@ -254,13 +217,12 @@ def test_every_command_refuses_before_any_write(
 ) -> None:
     repo = _copy(retired, tmp_path)
     invocation = _invocation(repo, tmp_path, args)
-    before = _snapshot(repo)
+    before = snapshot(repo)
 
     result = CliRunner().invoke(cli, invocation)
 
     _assert_gated(repo, result.output, result.exit_code)
-    assert "Traceback" not in result.output
-    assert _snapshot(repo) == before
+    assert snapshot(repo) == before
     assert not (tmp_path / "render").exists()
 
 

@@ -446,9 +446,9 @@ class TemplateManager:
 
         # Everything the Claude Code templates read out of config.yml, through
         # the same helper the build's own render path uses. Without it this path
-        # left the declared-hook wiring undefined, and the non-strict Jinja
-        # environment rendered that as nothing, with no error to say so. setdefault, so an explicit caller-supplied
-        # value still wins.
+        # would leave the declared-hook wiring undefined, and the non-strict
+        # Jinja environment renders that as nothing, with no error to say so.
+        # setdefault, so an explicit caller-supplied value still wins.
         for key, value in claude_code.config_derived_context(rendered_config, project_dir).items():
             ctx.setdefault(key, value)
 

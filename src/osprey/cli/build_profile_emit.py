@@ -1145,10 +1145,8 @@ def emits_layer_profiles(config: Mapping[str, Any]) -> bool:
     True exactly when the effective ``modules.web_terminals`` subtree (see
     :func:`effective_web_terminals`) is enabled AND carries a non-empty
     ``renders`` projection — which only a rendered ``build/config.yml`` does:
-    the build writes it, a profile never spells it, and the retired
-    render catalog is dropped when a profile is read. False for a login
-    render, which disables the module: a render never carries
-    renders-of-a-render.
+    the build writes it, a profile never spells it. False for a login render,
+    which disables the module: a render never carries renders-of-a-render.
     """
     web_terminals = effective_web_terminals(config)
     renders = web_terminals.get("renders")

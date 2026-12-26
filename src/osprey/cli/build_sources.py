@@ -29,8 +29,7 @@ names that file even though the whole list names the last layer stating it.
 
 Lines come from a ``yaml.compose`` pass over each layer's text. Dotted, nested
 and partly nested ``config:`` spellings fold to one dotted key, as the merge
-reads them; a retired spelling the parse rewrites is recorded under the key it
-is rewritten to.
+reads them.
 
 With no accumulator every merge function behaves exactly as without this
 module.

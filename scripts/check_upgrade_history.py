@@ -37,6 +37,7 @@ from release_history import (
     HistoryUnavailable,
     git,
     last_final_release,
+    month,
     released_entries,
     text_at,
 )
@@ -181,13 +182,9 @@ def _extension_problem(released: str, extension: Extension) -> str | None:
     stated = _REFUSE_FROM.search(released)
     if stated is None:
         return f"the released {_ENTRY_FILE} states no `refuse_from` date this check can read"
-    if _month(extension.refuse_from) <= _month(stated[2]):
+    if month(extension.refuse_from) <= month(stated[2]):
         return f"{extension.refuse_from} is not later than the released {stated[2]}"
     return None
-
-
-def _month(date: str) -> tuple[int, ...]:
-    return tuple(int(part) for part in date.split("."))
 
 
 def _is_extended(repo: Path, path: str, released: str, extension: Extension) -> bool:

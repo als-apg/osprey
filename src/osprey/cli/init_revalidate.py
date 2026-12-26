@@ -729,8 +729,9 @@ def _stamp_provenance(document: Any, preset: str, preset_hash: str, providers_ha
 
     Written after the fill rather than before, because that is what makes it
     true: the profile spells every key the preset documents, so the stamp the
-    emitter would have written is the honest one. A ``deviation_marker:`` key
-    an earlier release honoured is dropped: nothing reads it any more. The
+    emitter would have written is the honest one. A ``deviation_marker:`` key is
+    dropped: what it says was read when ``providers.yml`` was planned
+    (:func:`_legacy_claims`), and the saved copy answers from here on. The
     comment OSPREY emitted above the block is brought up to date
     (:func:`_refresh_provenance_comment`).
     """
@@ -1099,8 +1100,8 @@ def _apply_preset_changes(
         if fill and (dotted is None or path in present or item.rel != PROFILE_FILENAME):
             # Nothing says the preset added what the file lacks here: a panel
             # or a list member missing from it is as likely one the operator
-            # removed. The fill only ever wrote the `config:` keys of
-            # profile.yml, so the rest is said, not written.
+            # removed. Only the `config:` keys of profile.yml are filled; the
+            # rest is said, not written.
             if dotted is None or skips is None or dotted not in skips:
                 done.left.extend(_unrecorded(item, change, user, present, preset, switched))
             continue
@@ -1144,9 +1145,9 @@ def _unrecorded(
 
     For a file no saved copy covers: the preset's change and the operator's
     own look the same, so neither is assumed. A value ``profile.yml`` states
-    under ``config:`` is not listed: the fill has always kept those as the
-    operator's. With *switched* the saved copy is of the preset the repo
-    followed before, and the lines do not say there is none.
+    under ``config:`` is not listed: the fill keeps those as the operator's.
+    With *switched* the saved copy is of the preset the repo followed before,
+    and the lines do not say there is none.
     """
     from .build_profile_updates import ORDER, Member, render_path
     from .profile_conventions import library_entry_shadow
@@ -1477,7 +1478,7 @@ def _apply_presets(
             item,
             start,
             label,
-            # The one-time fill is the old fill, which read profile.yml alone.
+            # The one-time fill compares with profile.yml alone.
             elsewhere=list(tiers.values()) if item.rel == PROFILE_FILENAME and not filled else [],
             comments=_config_comments(source) if source else None,
             skips=skips,
@@ -1669,7 +1670,7 @@ def revalidate_repo(root: Path, *, preset: str | None = None) -> RevalidateResul
 
     Raises:
         BuildProfileError: When the repo cannot be rewritten as it stands (a
-            file that is not valid YAML, a key no profile accepts, a
+            file that is not valid YAML, an unsafe spelling, a
             ``preset`` this OSPREY does not ship, a ``providers.yml`` that
             does not parse, a saved copy that cannot be read).
     """

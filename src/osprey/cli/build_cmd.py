@@ -3564,13 +3564,13 @@ def _layer_files(repo_root: Path) -> list[tuple[ProfileKind, Path]]:
     """Every layer file a build of *repo_root* renders a project for.
 
     :func:`~osprey.cli.profile_root.layer_files` — the direct children of
-    ``tiers/`` — which is the same listing the
-    content-hash fold and the staleness digests read through
+    ``tiers/`` — which is the same listing the content-hash fold and the
+    staleness digests read through
     :func:`~osprey.cli.build_profile_merge.profile_inputs`. The build and the
-    fingerprint have to agree exactly: a file the fingerprint covers but the render skips would make an
-    edit to it refuse the next start with nothing to re-render; a file the
-    render picks up but the fingerprint misses would let an edit to it ship
-    silently.
+    fingerprint have to agree exactly: a file the fingerprint covers but the
+    render skips would make an edit to it refuse the next start with nothing to
+    re-render; a file the render picks up but the fingerprint misses would let
+    an edit to it ship silently.
 
     Returns an empty list when there is no layer directory, which is what keeps
     a repo without layers rendering exactly what it rendered before.
@@ -5158,7 +5158,7 @@ def _build_repo(
             profile_path, None, profile_overlays, track_provenance=True
         )
         # Each login is merged over this root only once its render is built,
-        # so a retired spelling in one is refused here, before anything is.
+        # so an unsafe spelling in one is refused here, before anything is.
         from .build_profile_document import refuse_layer_file_spellings
 
         refuse_layer_file_spellings(repo_root)

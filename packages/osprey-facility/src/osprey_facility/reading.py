@@ -74,17 +74,16 @@ def check_header(document: object, source: str) -> None:
     """
     if not isinstance(document, Mapping):
         raise _refuse(source, f"is {_type_word(document)}, not a JSON object")
+    header: Any = document.get("schema")
     if "schema" not in document:
         found = "a document without a schema header"
     else:
-        header = document["schema"]
         if isinstance(header, str) and header in READS:
             return
         plain = isinstance(header, str) and header and header == header.strip()
         found = header if plain else repr(header)
     error = FacilityFileError(f"{source} is {found}; this reader reads {_expected()} {REBUILD}")
-    if "schema" in document and isinstance(document["schema"], str):
-        error.header = document["schema"]
+    error.header = header if isinstance(header, str) else None
     raise error
 
 

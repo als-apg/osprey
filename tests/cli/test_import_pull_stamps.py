@@ -29,6 +29,7 @@ from osprey_facility.format_stamp import (
 from osprey_facility.roots import DEPLOYMENT_CONTENT_DIRS
 from tests._builds import init_machineless, init_project
 from tests.fixtures.machine_repository import git_init
+from tests.upgrade.entry_steps import snapshot
 from tests.upgrade.stamp_files import write_facility_stamp_text
 
 pytestmark = [pytest.mark.slow]
@@ -83,13 +84,6 @@ def _ok(result: Result) -> None:
     assert "Traceback" not in result.output
 
 
-def _snapshot(root: Path) -> dict[str, bytes | None]:
-    return {
-        path.relative_to(root).as_posix(): (None if path.is_dir() else path.read_bytes())
-        for path in sorted(root.rglob("*"))
-    }
-
-
 def _mount(repo: Path, machine: Path) -> None:
     """Move the machine facts of ``repo``'s ``facility/`` into ``machine`` and mount it there.
 
@@ -139,14 +133,14 @@ def test_an_unreadable_stamp_is_refused_before_anything_is_written(
 ) -> None:
     repo = _copy(demo if facts else machineless, tmp_path)
     write_facility_stamp_text(repo / FACILITY, UNREADABLE)
-    before = _snapshot(repo)
+    before = snapshot(repo)
 
     result = _import_list(_listing(tmp_path), repo)
 
     assert result.exit_code == 1, result.output
     assert "Traceback" not in result.output
     assert FORMAT_STAMP_NAME in result.output
-    assert _snapshot(repo) == before
+    assert snapshot(repo) == before
 
 
 def test_a_mounted_in_repo_root_that_held_facts_is_not_restamped(
@@ -212,10 +206,10 @@ def test_a_pull_refuses_an_unreadable_stamp_before_anything_is_written(
 ) -> None:
     repo = _copy(machineless, tmp_path)
     write_facility_stamp_text(repo / FACILITY, UNREADABLE)
-    before = _snapshot(repo)
+    before = snapshot(repo)
 
     result = _pull(repo, "demo:facility", "--force")
 
     assert result.exit_code == 1, result.output
     assert "Traceback" not in result.output
-    assert _snapshot(repo) == before
+    assert snapshot(repo) == before

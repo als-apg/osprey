@@ -37,6 +37,7 @@ from tests._builds import init_project
 from tests.fixtures import previous_release
 from tests.fixtures.machine_repository import FACILITY_PATH, make_machine_repository
 from tests.fixtures.previous_release import previous_release_repo
+from tests.upgrade.entry_steps import snapshot
 
 pytestmark = [pytest.mark.slow]
 
@@ -55,29 +56,12 @@ def _shipped(directory: Path) -> list[str]:
     return [path.name[4:] for path in sorted(directory.glob("[0-9][0-9][0-9]-*"))]
 
 
-def _snapshot(root: Path) -> dict[str, bytes | None]:
-    """Every directory, file and symlink under ``root``, with file bytes and link targets."""
-    found: dict[str, bytes | None] = {}
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        here = Path(dirpath)
-        for name in dirnames:
-            path = here / name
-            found[path.relative_to(root).as_posix() + "/"] = (
-                os.readlink(path).encode() if path.is_symlink() else None
-            )
-        for name in filenames:
-            path = here / name
-            rel = path.relative_to(root).as_posix()
-            found[rel] = os.readlink(path).encode() if path.is_symlink() else path.read_bytes()
-    return found
-
-
 def _check(roots: list[Path], *args: str) -> Result:
     """Run ``osprey upgrade`` with ``args``; assert every one of ``roots`` is unchanged."""
-    before = [_snapshot(root) for root in roots]
+    before = [snapshot(root) for root in roots]
     result = CliRunner().invoke(cli, ["upgrade", *args])
-    for root, snapshot in zip(roots, before, strict=True):
-        assert _snapshot(root) == snapshot, f"osprey upgrade changed {root}"
+    for root, held in zip(roots, before, strict=True):
+        assert snapshot(root) == held, f"osprey upgrade changed {root}"
     assert result.exception is None or isinstance(result.exception, SystemExit), result.output
     assert "Traceback" not in result.output
     return result
