@@ -243,6 +243,14 @@ and the model's line up entry by entry.
    `pyAML source <https://github.com/python-accelerator-middle-layer/pyaml>`_
       The library itself.
 
+   :doc:`/architecture/toolkits`
+      pyAML beside Bluesky and the optimizer: where its view, its hardware
+      access and the agent's tools come from.
+
+   :ref:`osprey facility import pyaml <cli-osprey-facility>`
+      A facility that already has a pyAML configuration imports it as its
+      facility description; the build then writes the pyAML view from that.
+
    :doc:`/how-to/import-mml-export`
       A machine already described in the MATLAB Middle Layer gets its facility
       description, and with it its pyAML view, from an export.
