@@ -1,4 +1,4 @@
-"""Rename a behaviour's ``nominal`` to ``start``.
+"""Rename a behaviour's ``nominal`` to ``start`` and ``nominal_file`` to ``start_file``.
 
 A behaviour is the mapping under an address in ``simulation/behaviours.yaml``,
 or the ``simulation`` mapping of a channel record in ``records/channels.yaml``
@@ -7,13 +7,14 @@ or ``imported/<layer>/channels.yaml``. A fix on a channel in
 one per layer, which has to equal what that layer states. Only the key's own
 characters change.
 
-Left untouched, for the by-hand entry to name: a behaviour that states ``start``
-as well or ``nominal`` twice, a key written with an anchor, a tag or an escape,
-and a file that is a symbolic link, lies under one, or lies in another git
-repository. When one key of a channel is left and a fix's ``was`` repeats that
-channel's behaviour, every other key of the channel is left with it, so the fix
-and the layers still agree. A file that does not parse is left for its reader to
-report, with the channels whose fix cannot be compared because of it.
+Left untouched, for the by-hand entry to name: a behaviour that states more than
+one of the four keys or one of them twice, a key written with an anchor, a tag
+or an escape, and a file that is a symbolic link, lies under one, or lies in
+another git repository. When one key of a channel is left and a fix's ``was``
+repeats that channel's behaviour, every other key of the channel is left with it,
+so the fix and the layers still agree. A file that cannot be read, a link that
+leads nowhere included, is left with the channels whose fix cannot be compared
+because of it.
 """
 
 from __future__ import annotations
@@ -32,15 +33,17 @@ _LAYERS = "imported/*/channels.yaml"
 _FIXES = "provenance/fixes.yaml"
 #: The layer a fix's ``was`` names for the facility's own two files.
 _AUTHORED = "authored"
-_OLD = "nominal"
-_NEW = "start"
+#: Each retired key and its current name.
+_RENAMED = {"nominal": "start", "nominal_file": "start_file"}
+_NEW = frozenset(_RENAMED.values())
 #: Without a match the file states no old key, and is not parsed.
-_MENTION = re.compile(rb"\b" + _OLD.encode() + rb"\b")
+_MENTION = re.compile(rb"\bnominal(?:_file)?\b")
 _MERGE_TAG = "tag:yaml.org,2002:merge"
+_NULL_TAG = "tag:yaml.org,2002:null"
 
 
 class _Key(NamedTuple):
-    """The characters of one ``nominal``."""
+    """The characters of one retired key."""
 
     rel: str
     begin: int
@@ -54,11 +57,11 @@ class _Behaviour(NamedTuple):
     address: str
     #: The layer it repeats, in a fix's ``was``; None everywhere else.
     repeats: str | None
-    #: Every ``nominal`` it states, those merged in with ``<<`` included.
+    #: Every retired key it states, those merged in with ``<<`` included.
     old: frozenset[_Key]
     #: The one of them the step can rename in place, when the file is this repository's.
     own: _Key | None
-    #: Whether it states ``start`` as well, merged in or not.
+    #: Whether it states a current key as well, merged in or not.
     has_new: bool
 
 
@@ -69,22 +72,27 @@ def plan(root: Path) -> dict[str, bytes | None]:
     for rel in _files(root):
         try:
             data = (root / rel).read_bytes()
-            if not _MENTION.search(data):
+            if not _MENTION.search(data.replace(b"\0", b"")):  # another encoding
                 continue
             text = data.decode("utf-8")
             document = yaml.compose(text, Loader=yaml.SafeLoader)
         except (OSError, UnicodeDecodeError, yaml.YAMLError):
             broken.add(rel)
             continue
+        if rel == _FIXES and not _in_shape(document):
+            broken.add(rel)
+            continue
         texts[rel] = text
         owned = _owned(root, rel)
         for address, repeats, node in _behaviours(rel, document):
             behaviours.append(_behaviour(rel, address, repeats, node, text, owned))
+    needed = {_FIXES}.union(*(_source(b) for b in behaviours if b.repeats is not None))
+    broken |= {rel for rel in needed if not (root / rel).is_file() and _stands(root, rel)}
 
     keys = sorted(_movable(behaviours) - _held(behaviours, broken), reverse=True)
     for rel, begin, end in keys:
         text = texts[rel]
-        texts[rel] = text[:begin] + text[begin:end].replace(_OLD, _NEW) + text[end:]
+        texts[rel] = text[:begin] + text[begin:end].replace("nominal", "start") + text[end:]
     return {rel: texts[rel].encode("utf-8") for rel in sorted({key.rel for key in keys})}
 
 
@@ -95,37 +103,51 @@ def _files(root: Path) -> list[str]:
 
 def _owned(root: Path, rel: str) -> bool:
     """Whether *rel* is a file of this repository, reached through no link."""
+    return not any(
+        step.is_symlink() or os.path.lexists(step / ".git") for step in _steps(root, rel)
+    )
+
+
+def _stands(root: Path, rel: str) -> bool:
+    """Whether anything is at *rel*, a link that leads nowhere on the way included."""
+    return os.path.lexists(root / rel) or any(
+        step.is_symlink() and not step.exists() for step in _steps(root, rel)
+    )
+
+
+def _steps(root: Path, rel: str) -> list[Path]:
+    """Every directory below *root* on the way to *rel*, then *rel* itself."""
     parts = Path(rel).parts
-    steps = [root.joinpath(*parts[:depth]) for depth in range(1, len(parts) + 1)]
-    return not any(step.is_symlink() or os.path.lexists(step / ".git") for step in steps)
+    return [root.joinpath(*parts[:depth]) for depth in range(1, len(parts) + 1)]
 
 
 def _behaviour(
     rel: str, address: str, repeats: str | None, node: yaml.MappingNode, text: str, owned: bool
 ) -> _Behaviour:
-    def keys(mappings: list[yaml.MappingNode], name: str) -> list[_Key]:
-        return [
-            _Key(rel, key.start_mark.index, key.end_mark.index)
-            for mapping in mappings
+    def stated(mapping: yaml.MappingNode) -> dict[_Key, str]:
+        """The place and the name of each of the four keys *mapping* itself states."""
+        return {
+            _Key(rel, key.start_mark.index, key.end_mark.index): key.value
             for key, _value in mapping.value
-            if isinstance(key, yaml.ScalarNode) and key.value == name
-        ]
+            if isinstance(key, yaml.ScalarNode) and (key.value in _RENAMED or key.value in _NEW)
+        }
 
-    everywhere = list(_mappings(node))
-    here = keys([node], _OLD)
+    here = list(stated(node).items())
+    everywhere = {key: name for mapping in _mappings(node) for key, name in stated(mapping).items()}
+    names = set(everywhere.values())
     movable = (
         owned
-        and len(here) == 1
-        and not keys([node], _NEW)
-        and text[here[0].begin : here[0].end].strip("\"'") == _OLD
+        and len(here) == len(names) == 1
+        and not names & _NEW
+        and text[here[0][0].begin : here[0][0].end].strip("\"'") == here[0][1]
     )
     return _Behaviour(
         rel=rel,
         address=address,
         repeats=repeats,
-        old=frozenset(keys(everywhere, _OLD)),
-        own=here[0] if movable else None,
-        has_new=bool(keys(everywhere, _NEW)),
+        old=frozenset(key for key, name in everywhere.items() if name in _RENAMED),
+        own=here[0][0] if movable else None,
+        has_new=bool(names & _NEW),
     )
 
 
@@ -186,6 +208,35 @@ def _behaviours(
     for address, layer, node in found:
         if isinstance(node, yaml.MappingNode):
             yield address, layer, node
+
+
+def _in_shape(document: yaml.Node | None) -> bool:
+    """Whether the fixes file states each fix, and what it repeats of a layer, as its reader does.
+
+    What a fix of another shape repeats is not known.
+    """
+
+    def is_mapping(node: yaml.Node) -> bool:
+        return isinstance(node, yaml.MappingNode) or node.tag == _NULL_TAG
+
+    if document is None:
+        return True
+    lists = _values(document, "fixes")
+    fixes = [fix for node in lists for fix in _items(node)]
+    was = [node for fix in fixes for node in _values(fix, "was")]
+    layers = [node for repeated in was for node in _values(repeated, "simulation")]
+    return (
+        all(isinstance(node, yaml.SequenceNode) or node.tag == _NULL_TAG for node in lists)
+        and all(isinstance(fix, yaml.MappingNode) for fix in fixes)
+        and all(map(is_mapping, (document, *was, *layers)))
+        and all(is_mapping(node) for held in layers for _layer, node in _pairs(held))
+        and not any(
+            isinstance(node, yaml.CollectionNode)
+            for fix in fixes
+            for name in ("kind", "id")
+            for node in _values(fix, name)
+        )
+    )
 
 
 def _fixes(document: yaml.Node | None) -> Iterator[yaml.Node]:

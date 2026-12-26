@@ -1,7 +1,8 @@
 """The entries that bring the behaviours file and its keys to their current names.
 
 ``behaviours-file`` renames ``simulation/seeds.yaml`` and ``behaviours-keys``
-renames ``nominal`` to ``start``; what either leaves, its by-hand entry names.
+renames ``nominal`` to ``start`` and ``nominal_file`` to ``start_file``; what
+either leaves, its by-hand entry names.
 Trees holding a link or another git repository are made here, because no
 checked-in example can hold them.
 """
@@ -195,6 +196,17 @@ def test_a_channel_records_simulation_is_renamed_and_nothing_else_in_it(tmp_path
         pytest.param(
             "Ä: &a {nominal: 1}\nB: *a\n", "Ä: &a {start: 1}\nB: *a\n", id="aliased-behaviour"
         ),
+        pytest.param(
+            "A:\n  nominal_file: v/nominal_file.csv  # nominal\n",
+            "A:\n  start_file: v/nominal_file.csv  # nominal\n",
+            id="file",
+        ),
+        pytest.param("A: {'nominal_file': a}\n", "A: {'start_file': a}\n", id="quoted-file"),
+        pytest.param(
+            "A: {nominal_file: a}\nB: {nominal: 1}\n",
+            "A: {start_file: a}\nB: {start: 1}\n",
+            id="a-file-and-a-value",
+        ),
     ],
 )
 def test_the_key_is_renamed_in_place(tmp_path: Path, before: str, after: str) -> None:
@@ -205,11 +217,44 @@ def test_the_key_is_renamed_in_place(tmp_path: Path, before: str, after: str) ->
 @pytest.mark.parametrize(
     ("text", "says"),
     [
-        pytest.param("A: {nominal: 1, start: 2}\n", ["both"], id="both-keys"),
-        pytest.param("A: {nominal: 1, nominal: 2}\n", ["rename", "rename"], id="twice"),
-        pytest.param("A: {&k nominal: 1}\n", ["rename"], id="anchored-key"),
-        pytest.param("A: {<<: {nominal: 1}}\n", ["rename"], id="merged-in"),
-        pytest.param("A: {<<: [{nominal: 1}], start: 2}\n", ["both"], id="merged-in-both"),
+        pytest.param("A: {nominal: 1, start: 2}\n", ["`nominal` and `start`; "], id="both-keys"),
+        pytest.param(
+            "A: {nominal: 1, nominal: 2}\n", ["key to `start`", "key to `start`"], id="twice"
+        ),
+        pytest.param("A: {&k nominal: 1}\n", ["key to `start`"], id="anchored-key"),
+        pytest.param(
+            "A: {&k nominal_file: a}\n",
+            ["`nominal_file`; rename the key to `start_file`"],
+            id="file",
+        ),
+        pytest.param("A: {<<: {nominal: 1}}\n", ["key to `start`"], id="merged-in"),
+        pytest.param(
+            "A: {<<: [{nominal: 1}], start: 2}\n", ["`start` and `nominal`; "], id="merged-in-both"
+        ),
+        pytest.param(
+            "A: {<<: {start_file: a}, nominal: 1}\n",
+            ["`nominal` and `start_file`; "],
+            id="another-one-merged-in",
+        ),
+        pytest.param(
+            "A: {nominal: 1, nominal_file: a}\n",
+            ["`nominal` and `nominal_file`; keep one, as `start` or `start_file`"],
+            id="value-and-file",
+        ),
+        pytest.param(
+            "A: {nominal_file: a, start: 2}\n", ["`nominal_file` and `start`; "], id="old-file"
+        ),
+        pytest.param(
+            "A: {nominal: 1, start_file: a}\n", ["`nominal` and `start_file`; "], id="new-file"
+        ),
+        pytest.param(
+            "A: {nominal: 1, nominal_file: a, start: 2}\n",
+            ["`nominal`, `nominal_file` and `start`; "],
+            id="three",
+        ),
+        pytest.param(
+            "A: {start: 1, start_file: a}\n", ["`start` and `start_file`; "], id="both-new"
+        ),
     ],
 )
 def test_a_key_the_step_leaves_is_named(tmp_path: Path, text: str, says: list[str]) -> None:
@@ -253,12 +298,44 @@ def test_a_file_that_is_not_this_repositorys_is_named_not_rewritten(
     assert "`SR:X` states `nominal`" in left
 
 
-@pytest.mark.parametrize(
-    "text", ["", "- nominal: 1\n", "nominal: 1\n", "A: [nominal: 1\n", "A: {nominal: }}\n"]
-)
-def test_a_file_of_another_shape_is_left_alone(tmp_path: Path, text: str) -> None:
+@pytest.mark.parametrize("text", ["", "# nominal\n", "nominal: 1\n", "- 'nominal: 1'\n"])
+def test_a_file_without_an_old_key_is_left_alone(tmp_path: Path, text: str) -> None:
     assert _renamed(tmp_path, text) == text
     assert keys_left(tmp_path) == []
+
+
+@pytest.mark.parametrize("key", ["nominal", "nominal_file"])
+@pytest.mark.parametrize(
+    ("rel", "text", "says"),
+    [
+        pytest.param(BEHAVIOURS, "A: [K: 1\n", "is no valid YAML", id="open-list"),
+        pytest.param(BEHAVIOURS, "A: {K: }}\n", "is no valid YAML", id="stray-brace"),
+        pytest.param(FIXES, "fixes: [K: 1\n", "is no valid YAML", id="fixes"),
+        pytest.param(BEHAVIOURS, "- K: 1\n", "is no mapping", id="list-of-behaviours"),
+        pytest.param(LAYER, "A: {simulation: {K: 1}}\n", "is no list", id="mapping-of-records"),
+        pytest.param(FIXES, "- {fields: {K: 1}}\n", "is no mapping", id="list-of-fixes"),
+        pytest.param(BEHAVIOURS, "A: [K: 1]\n", "`A` states no mapping", id="behaviour"),
+        pytest.param(
+            CHANNELS, "- {id: A, simulation: [K: 1]}\n", "`A` states no mapping", id="simulation"
+        ),
+    ],
+)
+def test_a_file_that_holds_an_old_key_out_of_reach_is_named(
+    tmp_path: Path, key: str, rel: str, text: str, says: str
+) -> None:
+    text = text.replace("K", key)
+    assert _renamed(tmp_path, text, rel) == text
+    [left] = keys_left(tmp_path)
+    assert left.startswith(f"`{rel}`") and says in left and f"`{key}`" in left
+
+
+def test_a_file_that_is_no_text_is_named_when_it_holds_an_old_key(tmp_path: Path) -> None:
+    (tmp_path / "simulation").mkdir()
+    (tmp_path / BEHAVIOURS).write_bytes(b"A: {start: \xff}\n")
+    assert keys_left(tmp_path) == []
+    (tmp_path / BEHAVIOURS).write_bytes(b"A: {nominal: \xff}\n")
+    [left] = keys_left(tmp_path)
+    assert left.startswith(f"`{BEHAVIOURS}` is no valid YAML")
 
 
 def test_one_file_that_does_not_parse_does_not_keep_the_other(tmp_path: Path) -> None:
@@ -401,6 +478,108 @@ def test_a_file_that_does_not_parse_holds_what_depends_on_it(tmp_path: Path, bro
     path.write_text(path.read_text() + "]\n")
 
     assert set(plan_keys(tmp_path)) == {BEHAVIOURS}
+
+
+@pytest.mark.parametrize("gone", [LAYER, "imported/mml", "imported", FIXES, "provenance"])
+def test_a_link_that_leads_nowhere_holds_what_depends_on_it(tmp_path: Path, gone: str) -> None:
+    write_file(tmp_path, BEHAVIOURS, "SR:B: {nominal: 1.0}\n")
+    write_file(tmp_path, LAYER, "- {id: SR:A, simulation: {nominal: 1.0}}\n")
+    write_file(tmp_path, FIXES, "fixes:\n" + _set("SR:A", _ONE, f"mml: {_ONE}"))
+    (tmp_path / gone).rename(tmp_path / "away")
+    (tmp_path / gone).symlink_to("nowhere")
+
+    _run(plan_keys, tmp_path)
+
+    assert (tmp_path / BEHAVIOURS).read_text() == "SR:B: {start: 1.0}\n"
+    kept = LAYER if gone in (FIXES, "provenance") else FIXES
+    assert "nominal" in (tmp_path / kept).read_text()
+    rel = {
+        "imported/mml": LAYER,
+        "imported": "imported/*/channels.yaml",
+        "provenance": FIXES,
+    }.get(gone, gone)
+    left = keys_left(tmp_path)
+    assert left[0].startswith(f"`{kept}` line ")
+    assert left[-1].startswith(f"`{rel}` cannot be read")
+
+
+def test_a_link_that_leads_nowhere_is_not_named_when_nothing_is_left(tmp_path: Path) -> None:
+    write_file(tmp_path, BEHAVIOURS, "SR:B: {start: 1.0}\n")
+    (tmp_path / "provenance").symlink_to("nowhere")
+    assert keys_left(tmp_path) == []
+
+
+def test_a_tree_whose_start_value_is_a_file_still_combines(tmp_path: Path) -> None:
+    """The key changes in every layer, in a fix's ``fields``, ``was`` and ``record``."""
+    write_file(tmp_path, "records/devices.yaml", "- {id: Q1, class: Quad}\n")
+    stated = "- {id: SR:A, role: readback, on: {device: Q1}, simulation: {nominal_file: a.csv}}\n"
+    layer = write_file(tmp_path, LAYER, stated)
+    behaviours = write_file(tmp_path, BEHAVIOURS, "SR:A: {nominal_file: b.csv}\n")
+    fixes = write_file(
+        tmp_path,
+        FIXES,
+        "fixes:\n"
+        + _set(
+            "SR:A", "{nominal: 3.0}", "authored: {nominal_file: b.csv}, mml: {nominal_file: a.csv}"
+        )
+        + _fix(
+            "SR:C",
+            "add",
+            "record: {role: readback, on: {device: Q1}, simulation: {nominal_file: c.csv}}",
+        ),
+    )
+
+    _run(plan_keys, tmp_path)
+
+    for path in (layer, behaviours, fixes):
+        assert "nominal" not in path.read_text(encoding="utf-8")
+    assert keys_left(tmp_path) == []
+    result = _combined(tmp_path)
+    assert [error.format_message() for error in result.errors] == []
+    stated_by = {row["id"]: row["simulation"] for row in result.document["channels"]}
+    assert stated_by == {"SR:A": {"start": 3.0}, "SR:C": {"start_file": "c.csv"}}
+
+
+def test_a_channel_with_a_value_and_a_file_is_kept_with_its_fix(tmp_path: Path) -> None:
+    both = "{nominal: 1.0, nominal_file: a.csv}"
+    write_file(tmp_path, LAYER, f"- {{id: SR:A, simulation: {both}}}\n")
+    write_file(tmp_path, FIXES, "fixes:\n" + _set("SR:A", "{nominal_file: b.csv}", f"mml: {both}"))
+
+    assert plan_keys(tmp_path) == {}
+    says = [sentence.partition(" states ")[2] for sentence in keys_left(tmp_path)]
+    assert says == [
+        "`nominal` and `nominal_file`; keep one, as `start` or `start_file`",
+        "`nominal_file`; rename the key to `start_file`",
+        "`nominal` and `nominal_file`; make it repeat what the layer `mml` states after your change",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("rel", "text"),
+    [
+        (LAYER, "- [{id: SR:A, simulation: {nominal: 1}}]\n"),
+        (
+            FIXES,
+            "fixes: {x: [{op: set, kind: channel, id: A, fields: {simulation: {nominal: 1}}}]}\n",
+        ),
+        (FIXES, "fixes: [{op: set, kind: [channel], id: A, fields: {simulation: {nominal: 1}}}]\n"),
+    ],
+)
+def test_a_key_in_a_record_of_the_wrong_shape_is_named(tmp_path: Path, rel: str, text: str) -> None:
+    assert _renamed(tmp_path, text, rel) == text
+    [left] = keys_left(tmp_path)
+    assert left.startswith(f"`{rel}` line 1 states `nominal` where no behaviour is read")
+
+
+@pytest.mark.parametrize("was", ["[]", "{simulation: []}", "{simulation: {mml: []}}"])
+def test_a_fix_whose_was_cannot_be_read_stays_with_its_layer(tmp_path: Path, was: str) -> None:
+    write_file(tmp_path, LAYER, "- {id: SR:A, simulation: {nominal: 1}}\n")
+    fix = (
+        f"{{op: set, kind: channel, id: SR:A, fields: {{simulation: {{nominal: 2}}}}, was: {was}}}"
+    )
+    write_file(tmp_path, FIXES, f"fixes: [{fix}]\n")
+    assert plan_keys(tmp_path) == {}
+    assert len(keys_left(tmp_path)) == 2
 
 
 def test_a_fix_on_another_kind_or_field_is_left_alone(tmp_path: Path) -> None:

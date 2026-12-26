@@ -1,0 +1,2 @@
+- id: SR:DIAG:MCA:05:SPECTRUM
+  simulation: {start_file: simulation/values/nominal.csv}

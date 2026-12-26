@@ -1,0 +1,4 @@
+- '`simulation/behaviours.yaml` line 2: `SR:DIAG:MCA:01:SPECTRUM` states `nominal` and `nominal_file`; keep one, as `start` or `start_file`'
+- '`simulation/behaviours.yaml` line 5: `SR:DIAG:MCA:02:SPECTRUM` states `nominal_file` and `start`; keep one, as `start` or `start_file`'
+- '`simulation/behaviours.yaml` line 8: `SR:DIAG:MCA:03:SPECTRUM` states `nominal_file`; rename the key to `start_file`'
+- '`simulation/behaviours.yaml` line 10: `SR:DIAG:MCA:04:SPECTRUM` states `start` and `start_file`; keep one, as `start` or `start_file`'

@@ -1,1 +1,1 @@
-- '`imported/mml/channels.yaml` line 2: `SR:VAC:CCG:01:PRESSURE:RB` states both `nominal` and `start`; keep the value you mean as `start` and delete `nominal`'
+- '`imported/mml/channels.yaml` line 2: `SR:VAC:CCG:01:PRESSURE:RB` states `nominal` and `start`; keep one, as `start` or `start_file`'

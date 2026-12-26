@@ -3,4 +3,6 @@ format: 5
 kind: automatic
 refuse_from: "2026.12"
 files: ["simulation/seeds.yaml", "simulation/behaviours.yaml"]
-note: The file that says how each simulated channel starts and moves is `simulation/behaviours.yaml`. `regroup-facility-tree` leaves a root `seeds.yaml` at `simulation/seeds.yaml`, and this step renames it from there, content unchanged. When `simulation/behaviours.yaml` already exists, or `simulation/` is a link or another git repository, nothing is renamed and `behaviours-file-by-hand` names what to do. The old keys inside the file are renamed by `behaviours-keys`.
+note: >-
+  The file that says how each simulated channel starts and moves is now
+  `simulation/behaviours.yaml`, formerly `simulation/seeds.yaml`.
