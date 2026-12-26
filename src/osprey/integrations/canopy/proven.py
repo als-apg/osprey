@@ -38,8 +38,8 @@ from dataclasses import dataclass
 #: The canopy-contract check runs against exactly these; a payload and the shipped
 #: library's report must name them.
 PROVEN_COMMITS: dict[str, str] = {
-    "canopy": "9014ccc5b104a6fffc6ca73913db06dca680e048",  # osprey:not-a-port (a sha)
-    "PyDMConverter": "322eee24f24df015306fb395483369869eb6f061",
+    "canopy": "9aebbee3c20e5ff690a0057f78b21869a172cb6e",  # osprey:not-a-port (a sha)
+    "PyDMConverter": "0db387842683bdd84ab878d55d099b61f27dfb8e",
 }
 
 #: The Screen-IR version the proven PyDMConverter's schema describes, and the
@@ -55,10 +55,10 @@ _MIRROR = "https://github.com/als-apg/canopy-osprey-mirror-"
 #: it. Recorded so the payload can be rebuilt, never judged: the stage check
 #: reads :data:`PROVEN_COMMITS` alone.
 PAYLOAD_COMMITS: dict[str, str] = {
-    "canopy-screen-runtime": "b769c5713c2ae9afc3921624f1443815acec55a8",
-    "react-trace": "468d0730cca2c945d6d5e01f1525fe5725ba8183",
-    "canopy-sdk-js": "943f5481710a8c8da69d58563f38a040b5bbcd7c",
-    "builder": "9014ccc5b104a6fffc6ca73913db06dca680e048",
+    "canopy-screen-runtime": "31ff230fc63a45f519e829d2deb8cfbc4c551113",
+    "react-trace": "cb45d4756dd4b4e9d329f300e9a46e28d7c6804d",
+    "canopy-sdk-js": "d4eff19cf6fee02e0a39d76a3716dbdb5836e85f",
+    "builder": "9aebbee3c20e5ff690a0057f78b21869a172cb6e",
 }
 
 #: Where each repository of :data:`PROVEN_COMMITS` and :data:`PAYLOAD_COMMITS` is public.
@@ -78,10 +78,10 @@ MIRRORS: dict[str, str] = {
 #: ``STAGED.json``), for a reader to check against.
 PAYLOAD_BUILD: dict[str, str] = {
     "builder.branch": "osprey",
-    "SDK_PACKS": _MIRROR + "sdk-js/releases/download/v0.3.1-als.11",
+    "SDK_PACKS": _MIRROR + "sdk-js/releases/download/v0.3.1-als.31",
     "pnpm": "11.1.1",
-    "canopy.version": "0.0.2.dev608+g9014ccc5b",
-    "PyDMConverter.version": "1.1.2.dev141+g322eee24f",
+    "canopy.version": "0.0.2.dev622+g9aebbee3c",
+    "PyDMConverter.version": "1.1.2.dev155+g0db387842",
 }
 
 #: The ``STAGED.json`` key that names each distribution's commit.

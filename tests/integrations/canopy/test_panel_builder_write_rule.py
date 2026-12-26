@@ -10,6 +10,7 @@ of writes.
 
 from __future__ import annotations
 
+import pytest
 from canopy_mcp import channels
 from panel_builder_app import proposal
 
@@ -28,3 +29,26 @@ def test_the_props_never_read_for_channels_are_canopys() -> None:
 
 def test_the_keys_only_read_are_canopys() -> None:
     assert proposal.READ_ONLY_CHANNEL_KEYS == channels.READ_ONLY_CHANNEL_KEYS
+
+
+def test_the_widgets_that_write_by_their_props_are_canopys() -> None:
+    canopys = {kind: (w.written, w.switches) for kind, w in channels.PROPS_WRITERS.items()}
+    assert {k: (w.written, w.switches) for k, w in proposal.PROPS_WRITERS.items()} == canopys
+
+
+@pytest.mark.parametrize(
+    "props",
+    [
+        {},
+        {"editable": True},
+        {"editable": False},
+        {"roiWriteType": "none"},
+        {"roiWriteType": "xy"},
+        {"roiWriteType": "xy", "simpleView": True},
+        {"roiWriteType": "xy", "simpleView": False},
+    ],
+    ids=str,
+)
+@pytest.mark.parametrize("kind", sorted(channels.PROPS_WRITERS))
+def test_their_props_are_judged_as_canopy_judges_them(kind, props) -> None:
+    assert proposal.PROPS_WRITERS[kind].writes(props) == channels.PROPS_WRITERS[kind].writes(props)

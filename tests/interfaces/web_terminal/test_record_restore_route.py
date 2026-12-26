@@ -194,12 +194,44 @@ def test_command_and_readback_entries_never_count(client) -> None:
         {"local": True},
         {"connected": False},
         {"connected": None},
-        {"kind": "waveform", "shape": [8]},
+        {"kind": "waveform", "shape": [8], "connected": False},
     ],
     ids=str,
 )
 def test_a_value_that_cannot_be_put_back_is_left_out(client, changes) -> None:
     assert _values(client, _channel("A", **changes), _channel("B")).keys() == {"B"}
+
+
+@pytest.mark.parametrize("kind", ["waveform", "image"])
+def test_an_array_setpoint_is_named_without_a_value(client, kind) -> None:
+    table = _channel("TABLE", kind=kind, shape=[8])
+
+    values = _values(client, table, _channel("A"), table)
+
+    assert values.keys() == {"TABLE", "A"}
+    assert values["TABLE"] == {"kind": kind}
+
+
+def test_an_array_that_is_only_read_is_not_named(client) -> None:
+    trace = _channel("TRACE", kind="waveform", shape=[8], write=None)
+
+    assert _values(client, trace, _channel("A")).keys() == {"A"}
+
+
+def test_a_logged_write_gives_no_value(client) -> None:
+    head = {"at": "2026-12-21T16:01:00.000Z", "outcome": "confirmed"}
+    array = {"length": 8, "changed": [{"index": 3, "old": 1, "new": 2}], "more": 0}
+    writes = [
+        head | {"channel": "TABLE", "array": array},
+        head | {"channel": "A", "old": 1, "new": 2},
+    ]
+    table = _channel("TABLE", kind="waveform", shape=[8])
+    client.log(_record(table, _channel("A", raw=3), writes=writes))
+
+    values = _ask(client)["values"]
+
+    assert values["TABLE"] == {"kind": "waveform"}
+    assert values["A"]["raw"] == 3
 
 
 def test_a_number_beyond_the_finite_range_is_left_out(client) -> None:

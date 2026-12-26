@@ -42,7 +42,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import PurePosixPath
 from typing import Any
@@ -79,6 +79,7 @@ WRITE_CAPABLE_TYPES = frozenset(
         "pv-spinbox",
         "pv-radio-group",
         "pv-scrollbar",
+        "pv-tabs",
     }
 )
 #: Channel keys a write-capable widget only reads, at any depth (CANOPY's
@@ -86,7 +87,7 @@ WRITE_CAPABLE_TYPES = frozenset(
 READ_ONLY_CHANNEL_KEYS = frozenset({"readbackPV"})
 
 CHANNEL_KEY = re.compile(
-    r"pv|pvName|channel|[A-Za-z0-9]+_channels?|[a-z][A-Za-z0-9]*(?:Channel|PV)"
+    r"pv|pvName|channels?|[A-Za-z0-9]+_channels?|[a-z][A-Za-z0-9]*(?:Channels?|PV)"
 )
 #: Props whose channels are not the node's own. A hover label reads its lines'
 #: channels only while it shows (the viewer's ``collectPVs`` rule), so they are
@@ -100,6 +101,42 @@ WRITE_PV_ACTION = "write_pv"
 OPEN_DISPLAY_ACTION = "open_display"
 EMBED_TYPE = "embedded-display"
 _MACRO = re.compile(r"\$[{(]")
+
+
+@dataclass(frozen=True)
+class PropsWriter:
+    """A widget that writes only when its props say so.
+
+    Attributes:
+        written: The prop that holds the channels it writes; it only reads its others.
+        switches: The props that decide whether it writes.
+        writes: Whether it writes with these props. A switch that is still a macro
+            counts as on, as it may become so.
+    """
+
+    written: str
+    switches: frozenset[str]
+    writes: Callable[[Mapping[str, Any]], bool]
+
+
+def _is_macro(value: Any) -> bool:
+    return isinstance(value, str) and _MACRO.search(value) is not None
+
+
+PROPS_WRITERS: dict[str, PropsWriter] = {
+    "waveform-table": PropsWriter(
+        "pv",
+        frozenset({"editable"}),
+        lambda props: props.get("editable") is True or _is_macro(props.get("editable")),
+    ),
+    "live-image": PropsWriter(
+        "roiWriteChannels",
+        frozenset({"roiWriteType", "simpleView"}),
+        lambda props: (
+            props.get("roiWriteType") not in (None, "none") and props.get("simpleView") is not True
+        ),
+    ),
+}
 
 # ── limits ───────────────────────────────────────────────────────────────────
 
@@ -255,11 +292,31 @@ def _written(value: Any, key: str = "") -> Iterator[str]:
                 yield from _written(v, str(k))
 
 
+def _writing_props(node: Mapping[str, Any], props: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The props whose channels a widget writes: all, one of :data:`PROPS_WRITERS`, or none."""
+    ntype = node.get("type")
+    if ntype in WRITE_CAPABLE_TYPES:
+        return props
+    writer = PROPS_WRITERS.get(str(ntype))
+    if writer is None:
+        return {}
+    targets = [
+        rule.get("targetProperty") for rule in node.get("rules") or [] if isinstance(rule, dict)
+    ]
+    switched = any(
+        isinstance(target, str) and target.strip() in writer.switches for target in targets
+    )
+    if not switched and not writer.writes(props):
+        return {}
+    return {writer.written: props.get(writer.written)}
+
+
 def find_writes(doc: Mapping[str, Any], file: str = "") -> tuple[list[Write], list[str], int]:
     """What this one file can write: ``(writes, screens referred to, rules that can retarget)``.
 
     A write is a channel of a write-capable widget (not a ``readbackPV``, which
-    it only reads) or the ``pvName`` of a ``write_pv`` action (an action whose
+    it only reads), a channel a widget of :data:`PROPS_WRITERS` writes with its
+    props or with a rule on them, or the ``pvName`` of a ``write_pv`` action (an action whose
     type still holds a macro counts, as it may become one). Names are as written: macros are not substituted. The
     screens this one embeds or opens are named and not opened here, and a rule
     that targets a node's actions or a channel key is counted and not evaluated.
@@ -289,9 +346,8 @@ def find_writes(doc: Mapping[str, Any], file: str = "") -> tuple[list[Write], li
         if ntype == EMBED_TYPE:
             refer(props.get("file"))
             continue
-        if ntype in WRITE_CAPABLE_TYPES:
-            for channel in _written(props):
-                add(node_id, str(ntype), channel)
+        for channel in _written(_writing_props(node, props)):
+            add(node_id, str(ntype), channel)
         for action in props.get("actions") or []:
             if not isinstance(action, dict):
                 continue
