@@ -929,8 +929,9 @@ class _Combiner:
 
         A source that states a channel the others do not adds it, which is
         what a layer is for. One address stated with two contents is a
-        contradiction, and so are two setpoints: the first input of a record
-        is the channel that sets it, and each further one is added to it.
+        contradiction, and so are `inputs` that start with different
+        addresses: a source that adds an input restates the inputs the record
+        has and puts its own after them.
         """
         stated: dict[str, list[tuple[_Value, Any]]] = {}
         for value in values:
@@ -968,12 +969,12 @@ class _Combiner:
                     record.id,
                     record.files(),
                     "in a source that adds an input, restate the record's setpoint first "
-                    "and the added input after it, or add a `set` fix for `inputs` to "
-                    f"{FIXES_FILE}",
+                    "and the added input after it, and state it as `setpoint`, or add a "
+                    f"`set` fix for `inputs` to {FIXES_FILE}",
                     record_kind=record.kind,
                     detail=(
-                        f"`inputs` starts with different addresses: {shown}; the first input "
-                        "of a record is its setpoint, and each further one is added to it"
+                        f"`inputs` starts with different addresses: {shown}; a source that "
+                        "adds an input restates the inputs the record has first"
                     ),
                 )
             )

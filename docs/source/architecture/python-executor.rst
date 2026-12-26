@@ -36,12 +36,15 @@ artifact gallery. The ``artifact_type`` parameter overrides automatic type
 detection (for example ``"figure"``, ``"dataframe"``); ``category`` is a free-form
 grouping label used by the gallery UI.
 
-A render that carries a pyAML view adds four tools to the same server. A render
+A render that carries a pyAML view adds five tools to the same server. A render
 without one registers none of them (see :doc:`/how-to/pyaml/index`):
 
 - ``pyaml_measure`` measures a response matrix or the chromaticity on the
   control target through a generated script. Every write of one measurement
   is made under the control target's run lock.
+- ``pyaml_measure_preview`` computes, in a read-only run, what a measurement
+  would write to the shared supplies of a magnet and stores it as a preview
+  record.
 - ``pyaml_correct`` computes a tune or chromaticity correction in a read-only
   run and stores it as a correction record.
 - ``pyaml_apply`` writes a stored correction as one batch under the control
@@ -49,7 +52,8 @@ without one registers none of them (see :doc:`/how-to/pyaml/index`):
 - ``model_response_matrix`` solves a simulated model's orbit response on its deck
   in a sandbox child.
 
-The ``execute``, ``execute_file``, ``pyaml_measure``, ``pyaml_correct``,
+The ``execute``, ``execute_file``, ``pyaml_measure``,
+``pyaml_measure_preview``, ``pyaml_correct``,
 ``pyaml_apply`` and ``model_response_matrix`` tool parameters and the JSON they
 return are documented in :doc:`/reference/contracts/python-executor`.
 
@@ -196,8 +200,9 @@ Ten safety layers are applied in sequence:
    inside the MCP server process.
 
 10. **Execution timeout**---configurable via
-    ``python_executor.execution_timeout_seconds`` (default 600 s). The
-    process is killed if it exceeds the limit.
+    ``python_executor.execution_timeout_seconds`` (default 600 s). A
+    process that exceeds the limit is interrupted, and killed if it has not
+    ended 30 seconds later.
 
 .. code-block:: yaml
 
@@ -504,7 +509,8 @@ What executed code may not change
 
 Refusing control-system writes is one boundary; this is a different one. It
 applies to code run through the python-executor tools (``execute``,
-``execute_file``, ``pyaml_measure``, ``pyaml_correct``, ``pyaml_apply`` and
+``execute_file``, ``pyaml_measure``, ``pyaml_measure_preview``,
+``pyaml_correct``, ``pyaml_apply`` and
 ``model_response_matrix``). Whatever
 mode a run is submitted in, it may not rewrite the deployment that runs it.
 

@@ -88,6 +88,10 @@ ACCELERATOR_WORDS = (
 VOCABULARY_ADDITIONS = {
     "Septum": ("Magnet", False),
     "Kicker": ("Magnet", False),
+    "SkewQuadrupole": ("Quadrupole", False),
+    "SkewSextupole": ("Sextupole", False),
+    "SkewOctupole": ("Octupole", False),
+    "CombinedFunctionMagnet": ("Magnet", False),
     "Infrastructure": ("AcceleratorDevice", True),
     "PowerSupply": ("Infrastructure", False),
     "ElectronicsChassis": ("Infrastructure", False),

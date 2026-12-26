@@ -1,0 +1,11 @@
+fixes:
+  - op: set
+    kind: wiring
+    id: SR/SR/QD/QD.PolynomB[1]
+    fields:
+      inputs:
+        - address: QD:SP
+        - address: QD:TRIM
+      setpoint: QD:SP
+    was: {inputs: {mml: [{address: QD:SP}]}}
+    why: The trim supply is not in the export.

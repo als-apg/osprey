@@ -126,7 +126,7 @@ SIMULATED_MODELS_SCHEMA = "osprey.facility.simulated_models/1"
 ADDRESSES_FILE: Final = "addresses.json"
 ADDRESSES_SCHEMA = "osprey.facility.addresses/1"
 VARIABLES_FILE: Final = "variables.json"
-VARIABLES_SCHEMA = "osprey.facility.simulator/5"
+VARIABLES_SCHEMA = "osprey.facility.simulator/6"
 BEHAVIOURS_FILE: Final = "behaviours.json"
 BEHAVIOURS_SCHEMA = "osprey.facility.behaviours/1"
 #: The name ``behaviours.json`` had before; a view holding only it is refused.
@@ -173,7 +173,8 @@ SCHEMAS: Mapping[str, str] = MappingProxyType(
 
 #: The schemas this OSPREY reads besides the one :data:`SCHEMAS` names, per
 #: file. A view from before ``simulator/5`` states wiring one record per
-#: address and is rebuilt, not read.
+#: address, and one from before ``simulator/6`` leaves the own setpoint of a
+#: record of several inputs unstated; either is rebuilt, not read.
 _ALSO_READ: Mapping[str, frozenset[str]] = MappingProxyType({})
 
 #: The engine of the model that serves every channel no physics model wires.

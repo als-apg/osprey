@@ -1183,7 +1183,15 @@ classes:
           The written channels the quantity is set from: its value is the sum
           of each input's written value times its weight. Every input is a
           served, written channel of the model, in one unit. An input may feed
-          several records of one model.
+          several records of one model. One input of weight 1 is the
+          quantity's own setpoint; of several, the one `setpoint` names.
+      setpoint:
+        description: >-
+          Stated on every record of several inputs: the address of the input
+          that is the quantity's own setpoint, an input of weight 1, or null
+          for none. The quantity is written by that channel's name and the
+          other inputs add to it; with null the record has no setpoint of its
+          own and is set from its inputs alone.
       reads:
         range: WiringRead
         multivalued: true

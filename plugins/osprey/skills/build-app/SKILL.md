@@ -315,6 +315,12 @@ backend against its current state.
 Hold to these, and take their exact rule names from the summary:
 
 - `state_path` is a `GET` route listed in `agent_routes`.
+- An argument that is a list, a mapping or a list of flat mappings is listed in
+  full under the prompt, or the call is refused (200 entries, 12,000 characters).
+  Give one that may be `null` a `default("..")`. A list of the state goes
+  through `display_lines_key`.
+- Showing an argument does not bind it: every argument the prompt shows is under
+  `bind.input_digests`.
 - Bound fields are named `approved_*`; `approved_target` is recorded by the
   approval itself and only needs requiring.
 - Every bound input digest is in `require.all_of`; a `one_of` group holds

@@ -992,7 +992,8 @@ up to 200, and a configured value above 200 is capped there.
 
 ``python_executor.execution_timeout_seconds`` is the wall-clock ceiling on a
 single agent Python run. It defaults to ``600`` — ten minutes — and a run that
-reaches it is killed and reported as a **timeout**, which the response
+reaches it is interrupted, killed if still alive 30 seconds later, and
+reported as a **timeout**, which the response
 deliberately classes as the sandbox's decision rather than as a failure of the
 submitted script:
 

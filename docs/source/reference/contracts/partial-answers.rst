@@ -95,7 +95,8 @@ The tools
      - A channel address, as asked, that no section answered
      - The directory section's reason
    * - ``pyaml_measure``
-     - A stepped setpoint address, or the measurement kind when none is left
+     - A stepped corrector's device id or the RF setpoint's address, or the
+       measurement kind when none is left
      - The first line of what stopped the run; ``null`` when nothing raised
 
 Two exceptions

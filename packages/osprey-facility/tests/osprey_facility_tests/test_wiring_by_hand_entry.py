@@ -354,7 +354,7 @@ def test_a_sum_becomes_further_inputs(tmp_path: Path, own: str | None) -> None:
     assert ["`QD:SP`" in left or "`QD:RB`" in left for left in remaining(tmp_path)] == [True, True]
     assert f"inputs:\n      - {{address: 'TRIM:SP'{also}}}" in (tmp_path / LAYER).read_text()
 
-    inputs = f"inputs: [{{address: 'QD:SP'}}, {{address: 'TRIM:SP', weight: 0.5{also}}}]"
+    inputs = f"inputs: [{{address: 'QD:SP'}}, {{address: 'TRIM:SP', weight: 0.5{also}}}], setpoint: 'QD:SP'"
     record = f"{{{inputs}, reads: [{{address: 'QD:RB'}}], on: {{device: SR/QD}}, element: QD, {GRADIENT}}}"
     write_files(tmp_path, {LAYER: _sr(record)})
     wiring = _wiring(tmp_path)

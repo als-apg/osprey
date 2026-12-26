@@ -45,10 +45,11 @@ channel is no conflict. Two shapes are:
   `weight` or `also`. Ask which entry is right; correct the other source, or write a
   `set` fix for the field.
 - `` `inputs` starts with different addresses: <layer>=<address>; <layer>=<address> ``:
-  the first input of a record is its setpoint, and the layers name two. Usually the
+  a layer that adds an input restates the inputs the record has first. Usually the
   hand-kept layer meant to add an input and left the setpoint out: restate the setpoint
-  first and the added input after it. If the layers really name different setpoints,
-  ask which is right.
+  first and the added input after it, and state it as `setpoint`, which every record of
+  several inputs carries (`setpoint: null` for none). If the layers really name different
+  setpoints, ask which is right.
 
 Look at: both layers' files for the record; the same field on sibling records in both
 layers. Conflicts from one import pair usually come in families (every setpoint listed

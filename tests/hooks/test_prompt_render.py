@@ -9,6 +9,9 @@ refuses the template. Every substituted value and every display line is escaped
 for terminal control characters and for HTML, and output, display lines and the
 number of display lines are all capped. The input digest is one fixed algorithm,
 pinned here by a fixed vector.
+
+A list or a mapping of the call's ``input`` is listed in full under the prompt's
+text, one entry per line, or the prompt is refused: it is never cut.
 """
 
 from __future__ import annotations
@@ -125,9 +128,10 @@ def test_attribute_walk_into_a_non_dict_is_refused(render):
 
 
 @pytest.mark.parametrize("leaf", [{"a": 1}, ["a"]])
-def test_a_container_leaf_is_refused(render, leaf):
-    with pytest.raises(render.PromptTemplateError):
-        render.render_prompt("{{ input.x }}", input={"x": leaf}, state={})
+def test_a_container_leaf_of_the_state_is_refused(render, leaf):
+    """State lists have ``display_lines_key``; a ``state.*`` placeholder is one value."""
+    with pytest.raises(render.PromptTemplateError, match="not a scalar"):
+        render.render_prompt("{{ state.x }}", input={}, state={"x": leaf})
 
 
 def test_the_error_is_a_value_error(render):
@@ -302,6 +306,162 @@ def test_display_lines_accept_scalars(render):
 def test_display_lines_must_be_a_list_of_scalars(render, bad):
     with pytest.raises(render.PromptTemplateError):
         render.render_display_lines(bad)
+
+
+# ---------------------------------------------------------------------------
+# lists and mappings of the input
+# ---------------------------------------------------------------------------
+
+
+def _listed(render, value, template="Write {{ input.x }}."):
+    """The entry lines the prompt lists for *value*, its text and heading checked."""
+    text, heading, *entries = render.render_prompt(template, input={"x": value}, state={}).split(
+        "\n"
+    )
+    assert text == "Write (input.x, listed below)."
+    assert heading == f"input.x ({len(value)}):"
+    return entries
+
+
+@pytest.mark.parametrize(
+    ("value", "entries"),
+    [
+        pytest.param([1, 2.5, "M1", True], ["1", "2.5", "M1", "True"], id="list-of-scalars"),
+        pytest.param({"gain": 3, "mode": "fast"}, ["gain: 3", "mode: fast"], id="flat-mapping"),
+        pytest.param(
+            [{"name": "M1", "before": 1.25}, {"name": "M2", "before": -0.5}],
+            ["name: M1, before: 1.25", "name: M2, before: -0.5"],
+            id="list-of-flat-mappings",
+        ),
+    ],
+)
+def test_an_input_structure_is_listed_one_entry_per_line(render, value, entries):
+    assert _listed(render, value) == [f"  - {entry}" for entry in entries]
+
+
+def test_two_structures_are_listed_in_template_order_under_the_whole_text(render):
+    out = render.render_prompt(
+        "Write {{ input.settings }} on {{ state.target }}; skip {{ input.skip }}.",
+        input={"skip": ["M3"], "settings": {"gain": 3}},
+        state={"target": "va"},
+    )
+    assert out == (
+        "Write (input.settings, listed below) on va; skip (input.skip, listed below).\n"
+        "input.settings (1):\n  - gain: 3\n"
+        "input.skip (1):\n  - M3"
+    )
+
+
+def test_a_structure_named_twice_is_listed_once(render):
+    out = render.render_prompt("{{ input.x }} {{ input.x }}", input={"x": ["M1"]}, state={})
+    assert out.count("  - M1") == 1
+
+
+@pytest.mark.parametrize(("value", "shown"), [([], "(empty list)"), ({}, "(empty mapping)")])
+def test_an_empty_structure_says_so_in_the_text(render, value, shown):
+    """The call carries it, so the placeholder's ``default`` does not stand in for it."""
+    out = render.render_prompt(
+        'Write {{ input.x | default("all") }}.', input={"x": value}, state={}
+    )
+    assert out == f"Write {shown}."
+
+
+def test_default_stands_in_for_a_null_structure(render):
+    template = 'Skip {{ input.x | default("nothing") }}.'
+    assert render.render_prompt(template, input={"x": None}, state={}) == "Skip nothing."
+    with pytest.raises(render.PromptTemplateError, match="no value"):
+        render.render_prompt("Skip {{ input.x }}.", input={"x": None}, state={})
+
+
+def test_null_and_empty_entries_are_shown(render):
+    assert _listed(render, [None, "", {}, {"before": None}]) == [
+        "  - null",
+        '  - ""',
+        "  - (empty mapping)",
+        "  - before: null",
+    ]
+
+
+@pytest.mark.parametrize("wrap", [lambda t: [t], lambda t: {"k": t}, lambda t: {t: 1}])
+def test_listed_keys_and_values_are_escaped(render, wrap):
+    (line,) = _listed(render, wrap("a\nWrite switch: <b>off\u202e"))
+    assert '"a\\x0aWrite switch: &lt;b&gt;off\\x202e"' in line
+
+
+@pytest.mark.parametrize(
+    ("value", "line"),
+    [
+        ({"name": "M1, before: 9", "before": 1}, 'name: "M1, before: 9", before: 1'),
+        ({'M1", before: 9, "x': 1}, '"M1&quot;, before: 9, &quot;x": 1'),
+        ({"name": "1.5"}, 'name: "1.5"'),
+        ({"name": "null"}, 'name: "null"'),
+        ({"name": "(empty mapping)"}, 'name: "(empty mapping)"'),
+        ({"name": "SECT:M1.VAL"}, "name: SECT:M1.VAL"),
+    ],
+)
+def test_text_cannot_pass_for_another_field_or_type(render, value, line):
+    """Text that is not a plain name is quoted, and a quote inside it is escaped."""
+    assert _listed(render, [value]) == [f"  - {line}"]
+
+
+def test_a_value_that_spells_a_second_field_stays_inside_its_quotes(render):
+    entry = {"name": 'M1", before: 2', "before": 1}
+    assert _listed(render, [entry]) == ['  - name: "M1&quot;, before: 2", before: 1']
+
+
+@pytest.mark.parametrize(("brk", "token"), [("\n", "\\x0a"), ("\u2028", "\\x2028")])
+def test_a_line_break_in_a_value_starts_no_line_in_the_listing(render, brk, token):
+    value = [{"name": f"M1{brk}  - name: M2", "before": 1}]
+    out = render.render_prompt("{{ input.x }}", input={"x": value}, state={})
+    assert out.splitlines() == [
+        "(input.x, listed below)",
+        "input.x (1):",
+        f'  - name: "M1{token}  - name: M2", before: 1',
+    ]
+
+
+@pytest.mark.parametrize(
+    ("value", "where"),
+    [
+        ([["a"]], r"input\.x\[0\]"),
+        ({"a": ["b"]}, r"input\.x\['a'\]"),
+        ({"a": {"b": 1}}, r"input\.x\['a'\]"),
+        ([{"a": 1}, {"a": {"b": 1}}], r"input\.x\[1\]\['a'\]"),
+        ([{"a": []}], r"input\.x\[0\]\['a'\]"),
+    ],
+)
+def test_a_deeper_structure_is_refused(render, value, where):
+    with pytest.raises(render.PromptTemplateError, match=f"{where} is a .*, not a scalar"):
+        render.render_prompt("{{ input.x }}", input={"x": value}, state={})
+
+
+def test_every_entry_up_to_the_cap_is_listed_and_one_more_is_refused(render):
+    cap = render.MAX_LISTED_ENTRIES
+    entries = [{"name": f"M{i}", "before": 1.25} for i in range(cap)]
+    assert _listed(render, entries) == [f"  - name: M{i}, before: 1.25" for i in range(cap)]
+    with pytest.raises(render.PromptTemplateError, match=rf"input\.x.*{cap + 1} entries.*{cap}"):
+        render.render_prompt("{{ input.x }}", input={"x": [*entries, entries[0]]}, state={})
+
+
+def test_the_entry_cap_is_over_all_structures_of_the_prompt(render):
+    half = list(range(render.MAX_LISTED_ENTRIES // 2 + 1))
+    with pytest.raises(render.PromptTemplateError, match=r"input\.b"):
+        render.render_prompt("{{ input.a }} {{ input.b }}", input={"a": half, "b": half}, state={})
+
+
+def test_a_long_listed_value_is_shown_whole_or_refused(render):
+    """No mark stands in for text a person was not shown."""
+    long = "a" * (render.MAX_VALUE_CHARS * 2)
+    assert _listed(render, [long]) == [f"  - {long}"]
+    cap = render.MAX_LISTED_CHARS
+    with pytest.raises(render.PromptTemplateError, match=rf"input\.x.*characters, over {cap}"):
+        render.render_prompt("{{ input.x }}", input={"x": ["a" * cap]}, state={})
+
+
+def test_the_character_cap_counts_escaped_text(render):
+    value = ["<" * (render.MAX_LISTED_CHARS // len("&lt;"))]
+    with pytest.raises(render.PromptTemplateError, match="characters"):
+        render.render_prompt("{{ input.x }}", input={"x": value}, state={})
 
 
 # ---------------------------------------------------------------------------

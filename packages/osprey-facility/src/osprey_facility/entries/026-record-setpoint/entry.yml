@@ -1,0 +1,11 @@
+row: facility
+format: 26
+kind: automatic
+refuse_from: "2026.12"
+files: ["simulation/models.yaml", "imported/*/models.yaml", "provenance/fixes.yaml", "records/channels.yaml", "imported/*/channels.yaml"]
+note: >-
+  A wiring record of several inputs now states which of them is its own
+  setpoint, as `setpoint`, or `null` for none. Until now that was the first
+  input, unstated. The step writes what each record had, so the simulator
+  serves the same channels. In an imported layer, state it in the source too,
+  or the next import takes it out again.

@@ -84,6 +84,12 @@ UNEDITED_ONLY = {(BEHAVIOURS_FILE, "facility"), (STOCK_BLOCK, "deployment")}
 HEALTH_ENDINGS = "048-server-health-suffixes"
 APPLIED_ELSEWHERE = {*UNEDITED_ONLY, (HEALTH_ENDINGS, "deployment")}
 
+#: The by-hand entry for wiring records of several inputs that state no `setpoint`. No
+#: file of 2026.11 holds such a record: `osprey-facility` 2026.12.0 to 2026.12.6 wrote
+#: them. The entry has its own tests.
+RECORD_SETPOINT = "027-record-setpoint-by-hand"
+STOPS_ELSEWHERE = {(RECORD_SETPOINT, "facility")}
+
 
 # --- what a failure says --------------------------------------------------------------
 
@@ -266,7 +272,7 @@ def _shipped(kind: str) -> list[tuple[str, str]]:
 
 def test_stops_come_in_format_order_and_every_guided_entry_stops_once(walked: _Walk) -> None:
     stops = [run.stop for run in walked.runs if run.stop]
-    assert stops == _shipped("guided")
+    assert stops == [entry for entry in _shipped("guided") if entry not in STOPS_ELSEWHERE]
     assert [name for name, _row in stops] == list(ANSWERS)
 
 

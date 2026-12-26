@@ -260,10 +260,10 @@ def test_an_unknown_modulation_or_by_is_refused(config_path: Path, name: str, va
 # --- correctors -------------------------------------------------------------------
 
 
-def test_correctors_are_setpoint_addresses_in_the_order_given(config_path: Path):
-    args = _resolve(config_path, correctors=["SCOR:V:SP", "SCOR:H:SP"])
+def test_correctors_are_device_ids(config_path: Path):
+    args = _resolve(config_path, correctors=["SR/COR1"])
 
-    assert args.correctors == ("SCOR:V:SP", "SCOR:H:SP")
+    assert args.correctors == ("SR/COR1",)
 
 
 def test_omitted_correctors_step_every_corrector(config_path: Path):
@@ -273,13 +273,15 @@ def test_omitted_correctors_step_every_corrector(config_path: Path):
 @pytest.mark.parametrize(
     ("correctors", "message"),
     [
-        (["QF:SP"], "QF:SP is no corrector setpoint of SR's hcor or vcor group"),
-        (["SCOR:H:SP", "SCOR:H:SP"], "corrector setpoint SCOR:H:SP appears more than once"),
+        (["SR/QF1"], "SR/QF1 is no corrector device of SR's hcor or vcor group"),
+        # A corrector is named by its device, never by its setpoint address.
+        (["SCOR:H:SP"], "SCOR:H:SP is no corrector device of SR's hcor or vcor group"),
+        (["SR/COR1", "SR/COR1"], "corrector device SR/COR1 appears more than once"),
         ([], "correctors is empty"),
-        ("SCOR:H:SP", "correctors must be a list of setpoint addresses"),
+        ("SR/COR1", "correctors must be a list of device ids"),
     ],
 )
-def test_a_corrector_list_that_is_not_the_model_s_setpoints_is_refused(
+def test_a_corrector_list_that_is_not_the_model_s_devices_is_refused(
     config_path: Path, correctors: Any, message: str
 ):
     assert _refusal(config_path, correctors=correctors).startswith(message)
@@ -293,7 +295,7 @@ def test_a_corrector_list_that_is_not_the_model_s_setpoints_is_refused(
     ],
 )
 def test_correctors_outside_orm_are_refused(config_path: Path, kind: str, why: str):
-    assert _refusal(config_path, kind=kind, correctors=["SCOR:H:SP"]).startswith(
+    assert _refusal(config_path, kind=kind, correctors=["SR/COR1"]).startswith(
         f"correctors are taken by orm alone; {why}"
     )
 

@@ -40,7 +40,7 @@ from osprey_facility.errors import KINDS, FacilityBuildError
 from osprey_facility.format_stamp import FORMAT_STAMP_NAME
 from osprey_facility.records import FacilityRecords
 from tests._builds import FRAMEWORK_CHECKS, init_project, run_build
-from tests._facility_file import FACILITY_V6
+from tests._facility_file import FACILITY_V7
 from tests.facility._synthetic_trees import (
     BPM,
     LINE_TWISS,
@@ -3746,7 +3746,7 @@ def _repo(initialised: Path, tmp_path: Path, case: str) -> Path:
         mirrored = repo / "ops" / "project" / rel
         mirrored.parent.mkdir(parents=True, exist_ok=True)
         # The build refuses the mirror by its path, whatever it holds.
-        mirrored.write_text(json.dumps({"schema": FACILITY_V6}) + "\n", encoding="utf-8")
+        mirrored.write_text(json.dumps({"schema": FACILITY_V7}) + "\n", encoding="utf-8")
     edit = PROFILE_EDITS.get(case)
     if edit is not None:
         edit(repo)

@@ -44,7 +44,7 @@ def test_the_entry_examples_hold() -> None:
     [entry] = [e for e in entries if e.slug == "retire-source-headers"]
     assert (entry.format, entry.kind, entry.warn_from) == (4, "automatic", None)
     assert verify_examples(entry) == []
-    assert current_facility_format() == 25
+    assert current_facility_format() == 27
 
 
 def test_the_example_carries_a_header_in_the_format_2_behaviours_and_a_scenario() -> None:

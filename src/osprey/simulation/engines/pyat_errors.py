@@ -155,6 +155,7 @@ BUTTON_GAIN_ATTRIBUTE_PREFIX = "readout_gain_button_"
 #: (time lag) offset.
 SUPPLY_FIELDS: dict[str, tuple[str, ...]] = {
     "PolynomB": ("cal_factor", "cal_offset", "polarity"),
+    "PolynomA": ("cal_factor", "cal_offset", "polarity"),
     "KickAngle": ("cal_factor", "cal_offset", "polarity"),
     "Frequency": ("cal_offset",),
     "Voltage": ("cal_factor",),

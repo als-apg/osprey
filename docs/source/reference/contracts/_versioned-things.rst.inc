@@ -19,7 +19,7 @@
      - ``older lists the entries `osprey upgrade` applies; newer asks to install a newer release``
      - ``none``
    * - ``facility-format``
-     - ``25``
+     - ``27``
      - ``facility stamp (.osprey-format at the root of the facility tree)``
      - ``packages/osprey-facility/src/osprey_facility/entries/ (the facility ledger)``
      - ``osprey upgrade --check compares the stamp with the number the shipped entries reach``
@@ -61,7 +61,7 @@
      - ``a render stamped by an older release is refused as made before the login vocabulary``
      - ``none``
    * - ``facility-json-schema``
-     - ``osprey.facility.facility/6``
+     - ``osprey.facility.facility/7``
      - ``build (facility.json schema, the readers' contract)``
      - ``packages/osprey-facility/src/osprey_facility/reading.py FACILITY_HEADER``
      - ``the facility readers and osprey-panels compare it exactly``
@@ -82,7 +82,7 @@
      - ``ViewSchemaError; rebuild``
      - ``none``
    * - ``simulator-variables-schema``
-     - ``osprey.facility.simulator/5``
+     - ``osprey.facility.simulator/6``
      - ``build (simulator view)``
      - ``packages/osprey-connectors/src/osprey_connectors/simulation/view.py VARIABLES_SCHEMA``
      - ``the simulator compares it exactly``

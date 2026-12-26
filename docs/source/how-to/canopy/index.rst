@@ -16,6 +16,36 @@ opens the screen you ask for and reads what it shows.
 In an OSPREY deployment CANOPY is the **SCREENS** panel in the web terminal's
 sidebar.
 
+.. raw:: html
+
+   <div class="osprey-demo">
+     <video id="canopy-screens-demo" preload="metadata" muted loop playsinline controls
+            poster="../../_static/demo/canopy-screens-light-poster.jpg"
+            aria-label="Demo video of a CANOPY screen, a live waveform and an analysis of it"
+            aria-describedby="canopy-screens-demo-note">
+       <source src="../../_static/demo/canopy-screens-light.mp4" type="video/mp4">
+       <img src="../../_static/demo/canopy-screens-light-poster.jpg"
+            alt="The screen of storage ring sector 01 above the live waveform of the injection septum without its rolling mean, beside the chat that asked for it.">
+     </video>
+     <p class="osprey-demo-note" id="canopy-screens-demo-note">
+       An operator opens the injection area from the facility overview and right-clicks the
+       septum current for its channel's menu. They ask the agent for the septum's live
+       waveform, which it opens in CANOPY's waveform viewer below the screen. Then they ask
+       for the rolling mean to be taken out, and the viewer shows what is left as each new
+       pulse arrives. This is one unedited session on the demo's simulated machine: the
+       agent's working time is sped up (marked ⏩&nbsp;with the factor), and the clock in the
+       corner shows the real elapsed time.
+     </p>
+     <div class="osprey-demo-speed" role="group" aria-label="Playback speed" hidden>
+       <span>Speed</span>
+       <button type="button" data-rate="1">1×</button>
+       <button type="button" data-rate="1.5">1.5×</button>
+       <button type="button" data-rate="2">2×</button>
+       <button type="button" data-rate="3">3×</button>
+     </div>
+   </div>
+   <script src="../../_static/js/doc-video.js"></script>
+
 How it fits together
 --------------------
 

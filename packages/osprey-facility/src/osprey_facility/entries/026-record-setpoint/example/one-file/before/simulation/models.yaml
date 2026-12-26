@@ -1,0 +1,11 @@
+- name: SR
+  engine: pyat
+  wiring:
+    # The main supply and its trim.
+    - inputs:
+        - {address: QD:SP}
+        - {address: QD:TRIM}  # the trim coil
+      element: QD
+      engine: {attribute: PolynomB, index: 1}
+    # A strength two shared supplies make.
+    - {element: QF, engine: {attribute: PolynomA, index: 1}, inputs: [{address: PS1:SP, weight: 0.5}, {address: PS2:SP, weight: 0.5}]}

@@ -47,6 +47,7 @@ def test_both_tools_are_optional_on_the_view():
         "pyaml_measure": OptionalTool("pyaml_view_present"),
         "pyaml_apply": OptionalTool("pyaml_view_present"),
         "pyaml_correct": OptionalTool("pyaml_view_present"),
+        "pyaml_measure_preview": OptionalTool("pyaml_view_present"),
         "model_response_matrix": OptionalTool("pyaml_view_present"),
     }
 

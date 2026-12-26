@@ -1,0 +1,8 @@
+row: facility
+format: 27
+kind: guided
+refuse_from: "2026.12"
+files: ["simulation/models.yaml", "imported/*/models.yaml", "provenance/fixes.yaml", "records/channels.yaml", "imported/*/channels.yaml"]
+note: >-
+  What `record-setpoint` leaves to you: records whose setpoint another record
+  of the model has for its own, and records in files the step cannot write.

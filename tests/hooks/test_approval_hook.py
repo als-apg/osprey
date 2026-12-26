@@ -2212,6 +2212,7 @@ _VIEW_BYTES = b"type: pyaml.accelerator\nmachine: SR\n"
 _VIEW_RELATIVE = "data/pyaml/SR/configuration.yaml"
 _HCOR = [f"SR:HCM:{index:02d}:SP" for index in range(1, 23)]
 _VCOR = ["SR:VCM:01:SP"]
+_VCOR_DEVICE = "SR/VCM01"
 _QUADS = ["SR:QF:01:SP", "SR:QF:02:SP"]
 
 
@@ -2228,6 +2229,10 @@ def _measurement_block(**changes):
             "hcor": _HCOR,
             "vcor": _VCOR,
             "quad": _QUADS,
+        },
+        "devices": {
+            "hcor": {f"SR/HCM{index:02d}": [address] for index, address in enumerate(_HCOR, 1)},
+            "vcor": {_VCOR_DEVICE: _VCOR},
         },
         "by_kinds": ["crm", "trm"],
         "corrector_roles": {"orm": ["hcor", "vcor"]},
@@ -2277,7 +2282,7 @@ def test_the_measurement_prompt_shows_the_view_and_every_stepping_argument(
     assert 'Model: SR\nKind: orm\nModulation: "bipolar"\n' in reason
     assert f"pyAML view: {_VIEW_RELATIVE}\n  sha256 {digest}\n" in reason
     listed = "".join(f'\n  "{address}"' for address in [*_HCOR, *_VCOR])
-    assert f"Setpoints stepped: 23{listed}\n" in reason
+    assert f"Setpoints written: 23{listed}\n" in reason
     assert " more" not in reason
     assert _updated(result)["approved_view_sha256"] == digest
 
@@ -2299,7 +2304,7 @@ def test_a_measurement_stepping_more_than_a_prompt_lists_is_denied_unasked(
     )
 
     assert _denied_reason(result) == (
-        "pyaml_measure: orm on SR steps 501 setpoints, more than an approval prompt lists"
+        "pyaml_measure: orm on SR writes 501 setpoints, more than an approval prompt lists"
     )
     assert not (stamp_dir / "approval_ask_toolu_pm_many.json").exists()
 
@@ -2311,12 +2316,184 @@ def test_the_named_correctors_are_the_ones_listed(tmp_path, hook_runner, make_co
         hook_runner,
         make_config,
         tmp_path,
-        {"kind": "orm", "correctors": [_VCOR[0]], "modulation": "unipolar"},
+        {"kind": "orm", "correctors": [_VCOR_DEVICE], "modulation": "unipolar"},
     )
 
     reason = _reason(result)
     assert 'Modulation: "unipolar"' in reason
-    assert f'Setpoints stepped: 1\n  "{_VCOR[0]}"' in reason
+    assert f'Setpoints written: 1\n  "{_VCOR[0]}"' in reason
+
+
+@pytest.mark.parametrize("correctors", [[_VCOR[0]], ["SR/QF01"], _VCOR_DEVICE])
+def test_a_corrector_that_is_no_device_of_the_groups_is_refused_unasked(
+    tmp_path, hook_runner, make_config, correctors
+):
+    _plant_view(tmp_path)
+
+    result = _measure(hook_runner, make_config, tmp_path, {"kind": "orm", "correctors": correctors})
+
+    named = correctors[0] if isinstance(correctors, list) else correctors
+    assert (
+        f'pyaml_measure: "{named}" is no corrector device of SR; correctors are device ids'
+        in _reason(result)
+    )
+    assert "Setpoints written" not in _reason(result)
+
+
+def test_a_corrector_set_from_shared_supplies_lists_every_supply(
+    tmp_path, hook_runner, make_config
+):
+    _plant_view(tmp_path)
+    supplies = ["SR:SH1:PS1:SP", "SR:SH1:PS2:SP"]
+    block = _measurement_block(
+        devices={"hcor": {"SR/SH1-H": supplies}, "vcor": {"SR/SH1-V": supplies}}
+    )
+
+    result = _measure(
+        hook_runner, make_config, tmp_path, {"kind": "orm", "correctors": ["SR/SH1-H"]}, block=block
+    )
+
+    assert f'Setpoints written: 2\n  "{supplies[0]}"\n  "{supplies[1]}"' in _reason(result)
+    assert "Shared supplies" not in _reason(result), "channels of the strengths are not re-split"
+
+
+_SUPPLIES = ["SR:SH1:PS1:SP", "SR:SH1:PS2:SP"]
+
+
+def _store_preview(stamp_dir, **changes):
+    """Store a preview record as ``pyaml_measure_preview`` stores it; its name."""
+    from osprey.mcp_server.python_executor.tools._pyaml_correction import store_record
+
+    record = {
+        "tool": "measure",
+        "kind": "orm",
+        "model": "SR",
+        "view_sha256": hashlib.sha256(_VIEW_BYTES).hexdigest(),
+        "deltas": {"SH1-H": 1e-5, "HC2": 1e-5},
+        "shared_supplies": [
+            {"address": _SUPPLIES[0], "before": 1.0, "after": 0.25, "unit": "A"},
+            {"address": _SUPPLIES[1], "before": 0.0, "after": 0.75, "unit": ""},
+        ],
+    } | changes
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(
+            "osprey.mcp_server.control_system.target_state.state_dir", lambda: Path(stamp_dir)
+        )
+        return store_record(record)
+
+
+def _measure_shared(hook_runner, make_config, tmp_path, record, **arguments):
+    block = _measurement_block(
+        devices={"hcor": {"SR/SH1-H": _SUPPLIES, "SR/HC2": [_HCOR[0]]}, "vcor": {}},
+        shared_supplies=_SUPPLIES,
+    )
+    tool_input = {"kind": "orm", "correctors": ["SR/SH1-H", "SR/HC2"], **arguments}
+    if record is not None:
+        tool_input["record"] = record
+    return _measure(hook_runner, make_config, tmp_path, tool_input, block=block)
+
+
+def test_the_prompt_shows_what_the_first_step_does_to_each_shared_supply(
+    tmp_path, hook_runner, make_config, stamp_dir
+):
+    _plant_view(tmp_path)
+    name = _store_preview(stamp_dir)
+
+    result = _measure_shared(hook_runner, make_config, tmp_path, name)
+
+    assert _decision(result) == "ask"
+    assert (
+        f'Setpoints written: 3\n  "{_SUPPLIES[0]}": 1.0 -> 0.25 A (shared supply)\n'
+        f'  "{_SUPPLIES[1]}": 0.0 -> 0.75 (shared supply)\n  "{_HCOR[0]}"\n'
+        f"Record: {name}\n"
+        "Shared supplies: the first step moves each from the setpoint it holds to pyAML's "
+        "split of its magnet's strengths, as shown, and steps from there. The run writes "
+        "each back when it completes, stops or fails; a killed run leaves each where it "
+        "stopped."
+    ) in _reason(result)
+    assert _updated(result)["record"] == name
+
+
+@pytest.mark.usefixtures("stamp_dir")
+def test_a_measurement_that_writes_shared_supplies_without_a_record_is_denied(
+    tmp_path, hook_runner, make_config
+):
+    _plant_view(tmp_path)
+
+    result = _measure_shared(hook_runner, make_config, tmp_path, None)
+
+    assert _denied_reason(result) == (
+        "pyaml_measure: orm on SR writes 2 shared supplies; run pyaml_measure_preview with "
+        "the same arguments and pass its record"
+    )
+
+
+@pytest.mark.parametrize(
+    ("changes", "why"),
+    [
+        ({"kind": "trm"}, 'is of "trm" on "SR", not orm on SR'),
+        ({"view_sha256": "cd" * 32}, "was computed on another pyAML view of SR"),
+        (
+            {"shared_supplies": [{"address": _SUPPLIES[0], "before": 1.0, "after": 0.25}]},
+            "is of other shared supplies than orm on SR writes",
+        ),
+    ],
+)
+def test_a_preview_record_of_another_measurement_is_denied(
+    tmp_path, hook_runner, make_config, stamp_dir, changes, why
+):
+    _plant_view(tmp_path)
+    name = _store_preview(stamp_dir, **changes)
+
+    result = _measure_shared(hook_runner, make_config, tmp_path, name)
+
+    assert why in _denied_reason(result)
+
+
+def test_a_unit_that_is_not_plain_unit_text_is_shown_quoted(
+    tmp_path, hook_runner, make_config, stamp_dir
+):
+    _plant_view(tmp_path)
+    hostile = "A\nApproved: yes"
+    rows = [
+        {"address": _SUPPLIES[0], "before": 1.0, "after": 0.25, "unit": hostile},
+        {"address": _SUPPLIES[1], "before": 0.0, "after": 0.75, "unit": ""},
+    ]
+    name = _store_preview(stamp_dir, shared_supplies=rows)
+
+    result = _measure_shared(hook_runner, make_config, tmp_path, name)
+
+    assert f'"{_SUPPLIES[0]}": 1.0 -> 0.25 {json.dumps(hostile)} (shared supply)\n' in _reason(
+        result
+    )
+
+
+def test_a_preview_record_whose_bytes_changed_is_denied(
+    tmp_path, hook_runner, make_config, stamp_dir
+):
+    from osprey.mcp_server.python_executor.tools._pyaml_correction import CORRECTIONS_DIR
+
+    _plant_view(tmp_path)
+    name = _store_preview(stamp_dir)
+    path = stamp_dir / CORRECTIONS_DIR / f"{name}.json"
+    path.write_bytes(path.read_bytes().replace(b"0.25", b"9.25"))
+
+    result = _measure_shared(hook_runner, make_config, tmp_path, name)
+
+    assert _denied_reason(result) == (
+        f"pyaml_measure: preview record {name} differs from the one pyaml_measure_preview stored"
+    )
+
+
+def test_a_correction_record_is_no_preview_record(tmp_path, hook_runner, make_config, stamp_dir):
+    _plant_view(tmp_path)
+    name = _store_correction(stamp_dir)
+
+    result = _measure_shared(hook_runner, make_config, tmp_path, name)
+
+    assert _denied_reason(result) == (
+        f"pyaml_measure: preview record {name} is not a preview record"
+    )
 
 
 def test_a_group_step_shows_the_group_it_expands(tmp_path, hook_runner, make_config):
@@ -2331,7 +2508,7 @@ def test_a_group_step_shows_the_group_it_expands(tmp_path, hook_runner, make_con
 
     reason = _reason(result)
     assert 'By: "group"\n  group SR_QF steps 2 setpoints as one knob' in reason
-    assert f'Setpoints stepped: 2\n  "{_QUADS[0]}"\n  "{_QUADS[1]}"' in reason
+    assert f'Setpoints written: 2\n  "{_QUADS[0]}"\n  "{_QUADS[1]}"' in reason
 
 
 def test_a_group_step_with_modulation_omitted_shows_unipolar(tmp_path, hook_runner, make_config):
@@ -2387,7 +2564,7 @@ def test_a_kind_that_steps_the_rf_lists_its_setpoint(
 
     assert _decision(result) == "ask"
     listed = "".join(f'\n  "{address}"' for address in stepped)
-    assert f"Setpoints stepped: {len(stepped)}{listed}" in _reason(result)
+    assert f"Setpoints written: {len(stepped)}{listed}" in _reason(result)
 
 
 def test_named_correctors_add_no_corrector_to_a_dispersion(tmp_path, hook_runner, make_config):
@@ -2397,11 +2574,11 @@ def test_named_correctors_add_no_corrector_to_a_dispersion(tmp_path, hook_runner
         hook_runner,
         make_config,
         tmp_path,
-        {"kind": "dispersion", "correctors": [_VCOR[0]]},
+        {"kind": "dispersion", "correctors": [_VCOR_DEVICE]},
         block=_rf_block(),
     )
 
-    assert f'Setpoints stepped: 1\n  "{_RF[0]}"' in _reason(result)
+    assert f'Setpoints written: 1\n  "{_RF[0]}"' in _reason(result)
 
 
 @pytest.mark.parametrize("kind", ["dispersion", "crm", "chromaticity_monitor"])
@@ -2427,7 +2604,7 @@ def test_each_group_line_counts_that_groups_own_setpoints(tmp_path, hook_runner,
 
     reason = _reason(result)
     assert f'By: "group"\n  group SR_S steps {len(_SEXTS)} setpoints as one knob\n' in reason
-    assert f"Setpoints stepped: {len(_SEXTS) + len(_RF)}\n" in reason
+    assert f"Setpoints written: {len(_SEXTS) + len(_RF)}\n" in reason
 
 
 def test_a_measurement_on_a_held_target_is_asked_with_both_approved_fields(
@@ -2478,7 +2655,7 @@ def test_prompt_text_renders_each_setpoint_as_one_printable_line(
     result = _measure(hook_runner, make_config, tmp_path, {"kind": "trm"}, block=block)
 
     lines = _reason(result).splitlines()
-    start = lines.index("Setpoints stepped: 2")
+    start = lines.index("Setpoints written: 2")
     first, second = lines[start + 1 : start + 3]
     assert all(line.isascii() and line.isprintable() for line in (first, second))
     assert first == f"  {json.dumps(hostile[0])}"
@@ -2648,7 +2825,7 @@ def test_the_prompt_lists_only_what_the_blocks_map_steps(tmp_path, hook_runner, 
     result = _measure(hook_runner, make_config, tmp_path, {"kind": "orm"}, block=block)
 
     listed = "".join(f'\n  "{address}"' for address in _HCOR)
-    assert f"Setpoints stepped: {len(_HCOR)}{listed}" in _reason(result)
+    assert f"Setpoints written: {len(_HCOR)}{listed}" in _reason(result)
     assert all(address not in _reason(result) for address in _VCOR)
 
 
@@ -2753,15 +2930,15 @@ def test_by_follows_the_blocks_by_kinds(tmp_path, hook_runner, make_config):
 
 def test_correctors_narrow_only_the_blocks_corrector_roles(tmp_path, hook_runner, make_config):
     _plant_view(tmp_path)
-    named = {"kind": "orm", "correctors": [_VCOR[0]]}
+    named = {"kind": "orm", "correctors": [_VCOR_DEVICE]}
 
     narrowed = _measure(hook_runner, make_config, tmp_path, named)
     whole = _measure(
         hook_runner, make_config, tmp_path, named, block=_measurement_block(corrector_roles={})
     )
 
-    assert f'Setpoints stepped: 1\n  "{_VCOR[0]}"' in _reason(narrowed)
-    assert f"Setpoints stepped: {len(_HCOR) + len(_VCOR)}\n" in _reason(whole)
+    assert f'Setpoints written: 1\n  "{_VCOR[0]}"' in _reason(narrowed)
+    assert f"Setpoints written: {len(_HCOR) + len(_VCOR)}\n" in _reason(whole)
 
 
 def _registered_kind_facts():
@@ -2806,7 +2983,7 @@ def test_a_registered_kind_is_asked_naming_its_stepped_channels(tmp_path, hook_r
     assert _decision(result) == "ask"
     stepped = [*_HCOR[:2], *_VCOR]
     listed = "".join(f'\n  "{address}"' for address in stepped)
-    assert f"Setpoints stepped: {len(stepped)}{listed}" in _reason(result)
+    assert f"Setpoints written: {len(stepped)}{listed}" in _reason(result)
 
 
 def test_the_hook_restates_the_view_writers_names(hook_module):

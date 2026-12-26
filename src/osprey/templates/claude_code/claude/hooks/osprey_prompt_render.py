@@ -7,8 +7,15 @@ filter, ``{{ state.x | default("..") }}``. Anything else — a block tag, a
 comment, another filter, a call, an index, arithmetic, a root other than
 ``input`` or ``state``, or a dotted walk into something that is not a mapping —
 refuses the whole template with :class:`PromptTemplateError`. No loops and no
-conditionals: per-item detail arrives as display lines the application computed,
-which :func:`render_display_lines` escapes and caps.
+conditionals: per-item detail of the state arrives as display lines the
+application computed, which :func:`render_display_lines` escapes and caps.
+
+A list or a mapping of the call's own ``input`` is listed under the prompt's
+text, one entry per line: a list of single values, a flat mapping, or a list of
+flat mappings. It is listed in full or the prompt is refused, never cut: the
+person approves what the call carries, so nothing of it may go unshown. Text
+that is not a plain name is quoted there, so a value cannot pass for another
+field.
 
 Every substituted value and every display line is escaped twice: a character
 that is invisible or reshapes the text around it (a control, a format character
@@ -41,6 +48,8 @@ from collections.abc import Iterable, Mapping
 __all__ = [
     "MAX_DISPLAY_LINES",
     "MAX_DISPLAY_LINE_CHARS",
+    "MAX_LISTED_CHARS",
+    "MAX_LISTED_ENTRIES",
     "MAX_OUTPUT_CHARS",
     "MAX_VALUE_CHARS",
     "PromptTemplateError",
@@ -53,7 +62,7 @@ __all__ = [
     "render_prompt",
 ]
 
-#: Longest rendered prompt; a longer one is refused.
+#: Longest rendered prompt, listed input apart; a longer one is refused.
 MAX_OUTPUT_CHARS = 4000
 #: Longest single substituted value once escaped, marker included.
 MAX_VALUE_CHARS = 500
@@ -61,6 +70,10 @@ MAX_VALUE_CHARS = 500
 MAX_DISPLAY_LINE_CHARS = 200
 #: Most display lines shown; the rest are counted on one closing line.
 MAX_DISPLAY_LINES = 20
+#: Most entries of the input's lists and mappings one prompt lists; more are refused.
+MAX_LISTED_ENTRIES = 200
+#: Most characters those entries take once escaped; more are refused.
+MAX_LISTED_CHARS = 12000
 #: Appended where a cap cut text short.
 TRUNCATION_MARK = " …[truncated]"
 
@@ -69,6 +82,11 @@ TRUNCATION_MARK = " …[truncated]"
 #: private-use and unassigned code points.
 _ESCAPED_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp", "Co", "Cn"})
 _ROOTS = ("input", "state")
+
+#: Text shown bare in a listed entry; any other text is quoted, and so are the
+#: words a null, a truth value or a number prints as.
+_PLAIN_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.:/-]*")
+_VALUE_WORDS = frozenset({"null", "none", "true", "false", "nan", "inf", "infinity"})
 
 _PLACEHOLDER = re.compile(r"\{\{(.*?)\}\}", re.DOTALL)
 _EXPRESSION = re.compile(
@@ -129,6 +147,65 @@ def _scalar_text(value: object, where: str) -> str:
     return str(value)
 
 
+def _entry_text(value: object, where: str) -> str:
+    """One key or value of a listed entry, escaped and never cut."""
+    if value is None:
+        return "null"
+    text = _scalar_text(value, where)
+    shown = escape_html(escape_control(text))
+    if isinstance(value, str) and (
+        _PLAIN_NAME.fullmatch(text) is None or text.lower() in _VALUE_WORDS
+    ):
+        return f'"{shown}"'
+    return shown
+
+
+def _pair_texts(mapping: Mapping[object, object], where: str) -> list[str]:
+    return [
+        f"{_entry_text(key, where)}: {_entry_text(value, f'{where}[{key!r}]')}"
+        for key, value in mapping.items()
+    ]
+
+
+def _listed_entries(value: Mapping[object, object] | list[object], where: str) -> list[str]:
+    """The lines of an input list or mapping, one per entry, refusing a deeper one."""
+    if isinstance(value, Mapping):
+        entries = _pair_texts(value, where)
+    else:
+        entries = [
+            (", ".join(_pair_texts(item, f"{where}[{i}]")) or "(empty mapping)")
+            if isinstance(item, Mapping)
+            else _entry_text(item, f"{where}[{i}]")
+            for i, item in enumerate(value)
+        ]
+    return [f"  - {entry}" for entry in entries]
+
+
+def _list_input(
+    value: Mapping[object, object] | list[object], path: str, listed: dict[str, list[str]]
+) -> str:
+    """Add *value* to *listed* under *path*; return what stands for it in the text.
+
+    Raises :class:`PromptTemplateError` when *listed* then holds more than
+    :data:`MAX_LISTED_ENTRIES` entries or :data:`MAX_LISTED_CHARS` characters.
+    """
+    if not value:
+        return "(empty mapping)" if isinstance(value, Mapping) else "(empty list)"
+    if path not in listed:
+        count = len(value) + sum(len(entries) for entries in listed.values())
+        if count > MAX_LISTED_ENTRIES:
+            raise PromptTemplateError(
+                f"{path!r} takes the prompt to {count} entries listed, over {MAX_LISTED_ENTRIES}"
+            )
+        listed[path] = _listed_entries(value, path)
+        size = sum(len(entry) for entries in listed.values() for entry in entries)
+        if size > MAX_LISTED_CHARS:
+            raise PromptTemplateError(
+                f"{path!r} takes the prompt's lists to {size} characters, over {MAX_LISTED_CHARS}"
+            )
+    return f"({path}, listed below)"
+
+
 def _lookup(path: str, roots: Mapping[str, object]) -> tuple[bool, object]:
     """Walk *path* through *roots*; return ``(found, value)``."""
     head, *rest = path.split(".")
@@ -166,13 +243,17 @@ def render_prompt(
 
     A value that is missing or null, or sits under a null, takes the
     placeholder's ``default``; without one, it refuses. Each value is escaped and capped at :data:`MAX_VALUE_CHARS`.
-    Raises :class:`PromptTemplateError` for any refused construct and for a
-    prompt longer than :data:`MAX_OUTPUT_CHARS`.
+    A list or a mapping of *input* is listed in full under the text, and the
+    text says so where the placeholder stands.
+    Raises :class:`PromptTemplateError` for any refused construct, for a
+    text longer than :data:`MAX_OUTPUT_CHARS`, and for an input structure that
+    is deeper than a list of flat mappings or over the listing caps.
     """
     if "{%" in template or "{#" in template:
         raise PromptTemplateError("block tags and comments are refused")
     roots = {"input": input or {}, "state": state or {}}
     parts: list[str] = []
+    listed: dict[str, list[str]] = {}
     pos = 0
     for match in _PLACEHOLDER.finditer(template):
         parts.append(_literal(template[pos : match.start()]))
@@ -188,6 +269,9 @@ def render_prompt(
                 raise PromptTemplateError(f"{path!r} has no value and no default")
             parts.append(_escaped_capped(default, MAX_VALUE_CHARS))
             continue
+        if path.startswith("input.") and isinstance(value, (Mapping, list)):
+            parts.append(_list_input(value, path, listed))
+            continue
         parts.append(_escaped_capped(_scalar_text(value, path), MAX_VALUE_CHARS))
     parts.append(_literal(template[pos:]))
     rendered = "".join(parts)
@@ -195,7 +279,10 @@ def render_prompt(
         raise PromptTemplateError(
             f"the rendered prompt is {len(rendered)} characters, over {MAX_OUTPUT_CHARS}"
         )
-    return rendered
+    lines = [rendered]
+    for path, entries in listed.items():
+        lines += [f"{path} ({len(entries)}):", *entries]
+    return "\n".join(lines)
 
 
 def render_display_lines(lines: object) -> list[str]:

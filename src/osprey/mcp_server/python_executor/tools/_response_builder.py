@@ -42,7 +42,7 @@ _SETUP_SUGGESTIONS = [
     "settings) and its logs.",
 ]
 _TIMEOUT_SUGGESTIONS = [
-    "The sandbox killed the script at its configured timeout. Reduce the work one "
+    "The sandbox stopped the script at its configured timeout. Reduce the work one "
     "call does — fewer channels, a shorter time range — or split it across calls.",
     "Do not raise the timeout in config.yml; that is an operator decision.",
 ]

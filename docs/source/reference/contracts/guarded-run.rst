@@ -306,6 +306,8 @@ its old value and names those the tool wrote back.
   ``orm`` and ``dispersion`` stepped unipolar, ``trm`` and ``crm`` stepped by
   group. A ``crm`` by group still has its RF frequency written back, by the
   chromaticity monitor it reads.
+- A measurement that writes the shared supplies of a magnet writes each back
+  when it completes, stops or fails, however it is stepped.
 - A killed run writes nothing back.
 - ``pyaml_measure`` and ``pyaml_apply`` list in their result every setpoint
   whose write may have gone out, a write whose outcome is unknown included,
@@ -313,11 +315,13 @@ its old value and names those the tool wrote back.
   stopped or failed.
 - ``pyaml_measure`` also names the setpoints of ``moved`` whose last write put
   that value back (``restored``). A write back that raised, or whose outcome is
-  unknown, is not named.
+  unknown, is not named there. Every other setpoint of ``moved`` is in
+  ``not_restored``, mapped to why; the key is absent when all are back.
+- A run that reaches the execution timeout is interrupted as a cancelled run
+  is, so it stops, writes back and reports as one. A run still alive 30
+  seconds later is killed.
 - A run killed outright cannot list values, and its failure names the channels
-  it attempted. That includes a run that reaches the execution timeout:
-  nothing stops a tool early to leave time for a report, so it is killed like
-  any other run.
+  it attempted.
 - The agent's own Python lists nothing; its writes are in the run's write
   ledger.
 - The putting back of a stepped knob inside a measurement is pyAML's own.

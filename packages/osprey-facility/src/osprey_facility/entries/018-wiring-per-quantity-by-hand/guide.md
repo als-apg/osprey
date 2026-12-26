@@ -55,7 +55,8 @@ Take one quantity at a time: its records in every models file, and its fixes.
    - When their values add up, as for a main and a trim supply on one magnet,
      list both under `inputs` of one record, the main one first. Both need the
      same unit. When the second counts differently, give it a `weight`. Only the
-     `pyat` engine takes more than one input.
+     `pyat` engine takes more than one input. A later step of this upgrade,
+     `record-setpoint`, states the first as the record's `setpoint`.
    - When the record states a `sum`, list each of its terms under `inputs` too,
      after the record's own channel, with the term's `weight`, and delete `sum`.
      State the record's `on` when a term is on another device or place. A term's

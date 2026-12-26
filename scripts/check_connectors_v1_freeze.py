@@ -429,10 +429,11 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
         "Parameter was removed: [positional or keyword] anchor: float = None -> None",
         "Parameter was added as required: None -> [positional or keyword] applied_at: float = None",
     ),
-    # The view's wiring records are one per quantity of a node.
+    # The view's wiring records are one per quantity of a node (/5), and a
+    # record of several inputs states its own setpoint as `setpoint` (/6).
     "osprey_connectors.simulation.view.VARIABLES_SCHEMA": (
         "Attribute value was changed: 'osprey.facility.simulator/4' -> "
-        "'osprey.facility.simulator/5'",
+        "'osprey.facility.simulator/6'",
     ),
 }
 

@@ -1,0 +1,1 @@
+The vocabulary gains `SkewQuadrupole`, `SkewSextupole`, `SkewOctupole` and `CombinedFunctionMagnet`, and the pyAML import writes skew magnets and combined-function magnets whose channels hold their strengths, each strength a device `part_of` the magnet in `imported/pyaml/relations.yaml`.

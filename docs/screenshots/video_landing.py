@@ -593,32 +593,45 @@ def _close(take: Take) -> None:
 # The Screens tile the take opens on, and the screen it must show drawn: the
 # demo's home screen. The first artifact opened takes the tile's place.
 SCREENS_FRAME = '.dock-iframe-overlay iframe[data-panel-id="canopy"]'
-OVERVIEW_TAB = '[role="tab"][data-tab-key="library/facility/overview"]'
+OVERVIEW = "library/facility/overview"
 OVERVIEW_BUDGET_MS = 30_000
-_OVERVIEW_JS = f"""() => {{
-  const tab = document.querySelector('{OVERVIEW_TAB}');
+
+
+def _screen_js(screen: str) -> str:
+    return f"""() => {{
+  const tab = document.querySelector('[role="tab"][data-tab-key="{screen}"]');
   const status = (window.__canopy && window.__canopy.screenStatus) || null;
   return {{ selected: !!tab && tab.getAttribute('aria-selected') === 'true', status }};
 }}"""
 
 
-def overview_drawn(ctx: video_take.TakeContext) -> None:
-    """Off camera: hold the recording until the Screens tile shows the overview drawn."""
+def screen_state(page: Any, screen: str) -> dict:
+    """Whether *screen* is the tab the Screens tile shows, and that tile's draw status."""
     from playwright.sync_api import Error as PlaywrightError
 
+    element = page.query_selector(SCREENS_FRAME)
+    frame = element.content_frame() if element else None
+    if frame is None:
+        return {}
+    try:
+        return frame.evaluate(_screen_js(screen)) or {}
+    except PlaywrightError:
+        return {}  # the frame navigated or was replaced mid-read
+
+
+def is_drawn(state: dict) -> bool:
+    """Whether a :func:`screen_state` says its screen is showing and drawn."""
+    return bool(state.get("selected")) and state.get("status") == "drawn"
+
+
+def overview_drawn(ctx: video_take.TakeContext) -> None:
+    """Off camera: hold the recording until the Screens tile shows the overview drawn."""
     last: dict = {}
 
     def drawn() -> bool:
         nonlocal last
-        element = ctx.page.query_selector(SCREENS_FRAME)
-        frame = element.content_frame() if element else None
-        if frame is None:
-            return False
-        try:
-            last = frame.evaluate(_OVERVIEW_JS) or {}
-        except PlaywrightError:
-            return False  # the frame navigated or was replaced mid-read
-        return bool(last.get("selected")) and last.get("status") == "drawn"
+        last = screen_state(ctx.page, OVERVIEW)
+        return is_drawn(last)
 
     if not video_take.poll(ctx.page, drawn, OVERVIEW_BUDGET_MS):
         raise ProbeFailed(

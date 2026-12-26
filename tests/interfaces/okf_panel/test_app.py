@@ -965,4 +965,4 @@ def test_concept_with_a_v3_facility_file_marks_links_unresolved(monkeypatch, tmp
         record for record in caplog.records if "facility file cannot be read" in record.getMessage()
     ]
     assert warning.exc_info is not None
-    assert "this reader reads osprey.facility.facility/6" in str(warning.exc_info[1])
+    assert "this reader reads osprey.facility.facility/7" in str(warning.exc_info[1])

@@ -16,7 +16,7 @@ rows:
     readers: osprey upgrade --check compares the stamp with the number the shipped entries reach
     mismatch: older lists the entries `osprey upgrade` applies; newer asks to install a newer release
   - name: facility-format
-    value: 25
+    value: 27
     written_by: facility stamp (.osprey-format at the root of the facility tree)
     defined: {entries: packages/osprey-facility/src/osprey_facility/entries, row: facility}
     readers: osprey upgrade --check compares the stamp with the number the shipped entries reach
@@ -56,7 +56,7 @@ rows:
     readers: the staleness check compares a render's stamped release with it
     mismatch: a render stamped by an older release is refused as made before the login vocabulary
   - name: facility-json-schema
-    value: osprey.facility.facility/6
+    value: osprey.facility.facility/7
     written_by: build (facility.json schema, the readers' contract)
     defined: {file: packages/osprey-facility/src/osprey_facility/reading.py, constant: FACILITY_HEADER}
     readers: the facility readers and osprey-panels compare it exactly
@@ -78,7 +78,7 @@ rows:
     readers: the simulator compares it exactly
     mismatch: ViewSchemaError; rebuild
   - name: simulator-variables-schema
-    value: osprey.facility.simulator/5
+    value: osprey.facility.simulator/6
     written_by: build (simulator view)
     defined: {file: packages/osprey-connectors/src/osprey_connectors/simulation/view.py, constant: VARIABLES_SCHEMA}
     readers: the simulator compares it exactly

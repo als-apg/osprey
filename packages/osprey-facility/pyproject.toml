@@ -89,7 +89,7 @@ next-framework = "2026.12.0"
 # The framework at HEAD imports what no facility release carries yet, so it
 # cannot run on its floor; the two ship together in the next release, which
 # raises the floor and ends this (R4 in scripts/ci/compat_matrix.py).
-floor-pending = "the format stamp, the ledger and the facility entries: the framework imports osprey_facility.format_stamp and osprey_facility.ledger, reads the entries this package ships, and uses roots.holds_machine_facts, roots.is_tree_metadata, roots.repository_root and reading.FACILITY_HEADER, none of which the floor 2026.12.6 carries"
+floor-pending = "the format stamp, the ledger and the facility entries: the framework imports osprey_facility.format_stamp and osprey_facility.ledger, reads the entries this package ships, and uses roots.holds_machine_facts, roots.is_tree_metadata, roots.repository_root and reading.FACILITY_HEADER, none of which the floor 2026.12.6 carries; and the facility file /7: the framework reads osprey.facility.facility/7, where a wiring record of several inputs states its own setpoint as `setpoint`, and that floor writes /6"
 # Framework tests that read the facility source tree as text rather than drive
 # the package, deselected where the installed package is not HEAD's (as the
 # connectors list is). Node ids at HEAD; none yet.
