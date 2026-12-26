@@ -536,8 +536,10 @@ the client library altogether is not stopped: a ``libca`` handle loaded through 
 raw socket, a user-installed pyepics' callback under ``PREEMPTIVE_CALLBACK=False`` run inside a
 connector's waiting put, or a connector subclass written in the run itself.
 
-The store check matches the store's path as the code spells it, case-sensitively: code that
-assembles the path at run time is not caught.
+The store check matches the store's path as the code spells it, case-sensitively: the record's
+file name anywhere, and the directory's name as a whole word in a string or a comment. The
+directory's name as a variable, a keyword argument, a dict key, a subscript key or the key of a
+``.get()`` call is not the store. Code that assembles the path at run time is not caught.
 
 A notebook kernel's block refuses the client library itself: client imports and Python's two
 loaders (``ctypes`` and ``cffi``) are refused. What remains is the OS loader itself (an extension
