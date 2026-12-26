@@ -17,15 +17,19 @@ or ``<target>/<field>: ...``, and goes
   lattice deck gives a device that states none (:meth:`_Facility.place_of`).
 
 Everything else stays under ``faults`` for a person. A model left empty goes,
-and so does ``faults``. While one of the facility files read here does not load,
-nothing is decided from them.
+and so does ``faults``. While one of the facility files read here cannot be read,
+nothing is decided from them. A link that leads nowhere, a directory and a value
+of the wrong shape cannot.
 
 An entry that keeps its fields moves as its own lines, comments included,
 shifted to its new depth; any other is written on one line, its comments with
-it. A block written in flow style is first written out in block style. The
-result is parsed and compared with what the move means, comments included, and
-a file where the two differ is left as it is. So is a scenario that is a
-symbolic link, lies under one or lies in another git repository.
+it. A key that stands at the new place without a value gives way to it. The
+comments of a model that goes stay above its first entry that moved, or stand
+where ``faults`` stood when none did. A block written in flow style is first
+written out in block style. The result is parsed and compared with what the move
+means, comments included, and a file where the two differ is left as it is. So is
+a scenario that is a symbolic link, lies under one or lies in another git
+repository.
 """
 
 from __future__ import annotations
@@ -63,6 +67,10 @@ _WORDS = ("stuck", "frozen", "disconnected", "unreachable")
 #: The element attributes whose supply can be wired the wrong way.
 _SIGNED = ("PolynomB", "KickAngle")
 _TEXTURE = "texture"
+#: What a record or its node states as one word.
+_NAMES = ("address", "device", "element", "id", "name", "place")
+#: The lists of a wiring record that name channels.
+_SIDES = ("sum", "inputs", "reads")
 _STEP = 2
 
 
@@ -97,9 +105,19 @@ def plan(root: Path) -> dict[str, bytes | None]:
 
 def _own(path: Path, root: Path) -> bool:
     """Whether *path* is reached through no link and through no other git repository."""
+    return not any(
+        step.is_symlink() or os.path.lexists(step / ".git") for step in _steps(path, root)
+    )
+
+
+def _steps(path: Path, root: Path) -> list[Path]:
+    """Every directory below *root* on the way to *path*, then *path*."""
     parts = path.relative_to(root).parts
-    steps = [root.joinpath(*parts[:depth]) for depth in range(1, len(parts) + 1)]
-    return not any(step.is_symlink() or os.path.lexists(step / ".git") for step in steps)
+    return [root.joinpath(*parts[:depth]) for depth in range(1, len(parts) + 1)]
+
+
+def _leads_nowhere(path: Path) -> bool:
+    return path.is_symlink() and not os.path.exists(path)
 
 
 class _Loader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):  # type: ignore[misc]
@@ -132,7 +150,7 @@ class _Facility:
 
     def __init__(self, root: Path) -> None:
         self._root = root
-        #: Whether every file read here loads.
+        #: Whether every file read here loads and has the shape its records are read by.
         self.reads = True
         self.channels = self._keyed("channels")
         self.devices = self._keyed("devices")
@@ -145,30 +163,62 @@ class _Facility:
         self.unsure: set[str] = set()
         for model in self._rows(_MODELS, "models"):
             self._add_model(model)
-        limits = self._read(_LIMITS)
+        limits = self._mapping(self._read(_LIMITS))
         self.limits = {
             row["address"]: row
-            for row in _dicts(limits.get("records") if isinstance(limits, dict) else None)
+            for row in self._listed(limits.get("records"))
             if isinstance(row.get("address"), str)
         }
         self._apply_fixes()
         self._index()
 
     def _read(self, rel: str | Path) -> Any:
+        """What the file *rel* holds; ``None`` for a file that is not there."""
         path = self._root / rel
-        if not path.is_file():
-            return None
         try:
             return _load(path.read_bytes().decode("utf-8"))
+        except FileNotFoundError:
+            # A link that leads nowhere is a file nobody can read, not a missing one.
+            if any(_leads_nowhere(step) for step in _steps(path, self._root)):
+                self.reads = False
         except (OSError, RecursionError, *_UNREADABLE):
             self.reads = False
-            return None
+        return None
+
+    def _listed(self, value: Any) -> list[dict]:
+        """The records of a list; a value of another shape is not read."""
+        if value is None or _is_records(value):
+            return value or []
+        self.reads = False
+        return []
+
+    def _mapping(self, value: Any) -> dict:
+        """A mapping; a value of another shape is not read."""
+        if value is None or _is_record(value):
+            return value or {}
+        self.reads = False
+        return {}
+
+    def _layers(self) -> list[Path]:
+        """The imported layers, a link that leads nowhere included, an editor's lock file not."""
+        found = self._root / "imported"
+        try:
+            inside = sorted(found.iterdir())
+        except OSError:
+            self.reads = self.reads and not os.path.lexists(found)
+            return []
+        return [
+            path
+            for path in inside
+            if path.is_dir() or (_leads_nowhere(path) and not path.name.startswith("."))
+        ]
 
     def _rows(self, own: str, name: str) -> Iterator[dict]:
         """The records of the facility's own file, then of each imported layer's."""
-        yield from _dicts(self._read(own))
-        for path in sorted(self._root.glob(f"imported/*/{name}.yaml")):
-            yield from _dicts(self._read(path.relative_to(self._root)))
+        yield from self._listed(self._read(own))
+        for layer in self._layers():
+            rel = (layer / f"{name}.yaml").relative_to(self._root)
+            yield from self._listed(self._read(rel))
 
     def _keyed(self, name: str) -> dict[str, dict]:
         found: dict[str, dict] = {}
@@ -180,9 +230,10 @@ class _Facility:
     def _add_model(self, model: dict) -> None:
         name = model.get("name")
         if not isinstance(name, str):
+            self.reads = False
             return
         self.models[name] = {**model, **self.models.get(name, {})}
-        for record in _dicts(model.get("wiring")):
+        for record in self._listed(model.get("wiring")):
             self._add_wiring(name, record)
 
     def _add_wiring(self, model: str, record: dict) -> None:
@@ -192,16 +243,17 @@ class _Facility:
         held[key] = {**record, **held.get(key, {})}
 
     def _apply_fixes(self) -> None:
-        stated = self._read(_FIXES)
-        fixes = _dicts(stated.get("fixes") if isinstance(stated, dict) else None)
-        fixes = [fix for fix in fixes if isinstance(fix.get("id"), str)]
+        fixes = self._listed(self._mapping(self._read(_FIXES)).get("fixes"))
+        if not all(isinstance(fix.get(key), str) for fix in fixes for key in ("op", "kind", "id")):
+            self.reads = False
+            return
         for op in ("add", "set", "drop"):
             for fix in fixes:
                 if fix.get("op") == op:
                     fields = fix.get("fields" if op == "set" else "record")
-                    self._apply(op, fix.get("kind"), fix["id"], _dict(fields))
+                    self._apply(op, fix["kind"], fix["id"], self._mapping(fields))
 
-    def _apply(self, op: str, kind: Any, rid: str, fields: dict) -> None:
+    def _apply(self, op: str, kind: str, rid: str, fields: dict) -> None:
         if kind == "wiring":
             model, _slash, address = rid.partition("/")
             held = self.wiring[model]
@@ -228,7 +280,7 @@ class _Facility:
                 "device": self.devices,
                 "place": self.places,
                 "relation": self._claims,
-            }.get(kind if isinstance(kind, str) else "")
+            }.get(kind)
             if records is None:
                 return
             if op == "drop":
@@ -240,6 +292,8 @@ class _Facility:
                 records[rid] = {**records.get(rid, {}), **fields}
 
     def _index(self) -> None:
+        records = (record for held in self.wiring.values() for record in held.values())
+        self.reads = self.reads and all(map(_is_wiring, records))
         self._owners: dict[str, set[str]] = defaultdict(set)
         self._records: dict[str, dict] = {}
         #: Each device's wired elements, and the devices of each element.
@@ -389,6 +443,34 @@ def _dicts(value: Any) -> list[dict]:
     return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
 
 
+def _is_records(value: Any) -> bool:
+    return isinstance(value, list) and all(map(_is_record, value))
+
+
+def _is_record(value: Any) -> bool:
+    """Whether *value* is a mapping whose names, its node's included, are words."""
+    if not isinstance(value, dict):
+        return False
+    node = {} if value.get("on") is None else value["on"]
+    return isinstance(node, dict) and not any(
+        isinstance(stated.get(name), dict | list) for stated in (value, node) for name in _NAMES
+    )
+
+
+def _is_wiring(record: dict) -> bool:
+    """Whether every list a wiring record states is one, and every address text."""
+    sides = [record[side] for side in (*_SIDES, "slices") if record.get(side) is not None]
+    if not all(map(_is_records, sides)):
+        return False
+    addresses: list[Any] = []
+    for entry in (record, *(entry for side in _SIDES for entry in record.get(side) or ())):
+        also = [] if entry.get("also") is None else entry["also"]
+        if not isinstance(also, list):
+            return False
+        addresses.extend([entry.get("address", ""), *also])
+    return all(isinstance(address, str) for address in addresses)
+
+
 def _word(value: Any) -> str | None:
     """A name as text; ``None`` for a value that is no name."""
     if isinstance(value, bool) or not isinstance(value, str | int | float):
@@ -403,7 +485,7 @@ def _at_or_under(place: str, named: str) -> bool:
 def _addresses(record: dict) -> Iterator[str]:
     """Every address a wiring record names, its own first."""
     entries = [record]
-    for side in ("sum", "inputs", "reads"):
+    for side in _SIDES:
         entries.extend(_dicts(record.get(side)))
     for entry in entries:
         also = entry.get("also")
@@ -808,13 +890,16 @@ def _in_block_style(text: str, name: str, opened: set[tuple[str, ...]], newline:
     ends: list[tuple[int, int]] = []
 
     def write(pair: _Pair, indent: int, path: tuple[str, ...]) -> None:
-        place(pair.start)
+        before = text[source.starts[source.line(pair.start)] : pair.start]
+        place(pair.start, indent, None if before.strip() else len(before))
         key = text[pair.key.start_mark.index : pair.key.end_mark.index]
         if path in opened and (_is_flow(pair.value) or _pairs_or_none(pair.value)):
             out.append((indent, f"{key}:"))
             ends.append((pair.value.start_mark.index, len(out) - 1))
             for child in _pairs(pair.value):
                 write(child, indent + _STEP, (*path, child.key.value))
+            if _is_flow(pair.value):
+                place(pair.value.end_mark.index, indent + _STEP)
             return
         body = text[pair.key.end_mark.index : pair.end]
         inside = [at for at, _ in comments if pair.start <= at < pair.end]
@@ -831,19 +916,25 @@ def _in_block_style(text: str, name: str, opened: set[tuple[str, ...]], newline:
         )
         ends.append((pair.end, len(out) - 1))
 
-    def place(upto: int) -> None:
-        """Write the comments that come before source index *upto*."""
+    def place(upto: int, indent: int, column: int | None = None) -> None:
+        """Write the comments that come before source index *upto*, where *indent* is due.
+
+        One deeper than *column*, where the pair at *upto* opens its line, or one
+        behind other text belongs to what is written already.
+        """
         while comments and comments[0][0] < upto:
             at, body = comments.pop(0)
             before = [end for end in ends if end[0] <= at]
             if before and source.line(before[-1][0]) == source.line(at):
                 number = before[-1][1]
                 out[number] = (out[number][0], f"{out[number][1]}  {body}")
-            else:
-                out.append((max(out[-1][0], _STEP) if out else 0, body))
+                continue
+            lead = text[source.starts[source.line(at)] : at]
+            behind = lead.strip() or (column is not None and len(lead) > column)
+            out.append((max(out[-1][0], indent + _STEP) if behind else indent, body))
 
     write(top, 0, (name,))
-    place(len(text))
+    place(len(text), _STEP)
     written = [(" " * indent + line).rstrip() + newline for indent, line in out]
     return "".join([*source.lines(0, first), *written, *source.lines(last + 1, len(source.starts))])
 
@@ -857,6 +948,15 @@ def _pairs_or_none(node: yaml.Node) -> list[_Pair]:
 
 
 # -- the move -------------------------------------------------------------------
+
+
+@dataclass
+class _Piece:
+    """The lines of one location, at indentation 0: the entry *key* of the block *path* names."""
+
+    path: tuple[str, ...]
+    key: str
+    lines: list[str]
 
 
 @dataclass
@@ -881,7 +981,8 @@ def _move(text: str, targets: list[_Target], newline: str) -> str:
     moving = _gone(targets)
     header, last = source.line(faults.start), source.line(faults.end - 1)
     dropped: set[int] = set()
-    carried: list[str] = []
+    #: The comments of dropped lines no entry takes along, by the model they stood in.
+    carried: dict[str, list[str]] = defaultdict(list)
     entries: dict[tuple[str, str], _Source] = {}
     models = _pairs(faults.value)
     kept = 0
@@ -897,12 +998,14 @@ def _move(text: str, targets: list[_Target], newline: str) -> str:
         gone = moving.get(model.key.value, set())
         inside = _pairs(model.value) if gone else []
         empty = _is_empty(model.value) or (bool(gone) and len(gone) == len(inside))
+        #: A comment this deep below the model's last entry is the model's.
+        deeper = source.column(model) + 1
         before = model_line
         for place, pair in enumerate(inside):
             begins, entry_last = before + 1, source.line(pair.end - 1)
             indent = source.column(pair)
             if place == len(inside) - 1:
-                entry_last = _with_comments_below(source, entry_last, bound, indent)
+                entry_last = _with_comments_below(source, entry_last, bound, deeper)
             before = entry_last
             if pair.key.value not in gone:
                 continue
@@ -916,62 +1019,67 @@ def _move(text: str, targets: list[_Target], newline: str) -> str:
                 own == entry_last and bool(source.comment_on(own)),
             )
         model_last = max(model_last, before)
+        if not gone:
+            model_last = _with_comments_below(source, model_last, bound, deeper)
         if empty:
-            dropped.update(range(previous + 1, model_line + 1))
-            above = [line.strip() for line in source.lines(previous + 1, model_line)]
-            carried.extend(line for line in above if line)
-            if comment := source.comment_on(model_line):
-                carried.append(comment)
+            stripped = range(previous + 1, (model_line if gone else model_last) + 1)
+            dropped.update(stripped)
+            carried[model.key.value].extend(
+                body for at, body in source.comments if source.line(at) in stripped
+            )
         else:
             kept += 1
         previous = model_last
     last = _with_comments_below(source, max(last, previous), len(source.starts) - 1, 1)
 
-    pieces: list[tuple[tuple[str, ...], list[str]]] = []
+    pieces: list[_Piece] = []
+    firsts: dict[str, _Piece] = {}
     for target in targets:
         stated = [entries[target.model, key] for key in target.sources]
         if target.puts:
-            pieces.extend(_pieces(source, target, stated, newline))
+            made = _pieces(source, target, stated, newline)
+            firsts.setdefault(target.model, made[0])
+            pieces.extend(made)
         else:
-            carried.extend(body for entry in stated for body in entry.comments)
+            carried[target.model].extend(body for entry in stated for body in entry.comments)
     fresh = [
         name
         for name in ("errors", "overrides")
-        if source.block(name) is None and any(path[0] == name for path, _ in pieces)
+        if source.block(name) is None and any(piece.path[0] == name for piece in pieces)
     ]
 
+    #: The comments no moved entry takes; they stand where ``faults`` stood.
+    notes: list[str] = []
+    for name, comments in carried.items():
+        lines = firsts[name].lines if name in firsts else notes
+        at = 0 if name in firsts else len(notes)
+        lines[at:at] = [comment + newline for comment in comments]
     faults_comment = source.comment_on(header)
     if not kept:
         dropped.add(header)
         if faults_comment and not fresh:
-            carried.insert(0, faults_comment)
-    # Comments of a dropped line go above the first entry that moved.
-    notes = [comment + newline for comment in carried]
-    if pieces:
-        pieces[0] = (pieces[0][0], [*notes, *pieces[0][1]])
-        notes = []
-    pieces.sort(key=lambda piece: _BLOCKS.index(piece[0][1]) if len(piece[0]) > 1 else 0)
-    opening = _nested([piece for piece in pieces if piece[0][0] in fresh], 0, newline)
+            (pieces[0].lines if pieces else notes).insert(0, faults_comment + newline)
+    pieces.sort(key=lambda piece: _BLOCKS.index(piece.path[1]) if len(piece.path) > 1 else 0)
+    opening = _nested([(p.path, p.lines) for p in pieces if p.path[0] in fresh], 0, newline)
     if fresh and faults_comment and not kept:
         opening[0] = opening[0].removesuffix(newline) + f"  {faults_comment}{newline}"
 
-    inserted = {(last + 1 if kept else header) if fresh else header: opening or notes}
+    inserted = {header: notes}
+    inserted.setdefault(last + 1 if kept else header, []).extend(opening)
     out: list[str] = []
     for number in range(len(source.starts)):
         out.extend(inserted.get(number, []))
         if number not in dropped:
             out.extend(source.lines(number, number + 1))
     text = "".join(out)
-    for path, lines in pieces:
-        if path[0] not in fresh:
-            text = _inserted(text, path, lines, newline)
+    for piece in pieces:
+        if piece.path[0] not in fresh:
+            text = _inserted(text, piece, newline)
     return text
 
 
-def _pieces(
-    source: _Text, target: _Target, stated: list[_Source], newline: str
-) -> list[tuple[tuple[str, ...], list[str]]]:
-    """The lines of each location a target goes to, at indentation 0, with the target's comments."""
+def _pieces(source: _Text, target: _Target, stated: list[_Source], newline: str) -> list[_Piece]:
+    """Each location a target goes to, the first with the target's comments."""
     [first, *more] = target.puts
     entry = stated[0]
     whole = len(stated) == 1 and target.sources == [target.key]
@@ -981,7 +1089,7 @@ def _pieces(
             written = source.text[entry.pair.start : entry.pair.key.end_mark.index]
             line = lines[entry.above]
             lines[entry.above] = _key_text(first.key) + line.removeprefix(written)
-        return [(first.path, lines)]
+        return [_Piece(first.path, first.key, lines)]
     texts = _field_texts(source, target, stated)
     comments = [body for held in stated for body in held.comments]
     ending = f"  {comments.pop()}" if len(stated) == 1 and entry.trails else ""
@@ -992,7 +1100,8 @@ def _pieces(
             for name, value in put.value.items()
         )
         above = [body + newline for body in comments]
-        made.append((put.path, [*above, f"{_key_text(put.key)}: {{{fields}}}{ending}{newline}"]))
+        line = f"{_key_text(put.key)}: {{{fields}}}{ending}{newline}"
+        made.append(_Piece(put.path, put.key, [*above, line]))
         comments, ending = [], ""
     return made
 
@@ -1037,13 +1146,16 @@ def _nested(
     return out
 
 
-def _inserted(text: str, path: tuple[str, ...], lines: list[str], newline: str) -> str:
-    """*text* with *lines* at the end of the block *path* names, its missing keys written."""
+def _inserted(text: str, piece: _Piece, newline: str) -> str:
+    """*text* with *piece* at the end of its block, the block's missing keys written.
+
+    A key of the block that states the entry without a value gives its place to it.
+    """
     source = _Text(text)
-    block = source.block(path[0])
+    block = source.block(piece.path[0])
     if block is None:
         raise _Left
-    rest = path[1:]
+    rest = piece.path[1:]
     while rest:
         child = next((pair for pair in _pairs(block.value) if pair.key.value == rest[0]), None)
         if child is None:
@@ -1051,10 +1163,26 @@ def _inserted(text: str, path: tuple[str, ...], lines: list[str], newline: str) 
         block, rest = child, rest[1:]
     held = _pairs(block.value)
     depth = source.column(held[0]) if held else source.column(block) + _STEP
-    last = source.line(block.end - 1)
-    last = _with_comments_below(source, last, len(source.starts) - 1, depth)
-    at = source.starts[last + 1]
-    return text[:at] + "".join(_nested([(rest, lines)], depth, newline)) + text[at:]
+    lines = piece.lines
+    empty = None if rest else next((p for p in held if _states_nothing(source, p, piece.key)), None)
+    if empty is None:
+        last = source.line(block.end - 1)
+        last = _with_comments_below(source, last, len(source.starts) - 1, depth)
+        first = last + 1
+    else:
+        source.column(empty)
+        first, last = source.line(empty.start), source.line(empty.end - 1)
+        beside = [body for at, body in source.comments if first <= source.line(at) <= last]
+        lines = [*(body + newline for body in beside), *lines]
+    written = "".join(_nested([(rest, lines)], depth, newline))
+    return text[: source.starts[first]] + written + text[source.starts[last + 1] :]
+
+
+def _states_nothing(source: _Text, pair: _Pair, key: str) -> bool:
+    """Whether *pair* is *key* without a value."""
+    if not isinstance(pair.value, yaml.ScalarNode) or pair.value.tag != _NULL_TAG:
+        return False
+    return bool(_load(source.text[pair.start : pair.key.end_mark.index]) == key)
 
 
 def _is_empty(node: yaml.Node) -> bool:
@@ -1064,9 +1192,14 @@ def _is_empty(node: yaml.Node) -> bool:
 
 
 def _with_comments_below(source: _Text, last: int, bound: int, indent: int) -> int:
-    """The last of the comment lines directly under *last* that sit at least *indent* deep."""
+    """The last of the comment lines under *last* that sit at least *indent* deep.
+
+    Blank lines may stand between them.
+    """
     for number in range(last + 1, bound):
         [line] = source.lines(number, number + 1) or [""]
+        if not line.strip():
+            continue
         if not line.lstrip(" ").startswith("#") or len(line) - len(line.lstrip(" ")) < indent:
             break
         last = number

@@ -21,7 +21,13 @@ from osprey_facility.ledger import load_entry_function, load_ledger, verify_exam
 from osprey_facility.records import FacilityRecords
 from osprey_facility.scenario_channels import channel_fault_stops, channel_faults
 from osprey_facility.simulated import resolved_still
-from osprey_facility_tests._entry_trees import text_after, write_file, write_files
+from osprey_facility_tests._entry_trees import (
+    BROKEN,
+    break_file,
+    text_after,
+    write_file,
+    write_files,
+)
 
 ENTRY = FACILITY_ENTRIES / "013-scenario-servers-and-selections"
 SCENARIO = "simulation/scenarios/warm.yaml"
@@ -412,6 +418,7 @@ def test_a_file_that_holds_nothing_to_rewrite_is_left(tree: Path, text: str) -> 
     assert _after(tree, text) == text
 
 
+@pytest.mark.parametrize("fault", BROKEN)
 @pytest.mark.parametrize(
     "rel",
     [
@@ -421,11 +428,49 @@ def test_a_file_that_holds_nothing_to_rewrite_is_left(tree: Path, text: str) -> 
         "provenance/fixes.yaml",
     ],
 )
-def test_only_the_mark_goes_while_a_facility_file_does_not_load(tree: Path, rel: str) -> None:
-    write_file(tree, rel, "x: [unclosed\n")
+def test_only_the_mark_goes_while_a_facility_file_cannot_be_read(
+    tree: Path, rel: str, fault: str
+) -> None:
+    break_file(tree, rel, fault)
     kept = "stopped_servers: [sim-SR]\nstill: [{model: SR}]\n"
     assert _after(tree, f"{kept}start: false\n") == kept
-    assert len(_left(tree)) == 2
+    left = _left(tree)
+    assert len([line for line in left if line.startswith(f"`{SCENARIO}` line ")]) == 2
+    # Both checks that list what is left say which file kept the step from it.
+    assert len([line for line in left if line.startswith(f"`{rel}` cannot be read")]) == 2
+
+
+@pytest.mark.parametrize("fault", ["dangling-link", "directory", "wrong-shape"])
+def test_a_texture_server_stays_while_the_models_cannot_be_read(tree: Path, fault: str) -> None:
+    """Read as a facility without models, it would silence every channel."""
+    break_file(tree, "simulation/models.yaml", fault)
+    kept = "stopped_servers: [sim-texture]\n"
+    assert _after(tree, kept) == kept
+    [server, unread] = _left(tree)
+    assert server.startswith(f"`{SCENARIO}` line 1: ")
+    assert unread.startswith("`simulation/models.yaml` cannot be read")
+
+
+@pytest.mark.parametrize(
+    ("rel", "text"),
+    [
+        ("imported/mml/models.yaml", "- {name: BR, wiring: {address: 'ROOM:T'}}\n"),
+        ("imported/mml/models.yaml", "- {name: BR, wiring: ['ROOM:T']}\n"),
+        ("imported/mml/models.yaml", "- {name: BR, wiring: [{address: B, also: 'ROOM:T'}]}\n"),
+        ("imported/mml/models.yaml", "- {name: BR, wiring: [{sum: {address: 'ROOM:T'}}]}\n"),
+        ("imported/mml/models.yaml", "- {name: [BR], wiring: [{address: 'ROOM:T'}]}\n"),
+        ("imported/mml/groups.yaml", "- {id: SR/ALL, members: SR/BPM1}\n"),
+        ("provenance/fixes.yaml", "fixes: {op: drop, kind: channel, id: 'ROOM:T'}\n"),
+        ("provenance/fixes.yaml", "fixes: [{op: drop, kind: [channel], id: 'ROOM:T'}]\n"),
+    ],
+)
+def test_a_value_of_the_wrong_shape_leaves_the_server(tree: Path, rel: str, text: str) -> None:
+    write_file(tree, rel, text)
+    kept = "stopped_servers: [sim-texture]\n"
+    assert _after(tree, kept) == kept
+    [server, unread] = _left(tree)
+    assert server.startswith(f"`{SCENARIO}` line 1: ")
+    assert unread.startswith(f"`{rel}` cannot be read")
 
 
 def test_imported_layers_add_to_the_records(tree: Path) -> None:
@@ -530,3 +575,15 @@ def test_the_note_names_what_can_differ_in_the_simulator(tree: Path) -> None:
     assert "may now be refused together" in entry.note
     assert "does not simulate" in entry.note
     assert "status and health addresses answer again" in entry.note
+
+
+def test_the_note_names_the_channels_a_stopped_texture_server_no_longer_silences(
+    tree: Path,
+) -> None:
+    """The step reads no profile, so a model left out of ``simulation.models`` keeps its channels."""
+    after = _stated(tree, "stopped_servers: [sim-texture]\n")
+    assert "LQ:SP" not in after["channel_faults"]["unreachable"]
+
+    [entry] = [e for e in load_ledger(FACILITY_ENTRIES, "facility")[0] if e.path == ENTRY]
+    assert "Four things can differ" in entry.note
+    assert "left out of `simulation.models`" in entry.note

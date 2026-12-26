@@ -17,7 +17,8 @@ channels, never a server or a model:
 * ``start: false``, which starts nothing, is deleted.
 
 Every model counts as simulated. What stays is for a person, and so is every
-server and selection while one of the facility files read here does not load.
+server and selection while one of the facility files read here cannot be read.
+A link that leads nowhere, a directory and a value of the wrong shape cannot.
 
 The addresses are sorted, and one the list holds already is not repeated. Each
 of the three is written on its own: a list it changes is written in block style,
@@ -62,6 +63,9 @@ _FACETS = {_MODEL, "place", "group", "signal"}
 _PREFIX = "sim-"
 _TEXTURE = "texture"
 _FLOAT = "float"
+#: The lists of a wiring record that name channels.
+_NAMES = ("address", "device", "element", "id", "name", "place", "signal")
+_SIDES = ("sum", "inputs", "reads")
 _STEP = 2
 
 
@@ -106,9 +110,19 @@ def _rewrite(text: str, facility: _Facility) -> str:
 
 def _own(path: Path, root: Path) -> bool:
     """Whether *path* is reached through no link and through no other git repository."""
+    return not any(
+        step.is_symlink() or os.path.lexists(step / ".git") for step in _steps(path, root)
+    )
+
+
+def _steps(path: Path, root: Path) -> list[Path]:
+    """Every directory below *root* on the way to *path*, then *path*."""
     parts = path.relative_to(root).parts
-    steps = [root.joinpath(*parts[:depth]) for depth in range(1, len(parts) + 1)]
-    return not any(step.is_symlink() or os.path.lexists(step / ".git") for step in steps)
+    return [root.joinpath(*parts[:depth]) for depth in range(1, len(parts) + 1)]
+
+
+def _leads_nowhere(path: Path) -> bool:
+    return path.is_symlink() and not os.path.exists(path)
 
 
 class _Loader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):  # type: ignore[misc]
@@ -141,7 +155,7 @@ class _Facility:
 
     def __init__(self, root: Path) -> None:
         self._root = root
-        #: Whether every file read here loads.
+        #: Whether every file read here loads and has the shape its records are read by.
         self.reads = True
         self.channels = self._keyed("channels")
         self.devices = self._keyed("devices")
@@ -150,7 +164,7 @@ class _Facility:
         self.groups: dict[str, set[str]] = defaultdict(set)
         for row in self._rows("records/groups.yaml", "groups"):
             if isinstance(row.get("id"), str):
-                self.groups[row["id"]] |= _members(row)
+                self.groups[row["id"]] |= self._members(row)
         self.models: dict[str, dict] = {}
         #: Each model's wiring records, by address in the form that has one per address.
         self.wiring: dict[str, dict[Any, dict]] = defaultdict(dict)
@@ -162,20 +176,52 @@ class _Facility:
         self._index()
 
     def _read(self, rel: str | Path) -> Any:
+        """What the file *rel* holds; ``None`` for a file that is not there."""
         path = self._root / rel
-        if not path.is_file():
-            return None
         try:
             return _load(path.read_bytes().decode("utf-8"))
+        except FileNotFoundError:
+            # A link that leads nowhere is a file nobody can read, not a missing one.
+            if any(_leads_nowhere(step) for step in _steps(path, self._root)):
+                self.reads = False
         except (OSError, RecursionError, *_UNREADABLE):
             self.reads = False
-            return None
+        return None
+
+    def _listed(self, value: Any) -> list[dict]:
+        """The records of a list; a value of another shape is not read."""
+        if value is None or _is_records(value):
+            return value or []
+        self.reads = False
+        return []
+
+    def _mapping(self, value: Any) -> dict:
+        """A mapping; a value of another shape is not read."""
+        if value is None or _is_record(value):
+            return value or {}
+        self.reads = False
+        return {}
+
+    def _layers(self) -> list[Path]:
+        """The imported layers, a link that leads nowhere included, an editor's lock file not."""
+        found = self._root / "imported"
+        try:
+            inside = sorted(found.iterdir())
+        except OSError:
+            self.reads = self.reads and not os.path.lexists(found)
+            return []
+        return [
+            path
+            for path in inside
+            if path.is_dir() or (_leads_nowhere(path) and not path.name.startswith("."))
+        ]
 
     def _rows(self, own: str, name: str) -> Iterator[dict]:
         """The records of the facility's own file, then of each imported layer's."""
-        yield from _dicts(self._read(own))
-        for path in sorted(self._root.glob(f"imported/*/{name}.yaml")):
-            yield from _dicts(self._read(path.relative_to(self._root)))
+        yield from self._listed(self._read(own))
+        for layer in self._layers():
+            rel = (layer / f"{name}.yaml").relative_to(self._root)
+            yield from self._listed(self._read(rel))
 
     def _keyed(self, name: str) -> dict[str, dict]:
         found: dict[str, dict] = {}
@@ -184,12 +230,20 @@ class _Facility:
                 found[row["id"]] = {**row, **found.get(row["id"], {})}
         return found
 
+    def _members(self, group: dict) -> set[str]:
+        members = group.get("members")
+        if members is not None and not isinstance(members, list):
+            self.reads = False
+            return set()
+        return {str(member) for member in members or ()}
+
     def _add_model(self, model: dict) -> None:
         name = model.get("name")
         if not isinstance(name, str):
+            self.reads = False
             return
         self.models[name] = {**model, **self.models.get(name, {})}
-        for record in _dicts(model.get("wiring")):
+        for record in self._listed(model.get("wiring")):
             self._add_wiring(name, record)
 
     def _add_wiring(self, model: str, record: dict) -> None:
@@ -199,16 +253,17 @@ class _Facility:
         held[key] = {**record, **held.get(key, {})}
 
     def _apply_fixes(self) -> None:
-        stated = self._read(_FIXES)
-        fixes = _dicts(stated.get("fixes") if isinstance(stated, dict) else None)
-        fixes = [fix for fix in fixes if isinstance(fix.get("id"), str)]
+        fixes = self._listed(self._mapping(self._read(_FIXES)).get("fixes"))
+        if not all(isinstance(fix.get(key), str) for fix in fixes for key in ("op", "kind", "id")):
+            self.reads = False
+            return
         for op in ("add", "set", "drop"):
             for fix in fixes:
                 if fix.get("op") == op:
                     fields = fix.get("fields" if op == "set" else "record")
-                    self._apply(op, fix.get("kind"), fix["id"], _dict(fields))
+                    self._apply(op, fix["kind"], fix["id"], self._mapping(fields))
 
-    def _apply(self, op: str, kind: Any, rid: str, fields: dict) -> None:
+    def _apply(self, op: str, kind: str, rid: str, fields: dict) -> None:
         if kind == "wiring":
             model, _slash, address = rid.partition("/")
             held = self.wiring[model]
@@ -233,13 +288,13 @@ class _Facility:
             if op == "drop":
                 self.groups.pop(rid, None)
             elif op == "add" or "members" in fields:
-                self.groups[rid] = _members(fields)
+                self.groups[rid] = self._members(fields)
         else:
             records = {
                 "channel": self.channels,
                 "device": self.devices,
                 "place": self.places,
-            }.get(kind if isinstance(kind, str) else "")
+            }.get(kind)
             if records is None:
                 return
             if op == "drop":
@@ -251,6 +306,8 @@ class _Facility:
                 records[rid] = {**records.get(rid, {}), **fields}
 
     def _index(self) -> None:
+        records = (record for held in self.wiring.values() for record in held.values())
+        self.reads = self.reads and all(map(_is_wiring, records))
         #: The simulated models that wire each address.
         self._owners: dict[str, set[str]] = defaultdict(set)
         #: The addresses each model's records state as their own, without ``also``.
@@ -386,16 +443,39 @@ def _dicts(value: Any) -> list[dict]:
     return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
 
 
+def _is_records(value: Any) -> bool:
+    return isinstance(value, list) and all(map(_is_record, value))
+
+
+def _is_record(value: Any) -> bool:
+    """Whether *value* is a mapping whose names, its node's included, are words."""
+    if not isinstance(value, dict):
+        return False
+    node = {} if value.get("on") is None else value["on"]
+    return isinstance(node, dict) and not any(
+        isinstance(stated.get(name), dict | list) for stated in (value, node) for name in _NAMES
+    )
+
+
+def _is_wiring(record: dict) -> bool:
+    """Whether every list a wiring record states is one, and every address text."""
+    sides = [record[side] for side in (*_SIDES, "slices") if record.get(side) is not None]
+    if not all(map(_is_records, sides)):
+        return False
+    addresses: list[Any] = []
+    for entry in (record, *(entry for side in _SIDES for entry in record.get(side) or ())):
+        also = [] if entry.get("also") is None else entry["also"]
+        if not isinstance(also, list):
+            return False
+        addresses.extend([entry.get("address", ""), *also])
+    return all(isinstance(address, str) for address in addresses)
+
+
 def _word(value: Any) -> str | None:
     """A name as text; ``None`` for a value that is no name."""
     if isinstance(value, bool) or not isinstance(value, str | int | float):
         return None
     return str(value)
-
-
-def _members(group: dict) -> set[str]:
-    members = group.get("members")
-    return {str(member) for member in members} if isinstance(members, list) else set()
 
 
 def _at_or_under(place: str, named: str) -> bool:
@@ -405,7 +485,7 @@ def _at_or_under(place: str, named: str) -> bool:
 def _wired(record: dict) -> Iterator[dict]:
     """A wiring record, and each entry it lists its channels in."""
     yield record
-    for side in ("sum", "inputs", "reads"):
+    for side in _SIDES:
         yield from _dicts(record.get(side))
 
 

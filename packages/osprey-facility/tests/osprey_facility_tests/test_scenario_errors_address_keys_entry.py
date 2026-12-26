@@ -18,7 +18,13 @@ import yaml
 from osprey_connectors.simulation.state import scenario_targets, validate_composition
 from osprey_facility.format_stamp import FACILITY_ENTRIES
 from osprey_facility.ledger import load_entry_function, load_ledger, verify_examples
-from osprey_facility_tests._entry_trees import text_after, write_file, write_files
+from osprey_facility_tests._entry_trees import (
+    BROKEN,
+    break_file,
+    text_after,
+    write_file,
+    write_files,
+)
 
 ENTRY = FACILITY_ENTRIES / "009-scenario-errors-address-keys"
 SCENARIO = "simulation/scenarios/warm.yaml"
@@ -136,9 +142,60 @@ def test_the_entry_examples_hold() -> None:
         pytest.param(
             "faults:\n  SR:  # ring\n    A:X: {gain: 2}\n  # Booster next.\n"
             "  BR:\n    B:X: {gain: 3}\n    # Below.\n",
-            "errors:\n  channels:\n    # ring\n    # Booster next.\n    A:X: {gain: 2}\n"
-            "    B:X: {gain: 3}\n    # Below.\n",
+            "errors:\n  channels:\n    # ring\n    A:X: {gain: 2}\n"
+            "    # Booster next.\n    B:X: {gain: 3}\n    # Below.\n",
             id="two-models-and-their-comments",
+        ),
+        pytest.param(
+            "faults:\n  SR: {A:X: {gain: 2}}\n  # Booster next.\n  BR: {B:X: {gain: 3}}\n",
+            "errors:\n  channels:\n    A:X: {gain: 2}\n    # Booster next.\n    B:X: {gain: 3}\n",
+            id="a-comment-between-models-in-flow-style",
+        ),
+        pytest.param(
+            "faults: {SR: {A:X: {gain: 2}\n  # Ring.\n  },\n  # Booster.\n  gun: 0.9}\n",
+            "faults:\n  # Booster.\n  gun: 0.9\n"
+            "errors:\n  channels:\n    A:X: {gain: 2}\n    # Ring.\n",
+            id="comments-in-and-after-a-model-in-flow-style",
+        ),
+        pytest.param(
+            "faults:\n  SR:\n    QF: {dx: 1}\n\n    # Ring.\n  BR:\n    B:X: {gain: 3}\n",
+            "faults:\n  SR:\n    QF: {dx: 1}\n\n    # Ring.\n"
+            "errors:\n  channels:\n    B:X: {gain: 3}\n",
+            id="a-comment-below-a-model-that-stays",
+        ),
+        pytest.param(
+            "faults:\n  SR:\n    A:X: {gain: 2}\n\n    # Ring.\n  gun: 0.9\n",
+            "faults:\n  gun: 0.9\nerrors:\n  channels:\n    A:X: {gain: 2}\n\n    # Ring.\n",
+            id="a-comment-below-a-model-that-moves",
+        ),
+        pytest.param(
+            "faults:\n  # Ring.\n  SR:  # none\n    # No errors yet.\n  # Booster.\n"
+            "  BR:\n    B:X: {gain: 3}\n",
+            "# Ring.\n# none\n# No errors yet.\n"
+            "errors:\n  channels:\n    # Booster.\n    B:X: {gain: 3}\n",
+            id="the-comments-of-a-model-without-errors",
+        ),
+        pytest.param(
+            "faults:\n  SR:\n    # No errors yet.\n  BR: {B:X: {gain: 3}, QF: {dx: 1}}\n",
+            "# No errors yet.\nfaults:\n  BR:\n    QF: {dx: 1}\n"
+            "errors:\n  channels:\n    B:X: {gain: 3}\n",
+            id="a-model-without-errors-beside-flow-style",
+        ),
+        pytest.param(
+            "overrides:\n  A:SP:  # cold\n  B:SP: 1\nfaults:\n  SR:\n    A:SP: 0.4  # warm\n",
+            "overrides:\n  # cold\n  A:SP: 0.4  # warm\n  B:SP: 1\n",
+            id="override-stated-empty",
+        ),
+        pytest.param(
+            "overrides: {'A:SP': , B:SP: 1}\nfaults: {SR: {A:SP: 0.4}}\n",
+            "overrides:\n  A:SP: 0.4\n  B:SP: 1\n",
+            id="override-stated-empty-in-flow-style",
+        ),
+        pytest.param(
+            "errors:\n  channels:\n    A:X: null\n    A:Y: {gain: 1}\n"
+            "faults:\n  SR:\n    A:X:\n      gain: 2\n",
+            "errors:\n  channels:\n    A:X:\n      gain: 2\n    A:Y: {gain: 1}\n",
+            id="error-stated-empty",
         ),
         pytest.param(
             'faults: {"SR": {"A:X":{"gain": 2}, QF: {dx: 1}}, gun: 0.9}\n',
@@ -240,14 +297,45 @@ def test_a_tree_without_channel_records_or_models_moves_nothing(tree: Path, miss
     assert _after(tree, text) == text
 
 
+@pytest.mark.parametrize("fault", BROKEN)
 @pytest.mark.parametrize(
     "rel",
     ["records/devices.yaml", "imported/mml/models.yaml", "limits.yaml", "provenance/fixes.yaml"],
 )
-def test_nothing_is_decided_while_a_facility_file_does_not_load(tree: Path, rel: str) -> None:
-    write_file(tree, rel, "x: [unclosed\n")
+def test_nothing_is_decided_while_a_facility_file_cannot_be_read(
+    tree: Path, rel: str, fault: str
+) -> None:
+    break_file(tree, rel, fault)
     text = "faults:\n  SR:\n    A:X: {gain: 2}\n"
     assert _after(tree, text) == text
+
+
+@pytest.mark.parametrize(
+    ("rel", "text"),
+    [
+        ("limits.yaml", "records: {A:SP: {writable: false}}\n"),
+        ("provenance/fixes.yaml", "fixes: {op: drop, kind: channel, id: 'A:SP'}\n"),
+        ("provenance/fixes.yaml", "fixes: [{op: drop, kind: [channel], id: 'A:SP'}]\n"),
+        ("imported/mml/models.yaml", "- {name: BR, wiring: {address: 'A:SP'}}\n"),
+        ("imported/mml/models.yaml", "- {name: BR, wiring: [{address: 'B:X', also: 'A:SP'}]}\n"),
+        ("imported/mml/models.yaml", "- {name: BR, wiring: [{reads: {address: 'A:SP'}}]}\n"),
+        ("imported/mml/models.yaml", "- {name: [BR], wiring: [{address: 'A:SP'}]}\n"),
+    ],
+)
+def test_nothing_is_decided_from_a_value_of_the_wrong_shape(
+    tree: Path, rel: str, text: str
+) -> None:
+    write_file(tree, rel, text)
+    scenario = "faults:\n  SR:\n    A:SP: 0.4\n"
+    assert _after(tree, scenario) == scenario
+
+
+def test_an_empty_facility_file_holds_nothing(tree: Path) -> None:
+    for rel in ("records/devices.yaml", "limits.yaml", "provenance/fixes.yaml"):
+        write_file(tree, rel, "# None yet.\n")
+    write_file(tree, "imported/README.md", "Notes.\n")
+    (tree / "imported/.#README.md").symlink_to("someone@host.1234")
+    assert "faults" not in _after(tree, "faults:\n  SR:\n    A:X: {gain: 2}\n")
 
 
 def test_values_outside_the_block_keep_their_bytes(tree: Path) -> None:
@@ -592,7 +680,7 @@ def test_two_scenarios_may_no_longer_be_active_together(ring: Path) -> None:
         ("{SR: {CAV:SP: {cal_factor: -0.5}}}", "a factor takes no sign"),
         ("{SR: {CAV:SP/cal_factor: -0.5}}", "a factor takes no sign"),
         ("{SR: {QF:SP: {cal_factor: -0.5, cal_offset: 1.0}}}", "`cal_offset` beside it"),
-        ("{SR: {BPM1:X: 0.1}}", "an error under `errors`"),
+        ("{SR: {BPM1:X: 0.1}}", "state its error under `errors.channels`"),
     ],
 )
 def test_what_stays_is_named_with_its_line(ring: Path, faults: str, says: str) -> None:

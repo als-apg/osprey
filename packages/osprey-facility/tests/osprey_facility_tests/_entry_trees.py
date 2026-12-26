@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+import shutil
 from collections.abc import Callable, Mapping
 from pathlib import Path
+
+#: The facility files that hold a mapping; every other one holds a list.
+MAPPINGS = ("limits.yaml", "provenance/fixes.yaml")
+#: What keeps a facility file from being read.
+BROKEN = ["unclosed", "dangling-link", "dangling-directory", "directory", "wrong-shape"]
 
 
 def write_file(root: Path, rel: str, data: str | bytes) -> Path:
@@ -34,3 +40,23 @@ def text_after(
         path.write_bytes(rewritten)
         assert plan(root) == {}
     return path.read_bytes().decode("utf-8")
+
+
+def break_file(root: Path, rel: str, fault: str) -> None:
+    """Put at *rel*, or at its folder, what stands there and cannot be read."""
+    path = root / rel
+    if fault == "unclosed":
+        write_file(root, rel, "x: [unclosed\n")
+    elif fault == "wrong-shape":
+        # A list where the file is a mapping, a mapping where it is a list.
+        write_file(root, rel, "- {id: x}\n" if rel in MAPPINGS else "x: {id: x}\n")
+    elif fault == "directory":
+        path.unlink(missing_ok=True)
+        path.mkdir(parents=True)
+    else:
+        link = path if fault == "dangling-link" or path.parent == root else path.parent
+        if link.is_dir():
+            shutil.rmtree(link)
+        link.unlink(missing_ok=True)
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(root.parent / "nowhere")
