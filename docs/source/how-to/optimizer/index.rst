@@ -4,16 +4,30 @@
 Optimizer
 =========
 
-Tuning by hand means changing a setpoint, waiting, reading a measurement and
-deciding what to try next. The optimizer does this loop for you. You choose the
-**knobs** it may set, the range of each, and the measurement to make as low or
-as high as possible. It writes a point, reads the result and tries the next
-one, up to a number of evaluations you set.
+Machine tuning is the search for the setpoints at which the beam meets a
+target: after a start-up, after a fault, or when performance has drifted. An
+online optimizer does this search well once it is set up. Setting it up is the
+slow part: deciding what to tune, over which ranges, against which measurement
+and with which algorithm takes time and expert judgment.
 
-Use it when several knobs act on one measurement and the best combination is
-not obvious, or when you want every point tried on record. It knows only the
-measurements you give it. It does not notice a side effect that none of them
-shows.
+The optimizer divides that work:
+
+- **You or the agent compose the run.** A run names the variables it may set,
+  which the panel calls **knobs**, the range of each, the objective, and any
+  constraint that must hold.
+- **A person approves it.** You review the plan and approve its writes before
+  the machine moves.
+- **The optimizer carries it out.** Built on `Xopt
+  <https://xopt.xopt.org>`_, it writes a point, reads the objective and
+  chooses the next point, inside the approved ranges and for the number of
+  evaluations you set.
+
+Every write of a run goes through the control-system connector, so the channel
+limits and your write tier apply to it as to any other write.
+
+The optimizer knows only the measurements you give it. It does not notice a
+side effect that none of them shows, so a constraint is the way to tell it
+what must not get worse.
 
 A run goes through these steps:
 
@@ -189,6 +203,10 @@ one.
 
    :ref:`profile-optimizer`
       The optimizer's settings, and what its write rules cover.
+
+   `Unlocking Agentic AI for Autonomous Accelerator Tuning and Complex Task Orchestration <https://arxiv.org/abs/2612.12438>`_
+      The approach behind this page, demonstrated at three accelerator
+      facilities (Martino, Zhang et al., 2026).
 
 .. toctree::
    :hidden:
