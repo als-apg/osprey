@@ -103,20 +103,32 @@ class PromptTemplateError(ValueError):
     """The template uses a construct the renderer refuses, or a value it cannot show."""
 
 
-def _control_token(ch: str) -> str:
-    if unicodedata.category(ch) in _ESCAPED_CATEGORIES:
-        return f"\\x{ord(ch):02x}"
-    return ch
+#: A backslash that would read as the start of a spelled-out character, on its own
+#: or with the text put after the value.
+_SPELLING_BACKSLASH = re.compile(r"\\(?=x|\Z)")
+
+
+def _control_tokens(text: str) -> list[str]:
+    """The characters of *text*, each as it is shown."""
+    literal = {match.start() for match in _SPELLING_BACKSLASH.finditer(text)}
+    return [
+        (f"\\x{ord(ch):02x}" if ord(ch) < 0x100 else f"\\x{{{ord(ch):x}}}")
+        if i in literal or unicodedata.category(ch) in _ESCAPED_CATEGORIES
+        else ch
+        for i, ch in enumerate(text)
+    ]
 
 
 def escape_control(text: object) -> str:
     """Escape every invisible or text-reshaping character to a visible ``\\x`` token.
 
-    The token carries the full codepoint (``\\x0a``, ``\\x85``, ``\\x202e``). Keeps
-    every value on one line, in the order it was written, and makes tampering
-    legible to the approver rather than silently dropped.
+    The token carries the full codepoint: ``\\x0a``, ``\\x85``, and ``\\x{202e}`` past
+    two digits. A backslash of the text that would read as a token is escaped as
+    well, so different texts never read alike. Keeps every value on one line, in
+    the order it was written, and makes tampering legible to the approver rather
+    than silently dropped.
     """
-    return "".join(_control_token(ch) for ch in str(text))
+    return "".join(_control_tokens(str(text)))
 
 
 def escape_html(text: object) -> str:
@@ -132,7 +144,7 @@ def escape_html(text: object) -> str:
 
 def _escaped_capped(text: str, limit: int) -> str:
     """Escape *text* and cap it at *limit* characters, never splitting an escape."""
-    tokens = [escape_html(_control_token(ch)) for ch in text]
+    tokens = [escape_html(token) for token in _control_tokens(text)]
     if sum(len(token) for token in tokens) <= limit:
         return "".join(tokens)
     budget = limit - len(TRUNCATION_MARK)

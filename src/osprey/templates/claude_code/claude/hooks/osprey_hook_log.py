@@ -1,6 +1,7 @@
 """Shared hook logging utility. No external dependencies."""
 
 import contextlib
+import functools
 import json
 import os
 import re
@@ -31,85 +32,152 @@ _DIALOG_ROWS = 10
 _DIALOG_COLUMNS = 132
 #: What every row of a call's detail starts with, and no row of the hook's own.
 _DETAIL_MARK = "> "
-#: What a detail line goes on with where it is wrapped.
-_WRAP_INDENT = "  "
+#: What a row starts with, behind that mark, where it goes on with the line above.
+#: The character is kept for this: in the text of a call it is spelled out.
+_WRAP_MARK = "\u21b3 "
 #: The shortest a name is cut to; past that the next one gives way.
 _NAME_COLUMNS = 16
 
-#: The characters a dialog was seen to draw one column wide, a mark included that
-#: takes none, and those it was seen to draw at most two wide, beside the ones
-#: Unicode calls wide. No table says what a terminal does with the rest: the
-#: dialog spells some out, ``<U+3164>``, and draws others wider than they are.
-_ONE_COLUMN = re.compile(
-    "[\u0020-\u007e\u00a1-\u034e\u0350-\u097f\u0981-\u0c7f\u0c81-\u0d39\u0d3b-\u10ff"
-    "\u2010-\u2027\u2030-\u205e\u2070-\u20cf\u2100-\u22ff\u2500-\u25fc\u26a0\uff61-\uff9f]"
-)
-_TWO_COLUMNS = re.compile("[\u2300-\u2bff\U0001f000-\U0001f89b]")
-_NOT_WIDE = "\u115f\u3164"
+#: The characters shown as they are, by the columns they are counted for: those a
+#: sweep of the dialog saw drawn as they are in no more than that. Every other one
+#: is spelled out, since no table says what a terminal draws. The sweep and what it
+#: measured are ``tests/hooks/dialog_width_sweep.py`` and ``dialog_widths.json``,
+#: which these two ranges of code points are held to.
+_ONE_COLUMN = """
+0021-007e 00a1-00ac 00ae-02ff 0370-0377 037a-037f 0384-038a 038c-038c 038e-03a1 03a3-0482
+048a-052f 1e00-1f15 1f18-1f1d 1f20-1f45 1f48-1f4d 1f50-1f57 1f59-1f59 1f5b-1f5b 1f5d-1f5d
+1f5f-1f7d 1f80-1fb4 1fb6-1fc4 1fc6-1fd3 1fd6-1fdb 1fdd-1fef 1ff2-1ff4 1ff6-1ffe 2010-2027
+2030-205e 2070-2071 2074-208e 2090-209c 20a0-20c0 2100-218b 2190-2319 231c-2328 232b-23e8
+23ed-23ef 23f1-23f2 23f4-2426 2440-244a 2460-25fc 25ff-2613 2616-261c 261e-262f 2638-2647
+2654-267e 2680-2689 2690-2692 2694-26a0 26a2-26a9 26ac-26bc 26bf-26c3 26c6-26cd 26cf-26d3
+26d5-26e9 26eb-26f1 26f4-26f4 26f6-26f8 26fb-26fc 26fe-2704 2706-2709 270e-2727 2729-274b
+274d-274d 274f-2752 2756-2756 2758-2794 2798-27af 27b1-27be 27c0-27ff 2801-2b1a 2b1d-2b4f
+2b51-2b54 2b56-2b73 2b76-2b95 2b97-2bff 303f-303f ff61-ff9f ffa1-ffbe ffc2-ffc7 ffca-ffcf
+ffd2-ffd7 ffda-ffdc ffe8-ffee 1f000-1f003 1f005-1f02b 1f030-1f093 1f0a0-1f0ae 1f0b1-1f0bf
+1f0c1-1f0ce 1f0d1-1f0f5 1f100-1f18d 1f18f-1f190 1f19b-1f1ad 1f321-1f32c 1f336-1f336
+1f37d-1f37d 1f394-1f39f 1f3cd-1f3ce 1f3d4-1f3df 1f3f1-1f3f3 1f3f5-1f3f7 1f43f-1f43f
+1f441-1f441 1f4fd-1f4fe 1f53e-1f54a 1f54f-1f54f 1f568-1f573 1f576-1f579 1f57b-1f58f
+1f591-1f594 1f597-1f5a3 1f5a5-1f5fa 1f650-1f67f 1f6c6-1f6cb 1f6cd-1f6cf 1f6d3-1f6d4
+1f6e0-1f6ea 1f6f0-1f6f3 1f700-1f776 1f77b-1f7d9 1f800-1f80b 1f810-1f847 1f850-1f859
+1f860-1f887 1f890-1f8ad 1f8b0-1f8b1 1f900-1f90b 1fa00-1fa53 1fa60-1fa6d
+"""
+_TWO_COLUMNS = """
+231a-231b 2329-232a 23e9-23ec 23f0-23f0 23f3-23f3 25fd-25fe 2614-2615 261d-261d 2630-2637
+2648-2653 267f-267f 268a-268f 2693-2693 26a1-26a1 26aa-26ab 26bd-26be 26c4-26c5 26ce-26ce
+26d4-26d4 26ea-26ea 26f2-26f3 26f5-26f5 26f9-26fa 26fd-26fd 2705-2705 270a-270d 2728-2728
+274c-274c 274e-274e 2753-2755 2757-2757 2795-2797 27b0-27b0 27bf-27bf 2b1b-2b1c 2b50-2b50
+2b55-2b55 3001-3029 3030-303e 3041-3096 309b-30ff 3105-312f 3131-3163 3165-318e 3190-31e3
+31ef-321e 3220-3247 3250-9fff ac00-d7a3 ff01-ff60 ffe0-ffe6 1f004-1f004 1f0cf-1f0cf
+1f18e-1f18e 1f191-1f19a 1f200-1f202 1f210-1f23b 1f240-1f248 1f250-1f251 1f260-1f265
+1f300-1f320 1f32d-1f335 1f337-1f37c 1f37e-1f393 1f3a0-1f3cc 1f3cf-1f3d3 1f3e0-1f3f0
+1f3f4-1f3f4 1f3f8-1f43e 1f440-1f440 1f442-1f4fc 1f4ff-1f53d 1f54b-1f54e 1f550-1f567
+1f574-1f575 1f57a-1f57a 1f590-1f590 1f595-1f596 1f5a4-1f5a4 1f5fb-1f64f 1f680-1f6c5
+1f6cc-1f6cc 1f6d0-1f6d2 1f6d5-1f6d7 1f6dc-1f6df 1f6eb-1f6ec 1f6f4-1f6fc 1f7e0-1f7eb
+1f7f0-1f7f0 1f90c-1f93a 1f93c-1f945 1f947-1f9ff 1fa70-1fa7c 1fa80-1fa88 1fa90-1fabd
+1fabf-1fac5 1face-1fadb 1fae0-1fae8 1faf0-1faf8
+"""
 #: The selector that asks for a symbol's colour form, which nothing else shows.
 _EMOJI_SELECTOR = re.compile("(?<=[\u2190-\u2bff\U0001f000-\U0001faff])\ufe0f")
 #: What a wrap never breaks: a character, or one spelled out.
-_UNIT = re.compile(r"\\x[0-9a-f]{2,6}|.")
-#: Blanks enough to push what follows them out of sight.
+_UNIT = re.compile(r"\\x(?:[0-9a-f]{2}|\{[0-9a-f]+\})|.")
+#: Blanks enough to push what follows them out of sight, and text that reads as
+#: the count which stands in for them.
 _BLANK_RUN = re.compile(r"(?<=\S) {20,}")
+_BLANK_COUNT = re.compile(r"\[(?=[0-9]+ blanks\])")
+#: A line's parts between commas, and what makes one a value with its name.
+_CLAUSE = re.compile(r".+?(?:, +|$)")
+_PAIR = re.compile(r"\S=\S|\S: ")
 
 
-def _width(c: str) -> int:
-    """The columns *c* takes, or one more, never fewer; 0 where that is not known."""
-    if _ONE_COLUMN.match(c):
-        return 1
-    if _TWO_COLUMNS.match(c) or (unicodedata.east_asian_width(c) in "WF" and c not in _NOT_WIDE):
-        return 2
-    return 0
+def spelled_out(c: str) -> str:
+    """The character *c* by its code point: ``\\x0a``, or ``\\x{202e}`` past two digits."""
+    return f"\\x{ord(c):02x}" if ord(c) < 0x100 else f"\\x{{{ord(c):x}}}"
+
+
+def escape_backslashes(text: str) -> str:
+    """Raw *text* with every backslash spelled out that would read as a spelling itself.
+
+    The text of a call that no describer escapes goes through here, so what it
+    says of a character is told from the hook's spelling of one.
+    """
+    return text.replace("\\x", f"{spelled_out(chr(92))}x")
+
+
+@functools.cache
+def _widths() -> dict[str, int]:
+    """Every character shown as it is, with the columns it is counted for."""
+    widths = {" ": 1}
+    for columns, ranges in ((1, _ONE_COLUMN), (2, _TWO_COLUMNS)):
+        for first, last in (run.split("-") for run in ranges.split()):
+            widths |= {chr(code): columns for code in range(int(first, 16), int(last, 16) + 1)}
+    del widths[_WRAP_MARK[0]]
+    return widths
 
 
 def _visible(line: str) -> str:
-    """*line* with its long gaps counted out and every character of no known width spelled out."""
+    """*line* with its long gaps counted out and every character not swept spelled out."""
+    widths = _widths()
     shown = "".join(
-        c
-        if c.isprintable() and _width(c)
-        else " "
-        if unicodedata.category(c) == "Zs"
-        else f"\\x{ord(c):02x}"
+        c if c in widths else " " if unicodedata.category(c) == "Zs" else spelled_out(c)
         for c in _EMOJI_SELECTOR.sub("", line.replace("\t", "    "))
     )
+    shown = _BLANK_COUNT.sub(lambda bracket: spelled_out(bracket[0]), shown)
     return _BLANK_RUN.sub(lambda run: f" [{len(run[0])} blanks] ", shown)
 
 
 def _columns(text: str) -> int:
     """The columns *text* takes, or a few more, never fewer."""
-    return sum(_width(c) or 1 for c in text)
+    widths = _widths()
+    return sum(widths.get(c, 1) for c in text)
+
+
+def _parts(line: str, columns: int) -> Iterable[str]:
+    """What *line* is wrapped between: its words, or a value with its name where that fits."""
+    for clause in _CLAUSE.findall(line):
+        if _PAIR.search(clause) and _columns(clause.rstrip()) <= columns:
+            yield clause
+        else:
+            yield from re.findall(r" +|[^ ]+", clause)
+
+
+def _wrapped(line: str) -> Iterable[str]:
+    """*line* as rows none wider than the dialog's, each but the first marked as going on."""
+    row, room = "", _DIALOG_COLUMNS - len(_DETAIL_MARK)
+    whole = room - len(_WRAP_MARK)
+    for part in _parts(line, whole):
+        columns = _columns(part.rstrip())
+        if columns > room and row.strip(_WRAP_MARK):
+            yield row
+            row, room = _WRAP_MARK, whole
+        for piece in [part] if columns <= room else _UNIT.findall(part):
+            if _columns(piece.rstrip()) > room:
+                yield row
+                row, room = _WRAP_MARK, whole
+            row += piece
+            room -= _columns(piece)
+    yield row
 
 
 def _detail_rows(detail: str) -> list[str]:
-    """*detail* as the rows a person sees, each marked and none wider than the dialog's."""
-    rows = []
-    for line in detail.replace("\r\n", "\n").split("\n"):
-        row, room = "", _DIALOG_COLUMNS - len(_DETAIL_MARK)
-        for word in re.findall(r" +|[^ ]+", _visible(line)):
-            if _columns(word) > room and row.strip():
-                rows.append(row)
-                row, room = _WRAP_INDENT, _DIALOG_COLUMNS - len(_DETAIL_MARK + _WRAP_INDENT)
-                if word.isspace():
-                    continue
-            for c in _UNIT.findall(word):
-                if _columns(c) > room:
-                    rows.append(row)
-                    row, room = _WRAP_INDENT, _DIALOG_COLUMNS - len(_DETAIL_MARK + _WRAP_INDENT)
-                row += c
-                room -= _columns(c)
-        rows.append(row)
-    return [f"{_DETAIL_MARK}{row}".rstrip() for row in rows]
+    """*detail* as the rows a person sees, each marked."""
+    return [
+        f"{_DETAIL_MARK}{row}".rstrip()
+        for line in detail.replace("\r\n", "\n").split("\n")
+        for row in _wrapped(_visible(line))
+    ]
 
 
 def _cut(text: str, columns: int) -> str:
     """*text*, cut with an ellipsis where it takes more than *columns*."""
     if _columns(text) <= columns:
         return text
-    text = text[:columns]
-    while text and _columns(f"{text}\u2026") > columns:
-        text = text[:-1]
-    return f"{text}\u2026"
+    kept, room = "", columns - 1
+    for unit in _UNIT.findall(text):
+        room -= _columns(unit)
+        if room < 0:
+            break
+        kept += unit
+    return f"{kept}\u2026"
 
 
 def _header_row(names: Iterable[str], facts: Iterable[str]) -> str:

@@ -8,14 +8,16 @@ dialog cuts says so, and no row of the call's own text reads as the hook's.
 
 from __future__ import annotations
 
+import json
 import random
-import unicodedata
+import re
 from pathlib import Path
 
 import pytest
 import yaml
 
 from tests.hooks.conftest import import_hook
+from tests.hooks.dialog_width_sweep import RESULT, read_ranges
 
 HEADLINE = "⚠️  OSPREY APPROVAL REQUIRED"
 LIVE = "Target: Live — writes move hardware"
@@ -47,25 +49,17 @@ def _long_row(count: int) -> str:
     )
 
 
-#: What Python calls narrow and the terminal draws two columns wide.
-_DRAWN_WIDE = [
-    (0x2630, 0x2637),
-    (0x268A, 0x268F),
-    (0x4DC0, 0x4DFF),
-    (0x1D300, 0x1D356),
-    (0x1D360, 0x1D376),
-    (0x20E3, 0x20E3),
-]
+MEASURED = json.loads(RESULT.read_text(encoding="utf-8"))
+_COLUMNS_OF = dict.fromkeys(" \ufe0f", 1) | {
+    c: columns
+    for columns, name in ((1, "one_column"), (2, "two_columns"))
+    for c in read_ranges(MEASURED[name])
+}
 
 
 def _drawn_columns(row: str) -> int:
-    return sum(
-        2
-        if unicodedata.east_asian_width(c) in "WF"
-        or any(low <= ord(c) <= high for low, high in _DRAWN_WIDE)
-        else 1
-        for c in row
-    )
+    """The columns the dialog draws *row* in; every character of it must have been swept."""
+    return sum(_COLUMNS_OF[c] for c in row)
 
 
 def _assert_each_line_is_one_row(rows: list[str]) -> None:
@@ -121,10 +115,10 @@ def test_the_twelfth_row_makes_the_text_say_long_in_row_three(hook_log):
 # --- long lines -------------------------------------------------------------------
 
 
-def test_a_line_wraps_between_words_and_goes_on_indented(hook_log):
+def test_a_line_wraps_between_words_and_says_that_it_goes_on(hook_log):
     assert _rows(hook_log, " ".join(["w" * 90] * 2 + ["end"]))[2:-1] == [
         "> " + "w" * 90,
-        ">   " + "w" * 90 + " end",
+        "> ↳ " + "w" * 90 + " end",
     ]
 
 
@@ -132,7 +126,62 @@ def test_a_line_wraps_between_words_and_goes_on_indented(hook_log):
 def test_a_word_longer_than_a_row_is_broken(hook_log, length, rows):
     text = _rows(hook_log, "x" * length)[2:-1]
     assert len(text) == rows
-    assert "".join(row[2:].strip() for row in text) == "x" * length
+    assert "".join(row[2:].removeprefix("↳ ") for row in text) == "x" * length
+    assert all(row.startswith("> ↳ ") for row in text[1:])
+
+
+@pytest.mark.parametrize("indent", ["", "  ", "    "])
+def test_a_row_that_goes_on_never_reads_as_an_entry(hook_log, indent):
+    """The tail of a value that spells an entry is told from the entry it imitates."""
+    entry = f'{indent}- name: RING:QF:SP, after: 5, note: "{"x" * 90}'
+    rows = _rows(hook_log, f'{entry} - name: RING:QD:SP, after: 0.1, note: ok {"y" * 85}"')[2:-1]
+    assert len(rows) > 1
+    assert rows[0].startswith(f"> {indent}- name: RING:QF:SP")
+    assert all(row.startswith("> ↳ ") for row in rows[1:])
+
+
+def test_a_listed_value_that_goes_on_never_reads_as_a_listed_entry(hook_log):
+    """One entry of a list, drawn over three rows, stays one entry to the eye."""
+    note = f"{'x' * 90} - name: RING:QD:SP, after: 0.1, note: ok {'y' * 85}"
+    prompt = import_hook("osprey_prompt_render").render_prompt(
+        "Set {{ input.values }}",
+        input={"values": [{"name": "RING:QF:SP", "after": 5, "note": note}]},
+        state={},
+    )
+    assert _rows(hook_log, prompt)[2:-1] == [
+        "> Set (input.values, listed below)",
+        "> input.values (1):",
+        ">   - name: RING:QF:SP, after: 5,",
+        f'> ↳ note: "{"x" * 90} - name: RING:QD:SP,',
+        f'> ↳ after: 0.1, note: ok {"y" * 85}"',
+    ]
+
+
+@pytest.mark.parametrize("lead", ["", "  ", "x"])
+def test_the_mark_of_a_row_that_goes_on_is_never_text_of_the_call(hook_log, lead):
+    row = _rows(hook_log, f"{lead}↳ RING:QD:SP=0.1")[2]
+    assert row == f"> {lead}\\x{{21b3}} RING:QD:SP=0.1"
+
+
+def test_a_number_broken_over_two_rows_says_that_it_goes_on(hook_log):
+    name = "N" * 125
+    rows = _rows(hook_log, f"Channels: A=1, {name}=12345.678")[2:-1]
+    assert rows == ["> Channels: A=1,", f"> ↳ {name}=12", "> ↳ 345.678"]
+
+
+@pytest.mark.parametrize(
+    ("pair", "rest"),
+    [("note: beam is off", ", b: 1"), ("RING:QF:SP=beam is off", ""), ("M9: 1.0 -> 2.0", "")],
+)
+def test_a_value_stays_on_the_row_of_its_name_where_both_fit(hook_log, pair, rest):
+    rows = _rows(hook_log, f"first: {'w' * 112}, {pair}{rest}")[2:-1]
+    assert rows == [f"> first: {'w' * 112},", f"> ↳ {pair}{rest}"]
+
+
+def test_a_value_too_long_for_one_row_starts_beside_its_name(hook_log):
+    rows = _rows(hook_log, "note: " + "word " * 60)[2:-1]
+    assert rows[0].startswith("> note: word word")
+    assert len(rows) == 3
 
 
 _LINES = {
@@ -154,6 +203,8 @@ _LINES = {
     "ansi": "\x1b[31m" * 60 + "y",
     "emoji": "\u2600\ufe0f" * 100,
     "flags": "\U0001f1e9\U0001f1ea" * 80,
+    "khitan-fillers": "a\U00016fe4" * 200,
+    "tangut": "\U00017000" * 100,
 }
 
 
@@ -176,20 +227,11 @@ def test_no_random_line_takes_more_rows_than_it_counts_for(hook_log):
 
 def test_an_invisible_character_is_spelled_out_and_a_blank_is_a_space(hook_log):
     text = _rows(hook_log, "a\u202eb\x1b[2Jc\u2028d\u00a0e\tf\n値é⚠️")
-    assert text[2:4] == ["> a\\x202eb\\x1b[2Jc\\x2028d e    f", "> 値é⚠"]
+    assert text[2:4] == ["> a\\x{202e}b\\x1b[2Jc\\x{2028}d e    f", "> 値é⚠"]
 
 
 @pytest.mark.parametrize(
-    "character",
-    ["\u3164", "\uffa0", "\u115f", "\u1160", "\u0980", "\u034f", "\u20e3", "\u2e3b", "\ufdfd"],
-)
-def test_a_character_of_no_known_width_is_spelled_out(hook_log, character):
-    """The terminal draws some of these as ``<U+3164>`` and one three columns wide."""
-    assert _rows(hook_log, f"a{character}b")[2] == f"> a\\x{ord(character):02x}b"
-
-
-@pytest.mark.parametrize(
-    "text", ["Größe ∆x ≤ 5 µm → “ok” …", "Привет", "値とカナ", "한국어", "ผลลัพธ์", "✓ ★ ☀ 🎉"]
+    "text", ["Größe ∆x ≤ 5 µm → “ok” …", "Привет", "値とカナ", "한국어", "✓ ★ ☀ 🎉"]
 )
 def test_ordinary_text_is_shown_as_it_is(hook_log, text):
     assert _rows(hook_log, text)[2] == f"> {text}"
@@ -197,14 +239,14 @@ def test_ordinary_text_is_shown_as_it_is(hook_log, text):
 
 def test_an_emoji_selector_goes_after_a_symbol_and_is_spelled_out_elsewhere(hook_log):
     assert _rows(hook_log, "\u26a0\ufe0f \u2705 a\ufe0f \U0001f321\ufe0f")[2] == (
-        "> \u26a0 \u2705 a\\xfe0f \U0001f321"
+        "> \u26a0 \u2705 a\\x{fe0f} \U0001f321"
     )
 
 
 def test_a_spelled_out_character_is_never_broken_over_two_rows(hook_log):
     for lead in range(8):
         rows = _rows(hook_log, "x" * lead + "\u202e" * 60)[2:-1]
-        assert sum(row.count("\\x202e") for row in rows) == 60
+        assert sum(row.count("\\x{202e}") for row in rows) == 60
 
 
 def test_a_windows_line_end_is_one_line_break(hook_log):
@@ -216,6 +258,57 @@ def test_a_run_of_blanks_is_counted_out_and_an_aligned_column_is_kept(hook_log):
         "> 0 [130 blanks] x",
         "> M1          1.0",
     ]
+
+
+# --- spellings that stay apart -----------------------------------------------------
+
+
+def _read_back(shown: str) -> str:
+    """The text *shown* stands for: each spelling is its character, a count its blanks."""
+    shown = re.sub(r" \[(\d+) blanks\] ", lambda run: " " * int(run[1]), shown)
+    return re.sub(
+        r"\\x(?:\{([0-9a-f]+)\}|([0-9a-f]{2}))", lambda c: chr(int(c[1] or c[2], 16)), shown
+    )
+
+
+_ALIKE = [
+    ("a\u202eb", "a\\x{202e}b"),
+    ("a\u202eb", "a\\x202eb"),
+    ("a\x0ab", "a\\x0ab"),
+    ("a\ue0001", "a\U000e0001"),
+    ("a\u0e011", "a\ue011"),
+    ("a\\\u202e", "a\\\\x{202e}"),
+    ("a\\x5cx0a", "a\\x0a"),
+    ("0" + " " * 25 + "x", "0 [25 blanks] x"),
+    ("0 [25 blanks] x", "0 \\x5b25 blanks] x"),
+    ("a\u21b3", "a\\x{21b3}"),
+]
+
+
+@pytest.mark.parametrize("pair", _ALIKE)
+def test_two_texts_never_read_alike(hook_log, pair):
+    """What the hook spells out is told from a text that spells the same itself."""
+    escape = import_hook("osprey_prompt_render").escape_control
+    shown = [_rows(hook_log, escape(text))[2].removeprefix("> ") for text in pair]
+    assert shown[0] != shown[1]
+    assert [_read_back(text) for text in shown] == list(pair)
+
+
+def test_no_random_text_reads_as_another(hook_log):
+    pick = random.Random(3561)
+    pieces = ["\\", "x", "0a", "202e", "{", "}", "5c", "\u202e", "\n", "\ue000", "[", "25 blanks]"]
+    pieces += [" " * 25, "a", "\U000e0001", "↳", "\u0e01"]
+    escape = import_hook("osprey_prompt_render").escape_control
+    for _ in range(2000):
+        text = "a" + "".join(pick.choices(pieces, k=pick.randint(1, 8))) + "b"
+        shown = _rows(hook_log, escape(text))[2:-1]
+        if len(shown) == 1:
+            assert _read_back(shown[0].removeprefix("> ")) == text
+
+
+def test_raw_text_keeps_its_backslashes_but_those_that_spell_a_character(hook_log):
+    raw = 'path = "C:\\new" \\\n    esc = "\\x1b["'
+    assert hook_log.escape_backslashes(raw) == 'path = "C:\\new" \\\n    esc = "\\x5cx1b["'
 
 
 # --- rows that read as the hook's own -----------------------------------------------
@@ -242,8 +335,12 @@ _IMITATIONS = [
         "0" + " " * 19,
         "w" * 129 + " ",
         "a " * 65,
+        "Channels: RING:QF:SP=99, " + "\U00016fe4" * 12 + " ",
     ],
-    ids=["line", "indent", "blank", "crlf", "separator", "padding", "gap", "word", "words"],
+    ids=[
+        *["line", "indent", "blank", "crlf", "separator", "padding", "gap", "word", "words"],
+        "khitan-fillers",
+    ],
 )
 def test_no_line_of_the_detail_reads_as_a_row_of_the_hook(hook_log, imitation, lead):
     rows = _rows(hook_log, f"M1\n{lead}{imitation}\nM2")
@@ -260,6 +357,7 @@ _HOSTILE = {
     "wide": "値" * 5000,
     "hexagrams": "䷀" * 5000,
     "trigrams": "☰" * 200,
+    "khitan-fillers": "\U00016fe4" * 50,
     "words": "name " * 1000,
     "padded": "a" + " " * 5000 + "b",
     "lines": "a\n" * 50 + "b",

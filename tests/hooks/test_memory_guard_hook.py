@@ -687,6 +687,20 @@ def test_a_note_title_cannot_push_the_note_out_of_the_first_rows(notebook, title
     assert rows[3] == ">   + Fact 0"
 
 
+def test_a_note_that_spells_a_character_is_told_from_one_that_holds_it(notebook):
+    for text, shown in (("a\u202eb", r"a\x{202e}b"), (r"a\x{202e}b", r"a\x5cx{202e}b")):
+        result = notebook.run(
+            {
+                "file_path": str(notebook.path.parent / "magnets.md"),
+                "content": f"---\nname: {text}\n---\n{text}\n",
+            },
+            permission_mode="default",
+        )
+        rows = _reason(result).split("\n")
+        assert rows[1] == f"The assistant wants to save a new note “{shown}”."
+        assert rows[2] == f">   + {shown}"
+
+
 @pytest.mark.parametrize("blanks", ["", "    ", " " * 200])
 def test_no_line_of_a_note_reads_as_a_row_of_the_hook(notebook, blanks):
     closing = "Review the note above and approve to save it."

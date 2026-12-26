@@ -33,8 +33,8 @@ from osprey.port_layout import default_port
     ("raw", "escaped"),
     [
         ("\x85", "\\x85"),
-        ("\u2028", "\\x2028"),
-        ("\u2029", "\\x2029"),
+        ("\u2028", "\\x{2028}"),
+        ("\u2029", "\\x{2029}"),
         ("\n", "\\x0a"),
         ("\r", "\\x0d"),
         ("\x7f", "\\x7f"),
@@ -59,7 +59,7 @@ def test_sanitize_label_escapes_line_breaking_code_points(approval, raw, escaped
 
 @pytest.mark.parametrize(
     ("raw", "escaped"),
-    [("\u202e", "\\x202e"), ("\u200b", "\\x200b"), ("\x9b", "\\x9b")],
+    [("\u202e", "\\x{202e}"), ("\u200b", "\\x{200b}"), ("\x9b", "\\x9b")],
     ids=["bidi-override", "zero-width-space", "c1-csi"],
 )
 def test_sanitize_label_escapes_invisible_and_reordering_code_points(approval, raw, escaped):
@@ -69,6 +69,28 @@ def test_sanitize_label_escapes_invisible_and_reordering_code_points(approval, r
     a bidi override, a zero-width mark or a C1 control shows as its codepoint.
     """
     assert approval._sanitize_label(f"before{raw}after") == f"before{escaped}after"
+
+
+def test_sanitize_label_without_the_renderer_spells_the_same(approval, monkeypatch):
+    """A render that lacks the renderer keeps a label on one line and tells spellings apart."""
+    monkeypatch.setattr(approval, "_prompt_render", None)
+    assert approval._sanitize_label("a\u202eb\nc") == "a\\x{202e}b\\x0ac"
+    assert approval._sanitize_label("a\\x0ab") == "a\\x5cx0ab"
+
+
+def test_a_plan_source_that_spells_a_character_is_told_from_one_that_holds_it(
+    approval, monkeypatch
+):
+    """The source is shown as it is written, but for a spelling the hook uses itself."""
+    source = 'path = "C:\\new" \\\nesc = "\\x1b["'
+    monkeypatch.setattr(
+        approval,
+        "_bridge_get_json",
+        lambda _base, path: {"provenance": "a\nb", "source": source} if "source" in path else [],
+    )
+    lines = approval._describe_plan_provenance("http://bridge", "count")
+    assert lines[0] == "Provenance: a\\x0ab (operator-supplied)"
+    assert lines[-1] == '\nPlan source:\npath = "C:\\new" \\\nesc = "\\x5cx1b["'
 
 
 def test_sanitize_label_delegates_to_the_prompt_renderer(approval):

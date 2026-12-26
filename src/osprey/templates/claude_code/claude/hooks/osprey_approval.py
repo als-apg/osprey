@@ -237,6 +237,7 @@ from osprey_hook_log import (
     approval_text,
     builtin_tool_name,
     emit_audit,
+    escape_backslashes,
     get_hook_input,
     get_project_dir,
     get_repo_root,
@@ -248,6 +249,7 @@ from osprey_hook_log import (
     locate_osprey_config,
     log_hook,
     short_tool_name,
+    spelled_out,
     write_tools,
 )
 
@@ -774,7 +776,8 @@ def _sanitize_label(text) -> str:
     if _prompt_render is not None:
         return str(_prompt_render.escape_control(text))
     return "".join(
-        ch if (ch == " " or ch.isprintable()) else f"\\x{ord(ch):02x}" for ch in str(text)
+        ch if (ch == " " or ch.isprintable()) else spelled_out(ch)
+        for ch in escape_backslashes(str(text))
     )
 
 
@@ -1968,7 +1971,7 @@ def _describe_plan_provenance(base_url: str, plan_name: str) -> list[str]:
     if provenance in ("session", "unreviewed"):
         lines.append(f"Provenance: {provenance.upper()} — AGENT-AUTHORED, NOT REVIEWED BY A HUMAN")
     elif provenance:
-        lines.append(f"Provenance: {provenance} (operator-supplied)")
+        lines.append(f"Provenance: {_sanitize_label(provenance)} (operator-supplied)")
     else:
         lines.append("Provenance: unknown")
 
@@ -1987,7 +1990,7 @@ def _describe_plan_provenance(base_url: str, plan_name: str) -> list[str]:
         source_text = source_info.get("source", "")
         if source_text:
             note = " (truncated)" if source_info.get("truncated") else ""
-            lines.append(f"\nPlan source{note}:\n{source_text}")
+            lines.append(f"\nPlan source{note}:\n{escape_backslashes(str(source_text))}")
 
     return lines
 
@@ -2948,6 +2951,7 @@ def _describe_queue_remove(
     base_url = _resolve_bridge_url(config)
     snapshot = _queue_snapshot(base_url)
     if isinstance(snapshot, dict) and uid:
+        shown_uid = _sanitize_label(uid)
         for item in snapshot.get("items") or []:
             if isinstance(item, dict) and item.get("item_uid") == uid:
                 name = item.get("name") or "?"
@@ -2955,17 +2959,19 @@ def _describe_queue_remove(
                 exit_status = result.get("exit_status") if isinstance(result, dict) else None
                 if exit_status:
                     lines.append(
-                        f"Item: {_sanitize_label(name)} (uid {uid}) — already ran and "
+                        f"Item: {_sanitize_label(name)} (uid {shown_uid}) — already ran and "
                         f"ended {exit_status!r}; the queue server re-queued it for "
                         f"exactly this decision, and removing it is what unblocks "
                         f"every refused start."
                     )
                 else:
-                    lines.append(f"Item: {_sanitize_label(name)} (uid {uid}) — pending, never ran.")
+                    lines.append(
+                        f"Item: {_sanitize_label(name)} (uid {shown_uid}) — pending, never ran."
+                    )
                 break
         else:
             lines.append(
-                f"Item uid {uid} is not in the pending queue right now — the removal "
+                f"Item uid {shown_uid} is not in the pending queue right now — the removal "
                 f"will be refused by the manager unless the queue changes first."
             )
     return lines
@@ -4921,7 +4927,8 @@ def _ask_governed(hook_input, tool_name, short_name, tool_input, config, *, stor
     if builtin_tool_name(tool_name) == "execute":
         code = tool_input.get("code")
         reason_parts.append(
-            f"Python execution (mode: {tool_input.get('execution_mode') or 'unspecified'})"
+            "Python execution (mode: "
+            f"{_sanitize_label(tool_input.get('execution_mode') or 'unspecified')})"
         )
         if isinstance(code, str) and has_write_patterns(code, config):
             reason_parts.append("Code contains control system write patterns.")
@@ -5232,7 +5239,9 @@ def main():
             if needs_approval:
                 read_record = _record_reader(hook_input)
                 updated_input, binding = _guarded_call(hook_input, tool_input, read_record)
-                reason_parts = [f"Python execution (mode: {exec_mode or 'unspecified'})"]
+                reason_parts = [
+                    f"Python execution (mode: {_sanitize_label(exec_mode or 'unspecified')})"
+                ]
                 if writes_detected:
                     reason_parts.append("Code contains control system write patterns.")
                 if store_naming:

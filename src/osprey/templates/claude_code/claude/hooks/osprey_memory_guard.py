@@ -129,6 +129,7 @@ from osprey_hook_log import (
     agent_data_subdirs,
     approval_text,
     emit_audit,
+    escape_backslashes,
     get_hook_input,
     get_project_dir,
     log_hook,
@@ -427,7 +428,7 @@ def _shown(text: str) -> str:
     text = text.strip()
     if len(text) > _SHOWN_NOTE_CHARS:
         text = text[: _SHOWN_NOTE_CHARS - 1].rstrip() + "\u2026"
-    return text.replace("\n", "\n    ")
+    return escape_backslashes(text).replace("\n", "\n    ")
 
 
 def _clock(at) -> str | None:
@@ -579,7 +580,7 @@ def describe_topic_write(old_text: str, new_text: str, meta: dict) -> tuple[str,
         heading = "The assistant wants to change a note"
     else:
         heading = "The assistant wants to save a note unchanged"
-    heading += f" \u201c{title}\u201d." if title else "."
+    heading += f" \u201c{escape_backslashes(title)}\u201d." if title else "."
     body = notes.show_links(new_body)
     lines = [heading, f"  + {_shown(body)}"]
     if _is_shortened(body):

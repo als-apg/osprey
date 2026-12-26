@@ -419,7 +419,10 @@ tool server's ``writes:``, so every call is judged as a write, in this order:
       ``state_path`` when the card is built. The card also always carries the
       app, the tool, the machine and the switch position. Those take two rows,
       and a terminal shows only the first ten, so open with what the person
-      decides on. Each line of the prompt is shown behind a ``>``. An argument that is a list or a mapping is listed under the
+      decides on. Each line of the prompt is shown behind a ``>``, and one too
+      long for a row goes on behind ``> ↳``. A letter outside the scripts named
+      under :ref:`approval prompts <control-target-in-prompts>` is shown by its
+      code point. An argument that is a list or a mapping is listed under the
       text (:ref:`how-to-apps-prompt-lists`).
    ``state_path``
       The backend route whose answer is ``state``. The scaffold uses its

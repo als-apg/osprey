@@ -732,6 +732,8 @@ The agent narrating a failure, and any script asserting on one, can attribute
 it to the right target from the payload alone. Neither has to reconstruct the
 answer from memory.
 
+.. _control-target-in-prompts:
+
 Knowing which target you are on
 ===============================
 
@@ -754,7 +756,17 @@ OSPREY tells you which control target you are on at every step:
 
   Below that row and the one that names the tool, every line that describes the
   call starts with ``>``. A line that reads like the prompt's own, a target or
-  a closing sentence, but stands behind a ``>`` is text of the call.
+  a closing sentence, but stands behind a ``>`` is text of the call. A line too
+  long for one row goes on behind ``> ↳``, so its tail does not pass for a line
+  of its own.
+
+  A prompt shows a character as it is only where Claude Code's dialog was
+  measured to draw it so: Latin, Greek and Cyrillic letters, Chinese, Japanese
+  and Korean, punctuation, arrows, mathematics and most symbols. Any other is
+  shown by its code point, ``\x{e1c}`` for a Thai letter. A name in Thai, Hindi,
+  Hebrew or Arabic, or an accent typed as a character of its own, therefore reads
+  as code points. A backslash that would read as such a spelling is spelled out
+  too, ``\x5c``, so two different names never look the same.
 
   A terminal shows only the first ten rows of a prompt. A longer one says so in
   its third row, with its length: ``LONG: 28 lines.`` Decline it and ask again

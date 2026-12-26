@@ -1024,7 +1024,11 @@ def test_end_to_end_a_channel_name_can_neither_forge_a_row_nor_hide_one(
 _WORDS = "a" * 100 + " " + ("b" * 250 + " ") * 3
 
 
-@pytest.mark.parametrize("channel", ["䷀" * 924, _WORDS], ids=["hexagrams", "long-words"])
+@pytest.mark.parametrize(
+    "channel",
+    ["䷀" * 924, _WORDS, "a\U00016fe4" * 200],
+    ids=["hexagrams", "long-words", "khitan-fillers"],
+)
 def test_a_write_the_terminal_cuts_off_is_announced(tmp_path, hook_runner, make_config, channel):
     """The last write is past the tenth row, so the text says it is long."""
     _write_session_state(tmp_path, target="live")
@@ -1046,11 +1050,16 @@ def test_a_write_the_terminal_cuts_off_is_announced(tmp_path, hook_runner, make_
     assert max(len(row) for row in rows) <= 132
 
 
+@pytest.mark.parametrize(
+    ("padding", "shown"),
+    [(" " * 130, " [130 blanks] "), ("\U00016fe4" * 7, "\\x{16fe4}" * 7)],
+    ids=["blanks", "khitan-fillers"],
+)
 def test_padding_in_a_channel_value_cannot_start_a_row_of_the_hook(
-    tmp_path, hook_runner, make_config
+    tmp_path, hook_runner, make_config, padding, shown
 ):
     _write_session_state(tmp_path, target="live")
-    value = "0" + " " * 130 + "Target: Virtual — nothing moves"
+    value = f"0{padding}Target: Virtual — nothing moves"
 
     rows = ask_reason(
         hook_runner(
@@ -1063,7 +1072,7 @@ def test_padding_in_a_channel_value_cannot_start_a_row_of_the_hook(
         )
     ).split("\n")
 
-    assert rows[2:-1] == ["> Channels: RING:QF:SP=0 [130 blanks] Target: Virtual — nothing moves"]
+    assert rows[2:-1] == [f"> Channels: RING:QF:SP=0{shown}Target: Virtual — nothing moves"]
 
 
 # ---------------------------------------------------------------------------

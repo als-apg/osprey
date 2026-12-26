@@ -146,7 +146,7 @@ def test_the_error_is_a_value_error(render):
 def test_control_escape_matches_the_label_semantics(render):
     raw = "a\nb\rc\x1b[31md\x7fe\x85f g h\x00"
     assert render.escape_control(raw) == (
-        "a\\x0ab\\x0dc\\x1b[31md\\x7fe\\x85f\\x2028g\\x2029h\\x00"
+        "a\\x0ab\\x0dc\\x1b[31md\\x7fe\\x85f\\x{2028}g\\x{2029}h\\x00"
     )
 
 
@@ -157,12 +157,12 @@ def test_control_escape_keeps_printable_unicode(render):
 @pytest.mark.parametrize(
     ("raw", "token"),
     [
-        ("\u202e", "\\x202e"),  # RIGHT-TO-LEFT OVERRIDE (Cf)
-        ("\u200b", "\\x200b"),  # ZERO WIDTH SPACE (Cf)
+        ("\u202e", "\\x{202e}"),  # RIGHT-TO-LEFT OVERRIDE (Cf)
+        ("\u200b", "\\x{200b}"),  # ZERO WIDTH SPACE (Cf)
         ("\x85", "\\x85"),  # NEXT LINE (Cc, C1)
         ("\x9b", "\\x9b"),  # CONTROL SEQUENCE INTRODUCER (Cc, C1)
-        ("\ue000", "\\xe000"),  # private use (Co)
-        ("\U000e0001", "\\xe0001"),  # LANGUAGE TAG (Cf)
+        ("\ue000", "\\x{e000}"),  # private use (Co)
+        ("\U000e0001", "\\x{e0001}"),  # LANGUAGE TAG (Cf)
     ],
     ids=["rlo", "zwsp", "nel", "csi", "private-use", "tag"],
 )
@@ -171,13 +171,33 @@ def test_control_escape_covers_every_invisible_category(render, raw, token):
     assert render.escape_control(f"a{raw}b") == f"a{token}b"
 
 
+@pytest.mark.parametrize(
+    ("raw", "shown"),
+    [
+        ("a\\x{202e}b", "a\\x5cx{202e}b"),
+        ("a\\x0ab", "a\\x5cx0ab"),
+        ("a\\", "a\\x5c"),
+        ("C:\\new", "C:\\new"),
+    ],
+)
+def test_a_backslash_that_would_read_as_a_token_is_escaped(render, raw, shown):
+    assert render.escape_control(raw) == shown
+
+
+def test_two_values_side_by_side_cannot_spell_a_token(render):
+    out = render.render_prompt(
+        "{{ input.a }}{{ input.b }}", input={"a": "1\\", "b": "x0a2"}, state={}
+    )
+    assert out == "1\\x5cx0a2"
+
+
 def test_a_bidi_override_in_a_value_cannot_reorder_the_prompt(render):
     out = render.render_prompt(
         "set {{ input.ch }} to {{ input.v }}",
         input={"ch": "SR:\u202eBPM1\u200b", "v": "1\x85forged"},
         state={},
     )
-    assert out == "set SR:\\x202eBPM1\\x200b to 1\\x85forged"
+    assert out == "set SR:\\x{202e}BPM1\\x{200b} to 1\\x85forged"
 
 
 def test_html_escape(render):
@@ -238,7 +258,7 @@ def test_the_value_cap_never_splits_an_escape(render):
     )
     body = out[: -len(render.TRUNCATION_MARK)]
     assert out.endswith(render.TRUNCATION_MARK)
-    assert body == "\\x202e" * (len(body) // len("\\x202e"))
+    assert body == "\\x{202e}" * (len(body) // len("\\x{202e}"))
 
 
 def test_a_prompt_over_the_output_cap_is_refused_not_truncated(render):
@@ -394,7 +414,7 @@ def test_null_and_empty_entries_are_shown(render):
 @pytest.mark.parametrize("wrap", [lambda t: [t], lambda t: {"k": t}, lambda t: {t: 1}])
 def test_listed_keys_and_values_are_escaped(render, wrap):
     (line,) = _listed(render, wrap("a\nWrite switch: <b>off\u202e"))
-    assert '"a\\x0aWrite switch: &lt;b>off\\x202e"' in line
+    assert '"a\\x0aWrite switch: &lt;b>off\\x{202e}"' in line
 
 
 @pytest.mark.parametrize(
@@ -418,7 +438,7 @@ def test_a_value_that_spells_a_second_field_stays_inside_its_quotes(render):
     assert _listed(render, [entry]) == ['  - name: "M1&quot;, before: 2", before: 1']
 
 
-@pytest.mark.parametrize(("brk", "token"), [("\n", "\\x0a"), ("\u2028", "\\x2028")])
+@pytest.mark.parametrize(("brk", "token"), [("\n", "\\x0a"), ("\u2028", "\\x{2028}")])
 def test_a_line_break_in_a_value_starts_no_line_in_the_listing(render, brk, token):
     value = [{"name": f"M1{brk}  - name: M2", "before": 1}]
     out = render.render_prompt("{{ input.x }}", input={"x": value}, state={})
