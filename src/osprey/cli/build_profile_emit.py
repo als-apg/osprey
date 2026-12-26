@@ -709,12 +709,11 @@ _COMMENTED_TEMPLATES: dict[str, tuple[str, str]] = {
 # --- Optimizer ---------------------------------------------------------------
 # Tunes machine variables against an objective with Bayesian optimization. The
 # service takes the optimizer slot of this deployment's port block and keeps
-# its jobs in a Redis sidecar. `targets` lists the control targets it may
-# drive (va, standin); the live machine is not allowed yet. Environment files
-# (YAML) in `environments_dir` are mounted read-only into the service.""",
+# its jobs in a Redis sidecar. An admin makes environments in the OPTIMIZER
+# panel; environment files (YAML) in `environments_dir` are optional and are
+# mounted read-only into the service.""",
         """\
 # optimizer:
-#   targets: [va]
 #   environments_dir: optimizer/environments
 """,
     ),
