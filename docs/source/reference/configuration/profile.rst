@@ -2068,7 +2068,7 @@ the valid set:
        environment plugins, are offered with or without it.
 
 An **environment** names the knobs a run may set and the measurements it reads
-(:doc:`/how-to/optimizer-environments`). The service keeps the ones made in the
+(:doc:`/how-to/optimizer/environments`). The service keeps the ones made in the
 panel in ``var/state/optimizer/environments/``, in the format of the files, with
 a record of every change in ``record.jsonl``. An environment that cannot be
 used, such as a file with an empty range or a step larger than the range, or a

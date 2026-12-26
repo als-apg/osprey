@@ -161,7 +161,7 @@ only*.
 The **admin login** is the one whose tier sets ``web.config_panel.enabled``,
 as the ``admin`` tier and the ``hello-world`` preset do. The admin login also
 creates and changes :doc:`optimizer environments
-</how-to/optimizer-environments>`. Without a login roster, those environments,
+</how-to/optimizer/environments>`. Without a login roster, those environments,
 the live switches and the pull request for accepted changes have an admin only
 while ``deployment.bind_address`` and ``web_terminal.host`` are both loopback
 addresses, which is the default. A deployment published on the network needs a

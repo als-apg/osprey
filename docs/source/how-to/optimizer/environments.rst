@@ -4,12 +4,9 @@
 Create an Optimizer Environment
 ===============================
 
-The optimizer tunes the machine towards a goal. A run writes a few setpoints,
-reads a measurement, and picks the next point from what it has seen so far.
-
-An **environment** says what a run may use: the **knobs**, each with a range
-and a step, and the **measurements**, one of which is the goal. A run needs an
-environment. An admin creates environments in the OPTIMIZER panel. Everyone who
+An **environment** says what a run of the :ref:`optimizer <how-to-optimizer>`
+may use: the **knobs**, each with a range and a step, and the **measurements**,
+one of which is the goal. A run needs an environment. An admin creates environments in the OPTIMIZER panel. Everyone who
 has the panel can use them, and so can the agent.
 
 Creating an environment writes nothing to the machine. A run writes only after
@@ -19,20 +16,7 @@ a person starts it, and only under a :ref:`write authorization
 Before you start
 ================
 
-The deployment needs the optimizer and its panel. Add these lines to
-``profile.yml``, then run ``osprey build`` and ``osprey up``. If the file
-already has ``web_panels:``, add the entry there.
-
-.. code-block:: yaml
-
-   optimizer: {}
-   optimizer_web: {}
-   web_panels:
-     - optimizer
-
-To give the agent its optimizer tools too, set
-``claude_code.servers.optimizer.enabled: true`` under ``config:``. The panel
-works without it.
+The deployment needs :ref:`the optimizer and its panel <how-to-optimizer-enable>`.
 
 You also need to be an admin:
 
@@ -183,6 +167,9 @@ A copy of a file keeps all three, and the form can then change its channels and
 ranges. :ref:`profile-optimizer` says how a deployment names its files.
 
 .. seealso::
+
+   :doc:`index`
+      Run an optimization on an environment, from draft to result.
 
    :ref:`web-terminal-approve-program`
       Approve the writes of a run.

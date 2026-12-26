@@ -727,7 +727,7 @@ What survives, the plan lists before you confirm:
 - ``var/archive/`` — the archive: the record's daily exports, with the artifact
   and Bluesky copies beside them;
 - ``var/state/`` — each identity's locks, leases and markers, and the
-  :doc:`optimizer environments </how-to/optimizer-environments>` made in the
+  :doc:`optimizer environments </how-to/optimizer/environments>` made in the
   panel;
 - ``var/runtime/`` — the Bluesky document-plane certificates ``osprey up``
   minted, which the next start keeps rather than rotating;

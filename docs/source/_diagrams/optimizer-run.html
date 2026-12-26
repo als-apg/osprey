@@ -1,0 +1,39 @@
+<div class="osprey-diagram">
+<svg viewBox="0 0 960 176" role="img" aria-labelledby="optimizer-run-title optimizer-run-desc">
+  <title id="optimizer-run-title">The steps of an optimizer run</title>
+  <desc id="optimizer-run-desc">You or the agent make a draft, a person reviews and starts it, the run's owner approves its writes, the run writes the knobs and reads the goal, and the end action leaves the knobs at the best point, at the start or at the last point. Nothing is written before the approval.</desc>
+  <defs>
+    <marker id="optimizer-run-arr" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" orient="auto-start-reverse">
+      <polygon points="0,0 8,3 0,6" fill="context-stroke"/>
+    </marker>
+  </defs>
+  <line class="e" x1="164" y1="68" x2="220" y2="68" marker-end="url(#optimizer-run-arr)"/>
+  <line class="e" x1="356" y1="68" x2="412" y2="68" marker-end="url(#optimizer-run-arr)"/>
+  <line class="e" x1="548" y1="68" x2="604" y2="68" marker-end="url(#optimizer-run-arr)"/>
+  <line class="e" x1="740" y1="68" x2="796" y2="68" marker-end="url(#optimizer-run-arr)"/>
+  <text class="ta" x="192" y="57" text-anchor="middle">SAVE</text>
+  <text class="ta" x="384" y="57" text-anchor="middle">START</text>
+  <text class="ta" x="576" y="57" text-anchor="middle">APPROVE</text>
+
+  <rect class="nb-in" x="28" y="40" width="136" height="56" rx="6"/>
+  <text class="tn" x="96" y="64" text-anchor="middle">draft</text>
+  <text class="ts" x="96" y="80" text-anchor="middle">you or the agent</text>
+  <rect class="nb-in" x="220" y="40" width="136" height="56" rx="6"/>
+  <text class="tn" x="288" y="64" text-anchor="middle">review</text>
+  <text class="ts" x="288" y="80" text-anchor="middle">a person</text>
+  <rect class="nb-warn" x="412" y="40" width="136" height="56" rx="6"/>
+  <text class="tn" x="480" y="64" text-anchor="middle">write approval</text>
+  <text class="ts" x="480" y="80" text-anchor="middle">the run's owner</text>
+  <rect class="nb-foc" x="604" y="40" width="136" height="56" rx="6"/>
+  <text class="tn" x="672" y="64" text-anchor="middle">run</text>
+  <text class="ts" x="672" y="80" text-anchor="middle">write, read, repeat</text>
+  <rect class="nb-st" x="796" y="40" width="136" height="56" rx="6"/>
+  <text class="tn" x="864" y="64" text-anchor="middle">end</text>
+  <text class="ts" x="864" y="80" text-anchor="middle">best, start or last</text>
+
+  <line class="divider" x1="28" y1="124" x2="548" y2="124"/>
+  <text class="te" x="288" y="142" text-anchor="middle">NOTHING IS WRITTEN</text>
+  <line class="divider" x1="604" y1="124" x2="932" y2="124"/>
+  <text class="te" x="768" y="142" text-anchor="middle">THE KNOBS MOVE</text>
+</svg>
+</div>
