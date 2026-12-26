@@ -4,16 +4,7 @@ kind: automatic
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-
-  Profile keys that no longer do anything are deleted. Under `config:` these
-  are `web.bar_items`, `web.ui_mode`, `artifact_server.example_artifact`,
-  `web.panels.lattice` and `lattice_dashboard`; at the top level, `lattice` in
-  `web_panels` and `default_panel: lattice`. `default_panel: lattice` stays
-  when a profile file's `apps:` names the application `lattice`, whose panel
-  has the same name. The step deletes the comment directly above a deleted key
-  with it, unless another key follows on the next line. It also deletes the
-  three-line comment `osprey init` wrote about `control_system.write_tools`, a
-  key the build refuses; a comment you edited stays. It reads `profile.yml`,
-  every `extends` base in this repository, every login file and every variant;
-  a file that is a link or belongs to another repository is not changed. The
-  entry carries the change "`osprey upgrade` deletes profile keys that no longer do
-  anything".
+  Profile keys that do nothing are deleted: `web.bar_items`, `web.ui_mode`,
+  `artifact_server.example_artifact`, `web.panels.lattice`,
+  `lattice_dashboard`, the panel `lattice` in `web_panels`, and
+  `default_panel: lattice` unless an application of yours has that name.

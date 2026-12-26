@@ -4,6 +4,10 @@ The deletion is made in the file's own text, so every other byte stays, and is
 kept only when the edited text parses to exactly the document without those
 keys. A mapping the deletion empties goes with it.
 
+The step stops at a file it cannot read whose text seems to hold such a key, or
+that may name the application ``lattice`` while a ``default_panel: lattice`` is
+to be judged. It stops too at a key it cannot delete where it stands.
+
 The comment a release shipped about ``control_system.write_tools``, a key the
 build refuses, is deleted where nobody edited it.
 """
@@ -43,31 +47,126 @@ _SHIPPED_COMMENT = re.compile(
 
 _LAYER_DIRS = ("tiers", "profiles")
 _YAML_SUFFIXES = (".yml", ".yaml")
+#: The bundled presets a profile may extend, which are no files of the deployment.
+_PRESETS = frozenset({"hello-world", "demo", "control-assistant"})
+#: The base a file names, also one that is not valid YAML.
+_EXTENDS = re.compile(
+    r"""(?<!\S)#.*|(?<![\w./-])extends["']?\s*:(?:\s*(?:\[|[-&!|>]\S*(?=\s)|#.*))*"""
+    r"""\s*["']?([^"'#\r\n,\]}]+)"""
+)
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
+#: The retired panel in a file that cannot be read, where it is no key.
+_NAMED = re.compile(rf"""(?<![\w/-]){_PANEL}(?![\w/-])(?!["']?\s*:)""")
 
 _Edit = tuple[int, int, str]
 
 
 def plan(root: Path) -> dict[str, bytes | None]:
     root = Path(os.path.normpath(root))
-    texts = _profile_texts(root)
+    texts, unread = _profile_texts(root)
     documents = {path: yaml.safe_load(text) for path, text in texts.items()}
     app = any(_names_the_app(document) for document in documents.values())
+    judged = not app and any(
+        isinstance(document, dict) and document.get("default_panel") == _PANEL
+        for path, document in documents.items()
+        if _is_own_file(path, root)
+    )
+    stops = [
+        f"{file} {why}"
+        for file, text in unread.items()
+        if (why := _why_it_stops(text, app=app, judged=judged)) is not None
+    ]
+    if stops:
+        raise ValueError(f"{'; '.join(stops)}; repair the file first")
     changes: dict[str, bytes | None] = {}
+    left: list[str] = []
     for path, text in texts.items():
-        if not _is_own_file(path, root):
-            continue
         kept, document = text, documents[path]
         wanted = _without_keys(document, keep_default=app)
+        own = _is_own_file(path, root)
+        if not own:
+            if wanted != document and path.is_relative_to(root):
+                left.append(_left(_shown(path, root), _first_retired(document, app), own))
+            continue
         if wanted != document:
             edited = _edited(text, keep_default=app)
-            if _parses_to(edited, wanted):
-                kept, document = edited, wanted
+            if not _parses_to(edited, wanted):
+                left.append(_left(_shown(path, root), _first_retired(document, app), own))
+                continue
+            kept, document = edited, wanted
         uncommented = _SHIPPED_COMMENT.sub("", kept)
         if uncommented != kept and _parses_to(uncommented, document):
             kept = uncommented
         if kept != text:
-            changes[path.relative_to(root).as_posix()] = kept.encode("utf-8")
+            changes[_shown(path, root)] = kept.encode("utf-8")
+    if left:
+        raise ValueError("; ".join(left))
     return changes
+
+
+def _shown(path: Path, root: Path) -> str:
+    return path.relative_to(root).as_posix()
+
+
+def _first_retired(document: Any, app: bool) -> str:
+    """The first key of *document* the step deletes; *app* keeps ``default_panel``."""
+    for key in _CONFIG_KEYS:
+        if _states(document.get("config"), key):
+            return ".".join(key)
+    listed = _PANEL in (document.get("web_panels") or ())
+    return f"web_panels: {_PANEL}" if listed or app else f"default_panel: {_PANEL}"
+
+
+def _left(rel: str, held: str, own: bool) -> str:
+    """The sentence about the key *held*, which the step cannot change in *rel*."""
+    where = (
+        "in a block an anchor or a merge (`<<`) shares"
+        if own
+        else "and is a link or a file of another repository"
+    )
+    return f"`{rel}` holds `{held}` {where}; correct it there by hand"
+
+
+def _why_it_stops(text: str | None, *, app: bool, judged: bool) -> str | None:
+    """Why a file that cannot be read stops the step, ``None`` when it does not.
+
+    *text* is what it holds, ``None`` for a file that is not there; *app* says
+    that a file names the application, *judged* that a ``default_panel`` depends
+    on whether one does.
+    """
+    text = None if text is None else _COMMENT.sub(r"\1", text)
+    if text is not None:
+        named = _NAMED.search(text)
+        held = [".".join(key) for key in _CONFIG_KEYS if _seems_to_hold(text, *key)]
+        held += [f"web_panels: {_PANEL}"] if named and _seems_to_hold(text, "web_panels") else []
+        if named and not app and _seems_to_hold(text, "default_panel"):
+            held.append(f"default_panel: {_PANEL}")
+        if held:
+            return f"cannot be read and seems to hold `{held[0]}`"
+    if judged:  # the file, or a base it names, may
+        return (
+            f"cannot be read and may name the application `{_PANEL}`, whose panel "
+            f"`default_panel: {_PANEL}` would then open"
+        )
+    return None
+
+
+def _seems_to_hold(text: str, *names: str) -> bool:
+    """Whether *text*, which no reader takes, spells each of the keys *names*.
+
+    Where they stand, and in which order, does not count.
+    """
+    keys = (rf"(?<![\w/-]){re.escape(name)}[\"']?\s*[:.]" for name in names)
+    return all(re.search(key, text) for key in keys)
+
+
+def _states(node: Any, key: tuple[str, ...], path: tuple[str, ...] = ()) -> bool:
+    """Whether *node* states *key* or anything below it, however it is spelled."""
+    return isinstance(node, dict) and any(
+        full[: len(key)] == key or (key[: len(full)] == full and _states(value, key, full))
+        for name, value in node.items()
+        for full in (_full(path, name),)
+    )
 
 
 def _names_the_app(document: Any) -> bool:
@@ -279,8 +378,12 @@ def _line_after(text: str, end: int) -> int:
 # --- the files ---------------------------------------------------------------
 
 
-def _profile_texts(root: Path) -> dict[Path, str]:
-    """The text of ``profile.yml``, its ``extends`` chain, and every login and variant file."""
+def _profile_texts(root: Path) -> tuple[dict[Path, str], dict[str, str | None]]:
+    """The text of ``profile.yml``, its ``extends`` chain, and every login and variant file.
+
+    The files that cannot be read stand apart, by how a sentence names them, one
+    that is not there with ``None``.
+    """
     pending = [root / "profile.yml"]
     for dirname in _LAYER_DIRS:
         layer_dir = root / dirname
@@ -291,20 +394,40 @@ def _profile_texts(root: Path) -> dict[Path, str]:
                 if path.suffix in _YAML_SUFFIXES and not path.name.startswith(".")
             )
     texts: dict[Path, str] = {}
+    unread: dict[str, str | None] = {}
+    seen: set[Path] = set()
     while pending:
         path = pending.pop(0)
-        if path in texts or not path.is_file():
+        file = f"`{Path(os.path.relpath(path, root)).as_posix()}`"
+        if path in seen:
             continue
+        seen.add(path)
+        if not path.is_file():
+            if path.is_symlink():
+                unread[file] = None
+            continue
+        data = path.read_bytes()
         try:
-            text = path.read_bytes().decode("utf-8")
+            text = data.decode("utf-8")
             document = yaml.safe_load(text)
+            if not _has_shape(document):
+                raise ValueError
         except _UNREADABLE:
-            continue
-        texts[path] = text
-        base = document.get("extends") if isinstance(document, dict) else None
-        if isinstance(base, str):
-            pending.extend(Path(os.path.normpath(at / base)) for at in _anchors(path, root))
-    return texts
+            unread[file] = text = data.replace(b"\0", b"").decode("utf-8", errors="ignore")
+            # A server states an `extends` too, which names no file.
+            named = [name.strip() for name in _EXTENDS.findall(text)]
+            base = [name for name in named if name.endswith(_YAML_SUFFIXES)]
+        else:
+            texts[path] = text
+            base = document.get("extends") if isinstance(document, dict) else None
+        for name in _texts(base):
+            if name.replace("_", "-") in _PRESETS:
+                continue
+            bases = [Path(os.path.normpath(at / name)) for at in _anchors(path, root)]
+            pending.extend(bases)
+            if not any(found.is_file() for found in bases):
+                unread[f"`{name}`, which {file} extends,"] = None
+    return texts, unread
 
 
 def _anchors(path: Path, root: Path) -> list[Path]:
@@ -314,6 +437,40 @@ def _anchors(path: Path, root: Path) -> list[Path]:
     a variant names its base from the root.
     """
     return [path.parent, root] if path.parent == root / "profiles" else [path.parent]
+
+
+def _texts(value: Any, depth: int = 4) -> list[str]:
+    """Every text in *value*, whatever its shape."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list) and depth:
+        return [text for item in value for text in _texts(item, depth - 1)]
+    return [value] if isinstance(value, str) else []
+
+
+def _in_shape(node: Any, target: tuple[str, ...], path: tuple[str, ...] = ()) -> bool:
+    """Whether every block of *node* on the way to *target* is a mapping."""
+    if not isinstance(node, dict):
+        return node is None
+    below = [((*path, *key.split(".")), value) for key, value in node.items() if type(key) is str]
+    return all(
+        _in_shape(value, target, full)
+        for full, value in below
+        if len(full) < len(target) and target[: len(full)] == full
+    )
+
+
+def _has_shape(document: Any) -> bool:
+    """Whether every key the step deletes stands in a block or list a reader takes."""
+    if not all(_in_shape(document, ("config", *key)) for key in _CONFIG_KEYS):
+        return False
+    listed = (document or {}).get("web_panels")
+    return (
+        isinstance(listed, list | None)
+        and not any(isinstance(panel, dict | list) for panel in listed or ())
+        and not isinstance((document or {}).get("default_panel"), dict | list)
+        and isinstance((document or {}).get("apps"), dict | None)
+    )
 
 
 def _is_own_file(path: Path, root: Path) -> bool:

@@ -164,10 +164,13 @@ def test_a_block_text_and_line_endings_survive(tmp_path: Path) -> None:
     assert _after(tmp_path, text) == "config:\r\n  a: |\r\n    one\r\n\r\n  b:   2 # two\r\n"
 
 
-def test_a_key_whose_anchor_is_used_elsewhere_is_left(tmp_path: Path) -> None:
+def test_a_key_whose_anchor_is_used_elsewhere_is_named(tmp_path: Path) -> None:
     text = "config:\n  web.bar_items: &items [clock]\n  other: *items\n"
     _write(tmp_path / "profile.yml", text)
-    assert plan(tmp_path) == {}
+    with pytest.raises(
+        ValueError, match="`profile.yml` holds `web.bar_items` in a block an anchor"
+    ):
+        plan(tmp_path)
 
 
 def test_an_alias_value_goes_and_its_anchor_stays(tmp_path: Path) -> None:
@@ -175,14 +178,29 @@ def test_an_alias_value_goes_and_its_anchor_stays(tmp_path: Path) -> None:
     assert _after(tmp_path, text) == "config:\n  other: &items [clock]\n"
 
 
-def test_a_file_of_another_repository_is_left(tmp_path: Path) -> None:
+def test_a_link_and_a_file_of_another_repository_that_hold_a_key_are_named(tmp_path: Path) -> None:
     _write(tmp_path / "shared.yml", "config:\n  web.ui_mode: expert\n")
     _write(tmp_path / "site" / "base.yml", "config:\n  web.ui_mode: expert\n")
     _write(tmp_path / "site" / ".git", "gitdir: ../.git/modules/site\n")
     _write(tmp_path / "profile.yml", "extends: site/base.yml\n")
     (tmp_path / "tiers").mkdir()
     (tmp_path / "tiers" / "readonly.yml").symlink_to("../shared.yml")
-    assert plan(tmp_path) == {}
+    with pytest.raises(ValueError) as refused:
+        plan(tmp_path)
+    for file in ("site/base.yml", "tiers/readonly.yml"):
+        assert f"`{file}` holds `web.ui_mode` and is a link or a file of another" in str(
+            refused.value
+        )
+
+
+@pytest.mark.parametrize("apps", ["apps: 5\n", "apps: [lattice]\n", "apps: {lattice: {}}\nx: [\n"])
+def test_a_login_whose_apps_cannot_be_read_keeps_the_default_panel_of_every_file(
+    tmp_path: Path, apps: str
+) -> None:
+    _write(tmp_path / "profile.yml", "default_panel: lattice\n")
+    _write(tmp_path / "tiers" / "optics.yml", apps)
+    with pytest.raises(ValueError, match="`tiers/optics.yml` cannot be read and may name"):
+        plan(tmp_path)
 
 
 @pytest.mark.parametrize("snapshot", SNAPSHOTS, ids=lambda path: path.name)
@@ -223,8 +241,6 @@ def test_the_shipped_comment_goes_whatever_the_line_ends(tmp_path: Path) -> None
 def test_the_shipped_comment_goes_beside_a_key(tmp_path: Path) -> None:
     text = f"config:\n  # Mine.\n  web.ui_mode: expert\n{SHIPPED}  web.theme: main\n"
     assert _after(tmp_path, text) == "config:\n  web.theme: main\n"
-    anchored = f"config:\n  web.bar_items: &items [clock]\n{SHIPPED}  other: *items\n"
-    assert _after(tmp_path, anchored) == anchored.replace(SHIPPED, "")
 
 
 def test_the_shipped_lines_inside_a_value_are_left(tmp_path: Path) -> None:
