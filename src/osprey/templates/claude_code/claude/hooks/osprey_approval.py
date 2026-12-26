@@ -763,12 +763,12 @@ def _sanitize_label(text) -> str:
     constraint. An embedded newline would otherwise forge a fake enrichment line
     (e.g. a spoofed "Validation status: PASSED") on the human approval prompt.
     The prompt renderer's control-character escaper turns every control, format
-    character (a bidi override, a zero-width mark), line or paragraph separator,
-    private-use and unassigned code point into a visible ``\\x`` token carrying
-    its codepoint, which keeps every label on one line, in the order it was
+    character (a bidi override, a zero-width mark), line or paragraph separator
+    and private-use code point into a visible ``\\x`` token carrying its
+    codepoint, which keeps every label on one line, in the order it was
     written, and makes any tampering legible to the approver rather than silently
-    dropped. Without the renderer beside this hook, every character Python does
-    not call printable is escaped instead — stricter, never weaker. The `Plan
+    dropped. Without the renderer beside this hook, every character outside
+    printable ASCII is escaped instead — stricter, never weaker. The `Plan
     source` block is deliberately NOT run through this — it is rendered verbatim
     (and clearly delimited) so the approver sees the real, possibly multi-line,
     plan body.
@@ -776,8 +776,7 @@ def _sanitize_label(text) -> str:
     if _prompt_render is not None:
         return str(_prompt_render.escape_control(text))
     return "".join(
-        ch if (ch == " " or ch.isprintable()) else spelled_out(ch)
-        for ch in escape_backslashes(str(text))
+        ch if " " <= ch <= "~" else spelled_out(ch) for ch in escape_backslashes(str(text))
     )
 
 

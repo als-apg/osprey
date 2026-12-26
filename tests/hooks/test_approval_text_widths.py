@@ -12,12 +12,20 @@ from __future__ import annotations
 import json
 import sys
 import unicodedata
+from pathlib import Path
 
 import pytest
 
 from osprey.cli.templates.scaffolding import _DEFAULT_CLAUDE_CLI_VERSION
 from tests.hooks.conftest import import_hook
-from tests.hooks.dialog_width_sweep import ARROWS, RESULT, candidates, ranges, read_ranges
+from tests.hooks.dialog_width_sweep import (
+    ARROWS,
+    RESULT,
+    UNICODE,
+    candidates,
+    ranges,
+    read_ranges,
+)
 
 MEASURED = json.loads(RESULT.read_text(encoding="utf-8"))
 #: Kept for the hook's own mark on a row that goes on with the line above.
@@ -65,8 +73,23 @@ def test_the_sweep_names_what_it_measured():
     assert MEASURED["window_columns"] == 140
     swept = [*MEASURED["one_column"], *MEASURED["two_columns"], *MEASURED["not_shown"]]
     assert len(read_ranges(swept)) == len(set(read_ranges(swept)))
-    if unicodedata.unidata_version == MEASURED["unicode"]:
+    assert MEASURED["unicode"] == UNICODE
+    if unicodedata.unidata_version == UNICODE:
         assert set(read_ranges(swept)) == set(candidates())
+
+
+@pytest.mark.parametrize("name", ["osprey_hook_log", "osprey_prompt_render", "osprey_approval"])
+def test_no_text_depends_on_the_unicode_of_the_python_that_runs_the_hook(name):
+    """Each Python knows another Unicode, and a deployment's may be any of them."""
+    source = Path(import_hook(name).__file__).read_text(encoding="utf-8")
+    assert "unicodedata" not in source
+    assert "isprintable" not in source
+
+
+def test_every_character_shown_is_known_to_the_oldest_python(hook_log):
+    """U+31EF came with Unicode 15.1 and U+1FAF7 with 15.0; the oldest has 14.0."""
+    assert not [hex(ord(c)) for c in _shown(hook_log) if unicodedata.category(c) == "Cn"]
+    assert hook_log._visible("\u31ef\U0001faf7") == "\\x{31ef}\\x{1faf7}"
 
 
 def test_no_other_arrow_can_pass_for_the_mark_of_a_row_that_goes_on(hook_log):

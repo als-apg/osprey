@@ -19,6 +19,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import sys
+import unicodedata
 
 import pytest
 
@@ -169,6 +170,34 @@ def test_control_escape_keeps_printable_unicode(render):
 def test_control_escape_covers_every_invisible_category(render, raw, token):
     """A character that renders as nothing, or reorders what follows, is shown by codepoint."""
     assert render.escape_control(f"a{raw}b") == f"a{token}b"
+
+
+def test_the_escaped_characters_are_the_invisible_ones_this_python_knows(render):
+    """The list is written out, so a newer Unicode that adds one makes this fail."""
+    invisible = {"Cc", "Cf", "Zl", "Zp", "Co"}
+    for c in map(chr, range(sys.maxunicode + 1)):
+        category = unicodedata.category(c)
+        if category != "Cn":
+            assert (render.escape_control(f"{c}.") != f"{c}.") is (category in invisible), hex(
+                ord(c)
+            )
+
+
+@pytest.mark.parametrize(
+    "c",
+    [
+        "\u2065",
+        "\ufff0",
+        "\U000e0000",
+        "\U000e0080",
+        "\U000e0fff",
+        "\ufdd0",
+        "\uffff",
+        "\U0010fffe",
+    ],
+)
+def test_an_unassigned_character_that_draws_as_nothing_is_escaped(render, c):
+    assert render.escape_control(f"a{c}b") == f"a\\x{{{ord(c):x}}}b"
 
 
 @pytest.mark.parametrize(

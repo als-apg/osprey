@@ -22,7 +22,12 @@ hook to. Run it again when Claude Code draws its dialog differently. It needs
 ``tmux`` and a signed-in ``claude``, starts one short session per ten rows, and
 takes about a quarter of an hour::
 
-    python tests/hooks/dialog_width_sweep.py --claude ~/.local/share/claude/versions/2.1.355
+    uv run --no-project --python 3.11 --with 'mcp<2' python tests/hooks/dialog_width_sweep.py \\
+        --claude ~/.local/share/claude/versions/2.1.355
+
+It runs under the oldest Python OSPREY supports, whose Unicode has the fewest
+characters: one that Python does not know is no candidate, so the table and the
+tests that hold the hook to it are the same under every other.
 """
 
 from __future__ import annotations
@@ -73,6 +78,8 @@ LEFT_OUT = {*range(0x1F1E6, 0x1F200), 0x2800}
 #: on with the line above. Any other arrow or
 #: return sign could pass for that mark and is left out.
 ARROWS = "\u2190\u2191\u2192\u2193\u21d2\u21b3"
+#: The Unicode of the oldest supported Python, which says what a candidate is.
+UNICODE = "14.0.0"
 #: Mixtures drawn before the sweep gives up on one that comes back whole.
 MIXTURES = 5
 
@@ -318,6 +325,8 @@ def main() -> None:
     parser.add_argument("--folder", type=Path, help="where the sessions run; a new one by default")
     parser.add_argument("--out", type=Path, default=RESULT)
     args = parser.parse_args()
+    if unicodedata.unidata_version != UNICODE:
+        raise SystemExit(f"run this under a Python with Unicode {UNICODE}, the oldest supported")
 
     version = subprocess.run([args.claude, "--version"], capture_output=True, text=True, check=True)
     folder = args.folder or Path(tempfile.mkdtemp(prefix="dialog-sweep-"))
@@ -341,7 +350,7 @@ def main() -> None:
         "claude_code": version.stdout.split()[0],
         "window_columns": WINDOW_COLUMNS,
         "text_units": units,
-        "unicode": unicodedata.unidata_version,
+        "unicode": UNICODE,
         "swept": {name: f"{first:04x}-{last:04x}" for name, (first, last) in BLOCKS.items()},
         "dialogs": sweep.drawn,
         "one_column": ranges([c for c, width in passed.items() if width == 1]),
