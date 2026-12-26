@@ -4811,6 +4811,47 @@ def test_a_tracked_file_that_is_gitignored__mutation_nothing_listed_is_clean(
     assert check.main(["run", "tracked-ignored"]) == 1
 
 
+@pytest.mark.parametrize("name", ["docs", "linkcheck"])
+def test_the_docs_checks_refuse_a_shallow_clone(
+    recorder: Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+) -> None:
+    monkeypatch.setitem(check.NEED_PROBES, "history", fw._need_history)
+    monkeypatch.setattr(kit, "git", lambda *args: "true\n")
+    assert check.main(["run", name]) == 2
+    assert "this clone is shallow: run git fetch --unshallow" in capsys.readouterr().err
+    assert recorder.calls == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "src/osprey/upgrade/entries/012-live-standin-to-standin/entry.yml",
+        "packages/osprey-facility/src/osprey_facility/entries/007-behaviours-keys/step.py",
+        "packages/osprey-facility/src/osprey_facility/ledger.py",
+        "packages/osprey-facility/pyproject.toml",
+        "changelog.d/745.changed.md",
+        "packages/osprey-connectors/changelog.d/745.changed.md",
+        "packages/osprey-facility/CHANGELOG.md",
+        "scripts/changelog_fragments.py",
+        "scripts/check_breaking_changes.py",
+        "scripts/check_upgrade_release.py",
+        "scripts/release_history.py",
+    ],
+)
+def test_an_input_of_the_upgrade_page_selects_the_docs_build(path: str) -> None:
+    got = selected("full", path)
+    assert got["docs"].state != check.NOT_TOUCHED
+    assert got["linkcheck"].state == check.NOT_TOUCHED
+
+
+def test_other_code_does_not_select_the_docs_build() -> None:
+    got = selected("full", "src/osprey/upgrade/engine.py")
+    assert got["docs"].state == check.NOT_TOUCHED
+
+
 def test_the_docs_build_refuses_without_graphviz(
     recorder: Recorder, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

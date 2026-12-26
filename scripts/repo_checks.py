@@ -147,6 +147,19 @@ GITHUB_FORMAT = ("--output-format=github",)
 #: The documentation's directory, where its build runs.
 DOCS_DIR = "docs"
 
+#: What docs/source/_ext/upgrade_page.py makes the "Upgrading to" page of, beside
+#: Markdown files: the upgrade entries, the planned release and the code it imports.
+UPGRADE_PAGE_INPUTS = (
+    "src/osprey/upgrade/entries/**",
+    "packages/osprey-facility/src/osprey_facility/entries/**",
+    "packages/osprey-facility/src/osprey_facility/ledger.py",
+    "packages/osprey-facility/pyproject.toml",
+    "scripts/changelog_fragments.py",
+    "scripts/check_breaking_changes.py",
+    "scripts/check_upgrade_release.py",
+    "scripts/release_history.py",
+)
+
 #: The quick tier's bound for the parallel sweep; the full tier's is the check's own.
 #: It stops a sweep that outlives its last test (a teardown hang), never a slow
 #: one, so it sits at about twice the sweep's runtime on a loaded host.
@@ -2157,14 +2170,15 @@ CHECKS: tuple[Check, ...] = (
         prepare=_opt_in_js_check,
     ),
     # The build runs from a clean tree, and every redirect key must leave its
-    # stub page in it.
+    # stub page in it. The "Upgrading to" page is made of the upgrade entries,
+    # the changelogs and their fragments, compared with the last release's tag.
     Check(
         "docs",
         "build",
         FULL,
         (*UV_RUN, "make", "html", "SPHINXOPTS=-W --keep-going"),
-        scope=("docs/**", "*.rst", "*.md"),
-        needs=("free-space", "uv", "docs-extra", "graphviz"),
+        scope=("docs/**", "*.rst", "*.md", *UPGRADE_PAGE_INPUTS),
+        needs=("free-space", "uv", "history", "docs-extra", "graphviz"),
         workdir=DOCS_DIR,
         prepare=_clean_docs_build,
         builtin=_check_redirect_stubs,
@@ -2177,7 +2191,7 @@ CHECKS: tuple[Check, ...] = (
         FULL,
         (*UV_RUN, "make", "linkcheck"),
         scope=("docs/**",),
-        needs=("free-space", "uv", "docs-extra"),
+        needs=("free-space", "uv", "history", "docs-extra"),
         workdir=DOCS_DIR,
     ),
     # Implemented in Python: PACKAGE_STEPS, run in order.
