@@ -1,0 +1,11 @@
+row: deployment
+format: 50
+kind: guided
+refuse_from: "2026.12"
+files: ["profile.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  With a `deploy:` block that pulls images, `osprey up` now pulls every image
+  of the host and builds none; until now it pulled only the web terminals. Say
+  whether your pipeline pushes every image or this host still builds the
+  service images. Pulled web terminals now follow `images.tag`, no longer
+  `latest`, unless `modules.web_terminals.image_tag` names another tag.

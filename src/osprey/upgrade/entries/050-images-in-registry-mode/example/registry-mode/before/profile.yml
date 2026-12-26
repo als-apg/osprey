@@ -1,0 +1,7 @@
+name: Demo Light Source
+deploy:
+  ci: gitlab
+  registry: {url: registry.example.org/accelerator/demo}
+  host: {name: demo-deploy, user: osprey, project_path: /opt/demo}
+config:
+  modules.web_terminals: {enabled: true, users: [console]}
