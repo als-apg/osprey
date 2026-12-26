@@ -140,13 +140,59 @@ def _result(
 
 
 class TestEventToWire:
-    def test_text_block(self):
-        ev = _event_to_wire(TextEvent(text="hello", parent_tool_use_id=None))
-        assert ev == {"type": "text", "content": "hello", "parent_tool_use_id": None}
-
-    def test_thinking_block(self):
-        ev = _event_to_wire(ThinkingEvent(text="pondering..."))
-        assert ev == {"type": "thinking", "content": "pondering...", "parent_tool_use_id": None}
+    @pytest.mark.parametrize(
+        ("event", "wire"),
+        [
+            pytest.param(
+                TextEvent(text="hello", parent_tool_use_id=None),
+                {"type": "text", "content": "hello", "parent_tool_use_id": None},
+                id="text",
+            ),
+            pytest.param(
+                ThinkingEvent(text="pondering..."),
+                {"type": "thinking", "content": "pondering...", "parent_tool_use_id": None},
+                id="thinking",
+            ),
+            # Named like its row: the status line names the call while its input is
+            # still being written.
+            pytest.param(
+                ToolStartEvent(
+                    name="mcp__osprey__channel_read", tool_use_id="tu_1", parent_tool_use_id=None
+                ),
+                {
+                    "type": "tool_start",
+                    "tool_name": "Channel Read",
+                    "tool_name_raw": "mcp__osprey__channel_read",
+                    "tool_use_id": "tu_1",
+                    "parent_tool_use_id": None,
+                },
+                id="tool-start",
+            ),
+            pytest.param(
+                SystemEvent(
+                    subtype="compact_boundary",
+                    data={"compact_metadata": {"trigger": "auto", "pre_tokens": 183000}},
+                ),
+                {
+                    "type": "system",
+                    "subtype": "compact_boundary",
+                    "trigger": "auto",
+                    "pre_tokens": 183000,
+                },
+                id="compaction-notice",
+            ),
+            # Where the child names the transcript it writes to. A resume can be
+            # answered with a different id than the one asked for, so the id the
+            # child reports is the only authoritative one and has to reach the consumer.
+            pytest.param(
+                SystemEvent(subtype="init", data={"session_id": "abc-123"}),
+                {"type": "system", "subtype": "init", "session_id": "abc-123"},
+                id="init-session-id",
+            ),
+        ],
+    )
+    def test_an_event_reaches_the_stream_as_its_frame(self, event, wire):
+        assert _event_to_wire(event) == wire
 
     def test_tool_use_block(self):
         ev = _event_to_wire(_tool_use("mcp__osprey__channel_read", "tu_1", {"channels": ["X"]}))
@@ -156,21 +202,6 @@ class TestEventToWire:
         assert ev["tool_name_raw"] == "mcp__osprey__channel_read"
         assert ev["tool_use_id"] == "tu_1"
         assert ev["input"] == {"channels": ["X"]}
-
-    def test_a_tool_call_starting_reaches_the_stream_named_like_its_row(self):
-        """The status line names the call while its input is still being written."""
-        ev = _event_to_wire(
-            ToolStartEvent(
-                name="mcp__osprey__channel_read", tool_use_id="tu_1", parent_tool_use_id=None
-            )
-        )
-        assert ev == {
-            "type": "tool_start",
-            "tool_name": "Channel Read",
-            "tool_name_raw": "mcp__osprey__channel_read",
-            "tool_use_id": "tu_1",
-            "parent_tool_use_id": None,
-        }
 
     @pytest.mark.parametrize("is_error", [False, True])
     def test_tool_results_reach_the_stream_as_a_preview(self, is_error):
@@ -218,32 +249,9 @@ class TestEventToWire:
             ["type", "tool_name", "tool_name_raw", "tool_use_id", "input", "parent_tool_use_id"],
         ]
 
-    def test_a_compaction_notice_carries_its_trigger_and_size(self):
-        ev = _event_to_wire(
-            SystemEvent(
-                subtype="compact_boundary",
-                data={"compact_metadata": {"trigger": "auto", "pre_tokens": 183000}},
-            )
-        )
-        assert ev == {
-            "type": "system",
-            "subtype": "compact_boundary",
-            "trigger": "auto",
-            "pre_tokens": 183000,
-        }
-
 
 class TestSystemEventCarriesResumeIdentity:
-    """The init message is where the child names the transcript it writes to.
-
-    A resume can be answered with a different id than the one asked for, so the
-    id the child reports is the only authoritative one — it has to reach the
-    consumer, not stop at the SDK boundary.
-    """
-
-    def test_the_init_session_id_reaches_the_system_event(self):
-        ev = _event_to_wire(SystemEvent(subtype="init", data={"session_id": "abc-123"}))
-        assert ev == {"type": "system", "subtype": "init", "session_id": "abc-123"}
+    """Only a message that names a transcript carries an id (``init-session-id`` above)."""
 
     def test_a_system_message_without_one_carries_no_key(self):
         """Absent, not ``None``: a message that says nothing about identity
@@ -2139,7 +2147,14 @@ class TestOperatorRegistryChatPool:
         assert held == [False] * len(a.look_threads)
 
     @pytest.mark.asyncio
-    async def test_reap_idle_keeps_a_chat_whose_process_table_could_not_be_read(self, caplog):
+    @pytest.mark.parametrize(
+        ("attr", "value"),
+        [
+            pytest.param("running_commands", None, id="process-table-unreadable"),
+            pytest.param("look_error", OSError("ps"), id="look-raised"),
+        ],
+    )
+    async def test_reap_idle_keeps_a_chat_it_could_not_look_at(self, caplog, attr, value):
         registry = OperatorRegistry(chat_idle_seconds=10.0)
         factory = _session_factory()
         with _patch_session(factory):
@@ -2147,31 +2162,7 @@ class TestOperatorRegistryChatPool:
         # Past the idle timeout, within the grace an unknown look is given.
         stale = time.monotonic() - 15
         a.last_activity = stale
-        a.running_commands = None
-
-        with caplog.at_level(logging.WARNING):
-            reaped = await registry.reap_idle_chat_sessions()
-
-        assert reaped == 0
-        assert registry.get_chat_session("stale-chat") is a
-        assert a.stop_calls == 0
-        assert a.last_activity == stale
-        warnings = [
-            r
-            for r in caplog.records
-            if r.levelno == logging.WARNING and "stale-chat" in r.getMessage()
-        ]
-        assert len(warnings) == 1
-
-    @pytest.mark.asyncio
-    async def test_reap_idle_keeps_a_chat_whose_look_failed(self, caplog):
-        registry = OperatorRegistry(chat_idle_seconds=10.0)
-        factory = _session_factory()
-        with _patch_session(factory):
-            a, _ = await registry.get_or_create_chat_session("stale-chat", cwd="/tmp")
-        stale = time.monotonic() - 15
-        a.last_activity = stale
-        a.look_error = OSError("ps")
+        setattr(a, attr, value)
 
         with caplog.at_level(logging.WARNING):
             reaped = await registry.reap_idle_chat_sessions()
@@ -2705,10 +2696,28 @@ class TestTheModelTheChatNames:
         assert hello["model"] is None
 
     @pytest.mark.asyncio
-    async def test_the_init_frame_and_the_next_hello_name_the_model_the_child_reports(self):
+    @pytest.mark.parametrize(
+        ("init_data", "init_model", "hello_model"),
+        [
+            pytest.param(
+                {"session_id": "s", "model": "claude-opus-4-6"},
+                "claude-opus-4-6",
+                "claude-opus-4-6",
+                id="the-child-reports-one",
+            ),
+            # The default until the first answer, then the answer's own model
+            # (``assistant_message`` names "claude-test").
+            pytest.param(
+                {"session_id": "s"}, "claude-sonnet-4-5", "claude-test", id="an-init-with-none"
+            ),
+        ],
+    )
+    async def test_the_init_frame_and_the_next_hello_name_the_model(
+        self, init_data, init_model, hello_model
+    ):
         client = _ScriptedClient(
             [
-                system_message("init", {"session_id": "s", "model": "claude-opus-4-6"}),
+                system_message("init", init_data),
                 assistant_message([TextBlock("hi")]),
                 result_message(),
             ]
@@ -2718,26 +2727,8 @@ class TestTheModelTheChatNames:
                 frames = await collect_turn(session)
                 _feed, hello = session.subscribe()
         (init,) = [f for f in frames if f["type"] == "system"]
-        assert init["model"] == "claude-opus-4-6"
-        assert hello["model"] == "claude-opus-4-6"
-
-    @pytest.mark.asyncio
-    async def test_an_init_with_no_model_keeps_the_default_until_the_first_answer(self):
-        client = _ScriptedClient(
-            [
-                system_message("init", {"session_id": "s"}),
-                assistant_message([TextBlock("hi")]),
-                result_message(),
-            ]
-        )
-        with patch(_DEFAULT_MODEL, return_value="claude-sonnet-4-5"):
-            async with _started_session(client) as session:
-                frames = await collect_turn(session)
-                _feed, hello = session.subscribe()
-        (init,) = [f for f in frames if f["type"] == "system"]
-        assert init["model"] == "claude-sonnet-4-5"
-        # The answer's own model (``assistant_message`` names "claude-test").
-        assert hello["model"] == "claude-test"
+        assert init["model"] == init_model
+        assert hello["model"] == hello_model
 
 
 def test_the_operator_session_module_imports_nothing_from_the_agent_sdk():

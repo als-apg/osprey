@@ -97,25 +97,39 @@ def test_a_bound_that_is_not_positive_stops_the_build(tmp_path: Path, bound: flo
     )
 
 
-def test_a_start_window_is_carried_on_its_command(tmp_path: Path) -> None:
-    channels = _channels(_build(tmp_path, _tree(**{COMMAND: {"start_window_s": 1.0}})))
+@pytest.mark.parametrize(
+    "window",
+    [pytest.param(1.0, id="shorter-than-the-bound"), pytest.param(5.0, id="as-long-as-the-bound")],
+)
+def test_a_start_window_is_carried_on_its_command(tmp_path: Path, window: float) -> None:
+    channels = _channels(_build(tmp_path, _tree(**{COMMAND: {"start_window_s": window}})))
 
-    assert channels[COMMAND]["start_window_s"] == 1.0
+    assert channels[COMMAND]["start_window_s"] == window
     assert channels[COMMAND]["timeout_s"] == 5.0
 
 
-def test_a_start_window_as_long_as_the_bound_builds(tmp_path: Path) -> None:
-    channels = _channels(_build(tmp_path, _tree(**{COMMAND: {"start_window_s": 5.0}})))
-
-    assert channels[COMMAND]["start_window_s"] == 5.0
-
-
-def test_a_start_window_without_a_bound_stops_the_build(tmp_path: Path) -> None:
-    tree = _tree(**{COMMAND: {"timeout_s": None, "start_window_s": 1.0}, STATUS: {"idle": None}})
-
-    assert _stop(tmp_path, tree) == (
-        "facility: command-invalid: channel Q1:ON — `start_window_s` on a channel that states "
-        "no `timeout_s`; fix: state `timeout_s` beside it, or remove `start_window_s`"
+@pytest.mark.parametrize(
+    ("changes", "problem"),
+    [
+        pytest.param(
+            {COMMAND: {"timeout_s": None, "start_window_s": 1.0}, STATUS: {"idle": None}},
+            "`start_window_s` on a channel that states no `timeout_s`; fix: state `timeout_s` "
+            "beside it, or remove `start_window_s`",
+            id="without-a-bound",
+        ),
+        pytest.param(
+            {COMMAND: {"start_window_s": 6.0}},
+            "`start_window_s` 6.0 is longer than `timeout_s` 5.0; fix: state at most "
+            "`timeout_s`, or remove `start_window_s`",
+            id="longer-than-the-bound",
+        ),
+    ],
+)
+def test_a_start_window_its_bound_does_not_hold_stops_the_build(
+    tmp_path: Path, changes: dict[str, dict[str, Any]], problem: str
+) -> None:
+    assert _stop(tmp_path, _tree(**changes)) == (
+        f"facility: command-invalid: channel Q1:ON — {problem}"
     )
 
 
@@ -125,13 +139,6 @@ def test_a_start_window_that_is_not_positive_stops_the_build(tmp_path: Path, win
         f"facility: command-invalid: channel Q1:ON — `start_window_s` {window!r} is not a "
         "finite number > 0; fix: state `start_window_s` as how soon the status leaves `idle` "
         "after a write, in seconds"
-    )
-
-
-def test_a_start_window_longer_than_the_bound_stops_the_build(tmp_path: Path) -> None:
-    assert _stop(tmp_path, _tree(**{COMMAND: {"start_window_s": 6.0}})) == (
-        "facility: command-invalid: channel Q1:ON — `start_window_s` 6.0 is longer than "
-        "`timeout_s` 5.0; fix: state at most `timeout_s`, or remove `start_window_s`"
     )
 
 
@@ -329,8 +336,10 @@ def _further_stop(tmp_path: Path, tree: dict[str, Any]) -> str:
     return stopped.value.format_message()
 
 
-@pytest.mark.parametrize(("key", "value"), [("timeout_s", 2.0), ("idle", 0)])
-def test_a_bound_or_idle_on_a_further_address_stops_the_build(
+@pytest.mark.parametrize(
+    ("key", "value"), [("timeout_s", 2.0), ("idle", 0), ("start_window_s", 1.0)]
+)
+def test_a_bound_window_or_idle_on_a_further_address_stops_the_build(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: str, value: Any
 ) -> None:
     tree = _further_tree(monkeypatch, **{key: value})
@@ -339,18 +348,6 @@ def test_a_bound_or_idle_on_a_further_address_stops_the_build(
         f"facility: command-invalid: channel {FURTHER} — `{key}` on {FURTHER}, which wiring "
         f"record SR/SR/QD/QD.PolynomB[1] states under `also`; fix: state `{key}` on {SETPOINT} only; it holds "
         "under each of its addresses"
-    )
-
-
-def test_a_start_window_on_a_further_address_stops_the_build(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    tree = _further_tree(monkeypatch, start_window_s=1.0)
-
-    assert _further_stop(tmp_path, tree) == (
-        f"facility: command-invalid: channel {FURTHER} — `start_window_s` on {FURTHER}, which "
-        f"wiring record SR/SR/QD/QD.PolynomB[1] states under `also`; fix: state `start_window_s` on {SETPOINT} "
-        "only; it holds under each of its addresses"
     )
 
 

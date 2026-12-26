@@ -360,8 +360,10 @@ def test_a_package_entry_whose_file_name_lacks_its_version_is_refused(
         (LIB_PATH, "panel/vendor/lib.js"),
         (LIB_PATH, "panel/vendor/lib-2.0.0.js"),
         ("/files/lib.js", "panel/vendor/lib-1.0.0.js"),
+        # The version counts only as a whole token.
+        (LIB_PATH, "panel/vendor/lib-1.0.0.1.js"),
     ],
-    ids=["unversioned-name", "other-version", "unversioned-url"],
+    ids=["unversioned-name", "other-version", "unversioned-url", "extra-part"],
 )
 def test_a_url_entry_whose_file_name_lacks_the_urls_version_is_refused(
     tmp_path: Path, stub: _Stub, url_path: str, into: str
@@ -402,15 +404,6 @@ def test_a_package_version_counts_only_as_a_whole_token(
 
     with pytest.raises(vendor.AppVendorError, match="carry the version"):
         vendor.fetch_app_vendor(tmp_path, load(tmp_path), offline=False, quiet=True)
-
-    assert stub.hits == []
-
-
-def test_a_url_version_counts_only_as_a_whole_token(tmp_path: Path, stub: _Stub) -> None:
-    manifests = _deployment(tmp_path, stub, into="panel/vendor/lib-1.0.0.1.js")
-
-    with pytest.raises(vendor.AppVendorError, match="carry the version"):
-        vendor.fetch_app_vendor(tmp_path, manifests, offline=False, quiet=True)
 
     assert stub.hits == []
 

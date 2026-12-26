@@ -37,20 +37,21 @@ def test_a_scenario_states_a_gain_on_each_monitors_sum_record(tmp_path: Path) ->
     assert scenario["errors"] == {"channels": channels}
 
 
-def test_a_sum_record_carries_no_other_error_field(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("address", "field"),
+    [
+        pytest.param(SUM_1, "offset", id="sum-record-carries-no-other-field"),
+        pytest.param(TURN_X["BPM01"], "gain", id="position-array-carries-no-gain"),
+    ],
+)
+def test_a_field_the_record_does_not_carry_is_refused(
+    tmp_path: Path, address: str, field: str
+) -> None:
     with pytest.raises(FacilityBuildError) as caught:
-        build_turn_by_turn(turn_by_turn_tree(tmp_path, {SUM_1: {"offset": 0.1}}))
+        build_turn_by_turn(turn_by_turn_tree(tmp_path, {address: {field: 1.1}}))
 
     text = str(caught.value)
-    assert f"`errors.channels.{SUM_1}.offset` is not an error field of {SUM_1}" in text
-
-
-def test_a_position_array_carries_no_gain(tmp_path: Path) -> None:
-    turn_x = TURN_X["BPM01"]
-    with pytest.raises(FacilityBuildError) as caught:
-        build_turn_by_turn(turn_by_turn_tree(tmp_path, {turn_x: {"gain": 1.1}}))
-
-    assert f"`errors.channels.{turn_x}.gain` is not an error field of {turn_x}" in str(caught.value)
+    assert f"`errors.channels.{address}.{field}` is not an error field of {address}" in text
 
 
 def test_a_sum_gain_off_its_range_stops_the_build(tmp_path: Path) -> None:

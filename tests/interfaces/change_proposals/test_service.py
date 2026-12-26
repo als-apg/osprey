@@ -614,26 +614,35 @@ def _limit_preview(store: Path, address: str, served: Mapping[str, Any], limits:
     return previewed
 
 
-def test_a_listed_channel_whose_record_leaves_writable_to_the_build_has_not_moved(
-    store: Path,
+@pytest.mark.parametrize(
+    ("address", "limits", "moved", "marks"),
+    [
+        pytest.param(
+            "SR:RF:01", DERIVED_LIMITS, False, ["tightens"], id="writable-left-to-the-build"
+        ),
+        pytest.param(
+            "SR:RF:02", DERIVED_LIMITS, False, ["tightens"], id="confirm-the-render-does-not-show"
+        ),
+        pytest.param(
+            "SR:RF:01",
+            DERIVED_LIMITS.replace("max_value: 10\n", "max_value: 8\n", 1),
+            True,
+            ["tightens"],
+            id="bound-changed",
+        ),
+        pytest.param(
+            "SR:RF:01",
+            DERIVED_LIMITS.replace("max_value: 10\n", "max_value: 10\n    writable: false\n", 1),
+            True,
+            # The line sets writable back to true.
+            ["loosens", "tightens"],
+            id="writable-other-than-the-render-saw",
+        ),
+    ],
+)
+def test_a_limits_record_has_moved_only_when_it_states_another_value(
+    store: Path, address: str, limits: str, moved: bool, marks: list[str]
 ) -> None:
-    previewed = _limit_preview(store, "SR:RF:01", _served(), DERIVED_LIMITS)
-    assert previewed["moved"] is False, previewed
-    assert previewed["marks"] == ["tightens"]
-
-
-def test_a_record_stating_confirm_the_render_does_not_show_has_not_moved(store: Path) -> None:
-    previewed = _limit_preview(store, "SR:RF:02", _served(), DERIVED_LIMITS)
-    assert previewed["moved"] is False, previewed
-
-
-def test_a_listed_channel_whose_bound_changed_has_moved(store: Path) -> None:
-    moved_on = DERIVED_LIMITS.replace("max_value: 10\n", "max_value: 8\n", 1)
-    previewed = _limit_preview(store, "SR:RF:01", _served(), moved_on)
-    assert previewed["moved"] is True, previewed
-
-
-def test_a_record_stating_writable_other_than_the_render_saw_has_moved(store: Path) -> None:
-    stated = DERIVED_LIMITS.replace("max_value: 10\n", "max_value: 10\n    writable: false\n", 1)
-    previewed = _limit_preview(store, "SR:RF:01", _served(), stated)
-    assert previewed["moved"] is True, previewed
+    previewed = _limit_preview(store, address, _served(), limits)
+    assert previewed["moved"] is moved, previewed
+    assert previewed["marks"] == marks

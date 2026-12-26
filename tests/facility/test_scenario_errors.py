@@ -100,14 +100,6 @@ def test_each_block_resolves_to_its_model_and_targets(tmp_path: Path) -> None:
     }
 
 
-def test_a_monitor_s_roll_under_its_element_is_refused_naming_its_device(tmp_path: Path) -> None:
-    stop = _stop(tmp_path, _tree({"elements": {"SR": {"BPM1": {"roll": 0.001}}}}))
-
-    assert stop.kind == "value-invalid"
-    assert "`errors.elements.SR.BPM1.roll`" in stop.detail
-    assert "`errors.devices.SR/BPM1`" in stop.remedy
-
-
 def test_the_view_writer_refuses_an_error_it_cannot_resolve(tmp_path: Path) -> None:
     document = _build(tmp_path, _tree())
     conflicting = {
@@ -145,29 +137,104 @@ def test_the_retired_faults_key_is_refused_naming_errors(tmp_path: Path) -> None
     assert "channels" in stop.remedy
 
 
-def test_a_scalar_under_errors_is_refused_as_an_override(tmp_path: Path) -> None:
-    stop = _stop(tmp_path, _tree({"channels": {"QF:SP": 1.5}}))
+@pytest.mark.parametrize(
+    ("errors", "stated", "instead"),
+    [
+        pytest.param(
+            {"elements": {"SR": {"BPM1": {"roll": 0.001}}}},
+            "`errors.elements.SR.BPM1.roll`",
+            "`errors.devices.SR/BPM1`",
+            id="monitor-roll-under-its-element",
+        ),
+        pytest.param(
+            {"channels": {"QF:SP": 1.5}}, "`errors.channels.QF:SP`", "overrides", id="scalar"
+        ),
+    ],
+)
+def test_a_misplaced_statement_is_refused_naming_where_it_goes(
+    tmp_path: Path, errors: Any, stated: str, instead: str
+) -> None:
+    stop = _stop(tmp_path, _tree(errors))
 
     assert stop.kind == "value-invalid"
-    assert "`errors.channels.QF:SP`" in stop.detail
-    assert "overrides" in stop.remedy
+    assert stated in stop.detail
+    assert instead in stop.remedy
 
 
-def test_an_unknown_block_is_refused(tmp_path: Path) -> None:
-    stop = _stop(tmp_path, _tree({"monitors": {"SR/BPM1": {"roll": 0.001}}}))
+@pytest.mark.parametrize(
+    ("errors", "kind", "listed"),
+    [
+        pytest.param(
+            {"monitors": {"SR/BPM1": {"roll": 0.001}}},
+            "source-invalid",
+            "channels, devices, elements, places",
+            id="block",
+        ),
+        pytest.param(
+            {"channels": {"QF:SP": {"tilt": 0.1}}},
+            "value-invalid",
+            "cal_factor, cal_offset, polarity",
+            id="field-of-a-channel",
+        ),
+    ],
+)
+def test_an_unknown_name_is_refused_listing_the_known_ones(
+    tmp_path: Path, errors: Any, kind: str, listed: str
+) -> None:
+    stop = _stop(tmp_path, _tree(errors))
 
-    assert stop.kind == "source-invalid"
-    assert "channels, devices, elements, places" in stop.remedy
+    assert stop.kind == kind
+    assert listed in stop.remedy
+
+
+# --- any block -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("errors", "kind", "said"),
+    [
+        pytest.param(
+            {"channels": {"NOPE": {"offset": 0.1}}},
+            "reference-missing",
+            "names channel NOPE",
+            id="unknown-channel",
+        ),
+        pytest.param(
+            {"devices": {"SR/NOPE": {"dx": 1e-5}}},
+            "reference-missing",
+            "names device SR/NOPE",
+            id="unknown-device",
+        ),
+        pytest.param(
+            {"places": {"NOPE": {"circumference_error": 1e-4}}},
+            "reference-missing",
+            "names place NOPE",
+            id="unknown-place",
+        ),
+        pytest.param(
+            {"elements": {"SR": {"NOPE": {"dx": 1e-5}}}},
+            "value-invalid",
+            "NOPE carries no error of model SR",
+            id="element-off-the-roster",
+        ),
+        pytest.param(
+            {"devices": {"SR/QD": {"dx": 1.0}}},
+            "behaviour-invalid",
+            "`errors.devices.SR/QD.dx`",
+            id="value-outside-its-range",
+        ),
+    ],
+)
+def test_a_refused_error_names_what_it_states(
+    tmp_path: Path, errors: Any, kind: str, said: str
+) -> None:
+    stop = _stop(tmp_path, _tree(errors))
+
+    assert stop.kind == kind
+    assert said in stop.detail
 
 
 # --- channels ------------------------------------------------------------------------------
-
-
-def test_an_unknown_channel_is_refused(tmp_path: Path) -> None:
-    stop = _stop(tmp_path, _tree({"channels": {"NOPE": {"offset": 0.1}}}))
-
-    assert stop.kind == "reference-missing"
-    assert "NOPE" in stop.detail
 
 
 def test_a_channel_no_model_wires_is_refused(tmp_path: Path) -> None:
@@ -180,28 +247,7 @@ def test_a_channel_no_model_wires_is_refused(tmp_path: Path) -> None:
     assert "overrides" in stop.remedy
 
 
-def test_a_field_the_channel_lacks_lists_its_fields(tmp_path: Path) -> None:
-    stop = _stop(tmp_path, _tree({"channels": {"QF:SP": {"tilt": 0.1}}}))
-
-    assert stop.kind == "value-invalid"
-    assert "cal_factor, cal_offset, polarity" in stop.remedy
-
-
-def test_a_value_outside_its_range_is_refused(tmp_path: Path) -> None:
-    stop = _stop(tmp_path, _tree({"devices": {"SR/QD": {"dx": 1.0}}}))
-
-    assert stop.kind == "behaviour-invalid"
-    assert "`errors.devices.SR/QD.dx`" in stop.detail
-
-
 # --- devices --------------------------------------------------------------------------
-
-
-def test_an_unknown_device_is_refused(tmp_path: Path) -> None:
-    stop = _stop(tmp_path, _tree({"devices": {"SR/NOPE": {"dx": 1e-5}}}))
-
-    assert stop.kind == "reference-missing"
-    assert "SR/NOPE" in stop.detail
 
 
 @pytest.mark.parametrize("field", ["dx", "dy"])
@@ -340,20 +386,6 @@ def test_a_device_whose_element_lacks_the_field_is_refused(tmp_path: Path) -> No
 # --- elements and places ---------------------------------------------------------------
 
 
-def test_an_element_off_the_roster_is_refused(tmp_path: Path) -> None:
-    stop = _stop(tmp_path, _tree({"elements": {"SR": {"NOPE": {"dx": 1e-5}}}}))
-
-    assert stop.kind == "value-invalid"
-    assert "NOPE carries no error of model SR" in stop.detail
-
-
-def test_an_unknown_place_is_refused(tmp_path: Path) -> None:
-    stop = _stop(tmp_path, _tree({"places": {"NOPE": {"circumference_error": 1e-4}}}))
-
-    assert stop.kind == "reference-missing"
-    assert "names place NOPE" in stop.detail
-
-
 def _two_models(errors: Any) -> Tree:
     """LINE's quadrupole sits on a device of place SR, so SR leads to SR and LINE."""
     tree = _tree(errors)
@@ -362,18 +394,19 @@ def _two_models(errors: Any) -> Tree:
     return tree
 
 
-def test_an_elements_place_leading_to_two_models_is_refused(tmp_path: Path) -> None:
-    stop = _stop(tmp_path, _two_models({"elements": {"SR": {"QD": {"dx": 1e-5}}}}))
+@pytest.mark.parametrize(
+    "errors",
+    [
+        pytest.param({"elements": {"SR": {"QD": {"dx": 1e-5}}}}, id="elements"),
+        pytest.param({"places": {"SR": {"circumference_error": 1e-4}}}, id="places"),
+    ],
+)
+def test_a_place_leading_to_two_models_is_refused(tmp_path: Path, errors: Any) -> None:
+    stop = _stop(tmp_path, _two_models(errors))
 
+    (block,) = errors
     assert stop.kind == "value-invalid"
-    assert stop.detail == "`errors.elements.SR` names place SR, which leads to models LINE and SR"
-
-
-def test_a_place_with_parts_of_two_lattices_is_refused(tmp_path: Path) -> None:
-    stop = _stop(tmp_path, _two_models({"places": {"SR": {"circumference_error": 1e-4}}}))
-
-    assert stop.kind == "value-invalid"
-    assert stop.detail == "`errors.places.SR` names place SR, which leads to models LINE and SR"
+    assert stop.detail == f"`errors.{block}.SR` names place SR, which leads to models LINE and SR"
 
 
 def test_a_place_holding_part_of_a_lattice_is_refused(tmp_path: Path) -> None:

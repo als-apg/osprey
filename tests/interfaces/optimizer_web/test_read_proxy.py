@@ -102,22 +102,20 @@ def test_the_query_string_is_forwarded_as_it_arrived() -> None:
     assert seen[1].url.params.multi_items() == [("detail", "full")]
 
 
-def test_a_path_segment_is_escaped_before_it_reaches_the_service() -> None:
+@pytest.mark.parametrize(
+    "path",
+    [
+        pytest.param("/environments/a%20b%2Bc/status", id="environment"),
+        pytest.param("/results/a%20b/2026-11-09_10-00-00%2B1", id="both-segments-of-a-stored-run"),
+    ],
+)
+def test_a_path_segment_is_escaped_before_it_reaches_the_service(path: str) -> None:
     app, seen, _ = recording_app(read_proxy.router)
 
     with TestClient(app) as client:
-        client.get("/environments/a%20b%2Bc/status")
+        client.get(path)
 
-    assert seen[0].url.raw_path == b"/environments/a%20b%2Bc/status"
-
-
-def test_both_segments_of_a_stored_run_are_escaped_before_they_reach_the_service() -> None:
-    app, seen, _ = recording_app(read_proxy.router)
-
-    with TestClient(app) as client:
-        client.get("/results/a%20b/2026-11-09_10-00-00%2B1")
-
-    assert seen[0].url.raw_path == b"/results/a%20b/2026-11-09_10-00-00%2B1"
+    assert seen[0].url.raw_path == path.encode()
 
 
 @pytest.mark.parametrize("status_code", [404, 409, 422, 503])

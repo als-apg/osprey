@@ -1,4 +1,4 @@
-"""Tests that all six interface apps serve the shared design system.
+"""Tests that the interface apps serve the shared design system.
 
 Each app mounts ``src/osprey/interfaces/design_system/static`` at
 ``/design-system`` (mirroring the existing ``SHARED_FONTS_DIR`` mount idiom).
@@ -15,9 +15,11 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.interfaces.test_app_setup_parametrized import INTERFACE_BUILDERS
+
 
 class TestDesignSystemMountedInEveryApp:
-    """GET /design-system/css/tokens.css must succeed in all six apps.
+    """GET /design-system/css/tokens.css must succeed in these four apps.
 
     None of these apps need their lifespan to run to serve a static mount
     (the mount is registered synchronously inside ``create_app``), so a
@@ -25,37 +27,9 @@ class TestDesignSystemMountedInEveryApp:
     enough and avoids spinning up PTYs, watchers, or backend clients.
     """
 
-    def test_web_terminal(self):
-        from osprey.interfaces.web_terminal.app import create_app
-
-        app = create_app(shell_command="echo")
-        resp = TestClient(app).get("/design-system/css/tokens.css")
-        assert resp.status_code == 200
-        assert "text/css" in resp.headers["content-type"]
-        assert resp.text.strip()
-
-    def test_artifacts(self, tmp_path):
-        from osprey.interfaces.artifacts.app import create_app
-
-        app = create_app(workspace_root=tmp_path)
-        resp = TestClient(app).get("/design-system/css/tokens.css")
-        assert resp.status_code == 200
-        assert "text/css" in resp.headers["content-type"]
-        assert resp.text.strip()
-
-    def test_ariel(self):
-        from osprey.interfaces.ariel.app import create_app
-
-        app = create_app()
-        resp = TestClient(app).get("/design-system/css/tokens.css")
-        assert resp.status_code == 200
-        assert "text/css" in resp.headers["content-type"]
-        assert resp.text.strip()
-
-    def test_channel_finder(self):
-        from osprey.interfaces.channel_finder.app import create_app
-
-        app = create_app(project_cwd="/tmp/test-project")
+    @pytest.mark.parametrize("name", ["web_terminal", "artifacts", "ariel", "channel_finder"])
+    def test_tokens_css_is_served(self, tmp_path, name):
+        app = dict(INTERFACE_BUILDERS)[name](tmp_path)
         resp = TestClient(app).get("/design-system/css/tokens.css")
         assert resp.status_code == 200
         assert "text/css" in resp.headers["content-type"]

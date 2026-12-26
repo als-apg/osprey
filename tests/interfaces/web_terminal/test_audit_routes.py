@@ -240,22 +240,17 @@ class TestTheRead:
             pytest.param(3, 3, id="passed-through"),
             pytest.param(0, 1, id="zero-clamped-to-one"),
             pytest.param(-1, 1, id="negative-clamped-to-one"),
+            pytest.param(10_000, audit_routes.MAX_LIMIT, id="oversized-clamped-to-the-maximum"),
         ],
     )
-    def test_the_limit_is_passed_to_the_record_floored_at_one(
+    def test_the_limit_is_passed_to_the_record_clamped_not_refused(
         self, client, record, limit, expected
     ):
         response = client.get(RECENT, params={"limit": limit})
 
+        assert response.status_code == 200
         assert response.json()["limit"] == expected
         assert record.calls_to("recent_audit")[0]["limit"] == expected
-
-    def test_an_oversized_limit_is_clamped_not_refused(self, client, record):
-        response = client.get(RECENT, params={"limit": 10_000})
-
-        assert response.status_code == 200
-        assert response.json()["limit"] == audit_routes.MAX_LIMIT
-        assert record.calls_to("recent_audit")[0]["limit"] == audit_routes.MAX_LIMIT
 
     def test_an_entry_without_a_body_is_skipped(self, client, record):
         """An incomplete entry carries no body; it is not a record to serve."""

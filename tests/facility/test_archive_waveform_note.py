@@ -38,33 +38,32 @@ def _render(root: Path, va_archiver: dict[str, Any] | None) -> None:
     )
 
 
-def test_a_waveform_left_out_is_named_with_its_size_and_the_limit(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("oversize", "outcome"),
+    [
+        pytest.param(
+            {},
+            "is left out of the archive (va_archiver.waveform_oversize: omit)",
+            id="left-out",
+        ),
+        pytest.param(
+            {"waveform_oversize": "downsample"},
+            "is archived as block means: factors [2, 2], stored shape [2, 3], 6 elements "
+            "(va_archiver.waveform_oversize: downsample)",
+            id="reduced",
+        ),
+    ],
+)
+def test_a_waveform_above_the_limit_is_named_with_its_size_and_outcome(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], oversize: dict[str, str], outcome: str
 ) -> None:
-    _render(tmp_path, {"waveform_max_elements": 23})
+    _render(tmp_path, {"waveform_max_elements": 23, **oversize})
 
     printed = " ".join(capsys.readouterr().err.split())
 
     assert (
         f"waveform {IMAGE} (24 elements, shape [4, 6]) is above "
-        "va_archiver.waveform_max_elements (23) and is left out of the archive "
-        "(va_archiver.waveform_oversize: omit)"
-    ) in printed
-    assert LINE not in printed
-
-
-def test_a_reduced_waveform_is_named_with_its_factors_and_stored_shape(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    _render(tmp_path, {"waveform_max_elements": 23, "waveform_oversize": "downsample"})
-
-    printed = " ".join(capsys.readouterr().err.split())
-
-    assert (
-        f"waveform {IMAGE} (24 elements, shape [4, 6]) is above "
-        "va_archiver.waveform_max_elements (23) and is archived as block means: "
-        "factors [2, 2], stored shape [2, 3], 6 elements "
-        "(va_archiver.waveform_oversize: downsample)"
+        f"va_archiver.waveform_max_elements (23) and {outcome}"
     ) in printed
     assert LINE not in printed
 

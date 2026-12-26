@@ -650,40 +650,39 @@ def _printed(out: str, what: str) -> list[str]:
     return [line for line in out.splitlines() if what in line]
 
 
+@pytest.mark.parametrize(
+    ("tree", "counts"),
+    [
+        pytest.param(
+            "spear3",
+            [
+                ("QF", 1),
+                ("QD", 1),
+                ("QFC", 2),
+                ("QDX", 1),
+                ("QFX", 1),
+                ("QDY", 1),
+                ("QFY", 1),
+                ("QDZ", 1),
+                ("QFZ", 1),
+                ("SF", 1),
+                ("SD", 1),
+                ("SFM", 1),
+                ("SDM", 1),
+                ("SkewQuad", 1),
+                ("BEND", 1),
+            ],
+            id="spear3",
+        ),
+        pytest.param("nsls2", [("SM2", 5), ("SH1", 8), ("SL2", 5), ("SQ", 30)], id="nsls2"),
+    ],
+)
 def test_each_family_whose_supply_feeds_several_devices_is_named_once_with_its_count(
-    imports: Callable[[str], _Imported],
+    imports: Callable[[str], _Imported], tree: str, counts: list[tuple[str, int]]
 ) -> None:
-    counts = [
-        ("QF", 1),
-        ("QD", 1),
-        ("QFC", 2),
-        ("QDX", 1),
-        ("QFX", 1),
-        ("QDY", 1),
-        ("QFY", 1),
-        ("QDZ", 1),
-        ("QFZ", 1),
-        ("SF", 1),
-        ("SD", 1),
-        ("SFM", 1),
-        ("SDM", 1),
-        ("SkewQuad", 1),
-        ("BEND", 1),
-    ]
-    assert _printed(imports("spear3").printed, "supplies folded") == [
+    assert _printed(imports(tree).printed, "supplies folded") == [
         f"import mml: supplies folded: StorageRing: family {family} ({count})"
         for family, count in counts
-    ]
-
-
-def test_the_nsls2_series_families_are_named_with_their_supply_counts(
-    imports: Callable[[str], _Imported],
-) -> None:
-    assert _printed(imports("nsls2").printed, "supplies folded") == [
-        "import mml: supplies folded: StorageRing: family SM2 (5)",
-        "import mml: supplies folded: StorageRing: family SH1 (8)",
-        "import mml: supplies folded: StorageRing: family SL2 (5)",
-        "import mml: supplies folded: StorageRing: family SQ (30)",
     ]
 
 

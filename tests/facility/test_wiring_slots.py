@@ -456,12 +456,18 @@ class TestDescription:
 
 
 class TestStops:
-    def test_a_record_naming_no_element_is_engine_invalid(self, tmp_path):
-        result = _run(tmp_path, _files({"inputs": [{"address": "K"}], "engine": ENGINE}))
+    @pytest.mark.parametrize(
+        ("engine", "quantity"),
+        [(ENGINE, "PolynomB[1]"), ({"attribute": "voltage"}, "voltage")],
+        ids=["element-attribute", "unknown-deck-property"],
+    )
+    def test_a_record_naming_no_element_is_engine_invalid(self, tmp_path, engine, quantity):
+        result = _run(tmp_path, _files({"inputs": [{"address": "K"}], "engine": engine}))
         assert result.failed == "wiring"
         assert _lines(result) == [
-            "facility: engine-invalid: wiring SR/SR/Q1/PolynomB[1] — K: no element to read a start value "
-            "from; fix: name an element or slices for the record, or leave the channel unwired"
+            f"facility: engine-invalid: wiring SR/SR/Q1/{quantity} — K: no element to read a "
+            "start value from; fix: name an element or slices for the record, or leave the "
+            "channel unwired"
         ]
 
     def test_a_deck_property_record_reads_its_start_value_from_the_deck(self, tmp_path):
@@ -473,15 +479,6 @@ class TestStops:
         result = _run(tmp_path, _files(energy))
         assert result.ok, _lines(result)
         assert _records(result)["SR/K"]["default"] == pytest.approx(300.0, abs=1e-12)
-
-    def test_an_unknown_deck_property_still_stops(self, tmp_path):
-        result = _run(
-            tmp_path, _files({"inputs": [{"address": "K"}], "engine": {"attribute": "voltage"}})
-        )
-        assert _lines(result) == [
-            "facility: engine-invalid: wiring SR/SR/Q1/voltage — K: no element to read a start value "
-            "from; fix: name an element or slices for the record, or leave the channel unwired"
-        ]
 
     def test_a_stop_on_a_fix_added_record_names_fixes_yaml(self, tmp_path):
         files = _files()

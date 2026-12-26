@@ -169,23 +169,31 @@ def test_each_pair_says_whether_the_simulation_follows_it_and_why() -> None:
     }
 
 
-def test_a_readback_seed_follows_none_stops_a_followed_pair() -> None:
-    channels = {**_sp("SP", pair="RB"), **_rb("RB", simulation={"follows": "none"})}
-    assert _follows(channels) == {
-        ("SP", "RB"): (NOT_FOLLOWED, "the readback's behaviour follows none")
-    }
-    assert simulated_pairs(channels) == {}
-
-
-def test_a_readback_seed_naming_its_setpoint_makes_the_pair_followed() -> None:
-    channels = {
-        **_sp("SP", pair="RB"),
-        **_rb("RB", simulation={"follows": "SP", "noise": {"absolute": 0.1}}),
-    }
-    assert _follows(channels) == {
-        ("SP", "RB"): (FOLLOWED_BEHAVIOUR, "the readback's behaviour follows this setpoint")
-    }
-    assert simulated_pairs(channels) == {"RB": "SP"}
+@pytest.mark.parametrize(
+    ("seed", "follow", "why", "pairs"),
+    [
+        pytest.param(
+            {"follows": "none"},
+            NOT_FOLLOWED,
+            "the readback's behaviour follows none",
+            {},
+            id="none-stops-the-pair",
+        ),
+        pytest.param(
+            {"follows": "SP", "noise": {"absolute": 0.1}},
+            FOLLOWED_BEHAVIOUR,
+            "the readback's behaviour follows this setpoint",
+            {"RB": "SP"},
+            id="its-setpoint-makes-it-followed",
+        ),
+    ],
+)
+def test_a_readback_seed_decides_whether_its_pair_is_followed(
+    seed: dict[str, Any], follow: str, why: str, pairs: dict[str, str]
+) -> None:
+    channels = {**_sp("SP", pair="RB"), **_rb("RB", simulation=seed)}
+    assert _follows(channels) == {("SP", "RB"): (follow, why)}
+    assert simulated_pairs(channels) == pairs
 
 
 def _index_follow(setpoint: dict[str, Any]) -> Any:
@@ -275,80 +283,83 @@ def test_a_readback_that_states_idle_is_followed_from_no_setpoint(
     assert simulated_pairs(channels) == {}
 
 
-def test_a_command_pairs_with_its_status_of_another_type() -> None:
-    channels = {
-        **_sp("CMD", "power_on_command", value_type="enum", options=["Idle", "On", "Off"]),
-        **_rb("STS", "power_on_status", value_type="enum", options=["Unknown", "Off", "On"]),
-    }
-    assert derive_pairs(channels) == {"CMD": "STS"}
-
-
-def test_a_setpoint_and_readback_of_another_type_do_not_pair() -> None:
-    channels = {**_sp("SP", value_type="int"), **_rb("RB")}
-    assert derive_pairs(channels) == {}
-
-
 # --- derive_pairs ----------------------------------------------------------------------
 
 
-def test_one_setpoint_and_one_readback_pair() -> None:
-    assert derive_pairs({**_sp("SP"), **_rb("RB")}) == {"SP": "RB"}
+def _shared(channel: dict[str, Any], *devices: str) -> dict[str, Any]:
+    """The one ``channel``, bound by ``devices`` instead of on one of them."""
+    ((address, record),) = channel.items()
+    bound = {key: value for key, value in record.items() if key != "on"}
+    return {address: {**bound, "endpoint_of": list(devices)}}
 
 
-def test_a_qualified_quantity_never_pairs_with_the_plain_one() -> None:
-    channels = {**_sp("SP"), **_rb("GOLD", "current_golden_readback")}
-    assert derive_pairs(channels) == {}
-
-
-def test_each_coil_pairs_with_the_readback_of_its_plane() -> None:
-    channels = {
-        **_sp("SPX", "current_x_setpoint"),
-        **_sp("SPY", "current_y_setpoint"),
-        **_rb("RBX", "current_x_readback"),
-        **_rb("RBY", "current_y_readback"),
-    }
-    assert derive_pairs(channels) == {"SPX": "RBX", "SPY": "RBY"}
-
-
-def test_two_setpoints_of_one_readback_pair_neither() -> None:
-    assert derive_pairs({**_sp("SP1"), **_sp("SP2"), **_rb("RB")}) == {}
-
-
-def test_one_setpoint_of_two_readbacks_pairs_neither() -> None:
-    assert derive_pairs({**_sp("SP"), **_rb("RB1"), **_rb("RB2")}) == {}
-
-
-def test_an_explicit_pair_takes_its_readback_out_of_the_candidates() -> None:
-    channels = {**_sp("SP1", pair="RB1"), **_sp("SP2"), **_rb("RB1"), **_rb("RB2")}
-    assert derive_pairs(channels) == {"SP2": "RB2"}
-
-
-def test_a_setpoint_naming_itself_opts_out() -> None:
-    assert derive_pairs({**_sp("SP", pair="SP"), **_rb("RB")}) == {}
-
-
-def test_a_shared_supply_pairs_only_with_the_same_devices() -> None:
-    channels = {
-        "SP": {
-            "role": "setpoint",
-            "value_type": "float",
-            "signal": "current_setpoint",
-            "endpoint_of": ["B", "A"],
-        },
-        "RB": {
-            "role": "readback",
-            "value_type": "float",
-            "signal": "current_readback",
-            "endpoint_of": ["A", "B"],
-        },
-        "OTHER": {
-            "role": "readback",
-            "value_type": "float",
-            "signal": "current_readback",
-            "endpoint_of": ["A", "C"],
-        },
-    }
-    assert derive_pairs(channels) == {"SP": "RB"}
+@pytest.mark.parametrize(
+    ("channels", "pairs"),
+    [
+        pytest.param(
+            {
+                **_sp("CMD", "power_on_command", value_type="enum", options=["Idle", "On", "Off"]),
+                **_rb(
+                    "STS", "power_on_status", value_type="enum", options=["Unknown", "Off", "On"]
+                ),
+            },
+            {"CMD": "STS"},
+            id="a_command_and_its_status_of_other_labels",
+        ),
+        # The two rows below are one mismatch, seen from either side.
+        pytest.param(
+            {**_sp("SP", value_type="int"), **_rb("RB")}, {}, id="a_setpoint_of_another_type"
+        ),
+        pytest.param(
+            {**_sp("SP"), **_rb("RB", value_type="int")}, {}, id="a_readback_of_another_type"
+        ),
+        pytest.param({**_sp("SP"), **_rb("RB")}, {"SP": "RB"}, id="one_setpoint_and_one_readback"),
+        pytest.param(
+            {**_sp("SP"), **_rb("GOLD", "current_golden_readback")},
+            {},
+            id="a_qualified_quantity_and_the_plain_one",
+        ),
+        pytest.param(
+            {
+                **_sp("SPX", "current_x_setpoint"),
+                **_sp("SPY", "current_y_setpoint"),
+                **_rb("RBX", "current_x_readback"),
+                **_rb("RBY", "current_y_readback"),
+            },
+            {"SPX": "RBX", "SPY": "RBY"},
+            id="each_coil_and_the_readback_of_its_plane",
+        ),
+        pytest.param(
+            {**_sp("SP1"), **_sp("SP2"), **_rb("RB")}, {}, id="two_setpoints_of_one_readback"
+        ),
+        pytest.param(
+            {**_sp("SP"), **_rb("RB1"), **_rb("RB2")}, {}, id="one_setpoint_of_two_readbacks"
+        ),
+        pytest.param(
+            {**_sp("SP1", pair="RB1"), **_sp("SP2"), **_rb("RB1"), **_rb("RB2")},
+            {"SP2": "RB2"},
+            id="an_explicit_pair_takes_its_readback_out_of_the_candidates",
+        ),
+        pytest.param(
+            {**_sp("SP", pair="SP"), **_rb("RB")}, {}, id="a_setpoint_naming_itself_opts_out"
+        ),
+        # A shared supply pairs only with the same devices, in whatever order they are named.
+        pytest.param(
+            {
+                **_shared(_sp("SP"), "B", "A"),
+                **_shared(_rb("RB"), "A", "B"),
+                **_shared(_rb("OTHER"), "A", "C"),
+            },
+            {"SP": "RB"},
+            id="a_shared_supply_and_the_same_devices",
+        ),
+        pytest.param(
+            {**_sp("SP", "current_readback"), **_rb("RB")}, {}, id="a_readback_word_on_a_setpoint"
+        ),
+    ],
+)
+def test_derived_pairs(channels: dict[str, Any], pairs: dict[str, str]) -> None:
+    assert derive_pairs(channels) == pairs
 
 
 def test_a_channel_on_nothing_pairs_only_with_a_channel_on_nothing() -> None:
@@ -358,14 +369,6 @@ def test_a_channel_on_nothing_pairs_only_with_a_channel_on_nothing() -> None:
     }
     assert derive_pairs({**loose, **_rb("ON_D")}) == {"SP": "RB"}
     assert derive_pairs({"SP": loose["SP"], **_rb("ON_D")}) == {}
-
-
-def test_a_value_type_mismatch_pairs_neither() -> None:
-    assert derive_pairs({**_sp("SP"), **_rb("RB", value_type="int")}) == {}
-
-
-def test_a_readback_word_on_a_setpoint_never_pairs() -> None:
-    assert derive_pairs({**_sp("SP", "current_readback"), **_rb("RB")}) == {}
 
 
 # --- through the build -------------------------------------------------------------------
@@ -402,23 +405,26 @@ def _magnet(**setpoint: Any) -> dict[str, Any]:
     }
 
 
-def test_a_setpoint_pairs_with_the_one_readback_of_its_quantity(tmp_path: Path) -> None:
-    setpoint = _channels(_run(tmp_path, _magnet()))["Q1:SP"]
-    assert setpoint["pair"] == "Q1:RB"
-    assert "pair" in setpoint["provenance"]["defaults"]
-
-
-def test_an_explicit_pair_wins(tmp_path: Path) -> None:
-    setpoint = _channels(_run(tmp_path, _magnet(pair="Q1:RB2")))["Q1:SP"]
-    assert setpoint["pair"] == "Q1:RB2"
-    assert "pair" not in setpoint["provenance"]["defaults"]
-
-
-def test_a_setpoint_with_no_readback_of_its_quantity_is_its_own_pair(tmp_path: Path) -> None:
-    files = _magnet(signal="voltage_setpoint")
-    setpoint = _channels(_run(tmp_path, files))["Q1:SP"]
-    assert setpoint["pair"] == "Q1:SP"
-    assert "pair" in setpoint["provenance"]["defaults"]
+@pytest.mark.parametrize(
+    ("stated", "pair", "defaulted"),
+    [
+        pytest.param({}, "Q1:RB", True, id="the_one_readback_of_its_quantity"),
+        pytest.param({"pair": "Q1:RB2"}, "Q1:RB2", False, id="an_explicit_pair_wins"),
+        pytest.param(
+            {"signal": "voltage_setpoint"},
+            "Q1:SP",
+            True,
+            id="no_readback_of_its_quantity_is_itself",
+        ),
+        pytest.param({"unit": "A"}, "Q1:RB", True, id="one_side_states_no_unit"),
+    ],
+)
+def test_the_build_pairs_a_setpoint(
+    tmp_path: Path, stated: dict[str, Any], pair: str, defaulted: bool
+) -> None:
+    setpoint = _channels(_run(tmp_path, _magnet(**stated)))["Q1:SP"]
+    assert setpoint["pair"] == pair
+    assert ("pair" in setpoint["provenance"]["defaults"]) is defaulted
 
 
 def test_a_derived_pair_stop_names_the_explicit_way_out(tmp_path: Path) -> None:
@@ -453,11 +459,6 @@ def test_a_derived_pair_whose_units_differ_stops_with_the_way_out(tmp_path: Path
     assert "Q1:SP" in error.format_message()
     assert "Q1:RB" in error.format_message()
     assert "or state `pair: Q1:SP` on Q1:SP to leave it unpaired" in error.remedy
-
-
-def test_a_pair_where_one_side_states_no_unit_builds(tmp_path: Path) -> None:
-    setpoint = _channels(_run(tmp_path, _magnet(unit="A")))["Q1:SP"]
-    assert setpoint["pair"] == "Q1:RB"
 
 
 # --- the demo ----------------------------------------------------------------------------

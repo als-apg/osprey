@@ -134,33 +134,25 @@ def test_a_further_setpoint_settles_within_its_records_tolerance() -> None:
         assert settables[name]["readback"] == "A:RB"
 
 
-def test_an_unpaired_readback_is_a_readable() -> None:
-    document = bluesky_document(FacilityRecords({"channels": [_channel("T:01", "readback")]}))
-
-    assert document == {
+@pytest.mark.parametrize(
+    ("channels", "readables"),
+    [
+        pytest.param(
+            [_channel("T:01", "readback")],
+            [{"name": "T:01", "pv": "T:01"}],
+            id="unpaired-readback-is-a-readable",
+        ),
+        pytest.param([_channel("S:01", "none")], [], id="role-none-is-no-device"),
+        pytest.param([], [], id="no-channel-is-an-empty-document"),
+    ],
+)
+def test_only_a_readback_is_a_readable(
+    channels: list[dict[str, Any]], readables: list[dict[str, Any]]
+) -> None:
+    assert bluesky_document(FacilityRecords({"channels": channels})) == {
         "settables": [],
         "triggerables": [],
-        "readables": [{"name": "T:01", "pv": "T:01"}],
-        "triggered_readables": [],
-    }
-
-
-def test_a_channel_with_role_none_is_no_device() -> None:
-    document = bluesky_document(FacilityRecords({"channels": [_channel("S:01", "none")]}))
-
-    assert document == {
-        "settables": [],
-        "triggerables": [],
-        "readables": [],
-        "triggered_readables": [],
-    }
-
-
-def test_no_channel_is_an_empty_document() -> None:
-    assert bluesky_document(FacilityRecords({"channels": []})) == {
-        "settables": [],
-        "triggerables": [],
-        "readables": [],
+        "readables": readables,
         "triggered_readables": [],
     }
 

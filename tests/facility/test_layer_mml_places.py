@@ -121,14 +121,43 @@ class TestRule:
         placed = place_devices({"SR": _model("SR", PlaceRules(sectors=SR_SECTORS))}, slots, {})
         assert placed.devices == {"SR/B": "SR"}
 
-    def test_a_device_with_no_row_sits_on_its_model(self):
+    @pytest.mark.parametrize(
+        ("sectors", "device", "row", "address", "place"),
+        [
+            pytest.param(
+                SR_SECTORS,
+                "SR/DCCT",
+                None,
+                "SR05W___DCCT2__AM01",
+                "SR",
+                id="no-row-sits-on-its-model",
+            ),
+            pytest.param(
+                SR_SECTORS,
+                "SR/SCRAPER",
+                (3, 1),
+                "SR03S___SCRAPB_AC02",
+                "SR/SR03",
+                id="a-straight-section-address-of-its-own-sector",
+            ),
+            pytest.param(
+                SectorList(count=12, token="S{sector}"),
+                "SR/Q",
+                (12, 1),
+                "S12_Q",
+                "SR/S12",
+                id="the-longest-token-names-the-address-sector",
+            ),
+        ],
+    )
+    def test_a_device_its_address_agrees_with_is_placed(self, sectors, device, row, address, place):
         placed = place_devices(
-            {"SR": _model("SR", PlaceRules(sectors=SR_SECTORS))},
-            _slots("SR", "DCCT", [("SR/DCCT", None)]),
-            {"SR/DCCT": ["SR05W___DCCT2__AM01"]},
+            {"SR": _model("SR", PlaceRules(sectors=sectors))},
+            _slots("SR", device.removeprefix("SR/"), [(device, row)]),
+            {device: [address]},
         )
         assert placed.problems == []
-        assert placed.devices == {"SR/DCCT": "SR"}
+        assert placed.devices == {device: place}
 
     def test_a_family_sectored_on_one_model_is_model_wide_on_another(self):
         models = {
@@ -141,16 +170,51 @@ class TestRule:
 
 
 class TestRefusals:
-    def test_a_row_sector_beyond_the_list_is_refused(self):
+    @pytest.mark.parametrize(
+        ("system", "sectors", "device", "row", "addresses", "problem"),
+        [
+            pytest.param(
+                "BR",
+                BR_SECTORS,
+                "BR/GammaRad_5",
+                (5, 1),
+                [],
+                "models.BR.places.sectors: BR/GammaRad_5 has DeviceList sector 5 beyond BR's 4; "
+                "answer it with sector_override or model_wide",
+                id="a-row-sector-beyond-the-list",
+            ),
+            pytest.param(
+                "BR",
+                BR_SECTORS,
+                "BR/EK",
+                (1, 2),
+                ["BR2_____KE_____AC00"],
+                "models.BR.places: BR/EK is in DeviceList sector 1 (BR1) but is bound alone to "
+                "BR2_____KE_____AC00, an address of BR2; answer it with sector_override or model_wide",
+                id="an-address-of-another-sector",
+            ),
+            pytest.param(
+                "SR",
+                SR_SECTORS,
+                "SR/SCRAPER",
+                (4, 1),
+                ["SR03S___SCRAPB_AC02"],
+                "models.SR.places: SR/SCRAPER is in DeviceList sector 4 (SR04) but is bound alone to "
+                "SR03S___SCRAPB_AC02, an address of SR03; answer it with sector_override or model_wide",
+                id="a-straight-section-address-of-another-sector",
+            ),
+        ],
+    )
+    def test_a_device_its_row_and_address_misplace_is_refused(
+        self, system, sectors, device, row, addresses, problem
+    ):
+        family = device.removeprefix(f"{system}/")
         placed = place_devices(
-            {"BR": _model("BR", PlaceRules(sectors=BR_SECTORS))},
-            _slots("BR", "GammaRad", [("BR/GammaRad_5", (5, 1))]),
-            {},
+            {system: _model(system, PlaceRules(sectors=sectors))},
+            _slots(system, family, [(device, row)]),
+            {device: addresses},
         )
-        assert [str(p) for p in placed.problems] == [
-            "models.BR.places.sectors: BR/GammaRad_5 has DeviceList sector 5 beyond BR's 4; "
-            "answer it with sector_override or model_wide"
-        ]
+        assert [str(p) for p in placed.problems] == [problem]
 
     def test_a_model_wide_family_beyond_the_list_is_answered(self):
         rules = PlaceRules(sectors=BR_SECTORS, model_wide=("GammaRad",))
@@ -161,44 +225,6 @@ class TestRefusals:
         )
         assert placed.problems == []
         assert placed.devices == {"BR/GammaRad_5": "BR"}
-
-    def test_an_address_of_another_sector_is_refused(self):
-        placed = place_devices(
-            {"BR": _model("BR", PlaceRules(sectors=BR_SECTORS))},
-            _slots("BR", "ExtractionKicker", [("BR/EK", (1, 2))]),
-            {"BR/EK": ["BR2_____KE_____AC00"]},
-        )
-        assert [str(p) for p in placed.problems] == [
-            "models.BR.places: BR/EK is in DeviceList sector 1 (BR1) but is bound alone to "
-            "BR2_____KE_____AC00, an address of BR2; answer it with sector_override or model_wide"
-        ]
-
-    def test_a_straight_section_address_of_its_own_sector_agrees(self):
-        placed = place_devices(
-            {"SR": _model("SR", PlaceRules(sectors=SR_SECTORS))},
-            _slots("SR", "SCRAPER", [("SR/SCRAPER", (3, 1))]),
-            {"SR/SCRAPER": ["SR03S___SCRAPB_AC02"]},
-        )
-        assert placed.problems == []
-        assert placed.devices == {"SR/SCRAPER": "SR/SR03"}
-
-    def test_a_straight_section_address_of_another_sector_is_refused(self):
-        placed = place_devices(
-            {"SR": _model("SR", PlaceRules(sectors=SR_SECTORS))},
-            _slots("SR", "SCRAPER", [("SR/SCRAPER", (4, 1))]),
-            {"SR/SCRAPER": ["SR03S___SCRAPB_AC02"]},
-        )
-        assert [p.key for p in placed.problems] == ["models.SR.places"]
-
-    def test_the_longest_token_names_the_address_sector(self):
-        sectors = SectorList(count=12, token="S{sector}")
-        placed = place_devices(
-            {"SR": _model("SR", PlaceRules(sectors=sectors))},
-            _slots("SR", "Q", [("SR/Q", (12, 1))]),
-            {"SR/Q": ["S12_Q"]},
-        )
-        assert placed.problems == []
-        assert placed.devices == {"SR/Q": "SR/S12"}
 
     def test_two_overrides_disagreeing_are_refused(self):
         rules = PlaceRules(sectors=BR_SECTORS, sector_override={"A": 1, "B": 2})
