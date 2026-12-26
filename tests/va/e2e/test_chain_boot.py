@@ -268,7 +268,7 @@ async def test_a_pyaml_measure_on_the_chain_writes_the_simulator_alone(
             deployment, "pyaml_measure", {"kind": "orm", "model": MEASURED}
         )
 
-    assert f"\n> Model: {MEASURED}\n> Kind: orm\n" in asked.reason
+    assert f"\n> Model: {MEASURED} | Kind: orm\n" in asked.reason
     assert answer.error is None, answer.text
     assert answer.result is not None and answer.result["completed"] is True, answer.text
     assert gm.holder(deployment) is None

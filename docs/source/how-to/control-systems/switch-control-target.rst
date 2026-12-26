@@ -758,7 +758,9 @@ OSPREY tells you which control target you are on at every step:
   call starts with ``>``. A line that reads like the prompt's own, a target or
   a closing sentence, but stands behind a ``>`` is text of the call. A line too
   long for one row goes on behind ``> ↳``, so its tail does not pass for a line
-  of its own.
+  of its own. The blanks it is broken at start that next row. A blank that ends a
+  line is shown as ``\x20``, and a long run of blanks by its count,
+  ``[25 blanks]``.
 
   A prompt shows a character as it is only where Claude Code's dialog was
   measured to draw it so: Latin, Greek and Cyrillic letters, Chinese, Japanese

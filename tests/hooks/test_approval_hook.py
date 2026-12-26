@@ -2279,10 +2279,11 @@ def test_the_measurement_prompt_shows_the_view_and_every_stepping_argument(
     assert _decision(result) == "ask"
     reason = _reason(result)
     digest = hashlib.sha256(_VIEW_BYTES).hexdigest()
-    assert 'Model: SR\nKind: orm\nModulation: "bipolar"\n' in reason
-    assert f"pyAML view: {_VIEW_RELATIVE}\n  sha256 {digest}\n" in reason
     listed = "".join(f'\n  "{address}"' for address in [*_HCOR, *_VCOR])
-    assert f"Setpoints written: 23{listed}\n" in reason
+    assert (
+        f"Model: SR | Kind: orm\nSetpoints written: 23{listed}\n"
+        f'Modulation: "bipolar"\npyAML view: {_VIEW_RELATIVE}, sha256 {digest}\n'
+    ) in reason
     assert " more" not in reason
     assert _updated(result)["approved_view_sha256"] == digest
 
@@ -2403,15 +2404,58 @@ def test_the_prompt_shows_what_the_first_step_does_to_each_shared_supply(
 
     assert _decision(result) == "ask"
     assert (
-        f'Setpoints written: 3\n  "{_SUPPLIES[0]}": 1.0 -> 0.25 A (shared supply)\n'
-        f'  "{_SUPPLIES[1]}": 0.0 -> 0.75 (shared supply)\n  "{_HCOR[0]}"\n'
-        f"Record: {name}\n"
+        "Model: SR | Kind: orm\n"
         "Shared supplies: the first step moves each from the setpoint it holds to pyAML's "
         "split of its magnet's strengths, as shown, and steps from there. The run writes "
         "each back when it completes, stops or fails; a killed run leaves each where it "
-        "stopped."
+        "stopped.\n"
+        f'Setpoints written: 3\n  "{_SUPPLIES[0]}": 1.0 -> 0.25 A (shared supply)\n'
+        f'  "{_SUPPLIES[1]}": 0.0 -> 0.75 (shared supply)\n  "{_HCOR[0]}"\n'
+        f'Modulation: "bipolar"\nRecord: {name}\npyAML view: {_VIEW_RELATIVE}, sha256 '
     ) in _reason(result)
     assert _updated(result)["record"] == name
+
+
+def test_a_terminal_shows_a_measurement_on_one_shared_supply_whole(
+    tmp_path, hook_runner, make_config, stamp_dir
+):
+    _plant_view(tmp_path)
+    supply = {"address": _SUPPLIES[0], "before": 1.0, "after": 0.25, "unit": "A"}
+    name = _store_preview(stamp_dir, shared_supplies=[supply])
+    block = _measurement_block(
+        devices={"hcor": {"SR/SH1-H": _SUPPLIES[:1]}, "vcor": {}}, shared_supplies=_SUPPLIES
+    )
+
+    result = _measure(
+        hook_runner,
+        make_config,
+        tmp_path,
+        {"kind": "orm", "correctors": ["SR/SH1-H"], "record": name},
+        block=block,
+    )
+
+    rows = result["hookSpecificOutput"]["permissionDecisionReason"].split("\n")
+    assert len(rows) == 11
+    assert not any(row.startswith("LONG:") for row in rows)
+
+
+def test_a_terminal_shows_what_a_measurement_does_to_two_shared_supplies(
+    tmp_path, hook_runner, make_config, stamp_dir
+):
+    """A longer prompt is cut after ten rows; the digests are what it may cut."""
+    _plant_view(tmp_path)
+
+    result = _measure_shared(hook_runner, make_config, tmp_path, _store_preview(stamp_dir))
+
+    rows = result["hookSpecificOutput"]["permissionDecisionReason"].split("\n")
+    assert rows[2].startswith("LONG: ")
+    assert rows[5].endswith("a killed run leaves each where it stopped.")
+    assert rows[6:10] == [
+        "> Setpoints written: 3",
+        f'>   "{_SUPPLIES[0]}": 1.0 -> 0.25 A (shared supply)',
+        f'>   "{_SUPPLIES[1]}": 0.0 -> 0.75 (shared supply)',
+        f'>   "{_HCOR[0]}"',
+    ]
 
 
 @pytest.mark.usefixtures("stamp_dir")
@@ -2731,12 +2775,34 @@ def test_the_correction_prompt_shows_every_setpoint_and_binds_the_view(
     assert _decision(result) == "ask"
     reason = _reason(result)
     digest = hashlib.sha256(_VIEW_BYTES).hexdigest()
-    assert 'Model: SR\nCorrection: "tune"\n' in reason
-    assert 'Present: [0.262, 0.214] ("tune monitor")\nTarget: [0.25, 0.2]\n' in reason
-    assert f"Record: {name}\npyAML view: {_VIEW_RELATIVE}\n  sha256 {digest}\n" in reason
     listed = "".join(f'\n  "{address}": 50.0 -> 51.5' for address in _QUADS)
-    assert f"Setpoints written: 2{listed}" in reason
+    assert (
+        f'Model: SR | Correction: "tune"\nSetpoints written: 2{listed}\n'
+        'Present: [0.262, 0.214] ("tune monitor")\nTarget: [0.25, 0.2]\nPredicted: [0.25, 0.2]\n'
+        f"Record: {name}\npyAML view: {_VIEW_RELATIVE}, sha256 {digest}\n"
+    ) in reason
     assert _updated(result)["approved_view_sha256"] == digest
+
+
+@pytest.mark.parametrize(("setpoints", "shown"), [(1, 1), (3, 3), (23, 5)])
+def test_a_terminal_shows_what_a_correction_writes(
+    tmp_path, hook_runner, make_config, stamp_dir, setpoints, shown
+):
+    _plant_view(tmp_path)
+    written = [
+        {"address": f"SR:QF:{n:02d}:SP", "before": 50.0, "after": 51.5}
+        for n in range(1, setpoints + 1)
+    ]
+    name = _store_correction(stamp_dir, setpoints=written)
+
+    result = _apply(hook_runner, make_config, tmp_path, name)
+
+    rows = result["hookSpecificOutput"]["permissionDecisionReason"].split("\n")
+    cut = len(rows) > 11
+    assert cut is (setpoints > 1)
+    assert cut is rows[2].startswith("LONG: ")
+    assert f"> Setpoints written: {setpoints}" in rows[:10]
+    assert sum(": 50.0 -> 51.5" in row for row in rows[:10]) == shown
 
 
 def test_a_correction_record_whose_bytes_changed_is_denied(
@@ -2842,7 +2908,7 @@ def test_a_host_and_a_container_render_resolve_the_same_view(
     result = _measure(hook_runner, make_config, tmp_path, {"kind": "orm"}, cwd=render)
 
     assert _decision(result) == "ask"
-    assert f"pyAML view: {_VIEW_RELATIVE}\n" in _reason(result)
+    assert f"pyAML view: {_VIEW_RELATIVE}, sha256 " in _reason(result)
 
 
 def test_the_measurement_stamp_holds_its_two_approved_fields(
