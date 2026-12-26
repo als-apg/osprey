@@ -1,0 +1,9 @@
+- name: LTB
+  engine: pyat
+  wiring:
+    - inputs: [{address: PS1:SP}]
+      slices: [{element: Q11, weight: 0.5}, {element: Q12, weight: 0.25}]
+      engine: {attribute: PolynomB, index: 1}
+    - reads: [{address: PS2:RB}]
+      slices: [{element: Q11}, {element: Q12}]
+      engine: {attribute: PolynomB, index: 1}

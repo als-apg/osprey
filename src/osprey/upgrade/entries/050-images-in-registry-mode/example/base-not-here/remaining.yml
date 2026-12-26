@@ -1,0 +1,1 @@
+- '`profile.yml` line 2 extends a base that is not here, and it may say how this host gets its images: put the base in place first.'

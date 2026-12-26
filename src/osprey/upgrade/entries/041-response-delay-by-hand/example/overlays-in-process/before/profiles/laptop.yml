@@ -1,0 +1,2 @@
+config:
+  control_system.connector.virtual_accelerator.response_delay_ms: 5

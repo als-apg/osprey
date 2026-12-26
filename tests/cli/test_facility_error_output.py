@@ -191,7 +191,6 @@ def _assert_output(result: Result, code: int, stdout: str, stderr: list[str]) ->
 def _break(repo: Path) -> None:
     """A fix that drops a device the facility does not hold: one build error."""
     document = {
-        "schema": "osprey.facility.fixes/1",
         "fixes": [{"op": "drop", "kind": "device", "id": "SR/Q9", "why": "gone"}],
     }
     fixes = repo / repo_layout.entry("facility").path / "provenance" / "fixes.yaml"

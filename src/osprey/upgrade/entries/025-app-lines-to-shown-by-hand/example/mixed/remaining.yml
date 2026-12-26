@@ -1,0 +1,2 @@
+- '`profile.yml` line 5 spells the retired `apps.trim.panel_hidden: true`; key it by member, such as `{host: true}`'
+- '`tiers/readonly.yml` line 3 still selects `apps.viewer`; say who sees it on its line in `profile.yml`, and delete the entry here'

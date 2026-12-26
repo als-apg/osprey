@@ -226,7 +226,7 @@ ARIEL refuses a declaration or a value in these cases:
      - Refused when
      - Error
    * - Declarations, checked before anything renders or writes
-     - A duplicate name, an unknown type, a ``select`` without options, a ``depends_on`` that names an undeclared or dynamic field, a ``facet`` that is not a boolean, a facet named ``author``, ``source_system``, ``tags``, ``time`` or ``enhancement``, or a name ARIEL keeps for itself: ``tags``, ``sync_status``, ``created_via``, ``session_metadata``, ``title`` or ``follows_up``.
+     - A duplicate name, an unknown type, a ``select`` without options, a ``depends_on`` that names an undeclared or dynamic field, a ``facet`` that is not a boolean, a facet named ``author``, ``source_system``, ``tags``, ``time``, ``channel`` or ``enhancement``, or a name ARIEL keeps for itself: ``tags``, ``sync_status``, ``created_via``, ``session_metadata``, ``title``, ``follows_up`` or ``screen_records``.
      - Stops the form and the write paths with one error naming the adapter and the field.
    * - Value shape
      - A value that does not fit its type (such as text for an ``int``, or a date-time for a ``date``), a string longer than 200 characters, a number outside ``min_value``/``max_value``, or a ``select`` value that is not one of its options.

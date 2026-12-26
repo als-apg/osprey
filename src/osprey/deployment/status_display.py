@@ -913,12 +913,14 @@ def _artifact_drift(repo_root, build_dir, config):
     ``project_root`` is exactly what the build recorded, so a container-targeted
     render is recognised by that path not being this repo.
 
-    :return: The dry-run result dict, or ``None`` when it could not be computed
+    :return: The dry-run result dict; ``{"refused": <why>}`` when the renderer
+        refuses this ``config.yml``; ``None`` when it could not be computed
     """
     import contextlib
     import io
 
     from osprey.cli.templates.manager import TemplateManager
+    from osprey_connectors.errors import BuildProfileError
 
     configured_root = str((config or {}).get("project_root") or repo_root)
     rendered_for_this_host = (
@@ -939,6 +941,8 @@ def _artifact_drift(repo_root, build_dir, config):
                 project_root_override=configured_root,
                 runtime_venv_dir=build_dir if rendered_for_this_host else None,
             )
+    except BuildProfileError as exc:
+        return {"refused": str(exc)}
     except Exception as exc:
         # Broad on purpose: this is one section of a report, and a template that
         # cannot be rendered must not take the container table down with it.
@@ -1150,6 +1154,8 @@ def _print_agent_section(repo_root, build_dir, config, *, show_agents):
     unchanged = (result or {}).get("unchanged") or []
     if result is None:
         rows.append(("artifacts", "could not be checked"))
+    elif result.get("refused"):
+        troubles.append(("artifacts: not rendered from build/config.yml", result["refused"]))
     elif changed:
         troubles.append(
             (

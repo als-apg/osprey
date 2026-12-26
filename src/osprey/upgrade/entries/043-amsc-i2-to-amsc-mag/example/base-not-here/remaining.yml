@@ -1,0 +1,1 @@
+- '`providers.yml` line 2 holds the block of `amsc-i2`, a provider that is gone. It was left because `profile.yml` extends `../site/base.yml`, which is not here.'

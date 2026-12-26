@@ -24,6 +24,8 @@ from osprey.cli.build_profile import resolve_build_profile
 from osprey.cli.build_profile_deploy import deployment_render_groups
 from osprey.cli.profile_cmd import profile
 from osprey.deployment.web_terminals.roster import resolve_cards
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
+from osprey_facility.format_stamp import current_facility_format, write_facility_stamp
 from tests.cli.test_build_render_groups import ALICE_GROUP, APP, LINE, _append, _repo
 
 FIELDS = (
@@ -40,9 +42,14 @@ FIELDS = (
 
 @pytest.fixture(scope="module")
 def repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The exemplar with the knob application's root line, never built."""
+    """The exemplar with the knob application's root line, never built.
+
+    Both rows are stamped current, so no format notice precedes the list.
+    """
     root = _repo(tmp_path_factory.mktemp("renders"))
     _append(root / "profile.yml", {"apps": {APP: LINE}})
+    write_deployment_stamp(root, current_deployment_format(), release=None)
+    write_facility_stamp(root / "facility", current_facility_format())
     return root
 
 

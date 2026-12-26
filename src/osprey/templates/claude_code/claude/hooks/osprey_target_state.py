@@ -270,10 +270,10 @@ SIMULATED_TYPES = (VIRTUAL_ACCELERATOR_TYPE,)
 STANDIN_TYPE = "standin"
 STANDIN_TYPES = (STANDIN_TYPE,)
 
-#: Connector type names that were renamed; a connector block still keyed by one
-#: makes ``resolve_target`` raise for every target. Mirrors the keys of
-#: ``osprey_connectors.types.RETIRED_CONTROL_SYSTEM_TYPES``.
-RETIRED_CONTROL_SYSTEM_TYPES = ("mock", "live_standin")
+#: Connector blocks a config rendered by an earlier release may carry, keyed by
+#: a name no connector type has. One of them makes ``resolve_target`` raise for
+#: every target. Mirrors ``osprey_connectors.types._RENAMED_CONNECTOR_BLOCKS``.
+_RENAMED_CONNECTOR_BLOCKS = ("mock", "live_standin")
 
 #: The target each self-standing machine's type is the baseline of. A type
 #: absent from this table describes the facility's own machine, hence ``live``.
@@ -984,8 +984,8 @@ def _live_type(section):
     return candidates[0] if len(candidates) == 1 else None
 
 
-def _carries_retired_block(section):
-    """Whether the connector table still holds a block under a retired type name.
+def _carries_renamed_block(section):
+    """Whether the connector table holds a block of :data:`_RENAMED_CONNECTOR_BLOCKS`.
 
     The stdlib restatement of the first check of
     ``osprey_connectors.types.resolve_target``, which raises for every target
@@ -993,7 +993,7 @@ def _carries_retired_block(section):
     """
     connector = section.get("connector") if isinstance(section, dict) else None
     return isinstance(connector, dict) and any(
-        retired in connector for retired in RETIRED_CONTROL_SYSTEM_TYPES
+        name in connector for name in _RENAMED_CONNECTOR_BLOCKS
     )
 
 
@@ -1002,15 +1002,14 @@ def target_type(section, target):
 
     An unknown target and an underivable ``live`` are the same answer for the
     same reason: there is no per-type block to consult because there is no type.
-    A section that still carries a block under a retired type name
-    (``mock``, ``live_standin``) selects none for every target, in step with
-    ``resolve_target``, which raises there.
+    A section that carries a block of :data:`_RENAMED_CONNECTOR_BLOCKS` selects
+    none for every target, in step with ``resolve_target``, which raises there.
 
     Public because a refusal has to NAME the block its answer came from, and a
     hook re-deriving the mapping to spell that key is a hook whose message can
     drift away from its own decision.
     """
-    if _carries_retired_block(section):
+    if _carries_renamed_block(section):
         return None
     if target == TARGET_VA:
         return VIRTUAL_ACCELERATOR_TYPE
@@ -1448,8 +1447,8 @@ def target_kind_by_name(section, target):
 
     Mirrors ``types.target_kind_by_name``: ``None`` exactly where the package's
     ``resolve_target`` raises, which is where :func:`target_type` is ``None`` (an
-    unknown target, an underivable ``live``, or a section still carrying a block
-    under a retired type name). Never raises.
+    unknown target, an underivable ``live``, or a section carrying a block of
+    :data:`_RENAMED_CONNECTOR_BLOCKS`). Never raises.
     """
     try:
         if target_type(section, target) is None:

@@ -212,20 +212,20 @@ def test_data_is_no_known_key() -> None:
     assert "data" not in TIER_KIND_KEYS
 
 
-def test_a_profile_spelling_data_fails_naming_the_retired_key(tmp_path: Path) -> None:
+def test_a_profile_spelling_data_is_refused_as_an_unknown_key(tmp_path: Path) -> None:
     (tmp_path / "facility").mkdir()
     profile = _write_yaml(tmp_path / "profile.yml", {"name": "p", "data": "data"})
 
-    with pytest.raises(BuildProfileError, match=r"`data:` is a retired profile key"):
+    with pytest.raises(BuildProfileError, match=r"Unknown (profile|tier) key.*'data'"):
         load_profile(profile)
 
 
-def test_a_tier_spelling_data_fails_naming_the_retired_key(tmp_path: Path) -> None:
+def test_a_tier_spelling_data_is_refused_as_an_unknown_key(tmp_path: Path) -> None:
     (tmp_path / "facility").mkdir()
     _write_yaml(tmp_path / "profile.yml", {"name": "root"})
     tier = _write_yaml(tmp_path / "tiers" / "alice.yml", {"name": "alice", "data": "data"})
 
-    with pytest.raises(BuildProfileError, match=r"`data:` is a retired profile key"):
+    with pytest.raises(BuildProfileError, match=r"Unknown (profile|tier) key.*'data'"):
         load_profile(tier)
 
 

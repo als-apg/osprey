@@ -1,8 +1,8 @@
 """The control-target vocabulary: target kinds, venues and the default target.
 
-The old spellings are refused, never aliased. A config value a deployment could
-still write (``serving: served``) fails with a message that names the new one;
-a Python name that was renamed is gone.
+The old spellings are refused, never aliased. A venue or
+type outside the vocabulary fails with a message that lists the valid ones; a
+Python name that was renamed is gone.
 """
 
 from __future__ import annotations
@@ -53,8 +53,8 @@ def test_a_simulator_with_no_venue_runs_in_its_container() -> None:
     assert resolve_serving({"type": VIRTUAL_ACCELERATOR}) == CONTAINER
 
 
-def test_the_retired_served_value_is_refused_naming_container() -> None:
-    with pytest.raises(ValueError, match="'container'") as raised:
+def test_a_value_outside_the_venues_is_refused_naming_both() -> None:
+    with pytest.raises(ValueError, match="'container' or 'in_process'") as raised:
         resolve_serving(_va_section("served"))
     assert "served" in str(raised.value)
 
@@ -112,24 +112,20 @@ def test_the_stand_ins_connector_type_is_the_targets_name() -> None:
     assert not hasattr(types, "LIVE_STANDIN")
 
 
-def test_the_retired_stand_in_type_names_the_new_one() -> None:
-    message = types.retired_type_message("live_standin")
-    assert message.startswith("`live_standin` is retired")
-    assert "`control_system.type: standin`" in message
-    assert "`control_system.connector.standin`" in message
-    assert "`services.standin`" in message
-    assert "osprey init --revalidate" in message
-
-
-def test_a_deployment_stating_the_retired_stand_in_type_is_refused() -> None:
+@pytest.mark.parametrize("name", ["live_standin", "mock"])
+def test_a_type_name_no_connector_has_is_refused_as_unknown(name: str) -> None:
     from osprey_connectors.factory import ConnectorFactory
 
-    with pytest.raises(ValueError, match="the stand-in's connector type is `standin`"):
-        ConnectorFactory.build_control_system_connector({"type": "live_standin"})
+    with pytest.raises(ValueError, match=f"Unknown control system type: '{name}'"):
+        ConnectorFactory.build_control_system_connector({"type": name})
 
 
+@pytest.mark.parametrize("name", ["live_standin", "mock"])
 @pytest.mark.parametrize("target", [TARGET_LIVE, TARGET_VA, TARGET_STANDIN])
-def test_a_retired_stand_in_block_is_refused_whatever_the_target(target: str) -> None:
-    section = {"type": "epics", "connector": {"live_standin": {"gateways": {}}}}
-    with pytest.raises(ValueError, match="`control_system.connector.standin`"):
+def test_a_renamed_connector_block_resolves_no_target(name: str, target: str) -> None:
+    """Read like any other block, it would count as the one real machine."""
+    section = {"type": VIRTUAL_ACCELERATOR, "connector": {name: {"gateways": {}}}}
+    with pytest.raises(ValueError, match=f"`control_system.connector.{name}` block") as raised:
         types.resolve_target(section, target)
+    assert "rebuild with `osprey build`" in str(raised.value)
+    assert types.configured_targets(section) == [TARGET_VA]

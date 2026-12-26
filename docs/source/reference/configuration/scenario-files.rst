@@ -295,10 +295,9 @@ A channel fault works on any channel the simulator serves, wired to a model or
 not, and holds in both venues of the simulator (:ref:`va-two-venues`). The
 behaviour model answers a channel whose model the deployment does not simulate,
 so a channel fault or an override on it applies. The build stops,
-naming the fix, on an empty list, a word that holds no list, a selection that
-matches no channel, a channel of a role its word does not fault, a channel two
-words reach (through its own address or another address of its wiring entry),
-the form ``{<address>: <word>}`` and ``stopped_servers``.
+naming the fix, on an empty list, a selection that matches no channel, a
+channel its word does not fault, and a channel two words reach through any
+address of its wiring entry.
 
 On an injection chain (:ref:`va-injection-chain`) a ``stuck`` or
 ``disconnected`` request starts no shot, and a ``frozen`` reading raises no

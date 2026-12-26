@@ -1,0 +1,22 @@
+name: Demo Light Source
+web_panels:
+  - ariel
+  - lattice   # optics
+  - okf
+default_panel: lattice
+config:
+  web:
+    app_name: Control room
+    # Which items the bars show.
+    bar_items:
+      header: [clock]
+      # status: [host]
+    panels:
+      lattice:
+        label: OPTICS
+  # The optics dashboard's own server.
+  lattice_dashboard.port: 10400
+  lattice_dashboard.auto_launch: true
+
+  # Approval prompts.
+  approval.enabled: true

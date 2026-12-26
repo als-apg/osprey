@@ -1,0 +1,17 @@
+row: deployment
+format: 46
+kind: notice
+title: The active-scenario file on each host says `applied_at`
+refuse_from: "2026.12"
+note: >-
+  The simulator's active-scenario file now says `applied_at=` where it said
+  `anchor=`. The file is on each host:
+  `var/agent_data/simulation/active_scenarios` under the deployment root, or
+  in the directory `simulation.state_dir` names. With the old word, `osprey
+  up`, `osprey sim list`, `osprey sim status` and `osprey sim reset` stop,
+  `osprey restart` stops before it touches a container, and the simulator that
+  runs in process and the mock archiver do not connect. On each host with such
+  a line, replace the word `anchor` by `applied_at` and leave the rest: the
+  same scenarios stay active, with their events at the same times. `osprey sim
+  apply` would start them anew at the present time and, without `--no-seed`,
+  can delete your logbook entries and the recorded archive.

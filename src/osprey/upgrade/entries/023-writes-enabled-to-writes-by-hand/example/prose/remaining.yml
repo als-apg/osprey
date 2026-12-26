@@ -1,0 +1,2 @@
+- '`profile.yml` line 2 has a comment about the retired `writes_enabled`; reword it for `control_system.writes`, or delete it'
+- '`profile.yml` line 3 has a comment about the retired `writes_enabled`; reword it for `control_system.writes`, or delete it'

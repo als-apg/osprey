@@ -1,0 +1,6 @@
+faults:
+  SR:
+    SR:MAG:HCM:01:CURRENT:SP: {cal_factor: -0.5, cal_offset: 0.1}     # an offset beside the sign
+    SR:RF:CAVITY:01:VOLTAGE:SP: {cal_factor: -0.9}                    # a supply without a polarity
+    SR:RF:CAVITY:02:VOLTAGE:SP/cal_factor: -0.9
+    SR:VAC:PUMP:01:VOLTAGE:SP: 0.5                                    # limits.yaml locks it

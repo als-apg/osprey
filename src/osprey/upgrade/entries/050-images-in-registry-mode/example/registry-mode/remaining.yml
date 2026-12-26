@@ -1,0 +1,1 @@
+- '`profile.yml` line 2 states a `deploy:` block that pulls images and leaves `prebuilt_images`, `images.registry` and `images.tag` out in the build of `profile.yml` alone and `profiles/second-host.yml`: state each under `config:`.'

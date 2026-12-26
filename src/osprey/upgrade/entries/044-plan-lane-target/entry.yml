@@ -1,0 +1,11 @@
+row: deployment
+format: 44
+kind: guided
+refuse_from: "2026.12"
+files: ["profile.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  The build now refuses a Bluesky plan lane when it cannot tell which machine
+  the lane runs plans on: `services.bluesky.target` is missing, the lane has
+  no address or one too many, or the target names another machine than the
+  lane reaches. Decide for each lane which machine it is: `live`, `va` or
+  `standin`.

@@ -1,0 +1,6 @@
+name: Base
+apps:
+  trim:
+    shown: true
+  viewer:
+    panel_hidden: false

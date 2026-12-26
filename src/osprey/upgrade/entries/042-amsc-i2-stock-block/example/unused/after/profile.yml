@@ -1,0 +1,4 @@
+extends: site/base.yml
+name: Ring assistant
+provider: cborg
+model: claude-haiku-4-5

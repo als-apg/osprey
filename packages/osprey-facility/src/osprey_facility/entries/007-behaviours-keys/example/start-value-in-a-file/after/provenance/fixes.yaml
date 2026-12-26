@@ -1,0 +1,7 @@
+fixes:
+- op: set
+  kind: channel
+  id: SR:DIAG:MCA:03:SPECTRUM
+  fields: {simulation: {start_file: simulation/values/mca_03_beam.csv}}
+  was: {simulation: {mml: {start_file: simulation/values/mca_03.csv}}}
+  why: Measured with beam.

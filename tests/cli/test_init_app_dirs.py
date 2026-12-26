@@ -23,7 +23,6 @@ from click.testing import CliRunner
 
 from osprey.cli import build_profile_presets
 from osprey.cli.build_profile import resolve_build_profile
-from osprey.cli.build_profile_document import RetiredSpellingError
 from osprey.cli.build_profile_merge import compute_preset_hash
 from osprey.cli.build_profile_updates import (
     APP_PROVENANCE_FILENAME,
@@ -114,15 +113,6 @@ def test_extends_carries_no_application(repo: Path, tmp_path: Path) -> None:
     (extending.parent / "data").mkdir()
     assert resolve_build_profile(extending, None)[0].apps == {}
     assert resolve_build_profile(None, PRESET)[0].apps == {}
-
-
-def test_a_login_file_naming_an_application_is_refused(app_preset: Path) -> None:
-    """Who sees an application is its line in profile.yml; a login file names none."""
-    _write_yaml(app_preset / "tiers" / "narrow.yml", {"apps": {APP: {"shown": False}}})
-    with pytest.raises(RetiredSpellingError, match="profile.yml") as exc:
-        build_profile_presets._load_preset_raw("tiers/narrow")
-    assert f"apps.{APP}.shown: false" in str(exc.value)
-    assert "--revalidate" in str(exc.value)
 
 
 def test_init_copies_the_listed_application_without_byte_code(app_preset: Path, repo: Path) -> None:

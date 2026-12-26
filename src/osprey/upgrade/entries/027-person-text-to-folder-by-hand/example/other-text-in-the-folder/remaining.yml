@@ -1,0 +1,1 @@
+- "`agent/context/alice.md` and `agent/context/alice/extra.md` both exist; put the text 'alice' should have in `agent/context/alice/extra.md` and delete `agent/context/alice.md`"

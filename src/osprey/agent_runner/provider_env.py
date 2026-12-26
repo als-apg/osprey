@@ -35,7 +35,6 @@ from osprey.models.display import CLAUDE_CODE_ALIASES, claude_code_alias_candida
 from osprey.models.provider_registry import (
     PROVIDER_API_KEYS,
     get_provider_registry,
-    retired_provider_notice,
 )
 from osprey.models.spend_attribution import apply_attribution_env, gateway_for
 from osprey_connectors import yaml_loader
@@ -1172,23 +1171,17 @@ class ClaudeCodeModelResolver:
             Resolved spec, or ``None`` when no provider is configured.
 
         Raises:
-            ValueError: If the provider is retired, if it serves no chat, if
-                the provider name is not in CLAUDE_CODE_PROVIDERS and not in
-                api_providers, if a provider that declares
-                ``requires_base_url`` resolves no endpoint, if no main model can
-                be named, or if a configured model is a bare alias word.
+            ValueError: If the provider serves no chat, if the provider name is
+                not in CLAUDE_CODE_PROVIDERS and not in api_providers, if a
+                provider that declares ``requires_base_url`` resolves no
+                endpoint, if no main model can be named, or if a configured
+                model is a bare alias word.
         """
         provider_name = claude_code_config.get("provider")
         if not provider_name:
             return None
 
         api_providers = api_providers or {}
-
-        # A retired name is refused with its migration steps, even when an
-        # api.providers entry left over from an old build still names it.
-        notice = retired_provider_notice(provider_name)
-        if notice:
-            raise ValueError(notice)
 
         registry = get_provider_registry()
         if not registry.is_chat(provider_name):

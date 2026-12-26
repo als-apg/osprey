@@ -1,0 +1,13 @@
+row: deployment
+format: 48
+kind: automatic
+title: A health channel ending you leave out is now the default one
+refuse_from: "2026.12"
+files: ["profile.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  Stating one ending in `channel_directory.display.server_health_suffixes` no
+  longer switches the other off: one you do not state is now `HEARTBEAT` or
+  `UPTIME`, and `null` switches it off. The step writes out both endings, so
+  that OSPREY looks up the same channels as before. Check one case yourself:
+  where several files or a shared block set both to `null`, OSPREY used the
+  default endings and now looks up neither channel.

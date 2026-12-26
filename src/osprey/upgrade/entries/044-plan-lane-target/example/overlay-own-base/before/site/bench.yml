@@ -1,0 +1,2 @@
+config:
+  control_system.type: epics

@@ -18,7 +18,7 @@ import pytest
 
 from osprey.facility.views.simulator import simulator_wiring
 from osprey_connectors.simulation.engines import wired_channels
-from osprey_facility.errors import KINDS, WARNING_KINDS, RetiredWiringRefused
+from osprey_facility.errors import KINDS, WARNING_KINDS
 from osprey_facility.records import FacilityRecords
 from tests.facility.test_wiring_slots import ENGINE, _files, _lines, _records, _run
 
@@ -38,7 +38,7 @@ def _input_channels(files: dict[str, Any], *ids: str, role: str = "setpoint") ->
 
 
 def _fixes(*fixes: dict[str, Any]) -> dict[str, Any]:
-    return {"schema": "osprey.facility.fixes/1", "fixes": list(fixes)}
+    return {"fixes": list(fixes)}
 
 
 def _set_inputs(inputs: list[dict[str, Any]]) -> dict[str, Any]:
@@ -391,13 +391,10 @@ class TestSetpointStatedOrNone:
         record = files["simulation/models.yaml"][0]["wiring"][0]
         record["inputs"] = [{"address": address} for address in inputs]
 
-        with pytest.raises(RetiredWiringRefused) as refused:
-            _run(tmp_path, files)
+        result = _run(tmp_path, files)
 
-        message = str(refused.value)
-        assert "states wiring records of several inputs without `setpoint`" in message
-        assert f"simulation/models.yaml: {RECORD}" in message
-        assert message.splitlines()[-1].startswith("osprey init --revalidate ")
+        [line] = _lines(result)
+        assert f"{RECORD} — it has several inputs and states no `setpoint`" in line
 
     def test_a_stated_setpoint_builds_with_no_message(self, tmp_path):
         files = _files()

@@ -1,0 +1,36 @@
+name: Comments
+apps:
+  # The trim panel belongs to the operators.
+  trim:
+    shown: [host, tier:readwrite]
+  # The viewer mounts two directories.
+  viewer:
+    services:
+      viewer:
+        mounts:
+          - {source: /data/a, target: /a}
+          # the archive
+          - {source: /data/b, target: /b}
+    shown: [host, tier:readwrite]
+  # The notes panel is for two people.
+  notes:
+    # asked for by the shift leads
+    # shift lead
+    access:
+      host: [user:alice, user:bob]
+      roster: [user:alice, user:bob]
+    panel_hidden:  # one click away
+      host: true
+      roster: true
+  # One line, in braces.
+  status: {services: {status: {network: host}}, shown: []}  # retired panel
+
+# Read by every render.
+config:
+  modules.web_terminals:
+    enabled: true
+    users:
+      - {name: alice, index: 0, tier: readwrite}
+      - {name: bob, index: 1, tier: readonly}
+    shared:
+      - logbook

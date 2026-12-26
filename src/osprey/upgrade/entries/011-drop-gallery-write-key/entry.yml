@@ -1,0 +1,10 @@
+row: deployment
+format: 11
+kind: automatic
+title: The scaffold gallery no longer changes artifacts
+refuse_from: "2026.12"
+files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  The scaffold gallery no longer changes artifacts, so the step deletes
+  `web.scaffold_gallery.write_enabled`. To change an artifact, own it with
+  `osprey scaffold claim` and edit it in the profile.

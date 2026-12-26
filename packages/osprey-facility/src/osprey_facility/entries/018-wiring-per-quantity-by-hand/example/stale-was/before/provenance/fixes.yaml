@@ -1,0 +1,10 @@
+fixes:
+- op: set
+  kind: wiring
+  id: SR/QD:SP
+  fields:
+    calibration: {curve: {linear: {gain: 0.03, offset: 0.0}}}
+  was:
+    calibration:
+      mml: {curve: {linear: {gain: 0.01, offset: 0.0}}}
+  why: Measured on the bench.

@@ -1,0 +1,10 @@
+{
+  "creation": {
+    "osprey_version": "2026.11.1"
+  },
+  "user_owned": {
+    "rules/safety": {
+      "framework_hash": "sha256:old"
+    }
+  }
+}

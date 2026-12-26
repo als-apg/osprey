@@ -1,0 +1,5 @@
+- name: SR
+  wiring:
+    - inputs: [{address: QD:SP}]
+      element: QD
+      engine: {attribute: PolynomB, index: 1}

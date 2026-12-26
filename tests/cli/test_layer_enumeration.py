@@ -4,16 +4,11 @@ The build loop renders one project per layer file; the content hash folds
 every layer file; the staleness fingerprint digests every layer file by name.
 All three read :func:`~osprey.cli.profile_root.layer_files`, so an edit to any
 login in ``tiers/`` moves the hash the deploy-side check reads, and nothing the
-build renders goes unfingerprinted. A file in the retired layer directory is
-listed too, so the build and the hash can refuse it.
+build renders goes unfingerprinted.
 """
 
 from __future__ import annotations
 
-import json
-import subprocess
-import sys
-import textwrap
 from pathlib import Path
 
 import pytest
@@ -21,19 +16,18 @@ import pytest
 from osprey.cli import build_profile_merge
 from osprey.cli.build_cmd import _layer_files
 from osprey.cli.build_profile_merge import compute_profile_hash, layer_fold_label
-from osprey.cli.profile_root import ProfileKind, layer_files
+from osprey.cli.profile_root import ProfileKind, layer_files, resolve_profile_root
 from osprey.deployment.staleness import MATERIAL_PREFIX, profile_fingerprint
 from osprey.deployment.web_terminals.render_naming import RENDER_KIND_TIER
 from osprey.utils.workspace import (
     APPS_DIRNAME,
     LAYER_DIR_KINDS,
     LAYER_DIRNAMES,
-    RETIRED_LAYER_DIRS,
     TIERS_DIRNAME,
     layer_dir_kind,
 )
 from osprey_connectors.errors import BuildProfileError
-from tests._retired_layout import RETIRED_LAYER_DIRNAME
+from tests._former_root_layout import FORMER_LOGIN_DIR
 
 
 def _repo(tmp_path: Path, *layers: str) -> Path:
@@ -52,14 +46,12 @@ def _repo(tmp_path: Path, *layers: str) -> Path:
 
 
 def test_layer_dirnames_name_every_layer_directory() -> None:
-    assert LAYER_DIRNAMES == (TIERS_DIRNAME, *RETIRED_LAYER_DIRS)
-    assert LAYER_DIRNAMES == (*LAYER_DIR_KINDS, *RETIRED_LAYER_DIRS)
+    assert LAYER_DIRNAMES == tuple(LAYER_DIR_KINDS) == (TIERS_DIRNAME,)
     assert APPS_DIRNAME not in LAYER_DIRNAMES
 
 
 def test_every_layer_directory_is_read_as_a_known_kind() -> None:
     assert {layer_dir_kind(d) for d in LAYER_DIRNAMES} == set(LAYER_DIR_KINDS.values())
-    assert all(successor in LAYER_DIR_KINDS for successor in RETIRED_LAYER_DIRS.values())
     assert layer_dir_kind("profiles") is None
 
 
@@ -68,82 +60,23 @@ def test_the_render_kind_is_the_one_layer_kind_word() -> None:
 
 
 def test_fold_label_refuses_a_path_outside_a_layer_directory(tmp_path: Path) -> None:
-    root = _repo(tmp_path, "tiers/readonly.yml", f"{RETIRED_LAYER_DIRNAME}/operator.yml")
+    root = _repo(tmp_path, "tiers/readonly.yml")
 
     assert layer_fold_label(root / "tiers" / "readonly.yml") == "tier"
     with pytest.raises(KeyError):
         layer_fold_label(root / "profile.yml")
 
 
-_WINDOW_CLOSED_PROBE = textwrap.dedent(
-    """
-    import dataclasses, json, logging, sys
-    from pathlib import Path
+def test_a_former_login_directory_is_no_layer_directory(tmp_path: Path) -> None:
+    """Its files are no logins: the build lists none, and the login anchors nowhere above it."""
+    root = _repo(tmp_path, f"{FORMER_LOGIN_DIR}/operator.yml")
 
-    from osprey import repo_layout
-
-    # Delete the retired path from its row -- the one edit that closes the
-    # deprecation window -- before anything that reads the layout is imported.
-    retired, layer = sys.argv[1], Path(sys.argv[2])
-    root = layer.parent.parent
-    assert "osprey.utils.workspace" not in sys.modules
-    holders = [row for row in repo_layout.ROOT_ENTRIES if retired in row.retired_paths]
-    assert len(holders) == 1, retired
-    repo_layout.ROOT_ENTRIES = tuple(
-        dataclasses.replace(
-            row, retired_paths=tuple(p for p in row.retired_paths if p != retired)
-        )
-        if row in holders
-        else row
-        for row in repo_layout.ROOT_ENTRIES
+    assert layer_dir_kind(FORMER_LOGIN_DIR) is None
+    assert layer_files(root) == _layer_files(root) == []
+    assert resolve_profile_root(root / FORMER_LOGIN_DIR / "operator.yml") == (
+        root / FORMER_LOGIN_DIR,
+        ProfileKind.ROOT,
     )
-    repo_layout.check_layout(repo_layout.ROOT_ENTRIES, repo_layout.ROOT_CHILDREN)
-
-    records = []
-    handler = logging.Handler()
-    handler.emit = records.append
-    logging.getLogger().addHandler(handler)
-    logging.getLogger().setLevel(logging.DEBUG)
-
-    from osprey.cli.profile_root import layer_files, resolve_profile_root
-
-    resolved_root, kind = resolve_profile_root(layer)
-    print(json.dumps({
-        "layers": [str(path) for _, path in layer_files(root)],
-        "kind": str(kind),
-        "root": str(resolved_root),
-        "warnings": [r.getMessage() for r in records if r.levelno >= logging.WARNING],
-    }))
-    """
-)
-
-
-def test_closing_the_window_is_deleting_the_retired_map_entry(tmp_path: Path) -> None:
-    """With the retired map empty, the old folder is no layer directory at all."""
-    root = tmp_path / "repo"
-    (root / RETIRED_LAYER_DIRNAME).mkdir(parents=True)
-    (root / RETIRED_LAYER_DIRNAME / "operator.yml").write_text("name: operator\n")
-    (root / "profile.yml").write_text("name: repo\n")
-
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            _WINDOW_CLOSED_PROBE,
-            RETIRED_LAYER_DIRNAME,
-            str(root / RETIRED_LAYER_DIRNAME / "operator.yml"),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    assert result.returncode == 0, result.stderr
-    seen = json.loads(result.stdout.strip().splitlines()[-1])
-
-    assert seen["layers"] == []
-    assert seen["kind"] == "root"
-    assert seen["root"] == str((root / RETIRED_LAYER_DIRNAME).resolve())
-    assert seen["warnings"] == []
 
 
 def test_layer_files_lists_kind_and_path_for_every_layer(tmp_path: Path) -> None:
@@ -152,13 +85,11 @@ def test_layer_files_lists_kind_and_path_for_every_layer(tmp_path: Path) -> None
         "tiers/readwrite.yml",
         "tiers/admin.yml",
         "apps/logbook/app.yml",
-        *(f"{retired}/operator.yml" for retired in RETIRED_LAYER_DIRS),
     )
 
     assert layer_files(root) == [
         (ProfileKind.TIER, root / "tiers" / "admin.yml"),
         (ProfileKind.TIER, root / "tiers" / "readwrite.yml"),
-        *((ProfileKind.TIER, root / retired / "operator.yml") for retired in RETIRED_LAYER_DIRS),
     ]
 
 
@@ -219,15 +150,6 @@ def test_build_loop_refuses_two_layers_of_one_name(tmp_path: Path) -> None:
 
     with pytest.raises(BuildProfileError, match="share the name 'readonly'"):
         _layer_files(root)
-
-
-@pytest.mark.parametrize("retired", sorted(RETIRED_LAYER_DIRS))
-def test_build_loop_and_hash_refuse_a_retired_layer_directory(tmp_path: Path, retired: str) -> None:
-    root = _repo(tmp_path, "tiers/readonly.yml", f"{retired}/operator.yml")
-
-    with pytest.raises(BuildProfileError, match="Run `osprey init --revalidate`"):
-        _layer_files(root)
-    assert compute_profile_hash(root / "profile.yml") is None
 
 
 def test_build_loop_refuses_a_symlinked_layer_from_another_repo(tmp_path: Path) -> None:

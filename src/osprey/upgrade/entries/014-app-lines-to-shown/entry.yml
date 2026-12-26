@@ -1,0 +1,11 @@
+row: deployment
+format: 14
+kind: automatic
+title: '`profile.yml` says which logins see an app'
+refuse_from: "2026.12"
+files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  Which logins see an app is chosen on the app's `shown` line in
+  `profile.yml`, no longer under `apps:` in a login file. The step writes
+  these lines so that every login sees the same apps as before. A tier you add
+  later sees an app only when its line names `tier:<tier>` or `roster`.

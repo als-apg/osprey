@@ -33,6 +33,7 @@ from osprey.cli.users_cmd import users
 from osprey.deployment.compose_generator import resolve_user_volume_names
 from osprey.deployment.errors import RemovalIncompleteError
 from osprey.deployment.web_terminals import lifecycle
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from tests._renders import tier_render
 from tests._scoped_stdlib import scoped
 from tests.cli._lifecycle_build import rendered_config
@@ -122,7 +123,10 @@ def _make_repo(
     name: str = "repo",
     profile: str = "preset: demo\n",
 ) -> Path:
-    """Create a three-zone deployment repo: ``profile.yml`` + rendered ``build/``."""
+    """Create a three-zone deployment repo: ``profile.yml`` + rendered ``build/``.
+
+    It is stamped as upgraded, so a broken profile is the command's to report.
+    """
     repo_root = tmp_path / name
     (repo_root / "build").mkdir(parents=True)
     (repo_root / "profile.yml").write_text(profile, encoding="utf-8")
@@ -131,6 +135,7 @@ def _make_repo(
         config = _config([{"name": "alice", "index": 0}])
     rendered = config if isinstance(config, str) else yaml.safe_dump(config)
     (repo_root / "build" / "config.yml").write_text(rendered, encoding="utf-8")
+    write_deployment_stamp(repo_root, current_deployment_format())
     return repo_root.resolve()
 
 

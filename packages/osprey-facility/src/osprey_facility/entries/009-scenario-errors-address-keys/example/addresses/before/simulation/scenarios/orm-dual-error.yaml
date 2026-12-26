@@ -1,0 +1,13 @@
+# Two readbacks and one corrector.
+description: 'Two independent errors, each invisible to single-channel telemetry.'
+faults:  # invisible on their own
+  SR:
+    # The monitor's cable is swapped.
+    SR:DIAG:BPM:17:POSITION:X:
+      polarity: -1  # horizontal
+    SR:DIAG:BPM:17:POSITION:Y:
+      polarity: -1
+    SR:MAG:HCM:01:CURRENT:SP: {cal_factor: 0.5}  # half its gain
+
+# The operator's report.
+logbook: []

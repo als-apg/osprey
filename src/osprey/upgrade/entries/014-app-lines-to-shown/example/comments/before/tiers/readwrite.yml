@@ -1,0 +1,3 @@
+name: Read and write
+config:
+  control_system.writes: allowed

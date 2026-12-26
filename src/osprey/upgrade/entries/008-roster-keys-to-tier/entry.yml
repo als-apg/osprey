@@ -1,0 +1,12 @@
+row: deployment
+format: 8
+kind: automatic
+title: The roster says `tier`, no longer `persona`
+refuse_from: "2026.12"
+files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  In the roster, `modules.web_terminals`, `persona` is now `tier` and
+  `default_persona` is `default_tier`. The `personas` catalog is gone; its
+  `extra_mounts`, `seed_base` and `image` move to the top of
+  `tiers/<name>.yml`. OSPREY 2026.11 ignored them in the catalog, so they take
+  effect now: read those lines before you deploy.

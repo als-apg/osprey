@@ -1,0 +1,15 @@
+row: deployment
+format: 26
+kind: guided
+refuse_from: "2026.12"
+files:
+  - "agent/rules/**/*"
+  - "build/**/.claude/rules/**/*"
+  - "build/**/config.yml"
+  - "build/**/.osprey-manifest.json"
+  - "build/**/CLAUDE.md"
+  - "var/agent_data/claude-md/**/CLAUDE.md"
+note: >-
+  What `rule-files-to-agent-rules` leaves to you: a rule file for which
+  `agent/rules/` already holds a different text, the text of a `CLAUDE.md` you
+  had claimed, and each file in `agent/rules/` the build refuses.

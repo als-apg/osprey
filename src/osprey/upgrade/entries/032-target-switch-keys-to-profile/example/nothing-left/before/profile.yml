@@ -1,0 +1,3 @@
+name: beamline
+config:
+  control_system.target_switch.drain_timeout_s: 30

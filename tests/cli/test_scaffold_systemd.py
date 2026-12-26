@@ -52,6 +52,7 @@ from osprey.cli.deploy_scaffold_templates import (
 )
 from osprey.cli.main import cli
 from osprey.cli.scaffold_cmd import scaffold
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from osprey_connectors.errors import ConfigurationError
 from tests._scoped_stdlib import scoped
 from tests.fixtures.lifecycle_repo import build_exemplar_repo
@@ -78,7 +79,9 @@ def frozen_osprey_bin(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
     """The exemplar repo as ``osprey init`` leaves it: no deploy coordinates."""
-    return build_exemplar_repo(tmp_path / "als-exemplar")
+    root = build_exemplar_repo(tmp_path / "als-exemplar")
+    write_deployment_stamp(root, current_deployment_format(), release=None)
+    return root
 
 
 def emit(runner: CliRunner, repo: Path, *args: str):

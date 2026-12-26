@@ -1,0 +1,1 @@
+config: {control_system.connector: {epics: {port: 5064, writes_enabled: false}, mypkg.Mod: {writes_enabled: true, port: 1}}}

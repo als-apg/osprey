@@ -1,0 +1,13 @@
+# ci-extra.yml stays as written in a comment.
+include:
+  - local: ci-extra.yml
+    rules:
+      - exists:
+          - ci-extra.yml
+job:
+  script:
+    - sh "$CI_PROJECT_DIR/scripts/run.sh"
+    - ls build/data/facility data/facility
+    - cp osprey.service ~/.config/systemd/user/
+    - systemctl --user enable osprey.service
+    - echo osprey.service # not ops/osprey.service

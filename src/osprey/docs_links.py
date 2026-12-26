@@ -18,9 +18,12 @@ DEPLOY_DOCS_URL: str = "https://als-apg.github.io/osprey/how-to/deploy-a-facilit
 #: and a user ceiling.
 PERIMETER_LIMITS_URL: str = f"{DEPLOY_DOCS_URL}#perimeter-limits"
 
-#: The guided setup's page. A remedy whose fix is authoring or converting profile
-#: blocks sends the operator here.
+#: The guided setup's page. A remedy whose fix is authoring profile blocks sends
+#: the operator here.
 SETUP_DOCS_URL: str = "https://als-apg.github.io/osprey/getting-started/osprey-install.html"
+
+#: The upgrade's page. A remedy for a repository an older OSPREY wrote links it.
+UPGRADE_DOCS_URL: str = "https://als-apg.github.io/osprey/how-to/upgrade-a-deployment.html"
 
 #: The application contract's page. A manifest refused for its ``contract``
 #: number links it.

@@ -1,0 +1,11 @@
+name: Logbook
+
+# ── What this login drops ─────────────────────────────────────────────
+exclude:
+  hooks:
+    - limits            # No limits to enforce
+  skills:
+    - diagnose
+
+config:
+  web.theme: main

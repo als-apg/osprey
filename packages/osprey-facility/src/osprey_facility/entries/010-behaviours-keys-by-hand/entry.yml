@@ -1,0 +1,9 @@
+row: facility
+format: 10
+kind: guided
+refuse_from: "2026.12"
+files: ["simulation/behaviours.yaml", "records/channels.yaml", "imported/*/channels.yaml", "provenance/fixes.yaml"]
+note: >-
+  What `behaviours-keys` leaves to you: a channel that states more than one of
+  `nominal`, `nominal_file`, `start` and `start_file`, a fix on such a
+  channel, and an old key the step could not rename.

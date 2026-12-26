@@ -269,10 +269,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         return endpoint is not None and control_port_refused(*endpoint)
 
     # Installed before the child exists: PID 1 gets no default disposition, so
-    # a stop arriving in the gap would otherwise be dropped, not deferred.
+    # a stop arriving in the gap would otherwise be dropped. It is held until
+    # there is a child to pass it to.
     children: list[subprocess.Popen[bytes]] = []
+    held: list[int] = []
 
     def forward(signum: int, _frame: object) -> None:
+        if not children:
+            held.append(signum)
         for running in children:
             with contextlib.suppress(ProcessLookupError):
                 running.send_signal(signum)
@@ -286,6 +290,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         logger.error("cannot start %s: %s", command[0], exc)
         return 127
     children.append(child)
+    for missed in held:
+        with contextlib.suppress(ProcessLookupError):
+            child.send_signal(missed)
     return supervise(child, port_refused=port_refused)
 
 

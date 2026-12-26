@@ -1,0 +1,27 @@
+fixes:
+- op: set
+  kind: wiring
+  id: SR/QD:SP
+  fields:
+    calibration: {curve: {linear: {gain: 0.02, offset: 0.0}}}
+  was:
+    calibration:
+      mml: {curve: {linear: {gain: 0.01, offset: 0.0}}}
+  why: Measured again.  # logbook 1201
+# The readback has a second name.
+- op: set
+  kind: wiring
+  id: SR/QD:RB
+  fields: {also: [QD:RB2]}
+  why: The rack serves it too.
+- op: drop
+  kind: wiring
+  id: SR/QF:RB
+  why: Not connected.
+- op: add
+  kind: wiring
+  id: SR/BPM1:Y
+  record:
+    element: BPM1
+    engine: {axis: y}
+  why: The import misses it.

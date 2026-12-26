@@ -15,7 +15,7 @@ import pytest
 import yaml
 
 from osprey_facility.build import build_facility
-from osprey_facility.combine import FIXES_HEADER, CombineResult, combine
+from osprey_facility.combine import CombineResult, combine
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.render import facility_bytes
 from osprey_facility.sources import load_sources
@@ -207,7 +207,7 @@ _LAYERED: dict[str, Any] = {
 
 
 def _fixes(*entries: dict[str, Any]) -> dict[str, Any]:
-    return {"schema": FIXES_HEADER, "fixes": list(entries)}
+    return {"fixes": list(entries)}
 
 
 class TestAcrossLayers:
@@ -513,7 +513,6 @@ class TestImportedDates:
 
     def test_a_set_fix_brings_dates_in_as_text(self, tmp_path: Path) -> None:
         fixes = (
-            f"schema: {FIXES_HEADER}\n"
             "fixes:\n"
             "- op: set\n"
             "  kind: device\n"
@@ -540,7 +539,6 @@ class TestImportedDates:
 
     def test_an_add_fix_brings_dates_in_as_text(self, tmp_path: Path) -> None:
         fixes = (
-            f"schema: {FIXES_HEADER}\n"
             "fixes:\n"
             "- op: add\n"
             "  kind: device\n"

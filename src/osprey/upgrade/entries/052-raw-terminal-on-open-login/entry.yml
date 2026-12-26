@@ -1,0 +1,11 @@
+row: deployment
+format: 52
+kind: guided
+refuse_from: "2026.12"
+files: ["profile.yml", "profiles/*.yml", "tiers/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  The build now refuses the raw terminal, `web.terminal: true`, on three
+  logins: one whose card others may open behind a sign-in, the one in
+  `dispatch.tier`, and the `default_tier` when `profile.yml` leaves the
+  terminal off. Say who needs it: turn it on in the administrators' login
+  file, or turn it off.

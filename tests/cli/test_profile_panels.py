@@ -281,7 +281,7 @@ def test_json_renders_carry_tier_and_cards(repo: Path) -> None:
     result = CliRunner().invoke(profile, ["panels", "--repo", str(repo), "--json"])
 
     assert result.exit_code == 0, result.output
-    renders = json.loads(result.output)["renders"]
+    renders = json.loads(result.stdout)["renders"]
     assert all("tier" in r and "cards" in r for r in renders)
     assert any(r["cards"] == ["alice"] and r["tier"] == "readwrite" for r in renders)
     bob = next(r for r in renders if "bob" in r["cards"])

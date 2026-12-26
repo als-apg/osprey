@@ -1,0 +1,5 @@
+name: Admin
+extends: ../shared/base.yml
+config:
+  web:
+    terminal: true

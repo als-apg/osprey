@@ -1,0 +1,13 @@
+row: facility
+format: 20
+kind: automatic
+title: The files an import creates for you open with a new first line
+refuse_from: "2026.12"
+files: ["**/*.yaml", "**/*.yml", "**/*.md"]
+note: >-
+  A file that a facility import creates once for you to edit now opens with `#
+  Seeded once by the facility import; edit this file by hand.`, formerly `#
+  Seeded once by the mml import; edit this file by hand.` The step changes the
+  line, because the import takes a file with the old one for a file of your
+  own. It does not change a file in another git repository: change the line
+  there.

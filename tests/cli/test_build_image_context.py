@@ -30,7 +30,9 @@ from osprey.cli.build_cmd import (
     _read_ignore_patterns,
     _write_image_context_dockerignore,
 )
+from osprey.utils.workspace import IMAGE_DIR_NAME
 from osprey_connectors.workspace import BUILD_DIR_NAME
+from tests._builds import BuiltProject, copy_build, run_build
 
 #: The four working-state subtrees this module pins. Stated literally rather
 #: than read off the template, so a future edit to the template's wording (or
@@ -145,3 +147,24 @@ def test_one_matcher_reads_dockerignore_patterns_as_docker_does(
 def test_ignore_file_text_carries_no_pattern_on_blank_or_comment_lines() -> None:
     text = "# keep these out\n\nnotebooks/\n  *.h5  \n!keep.h5\n"
     assert _read_ignore_patterns(text) == ["notebooks/", "*.h5", "!keep.h5"]
+
+
+def test_the_repos_own_dockerignore_keeps_its_paths_out_of_every_context(
+    tmp_path: Path, built_demo: BuiltProject
+) -> None:
+    repo = copy_build(built_demo.repo, tmp_path)
+    scripts = repo / "ops" / "scripts"
+    (scripts / "private").mkdir(parents=True)
+    (scripts / "private" / "token.txt").write_text("not for the image\n", encoding="utf-8")
+    (scripts / "verify.sh").write_text("true\n", encoding="utf-8")
+    (repo / ".dockerignore").write_text("ops/scripts/private/\n", encoding="utf-8")
+
+    built = run_build(repo)
+
+    assert built.exit_code == 0, built.output
+    contexts = sorted(path for path in (repo / "build" / IMAGE_DIR_NAME).iterdir() if path.is_dir())
+    assert contexts, built.output
+    for context in contexts:
+        assert (context / "ops" / "scripts" / "verify.sh").is_file(), context
+        assert not (context / "ops" / "scripts" / "private").exists(), context
+        assert not (context / "var").exists(), context

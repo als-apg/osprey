@@ -1,0 +1,10 @@
+name: beamline
+config:
+  modules.web_terminals:
+    users:
+      - {name: alice, index: 0, password: alice}
+env:
+  # OSPREY_AUTH_PW_BOB is set in .env.
+  defaults:
+    OSPREY_AUTH_PW_HASH_BOB: ""
+    TZ: UTC

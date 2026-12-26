@@ -18,8 +18,6 @@ import yaml
 from osprey.agent_record.config import (
     BACKEND_CLICKHOUSE,
     BACKEND_EMBEDDED,
-    RETIRED_CONFIG_KEYS,
-    RETIRED_DEPLOYED_SERVICES,
     history_page_deployed,
     parse_agent_record_block,
     reader_errors,
@@ -42,7 +40,22 @@ ADMIN_TIER = "admin"
 
 #: Config prefixes the record replaced — the telemetry store, its feeds and
 #: the rest — which no preset states.
-RETIRED_PREFIXES = tuple(RETIRED_CONFIG_KEYS)
+RETIRED_PREFIXES = (
+    "claude_code.telemetry",
+    "claude_code.transcripts",
+    "audit.tool_call",
+    "services.telemetry_store",
+    "services.telemetry_gateway",
+    "web.feedback.max_store_bytes",
+    "modules.web_terminals.reader_port",
+    "modules.web_terminals.reader_origin",
+    "pv_directory",
+    "channel_directory.display.ioc_health_suffixes",
+    "claude_code.servers.pv-directory",
+)
+
+#: The services the record replaced.
+RETIRED_SERVICES = frozenset({"telemetry_store", "telemetry_gateway"})
 
 
 def _document(preset: str) -> dict[str, Any]:
@@ -110,4 +123,4 @@ def test_no_root_preset_states_a_telemetry_store_key(preset: str) -> None:
     ]
     assert stated == []
     services = config.get("deployed_services") or []
-    assert RETIRED_DEPLOYED_SERVICES.isdisjoint(services)
+    assert RETIRED_SERVICES.isdisjoint(services)

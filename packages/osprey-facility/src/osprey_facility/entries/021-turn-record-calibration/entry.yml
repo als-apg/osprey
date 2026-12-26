@@ -1,0 +1,12 @@
+row: facility
+format: 21
+kind: automatic
+title: A turn-by-turn record states no `calibration`
+refuse_from: "2026.12"
+files: ["simulation/models.yaml", "imported/*/models.yaml", "provenance/fixes.yaml"]
+note: >-
+  A turn-by-turn record of a pyAT model no longer states a `calibration`; the
+  simulator never used it. The step deletes it. To scale a monitor's sum,
+  state `sum` under `turn_by_turn.levels` in the model's settings. Take the
+  key out of the source of an imported layer too, or the next import brings it
+  back.

@@ -2,7 +2,7 @@
 
 The CLI half: what `osprey init`, `osprey validate`, `osprey build` and
 `osprey profile card` do with `modules.web_terminals.users[].password`, and
-with a profile that still spells a login password under `env.defaults`.
+with a profile that spells a login password under `env.defaults`.
 """
 
 from __future__ import annotations
@@ -168,47 +168,46 @@ def test_the_config_writer_drops_the_password_from_every_roster_spelling(tmp_pat
 
 
 # --------------------------------------------------------------------------- #
-# A profile that still spells a login password under env.defaults
+# A profile that spells a login password under env.defaults
 # --------------------------------------------------------------------------- #
 
 REFUSAL = "env.defaults declares OSPREY_AUTH_PW_ALICE"
 
 
-def _add_retired_default(repo: Path) -> None:
+def _add_password_default(repo: Path) -> None:
     profile = repo / PROFILE
     document = yaml.safe_load(profile.read_text())
     assert "defaults" not in (document.get("env") or {}), "the demo declares no env.defaults"
     profile.write_text(
-        profile.read_text()
-        + "\nenv:\n  defaults:\n    OSPREY_AUTH_PW_ALICE: from-an-older-preset\n"
+        profile.read_text() + "\nenv:\n  defaults:\n    OSPREY_AUTH_PW_ALICE: from-the-profile\n"
         if "env" not in document
         else profile.read_text().replace(
-            "\nenv:\n", "\nenv:\n  defaults:\n    OSPREY_AUTH_PW_ALICE: from-an-older-preset\n", 1
+            "\nenv:\n", "\nenv:\n  defaults:\n    OSPREY_AUTH_PW_ALICE: from-the-profile\n", 1
         )
     )
     reread = yaml.safe_load(profile.read_text())
-    assert reread["env"]["defaults"] == {"OSPREY_AUTH_PW_ALICE": "from-an-older-preset"}
+    assert reread["env"]["defaults"] == {"OSPREY_AUTH_PW_ALICE": "from-the-profile"}
 
 
 def test_validate_refuses_a_password_under_env_defaults(repo: Path):
-    _add_retired_default(repo)
+    _add_password_default(repo)
     result = _validate(repo)
     assert result.exit_code == 2, result.output
     flat = " ".join(result.output.split())
     assert flat.count(REFUSAL) == 1
     assert "`password:`" in flat
-    assert "osprey init . --revalidate" in flat
-    assert "from-an-older-preset" not in result.output
+    assert "Delete each from env.defaults" in flat
+    assert "from-the-profile" not in result.output
 
 
 def test_build_refuses_a_password_under_env_defaults(repo: Path):
-    _add_retired_default(repo)
+    _add_password_default(repo)
     result = invoke_build(repo)
     assert result.exit_code == 2, result.output
     flat = " ".join(result.output.split())
     assert REFUSAL in flat
-    assert "osprey init . --revalidate" in flat
-    assert "from-an-older-preset" not in result.output
+    assert "Delete each from env.defaults" in flat
+    assert "from-the-profile" not in result.output
     assert not (repo / "build" / "config.yml").exists()
 
 

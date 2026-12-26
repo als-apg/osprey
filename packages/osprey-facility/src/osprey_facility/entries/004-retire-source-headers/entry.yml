@@ -1,0 +1,9 @@
+row: facility
+format: 4
+kind: automatic
+title: The `schema:` line at the top of facility files is gone
+refuse_from: "2026.12"
+files: ["identity.yaml", "limits.yaml", "seeds.yaml", "simulation/seeds.yaml", "simulation/behaviours.yaml", "fixes.yaml", "provenance/fixes.yaml", "policy.yaml", "provenance/policy.yaml", "scenarios/*.yaml", "simulation/scenarios/*.yaml", "measurement/*.yaml", "simulation/measurement/*.yaml"]
+note: >-
+  The `schema:` line at the top of the facility's files is deleted. The stamp
+  at the root of the facility tree records the format instead.

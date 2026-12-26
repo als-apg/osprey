@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 import yaml
@@ -30,6 +30,7 @@ from osprey.cli.profile_root import ProfileKind, layer_files
 from osprey.profiles.providers import PROVIDERS_FILENAME, compute_providers_hash
 from osprey.utils.workspace import TIERS_DIRNAME
 from osprey_connectors.errors import BuildProfileError
+from osprey_facility.roots import is_tree_metadata
 from tests._scoped_stdlib import scoped
 from tests.cli._lifecycle_build import invoke_build, rendered_config
 
@@ -675,11 +676,16 @@ def test_source_trees_are_byte_identical_to_the_bundle(
         {rel: src for rel, src in placed.items() if rel.split("/")[0] in (FACILITY, WEB)}
     )
 
+    # The facility tree's own bookkeeping (its format stamp) is the tree's, not the bundle's.
     copied = sorted(
         path.relative_to(target).as_posix()
         for tree in (FACILITY, WEB)
         for path in (target / tree).rglob("*")
         if path.is_file()
+        and not (
+            tree == FACILITY
+            and is_tree_metadata(PurePosixPath(path.relative_to(target / tree).as_posix()))
+        )
     )
     assert copied == sorted(expected)
     for rel, src in expected.items():
@@ -1363,17 +1369,13 @@ def _take_dispatch_triggers(resolved: dict) -> str | None:
 @pytest.mark.parametrize("preset", list_presets())
 def test_resolves_identical_to_the_preset(runner: CliRunner, tmp_path: Path, preset: str) -> None:
     """Full-field parity: the materialized profile resolves to the same
-    ``BuildProfile`` as the preset itself (display name and schema stamp
-    aside). This is the self-sufficiency guarantee —
+    ``BuildProfile`` as the preset itself (display name aside). This is the self-sufficiency guarantee —
     services, MCP servers, dispatch, env wiring, artifact lists, everything the
     preset configures survives materialization.
 
-    ``requires_osprey_version`` is excluded by contract, not by convenience: a
-    materialized profile outlives the release that wrote it, so it stamps the
-    schema floor a future reader needs. Presets carry no stamp because they ship
-    with the release that understands them. ``provenance`` is the same shape of
-    exclusion — a preset was not materialized from anything — and is asserted
-    rather than merely dropped.
+    ``provenance`` is excluded by contract, not by convenience: a preset was
+    not materialized from anything, so it is asserted rather than merely
+    dropped.
 
     ``config`` is compared by what it writes rather than key-for-key: emission
     collapses a key pair like ``modules.web_terminals`` +
@@ -1410,9 +1412,8 @@ def test_resolves_identical_to_the_preset(runner: CliRunner, tmp_path: Path, pre
     # the profile lists what init copied beside it.
     assert d_preset.pop("apps") == {}
     assert set(d_new.pop("apps")) == set(preset_apps(preset))
-    for stamped in ("name", "requires_osprey_version"):
-        d_preset.pop(stamped)
-        d_new.pop(stamped)
+    d_preset.pop("name")
+    d_new.pop("name")
     # A preset names no deployment; the materialized profile names the one it
     # deploys, after the directory it was materialized into.
     assert d_preset.pop("project_name") is None

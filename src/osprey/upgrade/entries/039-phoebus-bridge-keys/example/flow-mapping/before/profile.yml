@@ -1,0 +1,11 @@
+name: Demo Light Source
+config:
+  phoebus: {host: 127.0.0.1, port: 7979}
+  approval: {enabled: true, tools: {phoebus_drive: always, entry_create: always, phoebus_snapshot: skip}}
+  claude_code.servers: {
+    # A second console.
+    screens: {extends: phoebus},
+    # A second plan lane.
+    bluesky2: {extends: bluesky},   # on its own port
+    phoebus: {enabled: true}
+  }

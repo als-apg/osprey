@@ -1,0 +1,2 @@
+config:
+  approval: {tools: {pyaml_measure: skip, entry_create: always, queue_start: always}}

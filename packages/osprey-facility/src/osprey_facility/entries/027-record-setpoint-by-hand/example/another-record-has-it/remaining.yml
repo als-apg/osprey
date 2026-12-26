@@ -1,0 +1,1 @@
+- '`simulation/models.yaml` line 4: the record `SR/SR/QF/QF.PolynomA[1]` has several inputs and states no `setpoint`; until now it had `PS1:SP`, which is also the setpoint of `SR/SR/QF/QF.PolynomB[1]`; decide which of the two has it'

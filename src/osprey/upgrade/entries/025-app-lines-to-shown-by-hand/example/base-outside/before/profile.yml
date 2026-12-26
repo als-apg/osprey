@@ -1,0 +1,5 @@
+name: Base outside
+extends: ../shared/base.yml
+apps:
+  trim:
+    shown: false

@@ -1,0 +1,4 @@
+name: storage-ring
+extends: site/plant.yml
+bluesky:
+  tiled_enabled: true

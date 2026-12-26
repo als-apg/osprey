@@ -116,7 +116,7 @@ def test_the_retired_list_form_is_refused_with_the_mapping_named(tmp_path: Path)
     with pytest.raises(BuildProfileError) as excinfo:
         load_profile_document(profile_yml)
 
-    assert "mapping from member to the access set" in str(excinfo.value)
+    assert "must be a mapping from member to its access set" in str(excinfo.value)
 
 
 @pytest.mark.parametrize(
@@ -184,16 +184,17 @@ def _lint_codes(tmp_path: Path, access: Any, *, method: str = "oidc") -> list[st
     return [f.code for f in findings if "apps.knob.access" in f.message]
 
 
-def test_lint_refuses_the_retired_list_form(tmp_path: Path) -> None:
+def test_lint_refuses_an_access_that_is_no_mapping(tmp_path: Path) -> None:
     _write_yaml(tmp_path / "tiers" / "admin.yml", {"name": "admin"})
     _write_yaml(tmp_path / "profile.yml", {"name": "site", "apps": {"knob": {"access": ["self"]}}})
     config = {"modules": {"web_terminals": _web_terminals()}}
 
     findings = lint_web_terminals(config, rendered_project=False, profile_root=tmp_path)
 
-    assert [f.code for f in findings if "apps.knob.access" in f.message] == [
-        "web_terminals.invalid_app_access"
-    ]
+    (finding,) = [f for f in findings if "apps.knob.access" in f.message]
+    assert finding.code == "web_terminals.invalid_app_access"
+    assert "must be a mapping from member to its access set (got ['self'])" in finding.message
+    assert "apps.knob.access: {tier:admin: [self]}" in finding.message
 
 
 def test_lint_refuses_an_unreadable_app_access(tmp_path: Path) -> None:

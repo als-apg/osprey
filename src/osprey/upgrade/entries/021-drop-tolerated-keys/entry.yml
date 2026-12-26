@@ -1,0 +1,11 @@
+row: deployment
+format: 21
+kind: automatic
+title: Profile keys that do nothing are deleted
+refuse_from: "2026.12"
+files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  Profile keys that do nothing are deleted: `web.bar_items`, `web.ui_mode`,
+  `artifact_server.example_artifact`, `web.panels.lattice`,
+  `lattice_dashboard`, the panel `lattice` in `web_panels`, and
+  `default_panel: lattice` unless an application of yours has that name.

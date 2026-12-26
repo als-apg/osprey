@@ -223,4 +223,9 @@ ROSTER: tuple[Reader, ...] = (
         "packages/osprey-panels/tests/osprey_panels_tests/test_cli.py::"
         "test_a_facility_3_document_is_refused_with_the_rebuild_hint",
     ),
+    Reader(
+        "osprey.cli.upgrade_cmd._contracts",
+        "report-corrupt",
+        "tests/cli/test_upgrade_check.py::test_the_contracts_row_reads_the_last_build_raw",
+    ),
 )

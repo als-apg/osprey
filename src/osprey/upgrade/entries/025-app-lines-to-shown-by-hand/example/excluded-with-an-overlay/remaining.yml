@@ -1,0 +1,2 @@
+- '`profile.yml` line 8 spells the retired `apps.trim.panel_hidden: true`; key it by member, such as `{host: true}`'
+- '`profile.yml` line 5 takes `logbook` out of `modules.web_terminals.shared` where `profiles/lab.yml` is built; an app''s line says `tier:logbook` there and `logbook` in `profile.yml`; to give a `panel_hidden` or `access` value, exclude the login in every build or in none'

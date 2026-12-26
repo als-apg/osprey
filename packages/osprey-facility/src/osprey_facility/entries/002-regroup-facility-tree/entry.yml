@@ -1,0 +1,11 @@
+row: facility
+format: 2
+kind: automatic
+title: Many facility files move into three folders
+refuse_from: "2026.12"
+files: ["classes.yaml", "signals.yaml", "models.yaml", "seeds.yaml", "decks/**", "measurement/**", "scenarios/**", "fixes.yaml", "documents.yaml", "policy.yaml", "benchmarks/**", "vocabulary/**", "simulation/**", "provenance/**"]
+note: >-
+  The files of the facility tree move under `vocabulary/`, `simulation/` and
+  `provenance/`, and the channel finder's benchmark queries to
+  `benchmarks/channel_finder/`. Upgrade a mounted machine repository in its
+  own repository, once every deployment that mounts it runs this release.

@@ -1,0 +1,8 @@
+name: Example deployment
+config:
+  # `persona` was the old word for a tier.
+  modules.web_terminals:
+    default_tier: readonly
+    users:
+      - name: alice
+        tier: readwrite

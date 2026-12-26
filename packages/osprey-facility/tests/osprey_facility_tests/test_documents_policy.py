@@ -94,9 +94,6 @@ class TestDocuments:
                 "provenance/documents.yaml", {"id": "d"}, "is not a list", id="documents_not_a_list"
             ),
             pytest.param(
-                "provenance/policy.yaml", {"schema": "policy-1"}, "header", id="bad_policy_header"
-            ),
-            pytest.param(
                 "provenance/policy.yaml", ["default"], "is not a mapping", id="policy_not_a_mapping"
             ),
         ],
@@ -121,7 +118,6 @@ class TestDocuments:
 
 
 _POLICY = {
-    "schema": "osprey.facility.policy/1",
     "relations": {
         "precedence": {"default": ["spec", "drawing"], "powered_by": ["drawing"]},
         "stated_over_inferred": True,
@@ -146,12 +142,20 @@ class TestPolicy:
         assert "policy" not in document
         assert run_stages(tmp_path, project_name="demo", extra_checks=NO_EXTRA_CHECKS).ok
 
-    @pytest.mark.parametrize("text", ["", "# nothing yet\n", "schema: osprey.facility.policy/1\n"])
+    @pytest.mark.parametrize("text", ["", "# nothing yet\n"])
     def test_empty_policy_emits_no_key(self, tmp_path: Path, text: str) -> None:
         loaded = load_sources(_write(tmp_path, {"provenance/policy.yaml": text}))
         assert loaded.errors == []
         assert loaded.sources.policy is None
         assert "policy" not in combine(loaded.sources).document
+
+    def test_a_policy_header_is_refused_as_an_unknown_key(self, tmp_path: Path) -> None:
+        loaded = load_sources(
+            _write(tmp_path, {"provenance/policy.yaml": "schema: osprey.facility.policy/1\n"})
+        )
+        [error] = loaded.errors
+        assert error.record_id == "provenance/policy.yaml"
+        assert error.detail == "unknown key `schema`"
 
     def test_every_relation_type_is_a_precedence_key(self, tmp_path: Path) -> None:
         precedence = {name: ["spec"] for name in relation_types()}

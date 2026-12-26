@@ -1,0 +1,6 @@
+name: Logbook
+lists: own
+apps:
+  trim:
+    shown: true
+    access: [user:carol]

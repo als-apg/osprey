@@ -1,0 +1,10 @@
+row: deployment
+format: 38
+kind: notice
+title: '`osprey init --revalidate` no longer upgrades a repository'
+refuse_from: "2026.12"
+note: >-
+  `osprey init --revalidate` no longer upgrades a repository. It takes in what
+  the presets changed, and refuses a repository that still needs `osprey
+  upgrade`. If a script or runbook of yours uses it to upgrade, run `osprey
+  upgrade` there first.

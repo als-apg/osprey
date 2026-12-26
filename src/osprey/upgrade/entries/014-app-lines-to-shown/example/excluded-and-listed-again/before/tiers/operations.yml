@@ -1,0 +1,5 @@
+name: Operations
+lists: own
+apps:
+  trim:
+    shown: false

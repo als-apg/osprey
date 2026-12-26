@@ -1,0 +1,4 @@
+schema: osprey.facility.scenarios/1
+description: A warm start.
+start:
+  "SR:B:CURRENT:SP": 450.0

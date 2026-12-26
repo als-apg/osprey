@@ -37,9 +37,7 @@ What each case proves, read back through the read API:
 * the day's Parquet file and manifest mark on the host once the jobs clock
   closes the day, exported exactly once;
 * ``osprey reset`` keeping the record and its archive, ``--purge-audit``
-  removing both and keeping the rest of the archive;
-* (hello-world) a profile carrying retired keys refused by ``osprey build``
-  naming each replacement, then built and brought up once edited as directed.
+  removing both and keeping the rest of the archive.
 
 The two cases never run side by side on one host: each holds the module's
 host lock and tears its deployment down before it returns. CI runs them on
@@ -84,7 +82,6 @@ from osprey.agent_record.attribution import REQUESTER_FIELD
 from osprey.agent_record.config import (
     BACKEND_CLICKHOUSE,
     BACKEND_EMBEDDED,
-    RETIRED_CONFIG_KEYS,
 )
 from osprey.agent_record.contract import (
     KIND_AUDIT,
@@ -200,14 +197,6 @@ FIXTURE_ROOT = Path(__file__).resolve().parents[1] / "fixtures" / "agent_record"
 _CLAUDE_VERSION = "2.1.300"
 _AGENT_ID = "a5m0ke"
 _DISPATCH_PROJECT = "-data-workspace"
-
-#: The retired keys the FR6 profile carries: one a removed setting, one a
-#: renamed history-page key.
-FR6_RETIRED = {
-    "claude_code.telemetry.enabled": True,
-    "modules.web_terminals.reader_port": 19999,
-}
-
 
 # --------------------------------------------------------------------------- #
 # Synthetic transcripts
@@ -685,7 +674,6 @@ def _deployed(
     *,
     preset: Preset,
     transcript: Transcript,
-    retired_keys_first: bool = False,
 ) -> Iterator[Stack]:
     """``osprey init`` + ``build`` + ``up`` one preset under the host stack
     lock; tear it down on exit."""
@@ -695,7 +683,6 @@ def _deployed(
             monkeypatch,
             preset=preset,
             transcript=transcript,
-            retired_keys_first=retired_keys_first,
         )
 
 
@@ -705,7 +692,6 @@ def _deploy(
     *,
     preset: Preset,
     transcript: Transcript,
-    retired_keys_first: bool,
 ) -> Iterator[Stack]:
     osprey = _osprey_bin()
     repo = base / PROJECT_NAME
@@ -754,8 +740,6 @@ def _deploy(
         replay=replay,
     )
     try:
-        if retired_keys_first:
-            _refuse_then_build_as_directed(stack)
         _build(stack)
         _provision_test_writers(repo)
         rendered = (repo / "build" / "services" / "agent_record" / "docker-compose.yml").read_text()
@@ -800,40 +784,6 @@ def _wait_healthy(stack: Stack, timeout: float = HEALTH_TIMEOUT_S) -> None:
         time.sleep(2)
     logs = _docker("logs", "--tail", "80", RECORD_CONTAINER, check=False)
     pytest.fail(f"agent-record never answered /health: {last}\n{logs.stdout}\n{logs.stderr}")
-
-
-# --------------------------------------------------------------------------- #
-# FR6: a profile carrying retired keys
-# --------------------------------------------------------------------------- #
-
-
-def _refuse_then_build_as_directed(stack: Stack) -> None:
-    """A profile carrying retired keys fails ``osprey build`` naming each
-    replacement; the operator removes them, and the case's own build and up
-    then succeed."""
-    profile = stack.repo / "profile.yml"
-    original = profile.read_text()
-    data = yaml.safe_load(original)
-    data.setdefault("config", {}).update(FR6_RETIRED)
-    profile.write_text(yaml.safe_dump(data, sort_keys=False))
-
-    refused = _run(
-        [str(stack.osprey), "build", "--skip-deps", "--skip-lifecycle", "--dev"],
-        cwd=stack.repo,
-        env=stack.env,
-    )
-    said = f"{refused.stdout}\n{refused.stderr}"
-    assert refused.returncode != 0, f"a profile with retired keys built:\n{said}"
-    for key in FR6_RETIRED:
-        retired = next(r for r in RETIRED_CONFIG_KEYS if key == r or key.startswith(f"{r}."))
-        assert key in said, f"the refusal does not name {key}:\n{said}"
-        assert RETIRED_CONFIG_KEYS[retired] in " ".join(said.split()), (
-            f"the refusal does not name {key}'s replacement:\n{said}"
-        )
-    assert not (stack.repo / "build" / "config.yml").exists(), "a refused build rendered"
-
-    # The edit the refusal directs: both keys removed, nothing else touched.
-    profile.write_text(original)
 
 
 # --------------------------------------------------------------------------- #
@@ -1509,7 +1459,7 @@ def _history_page(stack: Stack) -> None:
 def test_embedded_record_on_hello_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """hello-world on the embedded record: every fact once with its person,
     through a restart, a rewrite and an outage; every reader; health; the
-    archived day; reset; and a profile with retired keys built as directed."""
+    archived day; and reset."""
     host = _transcript(str(uuid.uuid4()))
     dispatched = _transcript(str(uuid.uuid4()))
     repo = tmp_path / PROJECT_NAME
@@ -1520,7 +1470,6 @@ def test_embedded_record_on_hello_world(tmp_path: Path, monkeypatch: pytest.Monk
         monkeypatch,
         preset=HELLO_WORLD,
         transcript=host,
-        retired_keys_first=True,
     ) as stack:
         # Started first: health calls it stopped ``STOPPED_AFTER_S`` after the
         # record started, having committed nothing from it.

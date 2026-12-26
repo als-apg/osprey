@@ -19,7 +19,6 @@ import pytest
 import yaml
 
 from osprey_facility.build import LATER_STAGES, FacilityDocument
-from osprey_facility.combine import FIXES_HEADER
 from osprey_facility.render import facility_bytes
 from osprey_facility.validate import need, run_stages
 from tests._builds import FRAMEWORK_CHECKS
@@ -67,7 +66,7 @@ def _build(root: Path, fixes: list[dict[str, Any]]) -> tuple[FacilityDocument, d
     layer = root / "imported" / "csv"
     layer.mkdir(parents=True)
     (layer / "channels.yaml").write_text(yaml.safe_dump(CSV_CHANNELS), encoding="utf-8")
-    document = {"schema": FIXES_HEADER, "fixes": fixes}
+    document = {"fixes": fixes}
     (root / "provenance" / "fixes.yaml").write_text(
         yaml.safe_dump(document, sort_keys=False), encoding="utf-8"
     )

@@ -1,0 +1,20 @@
+fixes:
+- op: add
+  kind: model
+  id: SR
+  record:
+    engine: pyat
+    wiring:
+    - {address: QD:SP, element: QD, engine: {attribute: PolynomB, index: 1}}
+    - {address: TRIM:SP, element: QD, engine: {attribute: PolynomB, index: 1}}
+  why: The import leaves the ring out.
+- op: add
+  kind: wiring
+  id: SR/HCM:SP
+  record: {element: HCM, engine: {attribute: KickAngle, index: 0}}
+  why: The import misses it.
+- op: add
+  kind: wiring
+  id: SR/HCM2:SP
+  record: {element: HCM, engine: {attribute: KickAngle, index: 0}}
+  why: So does its second supply.

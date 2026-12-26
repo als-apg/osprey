@@ -1,8 +1,8 @@
 """The build refuses a venue value no reader accepts, and a venue on the stand-in.
 
-``serving: served`` is retired for ``serving: container``; the refusal names the
-value to write instead. The stand-in always runs in its container, so a
-``serving`` leaf under its connector block would be read by nothing.
+The refusal of an unknown value names the two venues. The stand-in always runs in
+its container, so a ``serving`` leaf under its connector block would be read by
+nothing.
 """
 
 from __future__ import annotations
@@ -27,17 +27,11 @@ def test_a_venue_is_accepted(value: str) -> None:
     assert not [e for e in _errors(config) if "serving" in e]
 
 
-def test_the_retired_served_value_is_refused_naming_container() -> None:
-    config = {"control_system.type": "virtual_accelerator", _VA: "served"}
-    errors = [e for e in _errors(config) if "serving" in e]
-    assert len(errors) == 1
-    assert "'served'" in errors[0]
-    assert "write 'container' instead" in errors[0]
-
-
-def test_an_unknown_venue_names_both_venues() -> None:
-    config = {"control_system.type": "virtual_accelerator", _VA: "docker"}
+@pytest.mark.parametrize("value", ["docker", "served"])
+def test_an_unknown_venue_names_both_venues(value: str) -> None:
+    config = {"control_system.type": "virtual_accelerator", _VA: value}
     (error,) = [e for e in _errors(config) if "serving" in e]
+    assert repr(value) in error
     assert "'container'" in error
     assert "'in_process'" in error
 

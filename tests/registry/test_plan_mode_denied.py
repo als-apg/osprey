@@ -196,28 +196,28 @@ def test_an_application_write_tool_is_denied_and_its_read_tool_is_not():
         "writes": ["knob_write"],
     }
 
-    denied = plan_mode_denied_tools(_resolve({"knob": spec}), [])
+    denied = plan_mode_denied_tools(_resolve({"knob": spec}))
 
     assert "mcp__knob__knob_write" in denied
     assert "mcp__knob__knob_read" not in denied
 
 
 def test_an_all_on_render_denies_the_registry_side_effects_minus_exemptions():
-    denied = plan_mode_denied_tools(_resolve(), [])
+    denied = plan_mode_denied_tools(_resolve())
 
     assert sorted(denied) == sorted(_registry_expected())
     assert len(denied) == len(set(denied))
 
 
 def test_every_framework_write_tool_is_denied():
-    denied = set(plan_mode_denied_tools(_resolve(), []))
+    denied = set(plan_mode_denied_tools(_resolve()))
 
     assert set(framework_write_tools()) <= denied
 
 
 def test_the_reviewed_executor_tools_are_denied():
     """The code review runs inside the approval ask, so plan mode must refuse both tools first."""
-    denied = set(plan_mode_denied_tools(_resolve(), []))
+    denied = set(plan_mode_denied_tools(_resolve()))
 
     assert {"mcp__python__execute", "mcp__python__execute_file"} <= denied
 
@@ -229,11 +229,11 @@ def test_plan_mode_never_denies_what_the_read_only_floor_allows(tmp_path: Path):
     floor = set(read_only_disallowed_tools(tmp_path))
     floor -= set(READ_ONLY_DENIED_BUILTINS) | set(FOREIGN_MCP_NAMESPACES)
 
-    assert set(plan_mode_denied_tools(_resolve(), [])) <= floor
+    assert set(plan_mode_denied_tools(_resolve())) <= floor
 
 
 def test_each_exemption_is_absent_from_the_render():
-    denied = set(plan_mode_denied_tools(_resolve(), []))
+    denied = set(plan_mode_denied_tools(_resolve()))
     for sdef in FRAMEWORK_SERVERS.values():
         for tool in sdef.plan_mode_allowed:
             assert f"mcp__{sdef.name}__{tool}" not in denied
@@ -251,7 +251,7 @@ def test_an_extends_clone_inherits_the_classification_under_its_own_name():
     )
     exempt = bluesky.plan_mode_allowed[0]
 
-    denied = plan_mode_denied_tools(_resolve({"bluesky2": {"extends": "bluesky"}}), [])
+    denied = plan_mode_denied_tools(_resolve({"bluesky2": {"extends": "bluesky"}}))
 
     assert f"mcp__bluesky2__{acting}" in denied
     assert f"mcp__bluesky2__{exempt}" not in denied
@@ -279,7 +279,7 @@ def test_a_custom_servers_ask_tools_are_denied_and_its_reads_are_not():
         }
     }
 
-    denied = plan_mode_denied_tools(_resolve(custom), [])
+    denied = plan_mode_denied_tools(_resolve(custom))
 
     assert "mcp__sitecam__pan" in denied
     assert "mcp__sitecam__snapshot" not in denied
@@ -290,16 +290,6 @@ def test_a_disabled_server_contributes_nothing():
     bluesky = _by_name(servers)["bluesky"]
     assert bluesky["plan_mode_denied"], "the comparison below is vacuous"
 
-    denied = set(plan_mode_denied_tools(servers, []))
+    denied = set(plan_mode_denied_tools(servers))
 
     assert denied.isdisjoint(bluesky["plan_mode_denied"])
-
-
-def test_extra_write_tools_are_appended_once():
-    servers = _resolve()
-    base = plan_mode_denied_tools(servers, [])
-    already = base[0]
-
-    denied = plan_mode_denied_tools(servers, ["mcp__sitectl__set_point", already])
-
-    assert denied == [*base, "mcp__sitectl__set_point"]

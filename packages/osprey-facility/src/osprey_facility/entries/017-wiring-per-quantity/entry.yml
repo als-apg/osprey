@@ -1,0 +1,14 @@
+row: facility
+format: 17
+kind: automatic
+title: A model's wiring has one record per quantity
+refuse_from: "2026.12"
+files: ["simulation/models.yaml", "imported/*/models.yaml", "records/channels.yaml", "imported/*/channels.yaml", "records/devices.yaml", "imported/*/devices.yaml", "provenance/fixes.yaml"]
+note: >-
+  A model's wiring now states one record per quantity, with the channel that
+  sets it under `inputs` and those that read it back under `reads`, no longer
+  one record per channel address. A wired channel on no device or place gets a
+  device named `<model>/<address>` in `records/devices.yaml`; rename it where
+  the facility has a better name. In the simulator, a readback that states no
+  slice weights now follows its setpoint where that states some; it used to
+  stay at its start value.

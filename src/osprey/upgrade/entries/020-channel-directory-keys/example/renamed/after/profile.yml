@@ -1,0 +1,10 @@
+name: Demo Light Source
+extends: shared/base.yml
+config:
+  # Off: `osprey set config.channel_directory=null`, or `channel_directory: null` in a
+  # profile that extends this one.
+  channel_directory:   # the site's own directory
+    type: channelfinder
+    display:
+      server_health_suffixes: {heartbeat: HEARTBEAT, uptime: UPTIME}
+  approval.enabled: true

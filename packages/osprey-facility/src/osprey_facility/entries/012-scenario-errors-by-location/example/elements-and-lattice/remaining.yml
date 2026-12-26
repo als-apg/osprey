@@ -1,0 +1,5 @@
+- '`simulation/scenarios/misaligned.yaml` line 5: `QF03` under `faults.SR` names its error by model; state it under
+  `errors`, by where it sits: `channels` for an address, `devices` for a device, `elements.<place>` for one lattice
+  element'
+- '`simulation/scenarios/misaligned.yaml` line 7: `lattice` under `faults.SR` is an error of the whole lattice;
+  state it under `errors.places.<place>`, with the place that holds all of model `SR`'

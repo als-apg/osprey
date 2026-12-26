@@ -1,0 +1,8 @@
+extends: demo
+name: Same shared logins
+exclude:
+  config:
+    # The preset states the list inside `modules.web_terminals`.
+    modules.web_terminals.shared: [logbook]
+apps:
+  trim:

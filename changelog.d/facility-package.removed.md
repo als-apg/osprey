@@ -5,3 +5,5 @@ now depends on. The `osprey.facility.*` description modules and
 `osprey_facility`. Measurement kinds register under the `osprey_facility.kinds`
 entry-point group instead of `osprey.facility.kinds`, and app code imports
 `osprey_facility.kinds` in place of `osprey.facility.kinds`.
+
+Upgrade entry: deployment/047-renamed-package-names

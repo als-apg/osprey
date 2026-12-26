@@ -1,0 +1,8 @@
+row: deployment
+format: 25
+kind: guided
+refuse_from: "2026.12"
+files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  What `app-lines-to-shown` leaves to you: each app whose `shown` line it
+  could not work out.

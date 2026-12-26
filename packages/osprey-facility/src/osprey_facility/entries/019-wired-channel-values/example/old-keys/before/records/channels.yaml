@@ -1,0 +1,6 @@
+- {id: QD:SP, role: setpoint, on: {device: SR/QD}}
+- id: QD:RB
+  on: {device: SR/QD}
+  simulation:
+    linear: {QD:SP: 1.0}
+- {id: BPM1:X, on: {device: SR/BPM1}}

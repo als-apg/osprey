@@ -25,6 +25,7 @@ names another one explicitly.
    osprey init               # Create a deployment repo from a preset
    osprey set KEY=VALUE      # Write a setting into profile.yml
    osprey validate           # Check profile.yml without building
+   osprey upgrade            # Bring the repo to the formats OSPREY reads
    osprey build              # Render build/ from profile.yml
    osprey up                 # Start the deployment, as built
    osprey down               # Stop it, keeping all data
@@ -134,7 +135,9 @@ handy for a second stack beside one already on the default 10000 block).
 ``--force`` — Re-materialize the source zone of an existing deployment
 repository, discarding edits to ``profile.yml``, ``facility/``, ``web/``, ``tiers/``,
 ``apps/``, ``triggers.yml``, ``agent/context/``, ``.env.example``,
-``agent/watchdogs/``, and ``agent/code_review/``, and rewriting ``.osprey/``. In ``providers.yml`` the entries OSPREY ships are reset to the
+``agent/watchdogs/``, and ``agent/code_review/``, and rewriting ``.osprey/`` except
+``.osprey/format``, which it keeps: only ``osprey upgrade`` changes it.
+In ``providers.yml`` the entries OSPREY ships are reset to the
 packaged values and the ones you added are kept. Never touches ``users/``, ``.env``,
 ``.git``, ``var/``, ``build/``, ``.gitignore``, ``.env.shared``, ``README.md``,
 ``ops/ci-extra.yml``, the CI file, ``ops/scripts/verify.sh``, ``agent/mcp_servers/``,
@@ -157,14 +160,10 @@ no container runtime answers. To keep the old data instead, pass
 
 .. _cli-osprey-init-revalidate:
 
-``--revalidate [--preset NAME]`` — Bring an existing deployment repository to
-this OSPREY in place: the current profile vocabulary, what the presets changed
-since the repository last took them, the provider entries and keys OSPREY
-added since (every value already in ``providers.yml`` is kept), and, while the
-profile's lists name nothing by path, the repo's own
-skills, agents, output styles and hooks named by path in ``profile.yml``
-and each ``lists: own`` login (a bare entry the repo ships a file for becomes its path), so
-every render keeps what it carried.
+``--revalidate [--preset NAME]`` — Apply in place what the bundled presets
+changed since an existing deployment repository last took them, and add the
+provider entries and keys OSPREY added since (every value already in
+``providers.yml`` is kept). Prints a diff to review and commit.
 A preset change is applied only where your file still holds the preset's old
 value: an added key, panel or step you lack is added, and a removed or changed
 one you kept is removed or updated. Anything you changed yourself is left
@@ -180,117 +179,16 @@ it has and the profile lacks. A repository made before this tracking existed
 starts it on its first ``--revalidate``: nothing records what its presets said,
 so that run fills in the ``config:`` keys the profile lacks and lists whatever
 else differs from the presets under "left for you", applying none of it.
-A login file left in ``apps/`` moves to ``tiers/<name>.yml``: one never edited
-is re-emitted from the bundled login, an edited one keeps its lines and gains
-``lists: own`` and, unless it states its writes, ``control_system.writes:
-never``; where the ``tiers/`` file already exists, the output says to merge the
-two by hand. A ``landing.groups`` entry ``type: apps`` becomes
-``type: shared``; until then the build refuses it.
-An ``apps:`` block in a login file, and an application line in a retired
-spelling (a ``true`` or ``false`` for ``shown`` or ``panel_hidden``, one
-``access`` list for every login), become the application's line in
-``profile.yml``, written so every render keeps the applications it showed; a
-line it cannot write is left in place and named under "left for you".
+When the profile records no preset this OSPREY ships and you name none, the
+preset's changes to ``profile.yml`` are not applied, and the command to run is
+printed under "Left for you to do by hand".
 Your deployment's own selections — the roster, the shared logins, the default
-tier, role tiers, the landing groups — are left for you and named in the
-output. Retired write keys are rewritten to the tier key
-``control_system.writes`` in every layer (:ref:`write-safety-upgrade`), and
-retired per-tool policies for switch-governed tools are removed. The retired
-scaffold gallery write switch is deleted from every file, and the output names
-each file. So are the keys of the removed Phoebus bridge: the ``phoebus:``
-section, the bridge's server entry, a server declared with ``extends: phoebus``
-and an ``approval.tools`` policy for a ``phoebus_*`` tool. Prints a diff to
-review and commit.
+tier, role tiers, the landing groups — and ``control_system.writes`` are left
+for you and named in the output.
 
-A repository at a retired layout is moved to the current one (``git mv`` where
-tracked), and the lines that name a moved path are rewritten. What stays with
-you is printed under "Left for you to do by hand"; that includes the commands
-for a facility tree in another repository, such as a mounted machine repository
-(:ref:`upgrade order <machine-repository-upgrade>`). The retired paths and what
-the run leaves to you are under :ref:`profile-root-migration`.
-
-A facility tree that states its wiring one record per address, which the
-build refuses, is rewritten to one record per quantity
-(:ref:`facility-models-and-decks`): ``simulation/models.yaml``, each
-``imported/<layer>/models.yaml`` and the wiring fixes of
-``provenance/fixes.yaml``. Text outside the rewritten records and fixes is
-left as it was. A calibration or an ``also`` that one file states for an
-address another file wires becomes a wiring fix.
-
-A record of several inputs that states no ``setpoint``, which the build
-refuses too, is given the key on a line after its ``inputs``: the address of
-its first input where that input has weight 1 and no earlier record of the
-model had it, which is the setpoint the record had, and ``null`` otherwise.
-The key is written where the record's inputs are stated, a fix included, and
-the output lists each record with what it now states. Where a later record
-has that first input as its one input, the two now have one setpoint: the
-output names the pair, the build stops at it with ``wiring-conflict``, and
-you settle it by hand.
-
-Comments are kept where the line they belong to is kept:
-
-- The comment lines above an old record stand above the record it became. For
-  a readback that joined its setpoint, that is the setpoint's record.
-- A comment above a key that the new record or fix still states stays above
-  that key, and a comment behind an ``address`` stays behind the channel's
-  entry under ``inputs`` or ``reads``.
-- In a rewritten fix, a comment behind a one-line value (``op``, ``id``,
-  ``why``) stays behind it.
-
-Three kinds of comment are not kept: one inside a value the run changes, such
-as between the entries of a ``sum``; one on a key the new record or fix no
-longer states, such as the ``engine`` line of a readback that joined its
-setpoint; and one on a fix that joined another. The output lists each of them
-with its file and the line it stood on before the run, so that you can put it
-back.
-
-A YAML anchor and its aliases stay where the anchor's lines are kept; a value
-whose anchor went with a joined record is written out in full. If the copied
-text of a file does not read back, its rewritten records are written out anew
-and the output names the file.
-
-The run reads every new file back and compares it with the records it worked
-out, so a tree is rewritten whole or left as it was. It does not build the
-facility. The output therefore names ``osprey facility validate`` as your next
-step.
-
-A wiring fix named one address and now names one record, so the fixes of a
-setpoint, of its readback and of the channels its ``sum`` names become one fix
-of their record, with the ``why`` of each joined in the order they were
-stated. A ``set`` of ``sum`` becomes the record's ``inputs``: the setpoint
-first, then each address of the sum with its ``weight``. A ``set`` of
-``slices`` becomes the record's ``slices`` when it names the record's elements
-in their order, since a readback took the weights of its setpoint before.
-For the same reason a readback whose slices name its setpoint's elements and
-state no ``weight`` or ``factor`` joins the setpoint's record and takes its
-slices; one that states weights of its own that differ is a problem. A
-``set`` of ``calibration`` or ``also`` and a ``drop`` are carried over the same
-way. A sum that takes a setpoint of another device states its own device under
-``on``. A fix that the earlier build refused is refused here too, because it
-was never applied: a ``set`` whose ``was`` is missing or does not state what
-the layers hold, and two fixes of one record. For every other fix ``was`` is
-written again for each field the new fix sets. An ``add``
-fix whose record states no ``address`` takes it from the fix's id: the ``add``
-fixes of one quantity become one record, and an ``add`` with an empty record
-that only wires a channel a sum names is removed, because an input needs no
-record of its own; its ``why`` is joined onto the fix that states the sum.
-The run stops at a fix whose outcome the tree does not decide and says what to
-state instead: a ``sum`` set for a channel that is only read or with an entry
-that names no address, ``slices`` that name other elements than the record's,
-or the same elements in another order, or that are set for a readback alone, a
-``drop`` of a setpoint that still has further inputs, and a ``set`` of any
-other field.
-
-A wired channel on no device or place is given a device named
-``<model>/<address>``; the output lists each with its channels, for you to
-rename. For a facility tree in another repository the output names the command
-to run there,
-``python -m osprey_facility.wiring_rewrite <facility directory>``. Records the
-run cannot rewrite stop it with the reason for each, and nothing is changed.
-
-The step is one-way: an older OSPREY refuses the revalidated repository. To go
-back, check out the repository as it was before the commit and install the
-previous release.
+It refuses a repository that needs ``osprey upgrade`` first
+(:ref:`upgrading-osprey`), and one that mounts a machine repository
+:ref:`not yet upgraded <machine-repository-upgrade>`.
 
 ``--up`` / ``-d, --detach`` / ``--dev`` — Build and start the deployment right
 away, optionally in the background or in development mode.
@@ -374,6 +272,10 @@ uses. A person file must name a person on the roster and set only what a
 person file may (:ref:`profile-layer-scope`). Exits 0 when the profile is
 valid, 2 with the accumulated errors when it is not, so a CI job can gate on it.
 
+When it checks a whole deployment, it warns, as ``osprey build`` does, about
+OSPREY imports and tool names the installed OSPREY does not have. It does not
+read the text of a rule, a skill or a command, nor the code in ``ops/services/``.
+
 The profile is yours to edit, so no difference from the preset ``osprey init``
 wrote it from is refused or listed, in ``profile.yml``, a login file, or
 ``providers.yml``. When the bundled preset has changed since, ``validate`` and
@@ -385,6 +287,29 @@ wrote it from is refused or listed, in ``profile.yml``, a login file, or
    osprey validate tiers/readonly.yml
    osprey validate users/alice.yml
    osprey validate --repo ~/my-assistant
+
+osprey upgrade
+==============
+
+Bring the deployment repository to the formats the installed OSPREY reads. For
+the steps, see :ref:`upgrading-osprey`.
+
+.. code-block:: bash
+
+   osprey upgrade [--repo DIRECTORY]
+   osprey upgrade --check [--json] [--repo DIRECTORY]
+
+``--check`` — Show where the repository stands and the steps ahead, and write
+nothing.
+
+``--json`` — Print the report of ``--check`` as one JSON document (``ok``,
+``rows``, ``contracts``). Only with ``--check``.
+
+``--repo DIRECTORY`` — Deployment or machine repository to act on (default: the
+one enclosing the working directory).
+
+With or without ``--check``, exits 0 when nothing is left that stops this host,
+1 when something is, and 2 on a usage error.
 
 osprey config
 =============

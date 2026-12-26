@@ -1,0 +1,8 @@
+description: The ring gives no answer.
+channel_faults:
+  unreachable:
+    # its server
+    - SR:BPM1:X
+    - SR:BPM1:Y
+    - SR:HCM1:SP
+    - SR:HCM1:SP:SLOW

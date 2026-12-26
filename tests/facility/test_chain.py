@@ -41,7 +41,13 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from osprey_connectors.simulation.engines import wired_channels
+from osprey_facility.format_stamp import (
+    FORMAT_STAMP_NAME,
+    current_facility_format,
+    write_facility_stamp,
+)
 from tests._builds import FRAMEWORK_CHECKS
 from tests.facility._mml_built import FIXTURES, export_files
 
@@ -457,6 +463,8 @@ REMEDY = "import the lattice the export was sampled from, or export again over t
 def _paired_import(root: Path, tree: str, edit: Any = None, deck: Path | None = None) -> Any:
     """Import one single-export tree from a scratch copy of its files.
 
+    Both rows are stamped current, so no format notice precedes the import's lines.
+
     Args:
         root: The scratch deployment. Created if absent.
         tree: The fixture tree; its one export is copied beside its siblings.
@@ -478,6 +486,8 @@ def _paired_import(root: Path, tree: str, edit: Any = None, deck: Path | None = 
     installed = root / "facility" / MAPPING_FILE
     installed.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(FIXTURES / tree / MAPPING_FILE, installed)
+    write_deployment_stamp(root, current_deployment_format(), release=None)
+    write_facility_stamp(root / "facility", current_facility_format())
     exports = root / "exports"
     exports.mkdir(exist_ok=True)
     for source in sorted((FIXTURES / tree).glob(f"{stem}.*")):
@@ -517,7 +527,9 @@ class TestTheDeckBesideAnExport:
             f"holds elements 3510 and the export states 876; {REMEDY}"
         ]
         facility = tmp_path / "facility"
-        assert sorted(_files(facility, facility)) == sorted([MAPPING_FILE, "knowledge/index.md"])
+        assert sorted(_files(facility, facility)) == sorted(
+            [FORMAT_STAMP_NAME, MAPPING_FILE, "knowledge/index.md"]
+        )
 
     def test_an_export_that_differs_in_energy_alone_imports_with_a_warning(
         self, tmp_path: Path

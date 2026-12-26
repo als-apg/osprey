@@ -24,7 +24,7 @@ import osprey.templates.claude_code.claude.hooks.osprey_target_state as reader
 from osprey.mcp_server.control_system import target_state
 from osprey.mcp_server.control_system.connector_host_manager import target_display_metadata
 from osprey_connectors import posture_store
-from osprey_connectors.types import RETIRED_CONTROL_SYSTEM_TYPES, published_target_kind
+from osprey_connectors.types import _RENAMED_CONNECTOR_BLOCKS, published_target_kind
 from osprey_connectors.write_target import KIND_BANNERS
 from tests.mcp_server.test_control_target_roster import standin_config
 
@@ -131,8 +131,8 @@ def test_a_retired_connector_block_resolves_no_target_on_either_side(retired, ta
     assert reader.target_type(section, target) is None
 
 
-def test_the_retired_type_names_match():
-    assert set(reader.RETIRED_CONTROL_SYSTEM_TYPES) == set(RETIRED_CONTROL_SYSTEM_TYPES)
+def test_the_renamed_block_names_match():
+    assert reader._RENAMED_CONNECTOR_BLOCKS == _RENAMED_CONNECTOR_BLOCKS
 
 
 # -- round trip: the server writes, both readers read ------------------------

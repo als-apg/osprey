@@ -1,0 +1,1 @@
+config: {control_system.target_switch.start: standin, control_system.writes: allowed}

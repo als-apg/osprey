@@ -1,0 +1,20 @@
+name: Example deployment
+extends: shared/base.yml
+config:
+  modules.web_terminals:
+    enabled: true
+    # Where a person without a tier lands.
+    default_persona: readonly   # the safe one
+    users:
+      - name: alice
+        index: 0
+        persona: readwrite   # runs the machine
+      - persona: "readonly"
+        name: bob
+      - {name: carol, persona: readonly}
+      - dave
+    authorization:
+      roles:
+        operator: {persona: readwrite}
+        viewer:
+          persona: readonly

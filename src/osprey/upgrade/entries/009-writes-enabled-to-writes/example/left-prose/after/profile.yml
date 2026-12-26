@@ -1,0 +1,3 @@
+config:
+  # We keep writes_enabled on since the May shutdown.
+  control_system.writes: allowed

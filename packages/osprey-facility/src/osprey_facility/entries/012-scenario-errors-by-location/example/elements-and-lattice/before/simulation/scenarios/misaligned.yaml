@@ -1,0 +1,12 @@
+description: A swapped cable and a misaligned lattice.
+faults:
+  SR:
+    # Surveyed at the last shutdown.
+    QF03:
+      dx: 0.0002
+    lattice:
+      circumference_error: 0.0001
+errors:
+  channels:
+    SR:DIAG:BPM:17:POSITION:X:
+      polarity: -1

@@ -1,0 +1,10 @@
+row: deployment
+format: 45
+kind: guided
+refuse_from: "2026.12"
+files: ["profile.yml", "profiles/*.yml", "tiers/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  The live data of a Bluesky run is now limited in bytes, by
+  `bluesky.live_max_bytes_per_run`, and the build refuses
+  `live_max_rows_per_run`. For most deployments it is right to delete the old
+  line.

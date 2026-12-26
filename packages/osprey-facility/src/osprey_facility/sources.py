@@ -17,7 +17,7 @@ The tree the loader reads::
                                           logbook?, drivers?, couple?, noise?, start?}
         measurement/<model>.yaml         {kinds, groups?, instruments?, <step/settle keys>}
     provenance/
-        fixes.yaml                       {schema: osprey.facility.fixes/1, fixes: [...]}
+        fixes.yaml                       {fixes: [...]}
         documents.yaml                   [{id, title?, kind?, system?}]
         policy.yaml                      {relations?: {precedence?, stated_over_inferred?}}
     imported/<layer>/                    places, devices, channels, groups, relations and
@@ -49,12 +49,9 @@ import yaml
 from osprey_connectors import yaml_loader
 from osprey_facility import PN_LOCAL, source_tree
 from osprey_facility.errors import FacilityBuildError
-from osprey_facility.retired import refuse_retired, refuse_retired_wiring
 from osprey_facility.wiring_records import (
     INPUTS,
     channel_entries,
-    is_retired,
-    is_retired_fix,
     node_text,
     record_channels,
     same_element_quantity,
@@ -72,7 +69,6 @@ __all__ = [
     "KIND_CLASS",
     "LAYER_OWN_FILES",
     "RECORD_FILES",
-    "REFUSED_KEYS",
     "RELATIONS_MARK",
     "SET_VALUED_SLOTS",
     "LoadResult",
@@ -309,8 +305,6 @@ KIND_CLASS: dict[str, str] = {
 #: The files authored at the facility root; any other root ``*.yaml`` is a stray.
 _TOP_FILES = _top_files()
 
-_HEADER = re.compile(r"^osprey\.facility\.[a-z_]+/[0-9]+$")
-
 _CORE_SCHEMA = Path(__file__).parent / "schema" / "core.yaml"
 
 
@@ -464,20 +458,6 @@ def group_families(value: Any) -> tuple[str, ...]:
     return (str(value),)
 
 
-#: Slots a class kept in ``core.yaml`` under an old name, by class: old name to
-#: the name that replaced it. A source stating one is refused, naming the new one.
-_RETIRED_SLOTS: Mapping[str, Mapping[str, str]] = {
-    "Behaviour": {"nominal": "start", "nominal_file": "start_file"},
-}
-
-#: Keys a class no longer has whose refusal is not a rename: ``validate.py``
-#: refuses each and names what replaced it, so neither the key check nor the
-#: schema check reports them.
-REFUSED_KEYS: Mapping[str, frozenset[str]] = {
-    "Scenario": frozenset({"faults", "stopped_servers", "start", "start_on"}),
-}
-
-
 @cache
 def slot_names(class_name: str) -> frozenset[str]:
     """The slot names ``core.yaml`` declares for one class.
@@ -524,20 +504,20 @@ class Sources:
     """Everything stage S1 read, one entry per source file.
 
     Attributes:
-        identity: ``identity.yaml`` without its header, or ``None`` when absent.
+        identity: ``identity.yaml``, or ``None`` when absent.
         classes: ``classes.yaml``'s records, in file order.
         signals: ``signals.yaml``'s records, in file order.
         records: Every layer's records, ordered by layer, file and position.
         seeds: ``behaviours.yaml``, address to behaviour record.
-        limits: ``limits.yaml`` without its header, or ``None`` when absent or
-            holding nothing but a header or comments (limits are opt-in).
+        limits: ``limits.yaml``, or ``None`` when absent or holding nothing
+            but comments (limits are opt-in).
         scenarios: One record per ``simulation/scenarios/<name>.yaml``, with its ``name``,
             sorted by name.
         measurement: ``simulation/measurement/<model>.yaml``, model name to its record.
         fixes: ``fixes.yaml``'s document as parsed, or ``None`` when absent.
         documents: ``documents.yaml``'s records, in file order.
-        policy: ``policy.yaml`` without its header, or ``None`` when absent or
-            holding nothing but a header or comments. Key- and value-checked
+        policy: ``policy.yaml``, or ``None`` when absent or holding nothing
+            but comments. Key- and value-checked
             against the declared document kinds; never written into the facility file.
         relations_layers: The imported layers whose directory holds
             ``relations.csv``, the relations importer's mark.
@@ -590,18 +570,8 @@ def load_sources(facility_dir: Path) -> LoadResult:
 
     Returns:
         The sources and every stop found.
-
-    Raises:
-        RetiredLayoutRefused: The directory still holds a source at a
-            retired path; nothing is read.
-        RetiredWiringRefused: A models file or a wiring fix still states
-            wiring one record per address; nothing is read.
     """
-    refuse_retired(facility_dir)
-    reader = _Reader(facility_dir)
-    result = reader.read()
-    refuse_retired_wiring(facility_dir, sorted(reader.retired_wiring))
-    return result
+    return _Reader(facility_dir).read()
 
 
 def _channel_nodes(records: Iterable[SourceRecord], fixes: Any) -> dict[str, Any]:
@@ -679,8 +649,6 @@ class _Reader:
         #: Each wiring entry read, as (model, layer, file, entry), in read order;
         #: its id waits for every layer's channels and the fixes.
         self._wiring: list[tuple[str, str, str, dict[str, Any]]] = []
-        #: The files that state wiring one record per address.
-        self.retired_wiring: set[str] = set()
 
     def read(self) -> LoadResult:
         root = self.root
@@ -705,10 +673,6 @@ class _Reader:
         fixes = self._parse(self._slot_file("fixes"))
         if fixes is not _ABSENT:
             self.sources.fixes = fixes
-            held = fixes.get("fixes") if isinstance(fixes, dict) else None
-            for fix in held if isinstance(held, list) else []:
-                if is_retired_fix(fix):
-                    self.retired_wiring.add(self._rel(self._slot_file("fixes")))
         self._read_wiring()
         self._read_documents()
         self._read_policy()
@@ -743,7 +707,7 @@ class _Reader:
         if not isinstance(data, dict):
             self._path_error(self._rel(path), "is not a mapping", "write it as a mapping")
             return None
-        return self._strip_header(data, self._rel(path))
+        return data
 
     def _list(self, path: Path) -> list[Any] | None:
         data = self._parse(path)
@@ -755,18 +719,6 @@ class _Reader:
             self._path_error(self._rel(path), "is not a list", "write it as a list of records")
             return None
         return data
-
-    def _strip_header(self, data: dict[str, Any], rel: str) -> dict[str, Any]:
-        if "schema" not in data:
-            return data
-        header = data["schema"]
-        if not isinstance(header, str) or not _HEADER.match(header):
-            self._path_error(
-                f"{rel}.schema",
-                f"header {header!r} is not osprey.facility.<doc>/<version>",
-                "fix the header",
-            )
-        return {k: v for k, v in data.items() if k != "schema"}
 
     def _read_identity(self) -> None:
         rel = source_tree.path("identity")
@@ -868,9 +820,6 @@ class _Reader:
         if rows is not None:
             rel = self._rel(models_file)
             for index, row in enumerate(rows):
-                wiring = row.get("wiring") if isinstance(row, dict) else None
-                if any(is_retired(entry) for entry in (wiring if isinstance(wiring, list) else [])):
-                    self.retired_wiring.add(rel)
                 self._read_model(layer, rel, index, row)
 
     def _record_id(self, row: Any, key: str, rel: str, index: int) -> str | None:
@@ -891,9 +840,6 @@ class _Reader:
         words = CLAIM_WORDS.get(kind, ())
         stated = {k: v for k, v in row.items() if k not in words}
         self._check_keys(stated, KIND_CLASS[kind], COMPUTED_SLOTS[kind], kind, rid, rel)
-        behaviour = stated.get("simulation")
-        if kind == "channel" and isinstance(behaviour, dict):
-            self._check_retired(behaviour, "Behaviour", kind, rid, rel)
         if kind == "channel":
             on = row.get("on")
             if isinstance(on, dict) and "device" in on and "place" in on:
@@ -1179,26 +1125,6 @@ class _Reader:
 
     # --- checks -------------------------------------------------------------
 
-    def _check_retired(
-        self,
-        row: Mapping[str, Any],
-        class_name: str,
-        record_kind: str,
-        record_id: str,
-        rel: str,
-    ) -> None:
-        """Refuse each slot of ``row`` that ``class_name`` keeps under an old name."""
-        for key, new in _RETIRED_SLOTS.get(class_name, {}).items():
-            if key in row:
-                self._error(
-                    "source-invalid",
-                    record_kind,
-                    record_id,
-                    rel,
-                    f"`{key}` is now `{new}`",
-                    f"rename `{key}` to `{new}` in {rel}",
-                )
-
     def _check_keys(
         self,
         row: Mapping[str, Any],
@@ -1209,12 +1135,7 @@ class _Reader:
         rel: str,
     ) -> None:
         allowed = slot_names(class_name)
-        retired = _RETIRED_SLOTS.get(class_name, {})
-        refused = REFUSED_KEYS.get(class_name, frozenset())
-        self._check_retired(row, class_name, record_kind, record_id, rel)
         for key in row:
-            if key in retired or key in refused:
-                continue
             if key in computed:
                 self._error(
                     "source-invalid",

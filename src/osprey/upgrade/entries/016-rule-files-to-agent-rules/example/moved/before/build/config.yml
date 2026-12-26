@@ -1,0 +1,13 @@
+project_name: ring
+modules:
+  web_terminals:
+    renders:
+      logbook:
+        project_path: build/ring-logbook
+scaffold:
+  user_owned:
+    - rules/facility
+    - rules/safety
+    - skills/beam-check
+  # The assistant's workspace.
+  theme: main

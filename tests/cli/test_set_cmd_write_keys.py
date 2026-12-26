@@ -23,6 +23,7 @@ from click.testing import CliRunner
 
 from osprey.cli.build_profile_resolve import resolve_build_profile
 from osprey.cli.set_cmd import set as set_command
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from osprey.utils.config_writer import config_update_fields
 from osprey_connectors.types import tier_writes
 
@@ -578,11 +579,12 @@ UNRESOLVED = "no-such-base.yml"
 
 
 def _unresolvable(repo: Path) -> Path:
-    """Point the root's ``extends`` at a missing file, so it no longer resolves."""
+    """Point the ``extends`` of an upgraded root at a missing file, so it no longer resolves."""
     path = repo / "profile.yml"
     text, count = re.subn(r"(?m)^extends: .*$", f"extends: {UNRESOLVED}", path.read_text())
     assert count == 1, text
     path.write_text(text, encoding="utf-8")
+    write_deployment_stamp(repo, current_deployment_format())
     return repo
 
 
@@ -738,7 +740,7 @@ def test_a_move_that_breaks_a_retired_root_is_taken_back(runner, tmp_path, line,
     result = _invoke(runner, repo, f"config.control_system.writes={word}")
 
     assert result.exit_code != 0
-    assert "osprey init --revalidate" in result.output, result.output
+    assert "osprey upgrade" in result.output, result.output
     # The refusal is the root's own retired leaf, not a clash with the line
     # this command wrote and then took back.
     assert "spell one key twice" not in result.output, result.output
@@ -788,6 +790,7 @@ def test_never_is_written_over_a_config_that_is_not_a_mapping(runner, tmp_path, 
     repo = _silent_root(tmp_path / "repo", "demo")
     path = repo / "profile.yml"
     path.write_text(path.read_text() + f"config: {config}\n", encoding="utf-8")
+    write_deployment_stamp(repo, current_deployment_format())
 
     result = _invoke(runner, repo, "config.control_system.writes=never")
 
@@ -811,6 +814,7 @@ def test_a_write_over_a_config_that_is_not_a_mapping_cannot_be_judged(
     repo = _silent_root(tmp_path / "repo", "demo")
     path = repo / "profile.yml"
     path.write_text(path.read_text() + f"config: {config}\n", encoding="utf-8")
+    write_deployment_stamp(repo, current_deployment_format())
     before = _profile_bytes(repo)
 
     result = _invoke(runner, repo, pair)

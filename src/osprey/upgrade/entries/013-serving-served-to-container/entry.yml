@@ -1,0 +1,10 @@
+row: deployment
+format: 13
+kind: automatic
+title: '`serving: served` is now `serving: container`'
+refuse_from: "2026.12"
+files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  The virtual accelerator's `serving: served` is now `serving: container`. A
+  `serving` key of the stand-in is deleted, because the stand-in always runs
+  in its container.

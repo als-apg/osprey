@@ -1,0 +1,4 @@
+- "`apps/orbit-bump/` is a copy of an application OSPREY no longer ships, and it no longer starts: delete it."
+- "`profile.yml` line 4 lists the application `orbit-bump` under `apps:`: delete the entry."
+- "`profiles/broken.yml` is not valid YAML and names `orbit-bump` on line 2: repair the file, then delete the entry."
+- "`profiles/night.yml` line 1 lists the application `orbit-bump` under `apps:`: delete the entry."

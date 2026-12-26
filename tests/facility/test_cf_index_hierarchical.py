@@ -716,7 +716,6 @@ def test_a_view_stop_names_the_file_that_states_its_record(
 ) -> None:
     from osprey.facility.views.channel_finder import hierarchical_document
     from osprey_facility.build import build_facility
-    from osprey_facility.combine import FIXES_HEADER
     from osprey_facility.errors import FacilityBuildError
     from tests.facility._synthetic_trees import plain_tree, write_tree
 
@@ -724,7 +723,7 @@ def test_a_view_stop_names_the_file_that_states_its_record(
     channel = {"id": "_LAB:TEMP"}
     if stated_in == "provenance/fixes.yaml":
         fix = {"op": "add", "kind": "channel", "id": channel["id"], "record": {}, "why": "A lab."}
-        tree["provenance/fixes.yaml"] = {"schema": FIXES_HEADER, "fixes": [fix]}
+        tree["provenance/fixes.yaml"] = {"fixes": [fix]}
     else:
         tree["records/channels.yaml"].append(channel)
     document = build_facility(

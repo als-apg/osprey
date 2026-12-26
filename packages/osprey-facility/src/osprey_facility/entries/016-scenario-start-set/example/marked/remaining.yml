@@ -1,0 +1,8 @@
+- '`simulation/scenarios/beam-loss.yaml` line 1: `start` does not put the scenario in the start set; delete it'
+- '`simulation/scenarios/rehearsal.yaml` line 2: `start_on` puts the scenario in the start set of `standin` alone;
+  list `rehearsal` under `standin` of `simulation.default_scenarios` in the profile of each deployment that starts
+  with it, then delete `start_on`'
+- '`simulation/scenarios/two-simulators.yaml` line 2: `start_on` puts the scenario in the start set; list `two-simulators`
+  under `simulation.default_scenarios` in the profile of each deployment that starts with it, then delete `start_on`'
+- '`simulation/scenarios/warm-morning.yaml` line 2: `start` puts the scenario in the start set; list `warm-morning`
+  under `simulation.default_scenarios` in the profile of each deployment that starts with it, then delete `start`'

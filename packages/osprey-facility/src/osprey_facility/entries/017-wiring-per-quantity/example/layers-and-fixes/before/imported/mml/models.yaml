@@ -1,0 +1,24 @@
+- name: SR
+  engine: pyat
+  wiring:
+  - address: QF:SP
+    slices:
+    - {element: QFA}
+    - {element: QFB}
+    engine: {attribute: PolynomB, index: 1}
+  - address: QF:RB
+    slices:
+    - {element: QFA}
+    - {element: QFB}
+    engine: {attribute: PolynomB, index: 1}
+  - address: QD:SP
+    element: QD
+    engine: {attribute: PolynomB, index: 1}
+    calibration: {curve: {linear: {gain: 0.01, offset: 0.0}}}
+  - address: QD:RB
+    element: QD
+    engine: {attribute: PolynomB, index: 1}
+    calibration: {curve: {linear: {gain: 0.01, offset: 0.0}}}
+  - address: BPM1:X
+    element: BPM1
+    engine: {axis: x}

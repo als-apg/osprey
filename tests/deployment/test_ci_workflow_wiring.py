@@ -11939,7 +11939,7 @@ def test_the_package_gate_blocks_the_build(release: dict[str, Any] | None = None
     jobs = release["jobs"]
     assert jobs[PACKAGE_GATE_JOB]["needs"] == [RESOLVE_JOB]
     needs = jobs[PACKAGE_BUILD_JOB]["needs"]
-    assert needs == [RESOLVE_JOB, PACKAGE_GATE_JOB], f"the build needs {needs}"
+    assert needs == [RESOLVE_JOB, PACKAGE_GATE_JOB, UPGRADE_CHECK_JOB], f"the build needs {needs}"
     assert jobs[PACKAGE_GATE_JOB]["permissions"]["actions"] == "read"
 
 
@@ -12720,6 +12720,113 @@ def test_the_on_main_check_refuses_a_commit_main_cannot_reach(tmp_path: Path) ->
     refused = run(off_main)
     assert refused.returncode == 1
     assert "v2026.10.0" in refused.stdout and "is not on main" in refused.stdout
+
+
+# ---------------------------------------------------------------------------
+# Neither release workflow publishes while the upgrade ledger is not ready
+# ---------------------------------------------------------------------------
+#
+# `scripts/check_upgrade_release.py` judges the tag. Both workflows run it in a
+# job of the same name that the build and the publish wait for. An
+# osprey-connectors tag has nothing to judge: there the job skips its steps and
+# succeeds, because a job skipped whole would skip the build and the publish.
+
+UPGRADE_CHECK_JOB = "verify-upgrade-release"
+UPGRADE_CHECK_RUN = 'uv run python scripts/check_upgrade_release.py --tag "$TAG_NAME"'
+UPGRADE_CHECK_SYNC = "uv sync --locked --extra dev"
+#: The `if:` of each step after the checkout in release-package.yml.
+NOT_CONNECTORS = "needs.resolve.outputs.key != 'connectors'"
+
+_RELEASE_LOADERS: dict[str, Callable[[], dict[str, Any]]] = {
+    RELEASE_YML.name: _load_release,
+    PACKAGE_RELEASE_YML.name: _load_package_release,
+}
+_each_release_workflow = pytest.mark.parametrize("name", sorted(_RELEASE_LOADERS))
+
+
+@_each_release_workflow
+def test_the_upgrade_check_blocks_the_build_and_the_publish(
+    name: str, release: dict[str, Any] | None = None
+) -> None:
+    jobs = (release if release is not None else _RELEASE_LOADERS[name]())["jobs"]
+    for job in ("build", PUBLISH_JOB):
+        assert UPGRADE_CHECK_JOB in jobs[job]["needs"], (
+            f"{name}: {job} does not wait for {UPGRADE_CHECK_JOB}"
+        )
+
+
+@_each_release_workflow
+@pytest.mark.parametrize("job", ["build", PUBLISH_JOB])
+def test_the_upgrade_check_blocks__mutation_drops_the_need(name: str, job: str) -> None:
+    mutated = _RELEASE_LOADERS[name]()
+    mutated["jobs"][job]["needs"].remove(UPGRADE_CHECK_JOB)
+    with pytest.raises(AssertionError, match=f"{job} does not wait for"):
+        test_the_upgrade_check_blocks_the_build_and_the_publish(name, mutated)
+
+
+@_each_release_workflow
+def test_the_upgrade_check_judges_the_tag_from_the_locked_project(
+    name: str, release: dict[str, Any] | None = None
+) -> None:
+    """The job installs the lock file's versions over the full history, runs the
+    script on the pushed tag, and a refusal fails it."""
+    release = release if release is not None else _RELEASE_LOADERS[name]()
+    job = release["jobs"][UPGRADE_CHECK_JOB]
+    checkout, uv, sync, check = job["steps"]
+    assert checkout["uses"].startswith("actions/checkout@")
+    assert checkout["with"]["fetch-depth"] == 0, f"{name}: the upgrade check checks out shallow"
+    assert uv["uses"] == "./.github/actions/setup-uv"
+    assert sync["run"].strip() == UPGRADE_CHECK_SYNC
+    assert check["run"].strip() == UPGRADE_CHECK_RUN, f"{name}: the job runs {check['run']!r}"
+    assert check["env"] == {"TAG_NAME": "${{ github.ref_name }}"}
+    assert not [part for part in (job, *job["steps"]) if "continue-on-error" in part], (
+        f"{name}: a refusal does not fail the job"
+    )
+
+
+@_each_release_workflow
+def test_the_upgrade_check_judges_the_tag__mutation_shallow_checkout(name: str) -> None:
+    mutated = _RELEASE_LOADERS[name]()
+    mutated["jobs"][UPGRADE_CHECK_JOB]["steps"][0]["with"]["fetch-depth"] = 1
+    with pytest.raises(AssertionError, match="checks out shallow"):
+        test_the_upgrade_check_judges_the_tag_from_the_locked_project(name, mutated)
+
+
+@_each_release_workflow
+def test_the_upgrade_check_judges_the_tag__mutation_ignores_a_refusal(name: str) -> None:
+    mutated = _RELEASE_LOADERS[name]()
+    mutated["jobs"][UPGRADE_CHECK_JOB]["continue-on-error"] = True
+    with pytest.raises(AssertionError, match="a refusal does not fail the job"):
+        test_the_upgrade_check_judges_the_tag_from_the_locked_project(name, mutated)
+
+
+def test_the_upgrade_check_stands_down_for_connectors_alone(
+    release: dict[str, Any] | None = None, package: dict[str, Any] | None = None
+) -> None:
+    """Every step of release.yml's job runs. In release-package.yml a connectors
+    tag skips all but the checkout, and every other stream runs all of them."""
+    release = release if release is not None else _load_release()
+    package = package if package is not None else _load_package_release()
+    assert "connectors" in PACKAGE_STREAMS, "no stream has the key the job stands down for"
+    assert [s.get("if") for s in release["jobs"][UPGRADE_CHECK_JOB]["steps"]] == [None] * 4
+    job = package["jobs"][UPGRADE_CHECK_JOB]
+    assert job["needs"] == [RESOLVE_JOB]
+    conditions = [s.get("if") for s in job["steps"]]
+    assert conditions == [None, *[NOT_CONNECTORS] * 3], f"the steps run on {conditions}"
+
+
+def test_the_upgrade_check_stands_down__mutation_a_connectors_tag_installs() -> None:
+    mutated = _load_package_release()
+    del mutated["jobs"][UPGRADE_CHECK_JOB]["steps"][2]["if"]
+    with pytest.raises(AssertionError, match="the steps run on"):
+        test_the_upgrade_check_stands_down_for_connectors_alone(package=mutated)
+
+
+def test_the_upgrade_check_stands_down__mutation_a_facility_tag_is_not_judged() -> None:
+    mutated = _load_package_release()
+    mutated["jobs"][UPGRADE_CHECK_JOB]["steps"][3]["if"] = "needs.resolve.outputs.key == 'panels'"
+    with pytest.raises(AssertionError, match="the steps run on"):
+        test_the_upgrade_check_stands_down_for_connectors_alone(package=mutated)
 
 
 # ---------------------------------------------------------------------------
@@ -17500,7 +17607,7 @@ def test_the_gate_runs_each_ci_step_once__mutation_drops_the_line(row: CallerCal
 def test_the_gate_runs_each_ci_step_once__mutation_hardcodes_a_second_base() -> None:
     (row,) = [row for row in GATE_CALLS if row.step == CHANGELOG_STEP]
     source = _tier_source("full", CI_BASE)
-    (command,) = _ci_commands(row)
+    command = _ci_commands(row)[0]
     mutated = source.replace(command, command + " --base origin/main", 1)
     assert mutated != source, f"the full tier has no {command!r}; mutation is stale"
     with pytest.raises(AssertionError):

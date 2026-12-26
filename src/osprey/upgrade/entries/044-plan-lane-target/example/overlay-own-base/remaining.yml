@@ -1,0 +1,1 @@
+- '`profile.yml` line 3 leaves the plan lane without a Channel Access address: there is no simulator to reach, and `services.bluesky.env` passes no address from the host. This is so in the build of `profiles/bench.yml`.'

@@ -84,7 +84,8 @@ def test_env_var_suffix_collisions_ignores_non_string_entries() -> None:
 
 def test_pw_hash_prefix_is_spelled_once_in_the_source_tree() -> None:
     """The variable name is the contract between the credential writer, the
-    sidecar and lint, so the stored-hash stem is defined in one place."""
+    sidecar and lint, so the stored-hash stem is defined in one place. An
+    upgrade entry keeps a frozen copy: it imports nothing from the framework."""
     # Arrange
     src_root = Path(__file__).resolve().parents[3] / "src" / "osprey"
     quoted = ('"OSPREY_AUTH_PW_HASH_"', "'OSPREY_AUTH_PW_HASH_'")
@@ -94,6 +95,7 @@ def test_pw_hash_prefix_is_spelled_once_in_the_source_tree() -> None:
         path.relative_to(src_root).as_posix()
         for path in src_root.rglob("*.py")
         if "__pycache__" not in path.parts
+        and not path.is_relative_to(src_root / "upgrade" / "entries")
         and any(literal in path.read_text(encoding="utf-8") for literal in quoted)
     )
 

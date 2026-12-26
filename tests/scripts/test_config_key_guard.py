@@ -310,6 +310,15 @@ def test_commented_preset_override_of_a_deleted_key_is_detected(tmp_path):
 SELF_MATCHING_EVIDENCE_KEY = "services.qmd.path"
 
 
+def test_no_upgrade_entry_is_scanned_as_source():
+    """An entry spells the keys of an earlier release, which proves no reader."""
+    guard = make_guard()
+    scanned = [path for root in guard_module.EVIDENCE_ROOTS for path, _text in guard.texts(root)]
+    for directory in guard_module.UPGRADE_ENTRY_DIRS:
+        assert any((REPO_ROOT / directory).glob("*/entry.yml")), directory
+        assert not [path for path in scanned if path.startswith(f"{directory}/")]
+
+
 def test_the_manifest_is_not_scanned_as_source(monkeypatch):
     """The ledger lives inside the tree it greps, and names every deleted key.
 

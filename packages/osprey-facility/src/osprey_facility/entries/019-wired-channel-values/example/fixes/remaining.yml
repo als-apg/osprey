@@ -1,0 +1,2 @@
+- '`provenance/fixes.yaml` line 7: the fix on `BPM1:X` states `linear`, and the model `SR` wires the channel; delete the key, or take the channel out of the wiring'
+- '`provenance/fixes.yaml` line 17: the fix on `LT:SCOPE` states `pulse`, and the model `LT` wires the channel; delete the key, or take the channel out of the wiring'

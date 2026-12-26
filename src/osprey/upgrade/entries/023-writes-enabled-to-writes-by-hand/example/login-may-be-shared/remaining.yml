@@ -1,0 +1,1 @@
+- '`tiers/logbook.yml` line 2 spells the retired `control_system.writes_enabled`; `modules.web_terminals.shared` may name this login, and one it names is always `never`, but `site.yml` is missing; settle that first, then state `control_system.writes` once in this file and delete this key'

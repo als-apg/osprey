@@ -1,0 +1,7 @@
+virtual_accelerator:
+  port: 5064
+exclude:
+  config:
+    services.bluesky.env: [EPICS_CA_NAME_SERVERS]
+config:
+  services.bluesky.target: live

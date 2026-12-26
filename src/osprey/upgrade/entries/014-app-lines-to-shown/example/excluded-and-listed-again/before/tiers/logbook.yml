@@ -1,0 +1,4 @@
+name: Logbook reader
+apps:
+  trim:
+    shown: false

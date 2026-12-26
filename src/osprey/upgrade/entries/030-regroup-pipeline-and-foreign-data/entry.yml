@@ -1,0 +1,9 @@
+row: deployment
+format: 30
+kind: guided
+refuse_from: "2026.12"
+files: [".gitlab-ci.yml", "profile.yml", "tiers/*.yml", "personas/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]  # retired-spelling
+note: >-
+  OSPREY never writes `.gitlab-ci.yml`: change each listed line that names an
+  old path. If your `data:` line named another repository, bring what the
+  build read from there into this one.

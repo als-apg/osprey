@@ -1,0 +1,42 @@
+row: deployment
+format: 47
+kind: notice
+title: Python names that moved or changed
+refuse_from: "2026.12"
+note: |-
+  If Python code or scripts of your own use one of these names, change it there;
+  the old ones are gone. `osprey validate` warns about an import in this
+  repository that is gone.
+
+  - Most of what `osprey.facility` held is in the package `osprey_facility` under
+    the same names. Only `osprey.facility.bundled`, `osprey.facility.settings` and
+    `osprey.facility.views` stay.
+  - `osprey.facility.panels` is `osprey_panels`, which you install from
+    `packages/osprey-panels` in the OSPREY repository.
+  - `osprey.facility.served`, or `osprey_facility.served`, is
+    `osprey_facility.simulated_models`; in it, `resolve_served` is
+    `resolve_simulated` and `served_scope` is `simulated_scope`.
+  - `osprey.simulation.sessions` is `osprey_facility.sessions`, where `resolve`
+    takes `applied_at` for `anchor`.
+  - The entry-point group of measurement kinds is `osprey_facility.kinds`,
+    formerly `osprey.facility.kinds`.
+  - In `osprey_connectors.types`, `baseline_target` is `default_target`,
+    `machine_kind` is `target_kind_by_name` and answers `virtual` for `simulator`,
+    and `published_machine_kind` is `published_target_kind`. The target in a
+    write-approval frame names its kind `target_kind`, formerly `machine_kind`.
+  - In `osprey_connectors.simulation.state`, `Overlap` is `Conflict`,
+    `overlap_record` is `conflict_record`, `format_overlap_record` is
+    `format_conflict_record`, `OVERLAP_EVENT` is `CONFLICT_EVENT`, and
+    `write_active_state` takes `applied_at` for `anchor`.
+  - In `osprey_connectors.simulation.series`, `anchored_instant` is
+    `placed_instant` and takes `applied_at` for `anchor`. In
+    `osprey_connectors.simulation.archive`, `build` takes `applied_at_s` for
+    `anchor_s`.
+
+  A logbook adapter may no longer declare an entry field `screen_records`, or a
+  field `channel` with `facet: true`; rename it, or ARIEL refuses new entries. The
+  simulator logs under `var/simulator/` name the event `scenario-conflict`,
+  formerly `scenario-overlap`; lines from before the upgrade keep the old word.
+
+  The changelogs of `osprey-connectors` and `osprey-facility` list more changes to
+  these packages.

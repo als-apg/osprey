@@ -1,0 +1,6 @@
+- '`build/.claude/rules/optics/tunes.md` is your own, and `agent/rules/` takes only Markdown files directly
+  in it; make it one Markdown file directly in `agent/rules/`, or move it out of the build'
+- '`agent/rules/injection/kicker.md` is in a subdirectory, and the build refuses it; make it one Markdown
+  file directly in `agent/rules/`, or move it out of `agent/rules/`'
+- '`agent/rules/shift-phones.csv` is not a Markdown file, and the build refuses it; make it one Markdown
+  file directly in `agent/rules/`, or move it out of `agent/rules/`'

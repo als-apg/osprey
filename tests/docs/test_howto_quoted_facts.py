@@ -6,8 +6,7 @@ failing test here:
 
 * the code-review profile example is a profile the loader and the build's
   code-review check accept;
-* the virtual accelerator's archive store is named at its layout port, and the
-  retired-``mock`` refusal is quoted word for word;
+* the virtual accelerator's archive store is named at its layout port;
 * the channel addresses the channel-finder page names exist in the preset;
 * the ``mcp_servers:`` keys the add-server page names are keys the loader reads;
 * every route in the Bluesky bridge route table is a route the bridge serves;
@@ -37,7 +36,6 @@ from osprey.registry.mcp import facility_write_tools, framework_server_prefixes,
 from osprey.services.code_review.settings import DEFAULT_PROMPT
 from osprey_connectors.archiver._mya_archiver_connector import _REQUIRED_CLIENT
 from osprey_connectors.errors import BuildProfileError
-from osprey_connectors.types import retired_type_message
 from osprey_facility.layers import HEADER
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -128,11 +126,6 @@ def test_the_archive_store_is_named_at_its_layout_port():
     text = " ".join(VA_PAGE.read_text().split())
     named = re.findall(r"published on host port (\d+)", text)
     assert named == [str(default_port("mongo"))]
-
-
-def test_the_retired_mock_refusal_is_quoted_word_for_word():
-    quoted = _code_block(VA_PAGE, "text", "is no longer a control-system type")
-    assert quoted == retired_type_message("mock")
 
 
 def test_the_large_waveform_example_is_the_rule_s_own_words_and_numbers():

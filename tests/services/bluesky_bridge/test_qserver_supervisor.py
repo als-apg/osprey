@@ -451,6 +451,33 @@ def test_a_stop_signal_reaches_the_child_and_its_status_comes_back(signum: int) 
             process.wait()
 
 
+#: Runs the supervisor with a stop that arrives once the child runs and before ``main`` holds it.
+_STOPPED_IN_THE_START_GAP = f"""
+import os, signal, sys
+import {supervisor.__name__} as supervisor
+
+start = supervisor.start_child
+
+def start_child(command):
+    child = start(command)
+    os.kill(os.getpid(), signal.SIGTERM)
+    return child
+
+supervisor.start_child = start_child
+sys.exit(supervisor.main(["--", "sleep", "600"]))
+"""
+
+
+def test_a_stop_signal_during_the_start_reaches_the_child() -> None:
+    process = subprocess.Popen([sys.executable, "-c", _STOPPED_IN_THE_START_GAP])
+    try:
+        assert process.wait(timeout=30) == 128 + signal.SIGTERM
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+
+
 def test_the_command_runs_with_its_own_arguments() -> None:
     process = _run_supervisor(sys.executable, "-c", "import sys; sys.exit(int(sys.argv[1]))", "9")
 

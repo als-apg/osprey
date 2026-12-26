@@ -37,6 +37,7 @@ from click.testing import CliRunner
 from osprey.cli.validate_cmd import validate
 from osprey.deployment.staleness import DriftState, check_drift
 from osprey.deployment.web_terminals.roster import tier_privileges
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from tests._builds import run_build
 from tests.cli.test_person_layer_baseline import (
     MANIFEST_NAME,
@@ -398,8 +399,8 @@ PARITY_ROWS = [
         # A framework-governed tool is refused at the one parse point.
         "users/alice.yml: `approval.tools.execute` is retired; the write switch's slider "
         "on the control-target chip (off / asked / allowed) decides whether a governed "
-        "write asks, so a per-tool policy for it is not read. Run "
-        "`osprey init --revalidate` to drop it.",
+        "write asks, so a per-tool policy for it is not read; "
+        "delete it.",
         id="c5-write-switch-tool",
     ),
     pytest.param(
@@ -463,8 +464,7 @@ PARITY_ROWS = [
         "tiers/readonly.yml:3 sets control_system.type, which the deployment decides "
         "for every login: set it in profile.yml and remove it from tiers/readonly.yml. "
         "To start these logins on another machine, set "
-        "control_system.target_switch.start to `live`, `va` or `standin`; "
-        "`osprey init --revalidate` makes that move.",
+        "control_system.target_switch.start to `live`, `va` or `standin`.",
         id="tier-control-type",
     ),
 ]
@@ -476,6 +476,7 @@ def test_build_and_validate_refuse_with_the_same_sentence(
 ) -> None:
     repo = _deployment(tmp_path, {PERSON: BASE})
     edit(repo)
+    write_deployment_stamp(repo, current_deployment_format(), release=None)
 
     built = _build(repo)
     whole = _validate(repo)

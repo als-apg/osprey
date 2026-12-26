@@ -1,0 +1,4 @@
+config:
+  channel_directory.display.server_health_suffixes:
+    heartbeat: ":ALIVE"
+    uptime: ":UP"

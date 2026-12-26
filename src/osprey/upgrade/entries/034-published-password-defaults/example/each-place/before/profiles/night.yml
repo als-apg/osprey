@@ -1,0 +1,1 @@
+env: {defaults: {OSPREY_AUTH_PW_NIGHT_SHIFT: night}}

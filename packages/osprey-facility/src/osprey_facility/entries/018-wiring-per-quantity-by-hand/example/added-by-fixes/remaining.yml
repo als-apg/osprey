@@ -1,0 +1,4 @@
+- '`provenance/fixes.yaml` line 8: the wiring of `SR` states a record for the address `QD:SP`; list the channel under `inputs` or `reads` of the one record of its quantity'
+- '`provenance/fixes.yaml` line 9: the wiring of `SR` states a record for the address `TRIM:SP`; list the channel under `inputs` or `reads` of the one record of its quantity'
+- '`provenance/fixes.yaml` line 11: the fix `SR/HCM:SP` adds a wiring record for one address; add the record of its quantity, named `<model>/<device or place>/<quantity>`, with the channel under `inputs` or `reads`'
+- '`provenance/fixes.yaml` line 16: the fix `SR/HCM2:SP` adds a wiring record for one address; add the record of its quantity, named `<model>/<device or place>/<quantity>`, with the channel under `inputs` or `reads`'

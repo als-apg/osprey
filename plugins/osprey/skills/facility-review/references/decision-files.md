@@ -25,7 +25,6 @@ given. They are the evidence for what the source said on the day of the import.
 One decision per record: change it, add it, or drop it.
 
 ```yaml
-schema: osprey.facility.fixes/1
 fixes:
   - op: set
     kind: channel
@@ -82,7 +81,6 @@ Rules for ranking relation claims that disagree. It changes no record; its whole
 is the `standing` and `contests` the build computes for each claim.
 
 ```yaml
-schema: osprey.facility.policy/1
 relations:
   precedence:
     default: [spec, drawing]

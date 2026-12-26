@@ -1,0 +1,4 @@
+extends: hello-world
+name: Example
+config:
+  code_review.prompt: data/code_review/reviewer.md

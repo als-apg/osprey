@@ -1,0 +1,9 @@
+row: facility
+format: 25
+kind: guided
+refuse_from: "2026.12"
+files: ["records/channels.yaml", "imported/*/channels.yaml", "simulation/behaviours.yaml", "provenance/fixes.yaml", "simulation/models.yaml", "imported/*/models.yaml"]
+note: >-
+  A channel listed under `also` may state only its place, names, label and
+  description. For each other fact that is left, decide whether it belongs to
+  the main address, goes, or shows that the channel is one of its own.

@@ -1,0 +1,14 @@
+row: deployment
+format: 9
+kind: automatic
+title: One key says how far a login may write
+refuse_from: "2026.12"
+files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  A login's write ceiling is now the one key `control_system.writes`: `never`,
+  `asked` or `allowed`. It replaces `control_system.writes_enabled` and the
+  same key under each connector. The step writes `allowed` when any of the old
+  keys in a file was `true`, else `never`. The new key covers every machine,
+  so check each file where one machine was `true` and another `false`. A login
+  in `modules.web_terminals.shared` always gets `never`. Your own comments
+  above a rewritten key stay as they are; check that they still hold.

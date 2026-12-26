@@ -1,0 +1,2 @@
+still:
+  - {model: SR, place: SR01, engine_role: monitor}

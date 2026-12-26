@@ -16,7 +16,7 @@ import pytest
 
 from osprey_facility import source_tree
 from osprey_facility.build import build_facility_with_warnings
-from osprey_facility.errors import FacilityBuildError, RetiredWiringRefused
+from osprey_facility.errors import FacilityBuildError
 from tests.facility._synthetic_trees import SETTING, deck_tree, model, write_tree
 
 MODELS = source_tree.path("models")
@@ -95,13 +95,8 @@ def test_a_layer_adds_an_input_after_the_setpoint_it_restates(tmp_path: Path) ->
 def test_a_layer_that_adds_an_input_and_states_no_setpoint_stops_the_build(tmp_path: Path) -> None:
     """The joined record has several inputs, so it states its setpoint or that it has none."""
     tree = _tree({"inputs": [SP]}, {"inputs": [SP, {"address": "TRIM:SP"}]})
-    root = write_tree(tmp_path / "facility", tree)
 
-    with pytest.raises(RetiredWiringRefused) as refused:
-        build_facility_with_warnings(root, project_name="demo", extra_checks=[], judges_kinds=False)
-
-    assert f"{MODELS}: {RECORD}" in str(refused.value)
-    assert "osprey init --revalidate" in str(refused.value)
+    assert f"{RECORD} — it has several inputs and states no `setpoint`" in _stopped(tmp_path, tree)
 
 
 def test_two_layers_that_state_a_channel_alike_state_it_once(tmp_path: Path) -> None:
@@ -148,7 +143,6 @@ def test_a_set_fix_settles_a_channel_two_layers_state_differently(tmp_path: Path
     calibrated = {**RB, "calibration": CAL}
     tree = _tree({"inputs": [SP], "reads": [RB]}, {"reads": [calibrated]})
     tree[FIXES] = {
-        "schema": "osprey.facility.fixes/1",
         "fixes": [
             {
                 "op": "set",

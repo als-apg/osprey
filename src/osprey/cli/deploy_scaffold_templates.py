@@ -47,7 +47,6 @@ from osprey.docs_links import DEPLOY_DOCS_URL
 from osprey.port_layout import PORT_BASE_CONFIG_KEY, default_port, resolve_port_base
 from osprey.repo_layout import child, child_display_path, entry
 from osprey.utils.shell_resolver import resolve_shell_command
-from osprey.version import pins_prerelease
 from osprey_connectors.errors import BuildProfileError
 
 from .build_profile_deploy import DeployConfig
@@ -292,7 +291,6 @@ class CIContext:
     Attributes:
         facility_name: The profile's ``name:`` — the pipeline's title.
         osprey_version: Installed framework version, for the provenance header.
-        requirement: pip requirement pinning the floor the profile declares.
         registry_url: Full image-name prefix, or ``None`` when no registry is
             configured and none is needed.
         registry_host: The half ``docker login`` takes.
@@ -332,7 +330,6 @@ class CIContext:
 
     facility_name: str
     osprey_version: str
-    requirement: str
     registry_url: str | None
     registry_host: str | None
     registry_token_var: str | None
@@ -365,26 +362,6 @@ class CIContext:
     def pushes_engine_image(self) -> bool:
         """Whether the images stage builds and pushes the engine image."""
         return bool(self.registry_url) and self.declares_engines
-
-    @property
-    def requirement_pins_prerelease(self) -> bool:
-        """Whether the declared floor names a pre-release.
-
-        ``osprey-connectors`` releases on its own tags and OSPREY declares
-        only a floor on it, and pip admits a pre-release for the requirement
-        that names one but not for that requirement's own dependencies — so
-        an install driven by a pre-release floor admits them for the whole
-        resolve, which lets it take the newest connectors pre-release. An
-        exclusion (``!=``) names a version without pinning one and does not
-        count, which is why this asks
-        :func:`osprey.version.pins_prerelease` rather than reading the
-        specifier here.
-
-        Derived from :attr:`requirement` rather than stored beside it: a
-        stored flag is one that can disagree with the requirement it
-        describes.
-        """
-        return pins_prerelease(self.requirement)
 
 
 @dataclass
@@ -640,7 +617,6 @@ def build_ci_context(
     return CIContext(
         facility_name=str(profile.get("name", repo_name)),
         osprey_version=osprey_version or osprey.__version__,
-        requirement=_pip_requirement(profile.get("requires_osprey_version")),
         registry_url=registry_url,
         registry_host=registry_url.split("/", 1)[0] if registry_url else None,
         registry_token_var=deploy.registry.token_env_var if deploy.registry else None,
@@ -937,12 +913,6 @@ def service_image_names(profile: dict[str, Any], profile_dir: Path) -> list[str]
         for name in declared
         if (profile_dir / entry("services").path / str(name) / "Dockerfile").is_file()
     ]
-
-
-def _pip_requirement(requires: Any) -> str:
-    """Turn ``requires_osprey_version`` into a pip requirement."""
-    specifier = str(requires).strip() if isinstance(requires, str) else ""
-    return f"osprey-framework{specifier}"
 
 
 def _service_probes(profile: dict[str, Any]) -> tuple[Probe, ...]:

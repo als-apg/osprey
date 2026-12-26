@@ -1,0 +1,12 @@
+row: facility
+format: 24
+kind: automatic
+title: A channel's further addresses no longer repeat its facts
+refuse_from: "2026.12"
+files: ["records/channels.yaml", "imported/*/channels.yaml", "provenance/fixes.yaml", "simulation/models.yaml", "imported/*/models.yaml"]
+note: >-
+  A channel listed under `also` takes its role, type, unit and every other
+  such fact from the address it stands with. The step deletes the facts that
+  repeat it. Take them out of the source of an imported layer too, or the next
+  import brings them back. Such a channel no longer gets a description made
+  from its signal: write a `description` where you want one.

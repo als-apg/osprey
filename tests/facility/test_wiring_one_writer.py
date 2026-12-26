@@ -17,7 +17,7 @@ import pytest
 
 from osprey_facility.build import build_facility
 from osprey_facility.errors import FacilityBuildError
-from osprey_facility.wiring_join import join_channels
+from osprey_facility.wiring_join import records_by_quantity
 from osprey_facility.wiring_records import same_element_quantity
 from tests.facility._synthetic_trees import SETTING, deck_tree, model, write_tree
 from tests.facility._turn_by_turn_fixture import FIXTURE, RING, STORED
@@ -106,6 +106,16 @@ def test_another_quantity_of_the_element_is_no_second_writer(tmp_path: Path) -> 
     }
 
 
+def test_a_wired_channel_on_no_node_stops(tmp_path: Path) -> None:
+    other = {"inputs": [{"address": "B:SP"}], "element": "QD", "engine": {**SETTING, "index": 0}}
+    tree = _tree(other, channels={})
+    tree[CHANNELS].append({"id": "B:SP", "role": "setpoint"})
+    text = _stop(tmp_path, tree)
+    assert "wiring-conflict: wiring SR/" in text
+    assert "B:SP is on no device or place" in text
+    assert "give B:SP an `on`: the device or place it belongs to" in text
+
+
 def test_two_held_settings_of_one_engine_block_are_two_quantities() -> None:
     document = build_facility(FIXTURE, project_name="demo", extra_checks=[], judges_kinds=False)
     (ring,) = [entry for entry in document["models"] if entry["name"] == RING]
@@ -149,7 +159,7 @@ def test_the_engine_block_names_the_quantity_in_every_engine(
 
 
 @pytest.mark.parametrize("second", [QD_DEVICE, OTHER_DEVICE], ids=["one-node", "two-nodes"])
-def test_the_rewrite_reports_two_setpoints_of_one_quantity(second: dict[str, str]) -> None:
+def test_an_import_reports_two_setpoints_of_one_quantity(second: dict[str, str]) -> None:
     entries = [
         {"address": "A:SP", "element": "QD", "engine": dict(SETTING)},
         {"address": "B:SP", "element": "QD", "engine": dict(SETTING)},
@@ -158,15 +168,16 @@ def test_the_rewrite_reports_two_setpoints_of_one_quantity(second: dict[str, str
         "A:SP": {"role": "setpoint", "on": dict(QD_DEVICE)},
         "B:SP": {"role": "setpoint", "on": dict(second)},
     }
-    joining = join_channels("SR", entries, channels)
-    assert joining.problems == [
+    with pytest.raises(ValueError) as refusal:
+        records_by_quantity("SR", entries, channels)
+    assert str(refusal.value) == (
         "model SR: setpoints A:SP, B:SP set one quantity (QD.PolynomB[1]); state that quantity as "
         "one record with each of them under `inputs` (a setpoint may be an input of several "
         "records), or keep one"
-    ]
+    )
 
 
-def test_the_rewrite_names_the_record_form_of_a_family_supply() -> None:
+def test_an_import_names_the_record_form_of_a_family_supply() -> None:
     """A family supply beside the supply of each magnet: one record per magnet, both as inputs."""
     entries = [
         {"address": "QF:SP", "element": "QF", "engine": dict(SETTING)},
@@ -186,7 +197,9 @@ def test_the_rewrite_names_the_record_form_of_a_family_supply() -> None:
         "state one record per magnet with both setpoints under `inputs`; the setpoint that "
         "feeds several magnets keeps its `endpoint_of`, or keep one"
     )
-    assert join_channels("SR", entries, channels).problems == [
-        f"model SR: setpoints QF:SP, Q:FAMILY:SP set one quantity (QF.PolynomB[1]); {fix}",
-        f"model SR: setpoints QD:SP, Q:FAMILY:SP set one quantity (QD.PolynomB[1]); {fix}",
-    ]
+    with pytest.raises(ValueError) as refusal:
+        records_by_quantity("SR", entries, channels)
+    assert str(refusal.value) == (
+        f"model SR: setpoints QF:SP, Q:FAMILY:SP set one quantity (QF.PolynomB[1]); {fix}; "
+        f"model SR: setpoints QD:SP, Q:FAMILY:SP set one quantity (QD.PolynomB[1]); {fix}"
+    )

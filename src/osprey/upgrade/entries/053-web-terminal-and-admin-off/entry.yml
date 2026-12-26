@@ -1,0 +1,15 @@
+row: deployment
+format: 53
+kind: notice
+title: The raw terminal and the admin login are off by default
+refuse_from: "2026.12"
+note: >-
+  Two things are now off unless the profile turns them on. `web.terminal:
+  true` gives a login the raw terminal, a shell beside the agent.
+  `web.config_panel.enabled: true` marks the admin login, which changes the
+  safety switches and reads the audit list. To keep one, write its key under
+  `config:`, in `profile.yml` if one person uses the deployment, else only in
+  the administrators' login file, such as `tiers/admin.yml`. A profile that
+  extends `hello-world` has both on. `osprey init --revalidate` turns both on
+  in a repository made from `hello-world`, and the terminal for the `admin`
+  login in one made from `demo`. To keep them off, write `false`.

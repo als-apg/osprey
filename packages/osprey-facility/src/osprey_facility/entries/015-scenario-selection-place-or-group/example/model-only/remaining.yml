@@ -1,0 +1,5 @@
+- '`simulation/scenarios/quiet-monitors.yaml` line 2: a selection under `still` names model `SR`; name
+  the place or the group that holds its channels instead, `place: <place>` or `group: <group>`'
+- '`simulation/scenarios/quiet-monitors.yaml` line 6: a selection under `channel_faults.unreachable` names
+  model `BR`; name the place or the group that holds its channels instead, `place: <place>` or `group:
+  <group>`'

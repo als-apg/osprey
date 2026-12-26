@@ -1,0 +1,3 @@
+config:
+  web_panels: [events
+  control_system.writes_enabled: true

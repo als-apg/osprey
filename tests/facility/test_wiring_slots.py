@@ -486,7 +486,6 @@ class TestStops:
     def test_a_stop_on_a_fix_added_record_names_fixes_yaml(self, tmp_path):
         files = _files()
         files["provenance/fixes.yaml"] = {
-            "schema": "osprey.facility.fixes/1",
             "fixes": [
                 {
                     "op": "add",

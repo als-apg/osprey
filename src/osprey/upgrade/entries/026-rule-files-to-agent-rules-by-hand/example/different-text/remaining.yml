@@ -1,0 +1,4 @@
+- '`build/.claude/rules/beam-operations.md` is your own text and `agent/rules/beam-operations.md` holds
+  different text; merge the two into `agent/rules/beam-operations.md`, then delete `build/.claude/rules/beam-operations.md`'
+- '`build/.claude/rules/safety.md` is your own text and `agent/rules/safety.md` holds different text;
+  merge the two into `agent/rules/safety.md`, then delete `build/.claude/rules/safety.md`'

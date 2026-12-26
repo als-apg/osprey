@@ -1,0 +1,14 @@
+- name: SR
+  engine: pyat
+  wiring:
+  - inputs:
+      - {address: QD:SP}
+    reads:
+      - {address: QD:RB}
+    element: QD
+    engine: {attribute: PolynomB, index: 1}
+    on: {device: SR/QD}
+  - reads:
+      - {address: BPM1:X}
+    element: BPM1
+    engine: {axis: x}

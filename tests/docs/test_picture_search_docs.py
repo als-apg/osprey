@@ -201,12 +201,11 @@ def test_llama_cpp_stanza_equals_the_packaged_entry() -> None:
     assert stanzas[0] == {"providers": {"llama-cpp": packaged}}
 
 
-def test_revalidate_named_only_with_its_side_effects() -> None:
-    flat = _flat(_text(_GUIDE))
+def test_provider_entry_says_when_the_revalidate_only_lists_it() -> None:
     assert (
-        "``osprey init --revalidate`` also writes it, with a side effect: it fills in every "
-        "key the profile leaves to its preset and stamps provenance."
-    ) in flat
+        "``osprey init --revalidate`` adds the entry too. In a repository made before OSPREY "
+        "kept a copy of what its presets produced, the run only lists it for you to add."
+    ) in _flat(_text(_GUIDE))
 
 
 # -- upgrade notes ------------------------------------------------------------
@@ -218,11 +217,11 @@ def _upgrade_notes() -> str:
 
 def test_upgrade_note_profile_keys_sentence() -> None:
     assert (
-        "An existing deployment's ``profile.yml`` is explicit and does not gain the new "
-        "keys. Add the lines shown below, or run "
-        "``osprey init --revalidate`` (it writes every lacking leaf, with the side effect "
-        "named below); until then ``image_caption`` and "
-        "``image_embedding`` keep their code defaults (off) and the view tool its default (on)."
+        "An existing deployment's ``profile.yml`` does not gain the new keys by itself. Add "
+        "these lines, or, if the deployment came from the ``demo`` preset, run "
+        "``osprey init --revalidate``, which adds them with whatever else that preset changed "
+        "(:ref:`upgrading-osprey`). Until then ``image_caption`` and ``image_embedding`` keep "
+        "their code defaults (off) and the view tool its default (on)."
     ) in _upgrade_notes()
 
 

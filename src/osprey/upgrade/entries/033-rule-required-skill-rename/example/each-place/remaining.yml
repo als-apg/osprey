@@ -1,0 +1,3 @@
+- "`profile.yml` line 4 lists `skills/diagnose`, which replaces OSPREY's `diagnose` skill: rename `agent/skills/diagnose/` and this entry, for example to `<facility>-diagnose`."
+- "`tiers/broken.yml` is not valid YAML and names `skills/diagnose` on line 1: repair the file, then rename the skill."
+- "`tiers/expert.yml` line 2 lists `skills/test-ioc-safety`, which replaces OSPREY's `test-ioc-safety` skill: rename `agent/skills/test-ioc-safety/` and this entry, for example to `<facility>-test-ioc-safety`."

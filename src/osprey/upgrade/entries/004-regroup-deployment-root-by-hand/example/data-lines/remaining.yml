@@ -1,0 +1,6 @@
+- '`content/facility` is still at its old path; move it to `facility`'
+- '`content/` still holds `content/notes.md`; place each outside `content/` (content the render must see
+  goes under `facility/`) and delete the directory'
+- '`profile.yml` line 2 holds `data: content`; once what the build read there has moved, delete the line'
+- '`tiers/operator.yml` line 1 holds `data: other`; once what the build read there has moved, delete the
+  line'

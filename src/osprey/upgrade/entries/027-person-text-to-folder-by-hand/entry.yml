@@ -1,0 +1,8 @@
+row: deployment
+format: 27
+kind: guided
+refuse_from: "2026.12"
+files: ["agent/context/*.md", "agent/context/*/extra.md", "users/*.yml"]
+note: >-
+  What `person-text-to-folder` leaves to you: a person whose text it could not
+  move, most often because both files exist with different texts.

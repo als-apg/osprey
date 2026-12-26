@@ -1,0 +1,12 @@
+errors:
+  channels:
+    SR:DIAG:BPM:17:POSITION:X:
+      polarity: -1
+  devices:
+    SR/BPM17: {roll: 0.002}
+faults:
+  SR:
+    SR:DIAG:BPM:17:POSITION:X:
+      polarity: 1
+    SR:DIAG:BPM:17:POSITION:Y:
+      polarity: -1

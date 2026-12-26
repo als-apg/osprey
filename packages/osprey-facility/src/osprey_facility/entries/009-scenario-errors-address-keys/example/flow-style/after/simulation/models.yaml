@@ -1,0 +1,12 @@
+- name: SR
+  engine: pyat
+  wiring:
+  - address: SR:DIAG:BPM:17:POSITION:X
+    element: BPM17
+    engine: {axis: x}
+  - address: SR:DIAG:BPM:17:POSITION:Y
+    element: BPM17
+    engine: {axis: y}
+  - address: SR:MAG:HCM:01:CURRENT:SP
+    element: HCM01
+    engine: {attribute: KickAngle, index: 0}

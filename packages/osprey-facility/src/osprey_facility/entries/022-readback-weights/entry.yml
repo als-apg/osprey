@@ -1,0 +1,10 @@
+row: facility
+format: 22
+kind: guided
+refuse_from: "2026.12"
+files: ["simulation/models.yaml", "imported/*/models.yaml", "provenance/fixes.yaml", "records/channels.yaml", "imported/*/channels.yaml"]
+note: >-
+  The build now refuses a readback of a pyAT model that states other slice
+  weights than its setpoint; until now it kept its start value whatever was
+  written. Decide for each one whether it follows the setpoint or leaves the
+  wiring.

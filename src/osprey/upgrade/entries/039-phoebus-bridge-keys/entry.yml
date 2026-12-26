@@ -1,0 +1,14 @@
+row: deployment
+format: 39
+kind: automatic
+title: The Phoebus bridge is removed
+refuse_from: "2026.12"
+files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  The Phoebus bridge is removed; CANOPY shows Phoebus screens in the web
+  terminal. The step deletes the bridge's keys under `config:`. Delete
+  `PHOEBUS_BRIDGE_URL`, `PHOEBUS_REQUIRE_HANDLE` and `PHOEBUS_ARCHIVER_URL`
+  from `.env`. Search your own skills and rules for `mcp__phoebus__` and for
+  the tools that are gone: `phoebus_list_displays`, `phoebus_perceive`,
+  `phoebus_perceive_region`, `phoebus_snapshot`, `phoebus_open_panel`,
+  `phoebus_open_databrowser`, `phoebus_panel_lookup` and `phoebus_drive`.

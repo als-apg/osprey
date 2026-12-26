@@ -129,7 +129,7 @@ Tell the contributor what you observed and which phase you're entering.
 
 ## Phase 2: Work
 
-The contributor edits code; the skill is mostly absent. Two reminders:
+The contributor edits code; the skill is mostly absent. Reminders:
 
 - **Add a changelog fragment as you go**, not at the end. One file per change
   under a directory the changelog gate covers
@@ -147,6 +147,19 @@ The contributor edits code; the skill is mostly absent. Two reminders:
   bullet's text: one or two user-facing sentences, without the leading `- `.
   Never add entries to `CHANGELOG.md` by hand — the release fold owns that
   file. `changelog.d/README.md` has the full rules.
+- **Ask whether the change is breaking.** What a deployment of the last release
+  did and no longer does, or does differently, is a breaking change. A changed
+  default or meaning counts, and no check finds it. For example:
+  - The raw terminal is off unless a login states `web.terminal: true`; it was
+    on.
+  - `osprey sim apply` without `--target` changes one simulator; it changed
+    both.
+  - A plan that writes without `"writes": True` is refused; it ran.
+
+  The fragment starts with `**Breaking change:**` and names the upgrade entry,
+  or one of the accepted reasons for having none. "Shipping a format change" in
+  `docs/source/reference/contracts/versioned-things.rst` says how to write an
+  entry and test it.
 - **osprey-connectors V1 is frozen.** From osprey-connectors 2026.12.4, the
   V1 contract release, the public API of `osprey_connectors` stays as
   released: every public module, name and class member, their signatures and
@@ -250,7 +263,8 @@ The contributor edits code; the skill is mostly absent. Two reminders:
    - **Body** — pull from the commit messages and the fragments in
      `changelog.d/`. Sections:
      - `## Summary` — 1-3 bullets, *why* this change.
-     - `## Changes` — what landed.
+     - `## Changes` — what landed, breaking changes first with their upgrade
+       entries.
      - `## Test plan` — bulleted checklist of how this was validated.
      - `## Related issues` — if any.
 

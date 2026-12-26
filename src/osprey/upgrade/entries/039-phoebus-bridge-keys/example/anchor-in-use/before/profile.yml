@@ -1,0 +1,7 @@
+name: Demo Light Source
+config:
+  # The console's address, which the display server shares.
+  web.panels.screens:
+    url: &console 10.0.0.7
+  phoebus.host: *console
+  phoebus.port: 7979

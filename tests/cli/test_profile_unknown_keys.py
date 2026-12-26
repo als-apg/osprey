@@ -1,4 +1,4 @@
-"""Tests for the unknown-key hard error and the profile-schema version floor.
+"""Tests for the unknown-key hard error.
 
 An unrecognized top-level key used to warn and be ignored, which shipped
 deployments quietly missing whatever the profile asked for. It is rejected,
@@ -12,13 +12,10 @@ from typing import Any
 
 import pytest
 import yaml
-from packaging.specifiers import SpecifierSet
-from packaging.version import Version
 
 from osprey.cli import build_profile_presets
 from osprey.cli.build_profile_load import (
     _KNOWN_PROFILE_KEYS,
-    _PROFILE_SCHEMA_MIN_OSPREY,
     load_profile,
 )
 from osprey.cli.build_profile_presets import PRESET_DATA_BUNDLE_KEY
@@ -104,10 +101,10 @@ def test_unknown_key_in_an_extends_parent_is_rejected(fake_presets: Path, tmp_pa
     [
         # ``--set`` cannot inject a key the schema does not define either.
         ("nonsense=1", "'nonsense'"),
-        # `--set app_template=...` is refused like any other retired spelling.
-        ("app_template=hello_world", "no longer a profile key"),
+        # The app-template selector is a preset key, not a profile key.
+        ("app_template=hello_world", "'app_template'"),
     ],
-    ids=["unknown-key", "retired-app-template"],
+    ids=["unknown-key", "app-template"],
 )
 def test_a_set_pair_cannot_inject_a_key_the_schema_does_not_define(
     fake_presets: Path, set_pair: str, match: str
@@ -150,32 +147,17 @@ def test_every_bundled_login_passes_its_kind_schema(dirname: str, kind: str) -> 
 # ---------------------------------------------------------------------------
 
 
-def test_app_template_refusal_names_expand(tmp_path: Path) -> None:
-    """A profile emitted before this schema still carries `app_template:`.
-
-    The build no longer renders an app template, so the config that key used to
-    stand for is not supplied from anywhere — the profile has to spell it. The
-    generic unknown-key error would send the operator to delete the key and
-    leave them with a deployment silently missing what the template used to
-    contribute, so this one key gets a message naming the verb that fills the
-    gap in.
-    """
+def test_app_template_is_refused_as_an_unknown_key(tmp_path: Path) -> None:
+    """The app-template selector is a preset key, and no profile key."""
     profile = _write_yaml(tmp_path / "p.yml", {"name": "p", "app_template": "demo"})
 
-    with pytest.raises(BuildProfileError) as excinfo:
+    with pytest.raises(BuildProfileError, match=r"Unknown profile key.*'app_template'"):
         load_profile(profile)
-
-    message = str(excinfo.value)
-    assert "app_template is no longer a profile key" in message
-    assert "osprey init --revalidate" in message
-    # Not the generic "did you mean" / key-list wording: that one tells the
-    # operator to delete the key, which loses the config it stood for.
-    assert "valid keys are:" not in message
 
 
 @pytest.mark.usefixtures("fake_presets")
 def test_app_template_is_refused_through_extends_too(tmp_path: Path) -> None:
-    """Inheritance is not a laundering path for the retired key either.
+    """Inheritance is not a laundering path for the key either.
 
     A hand-written parent profile is an ordinary profile document, so the key
     is refused wherever on the chain it is spelled — unlike a bundled preset,
@@ -184,7 +166,7 @@ def test_app_template_is_refused_through_extends_too(tmp_path: Path) -> None:
     parent = _write_yaml(tmp_path / "parent.yml", {"name": "parent", "app_template": "hello_world"})
     child = _write_yaml(tmp_path / "child.yml", {"name": "child", "extends": str(parent)})
 
-    with pytest.raises(BuildProfileError, match="no longer a profile key"):
+    with pytest.raises(BuildProfileError, match=r"Unknown profile key.*'app_template'"):
         resolve_build_profile(child, None)
 
 
@@ -194,76 +176,10 @@ def test_the_retired_key_is_not_in_the_schema() -> None:
     assert "data_bundle" not in _KNOWN_PROFILE_KEYS
 
 
-# ---------------------------------------------------------------------------
-# Profile-schema version floor
-# ---------------------------------------------------------------------------
-
-
-def test_schema_min_osprey_is_pinned() -> None:
-    """Pinned deliberately: bumping it is a compatibility decision, not a rename.
-
-    Stamping the running ``__version__`` instead would let the emitting release
-    satisfy its own gate while ignoring the keys it just wrote.
-    """
-    assert _PROFILE_SCHEMA_MIN_OSPREY == "2026.10.0"
-
-
-def test_schema_floor_is_above_the_last_pre_vocabulary_release() -> None:
-    """A release that predates the login vocabulary must refuse a repo spelled that way.
-
-    Such a release checks ``max(its lineage, its own floor)`` — at most the
-    previous floor ``2026.9.0`` — against the stamped ``>=`` this floor, so
-    the bump only bites while it stays strictly above that value.
-    """
-    assert Version(_PROFILE_SCHEMA_MIN_OSPREY) > Version("2026.9.0")
-    assert Version("2026.9.0") not in SpecifierSet(f">={_PROFILE_SCHEMA_MIN_OSPREY}")
-
-
-def test_running_osprey_satisfies_the_schema_floor() -> None:
-    """The code shipping these keys must be able to build what it emits.
-
-    ``osprey build`` compares ``max(release lineage, _PROFILE_SCHEMA_MIN_OSPREY)``
-    against a profile's ``requires_osprey_version``, and emitted profiles stamp
-    ``>=`` this floor. Between releases the tag lineage sits *behind* the floor
-    (the floor names the next release, which does not exist yet), so it is the
-    schema arm of the max() that keeps every materialized profile buildable.
-    Assert the effective capability exactly as the check computes it — the
-    profile round-trip itself is proven functionally by
-    ``test_profile_source_flow_parity``, which builds from emitted profiles on
-    whatever checkout runs the suite.
-    """
-    from osprey.version import get_release_version
-
-    effective = max(Version(get_release_version()), Version(_PROFILE_SCHEMA_MIN_OSPREY))
-    assert effective in SpecifierSet(f">={_PROFILE_SCHEMA_MIN_OSPREY}")
-
-
-def test_schema_min_osprey_is_a_usable_version_floor() -> None:
-    """It has to parse both as a version and as the ``>=`` specifier stamped."""
-    floor = Version(_PROFILE_SCHEMA_MIN_OSPREY)
-    spec = SpecifierSet(f">={_PROFILE_SCHEMA_MIN_OSPREY}")
-
-    assert floor in spec
-    assert Version("2026.5.0") not in spec
-
-
-def test_schema_floor_covers_the_keys_it_gates() -> None:
-    """The floor exists for these keys, so they must be part of the schema.
-
-    ``config:`` carries the whole declarative statement a release older than
-    the floor would read only in part, and ``data:`` names the tree it copies.
-    """
-    assert {"config"} <= _KNOWN_PROFILE_KEYS
-
-
-def test_schema_floor_covers_the_layer_kinds_it_gates() -> None:
-    """The bump to the floor exists for the tiers vocabulary.
-
-    A login file has its own closed key set; a release older than the floor
-    does not know it and would read the roster only in part.
-    """
+def test_the_retired_floor_key_is_not_in_any_schema() -> None:
+    """No profile file of any kind states an OSPREY version."""
     from osprey.cli.build_profile_load import known_profile_keys
     from osprey.cli.profile_root import ProfileKind
 
-    assert {"image", "seed_base", "extra_mounts"} <= known_profile_keys(ProfileKind.TIER)
-    assert {"name", "image", "lists"} <= known_profile_keys(ProfileKind.TIER)
+    for kind in ProfileKind:
+        assert "requires_osprey_version" not in known_profile_keys(kind)

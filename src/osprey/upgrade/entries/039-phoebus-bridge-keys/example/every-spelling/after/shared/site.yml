@@ -1,0 +1,6 @@
+config:
+  approval:
+    enabled: true
+    # Per tool.
+    tools:
+      entry_create: always

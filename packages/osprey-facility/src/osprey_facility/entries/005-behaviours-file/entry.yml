@@ -1,0 +1,9 @@
+row: facility
+format: 5
+kind: automatic
+title: '`seeds.yaml` is now `behaviours.yaml`'
+refuse_from: "2026.12"
+files: ["simulation/seeds.yaml", "simulation/behaviours.yaml"]
+note: >-
+  The file that says how each simulated channel starts and moves is now
+  `simulation/behaviours.yaml`, formerly `simulation/seeds.yaml`.

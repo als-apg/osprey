@@ -5,7 +5,7 @@
   entries it never touches, in the order the computed ``--force`` help names them.
 - The profile-sources list of ``architecture/python-executor.rst`` holds exactly
   :data:`~osprey.mcp_server.python_executor.executor.PROFILE_SOURCE_ENTRIES` without
-  the retired paths, which stay protected but are not listed for operators. The list
+  the former names, which stay protected but are not listed for operators. The list
   is grouped by kind, so it compares as a set.
 
 Each comparison is a function taking the code-side table and returning the
@@ -69,17 +69,26 @@ def _literals(clause: str) -> list[str]:
 
 
 def _cli_force_listing(text: str) -> dict[str, list[str]]:
-    """The cli page's ``--force`` entry: discarded, rewritten, merged and preserved names."""
+    """The cli page's ``--force`` entry: discarded, rewritten, carried, merged and preserved names.
+
+    The carried names are the ones the rewritten clause excepts, up to the
+    colon that starts the sentence saying why.
+    """
     paragraph = _paragraph(text, "``--force`` — ")
     replaced = _between(paragraph, "discarding edits to", ". In ``", "cli.rst")
     discarded, rewritten = (
         replaced.split(", and rewriting", 1) if ", and rewriting" in replaced else (replaced, "")
     )
+    rewritten, carried = (
+        rewritten.split(" except ", 1) if " except " in rewritten else (rewritten, "")
+    )
+    carried = carried.split(":", 1)[0]
     assert paragraph.count("Never touches") == 1, "cli.rst: no single 'Never touches' clause"
     preserved = paragraph.split("Never touches", 1)[1]
     return {
         "discarded": _literals(discarded),
         "rewritten": _literals(rewritten),
+        "carried": _literals(carried),
         "merged": _literals(_between(paragraph, "In ", " the entries OSPREY ships", "cli.rst")),
         "preserved": [
             m["literal"] if m["literal"] is not None else m["ci"]
@@ -129,13 +138,12 @@ def _scaffolded_names() -> list[str]:
 
 
 def _unlisted_source_entries() -> set[str]:
-    """The protected names the page leaves out: retired paths and moved-from names."""
-    source = repo_layout.rows_in_zone(repo_layout.Zone.SOURCE)
-    return {*repo_layout.retired_paths(source), *repo_layout.moved_from_top_level_names(source)}
+    """The protected names the page leaves out: those an earlier release kept sources under."""
+    return set(repo_layout.PROTECTED_FORMER_NAMES)
 
 
 def _live_source_entries(entries: Sequence[str]) -> list[str]:
-    """*entries* without the retired paths and moved-from names of the source zone."""
+    """*entries* without the former names."""
     unlisted = _unlisted_source_entries()
     return [entry for entry in entries if entry not in unlisted]
 
@@ -168,6 +176,7 @@ def _cli_drift(
     replaced: Mapping[str | None, list[str]],
     preserved: Sequence[str],
     scaffolded: Sequence[str],
+    carried: Sequence[str] = init_cmd.CARRIED_BY_FORCE,
 ) -> list[str]:
     where = "reference/cli.rst --force"
     if _CI_FILE_PHRASE in page["preserved"] and len(scaffolded) != 1:
@@ -178,6 +187,7 @@ def _cli_drift(
     return [
         *_sequence_drift(page["discarded"], replaced[None], where, "discarded"),
         *_sequence_drift(page["rewritten"], replaced["rewritten"], where, "rewritten"),
+        *_sequence_drift(page["carried"], carried, where, "carried"),
         *_sequence_drift(page["merged"], replaced["merged"], where, "merged"),
         *_sequence_drift(page_preserved, preserved, where, "never-touches"),
     ]
@@ -221,17 +231,13 @@ def test_the_protected_paths_list_is_the_live_profile_source_set() -> None:
     assert _protected_drift(_executor_page(), _live_source_entries(PROFILE_SOURCE_ENTRIES)) == []
 
 
-def test_the_retired_and_moved_from_paths_are_protected_but_not_listed() -> None:
-    source = repo_layout.rows_in_zone(repo_layout.Zone.SOURCE)
-    retired = repo_layout.retired_paths(source)
-    live = set(repo_layout.top_level_names(repo_layout.ROOT_ENTRIES))
-    moved = {move.old.split("/", 1)[0] for move in repo_layout.retired_moves()} - live
+def test_the_former_names_are_protected_but_not_listed() -> None:
+    former = _unlisted_source_entries()
     listed = {_top_level(name) for name in _executor_page()}
 
-    assert retired
-    assert moved
-    assert {*retired, *moved} <= set(PROFILE_SOURCE_ENTRIES)
-    assert not {*retired, *moved} & listed
+    assert former
+    assert former <= set(PROFILE_SOURCE_ENTRIES)
+    assert not former & listed
 
 
 # --- negative controls -------------------------------------------------------
@@ -287,6 +293,20 @@ def test_an_entry_the_code_gains_is_reported_missing_from_the_force_listing() ->
 
     assert f"reference/cli.rst --force: {_PLANTED} is missing from the discarded list" in cli
     assert f"reference/cli.rst --force: {_PLANTED} is missing from the never-touches list" in cli
+
+
+def test_a_carried_file_dropped_from_the_code_is_reported() -> None:
+    (carried,) = init_cmd.CARRIED_BY_FORCE
+
+    drift = _cli_drift(
+        _cli_page(),
+        _replaced_by_wording(_replaced_rows(), init_cmd.REPLACED_WORDING),
+        init_cmd.PRESERVED_BY_FORCE,
+        _scaffolded_names(),
+        carried=(),
+    )
+
+    assert any(carried in line and "carried" in line for line in drift), drift
 
 
 def test_a_reordered_force_table_is_reported() -> None:

@@ -1,0 +1,13 @@
+fixes:
+# The export holds the pressure without beam.
+- op: set
+  kind: channel
+  id: SR:VAC:CCG:01:PRESSURE:RB
+  fields:
+    simulation: {start: 5.0e-9}  # Torr, with beam
+  was:
+    simulation:
+      mml: {start: 1.0e-9, clamp: [0.0, null]}
+      authored:
+        start: 2.0e-9
+  why: 'The gauge reads nominal: 5e-9 Torr with beam.'

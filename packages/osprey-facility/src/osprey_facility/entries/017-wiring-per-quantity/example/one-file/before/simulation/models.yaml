@@ -1,0 +1,22 @@
+# The ring's model, kept by hand.
+- name: SR
+  engine: pyat
+  deck: simulation/decks/sr.json
+  wiring:
+    # The defocusing quadrupole.
+    - address: QD:SP  # set by the operator
+      element: QD
+      engine: {attribute: PolynomB, index: 1}
+      calibration: &supply
+        curve: {linear: {gain: 0.01, offset: 0.0}}
+    # Its readback, on the rack.
+    - address: QD:RB  # slow
+      element: QD
+      engine: {attribute: PolynomB, index: 1}  # the same quantity
+      calibration: *supply
+    - {address: BPM1:X, also: [BPM1:X:RACK], element: BPM1, engine: {axis: x}}
+    # A steerer nobody put on a device.
+    - address: HCM:SP
+      element: HCM
+      engine: {attribute: KickAngle, index: 0}
+      calibration: *supply

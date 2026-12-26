@@ -1,0 +1,10 @@
+extends: base.yml
+config:
+  approval:
+    enabled: true
+    # Per tool.
+    tools:
+      # Python asks.
+      execute: always
+      execute_file: always
+  web.terminal: true

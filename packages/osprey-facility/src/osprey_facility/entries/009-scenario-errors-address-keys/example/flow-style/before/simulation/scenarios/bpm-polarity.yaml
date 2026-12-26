@@ -1,0 +1,3 @@
+description: One monitor reads with the wrong sign.
+faults: {SR: {SR:DIAG:BPM:17:POSITION:X: {polarity: -1},  # horizontal
+              SR:DIAG:BPM:17:POSITION:Y: {polarity: -1}}}  # vertical

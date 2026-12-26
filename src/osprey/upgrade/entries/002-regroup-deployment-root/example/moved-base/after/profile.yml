@@ -1,0 +1,2 @@
+name: Example Facility
+extends: ops/scripts/base.yml   # shared with the lab

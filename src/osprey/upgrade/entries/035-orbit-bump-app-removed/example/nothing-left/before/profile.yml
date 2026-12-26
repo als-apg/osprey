@@ -1,0 +1,6 @@
+name: beamline
+apps:
+  # orbit-bump: {}
+  logbook-viewer: {}
+config:
+  bluesky.plans: [orbit_bump_sweep]

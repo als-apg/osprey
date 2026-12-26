@@ -1,9 +1,9 @@
 """Shipped text names no deployment-root entry at a retired path.
 
 The deployment root's agent material moved under ``agent/``, its operations
-material under ``ops/`` and its runtime state under ``var/``. A deployment still
-holding a retired path is refused, so prose, a skill, a template or a docstring
-that tells a reader to write one sends them straight into that refusal. This
+material under ``ops/`` and its runtime state under ``var/``. No build reads a
+retired path, so prose, a skill, a template or a docstring that tells a reader to
+write one has them author a file that changes nothing. This
 sweep reads the shipped text for each retired path in its root-anchored
 spellings:
 
@@ -12,7 +12,7 @@ spellings:
 - the retired path as the possession of the deployment, the repository or the
   profile, ``the profile's ``project/`` mirror``;
 - the retired path as the value of a profile key that holds a repo-relative
-  path (:data:`osprey.repo_retired.PATH_KEYS`), ``template: services/site_api``;
+  path (:data:`tests._former_root_layout.PATH_KEYS`), ``template: services/site_api``;
 - a retired directory whose name is not a plain word (``web-terminal-context``,
   ``data/code_review``) as a leading segment that no other path segment
   precedes.
@@ -23,8 +23,8 @@ directories inside ``agent/`` and ``ops/``, an artifact key (``rules/safety``),
 a directory of an application, of the build output or of the OSPREY repository
 itself, and none of those moved. A retired file (``osprey.service``) is read only
 in the anchored spellings too: its bare name is the name it keeps. The retired
-paths come from :func:`osprey.repo_layout.retired_moves` alone; the sweep keeps
-no list of its own.
+paths come from :data:`tests._former_root_layout.FORMER_PATHS` alone; the sweep
+keeps no list of its own.
 
 The swept text is the prose under ``docs/source`` and ``plugins``, the
 templates, the profiles and presets, the channel-finder static pages and every
@@ -33,7 +33,7 @@ guard's (``test_repo_layout_spelling_guard.py``), and a tree listing (a line
 that is only a path) is checked by hand, not here.
 
 Exempt as whole files: the changelogs by name, the layout table that declares
-the retired paths and the refusal that names them. A line that must name a
+the retired names it protects. A line that must name a
 retired path on purpose is listed in :data:`LINE_ALLOWLIST` with its reason; an
 entry that no longer matches its line fails, so the list cannot rot.
 """
@@ -46,8 +46,7 @@ import re
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from pathlib import Path
 
-from osprey import repo_layout
-from osprey.repo_retired import PATH_KEYS
+from tests._former_root_layout import FORMER_PATHS, PATH_KEYS
 from tests._text_sweep import text_files
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -70,13 +69,8 @@ DOCSTRING_ROOTS = (
     *sorted(f"packages/{p.name}/src" for p in (REPO_ROOT / "packages").iterdir() if p.is_dir()),
 )
 
-#: Whole files that declare the retired paths or refuse them.
-EXEMPT_FILES = frozenset(
-    {
-        "src/osprey/repo_layout.py",
-        "src/osprey/repo_retired.py",
-    }
-)
+#: Whole files that declare the retired paths.
+EXEMPT_FILES = frozenset({"src/osprey/repo_layout.py"})
 
 #: Whole files exempt by name wherever they sit.
 EXEMPT_NAMES = frozenset({"CHANGELOG.md"})
@@ -84,42 +78,6 @@ EXEMPT_NAMES = frozenset({"CHANGELOG.md"})
 #: ``(path, text the line contains) -> reason`` for lines that name a retired
 #: path on purpose.
 LINE_ALLOWLIST: Mapping[tuple[str, str], str] = {
-    (
-        "docs/source/how-to/build-profiles.rst",
-        "* - ``web-terminal-context/``",
-    ): "the migration table names each retired path",
-    (
-        "docs/source/how-to/build-profiles.rst",
-        "* - ``data/code_review/``",
-    ): "the migration table names each retired path",
-    (
-        "docs/source/how-to/build-profiles.rst",
-        "* - ``data/.runtime/``",
-    ): "the migration table names each retired path",
-    (
-        "docs/source/how-to/build-profiles.rst",
-        "* - ``data/facility/``",
-    ): "the migration table names each retired path",
-    (
-        "docs/source/how-to/build-profiles.rst",
-        "* - ``data/canopy/library/``, ``data/canopy/collections/``,",
-    ): "the migration table names each retired path",
-    (
-        "docs/source/how-to/build-profiles.rst",
-        "       ``data/canopy/theme/``",
-    ): "the migration table names each retired path",
-    (
-        "docs/source/how-to/build-profiles.rst",
-        "* - ``data/landing/``",
-    ): "the migration table names each retired path",
-    (
-        "docs/source/how-to/build-profiles.rst",
-        "git mv data/facility facility",
-    ): "the sample refusal block moves a retired path",
-    (
-        "docs/source/how-to/build-profiles.rst",
-        "git mv data/code_review agent/code_review",
-    ): "the sample refusal block moves a retired path",
     (
         "docs/source/architecture/facility-file.rst",
         "       ``data/facility/ariel/vocabulary.yml``",
@@ -176,6 +134,10 @@ LINE_ALLOWLIST: Mapping[tuple[str, str], str] = {
         "src/osprey/cli/templates/manager.py",
         "project's ``data/facility`` beside the deployment's own content",
     ): "names the render's facility tree",
+    (
+        "src/osprey/upgrade/locate.py",
+        "``data/facility`` to its ``facility``, while the ``machine:`` line naming it is",
+    ): "says where the upgrade finds an older deployment's tree",
 }
 
 #: Who a retired path is spelled as belonging to when it is the deployment's.
@@ -189,18 +151,13 @@ _QUOTES = r"[\"'`*]*"
 
 
 def retired_paths() -> tuple[tuple[str, bool], ...]:
-    """Each retired path with whether it was a directory, from the layout table."""
-    return tuple(
-        (move.old, move.kind is not repo_layout.EntryKind.FILE)
-        for move in repo_layout.retired_moves()
-    )
+    """Each retired path with whether it was a directory."""
+    return tuple((former.old, former.is_dir) for former in FORMER_PATHS)
 
 
 def kept_names() -> frozenset[str]:
     """The retired paths whose successor ends in the same name (``rules`` -> ``agent/rules``)."""
-    return frozenset(
-        move.old for move in repo_layout.retired_moves() if move.new.endswith(f"/{move.old}")
-    )
+    return frozenset(former.old for former in FORMER_PATHS if former.new.endswith(f"/{former.old}"))
 
 
 def _path_key_names() -> tuple[str, ...]:

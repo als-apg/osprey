@@ -1,0 +1,1 @@
+- '`profile.yml` line 3 spells the retired `control_system.writes_enabled`; the retired keys say `allowed` and `control_system.writes` does not, so keep `control_system.writes` at the value you mean and delete this key'

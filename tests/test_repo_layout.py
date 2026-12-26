@@ -19,14 +19,16 @@ import pytest
 
 import tests.test_repo_layout_tables as table_pins
 from osprey import repo_layout
-from osprey.bluesky_bridge_connection import LANE_KEYS
 from osprey.repo_layout import (
+    FORMER_BOOT_HOOK,
+    FORMER_BOOT_UNIT,
+    FORMER_FACILITY_DIR,
+    PROTECTED_FORMER_NAMES,
     EntryKind,
     InitRole,
     RenderedSource,
     RootChild,
     RootEntry,
-    RootMove,
     Zone,
     check_layout,
     child_display_path,
@@ -34,14 +36,11 @@ from osprey.repo_layout import (
     convention_rows,
     display_path,
     entry,
-    former_locations,
     image_excluded_rows,
     layer_rows,
     listing_name,
     non_convention_source_rows,
     paths,
-    retired_moves,
-    retired_paths,
     rows_in_zone,
     rows_with_init,
     top_level_names,
@@ -49,6 +48,10 @@ from osprey.repo_layout import (
     with_paths,
     zoned_rows,
 )
+from osprey.upgrade.stamp import DEPLOYMENT_ENTRIES
+from osprey.utils import workspace
+from osprey_facility.ledger import load_entry_function
+from tests._former_root_layout import FORMER_LOGIN_DIR, FORMER_PATHS
 
 #: A layout with entries nested under two new top-level directories: four
 #: agent-facing entries under ``agent/`` (one renamed) and the scripts under
@@ -80,26 +83,18 @@ def test_keys_and_paths_are_unique_and_relative_posix() -> None:
     rows = repo_layout.ROOT_ENTRIES
     assert len({row.key for row in rows}) == len(rows)
     assert len({row.path for row in rows}) == len(rows)
-    for path in [*paths(rows), *retired_paths(rows), *(c.path for c in repo_layout.ROOT_CHILDREN)]:
+    for path in [*paths(rows), *(c.path for c in repo_layout.ROOT_CHILDREN)]:
         assert path and not path.startswith("/") and not path.endswith("/"), path
         assert "\\" not in path and ".." not in path.split("/"), path
 
 
-def test_every_key_equals_its_path_its_name_or_the_path_it_moved_from() -> None:
-    assert all(
-        row.key in (row.path, row.path.rsplit("/", 1)[-1]) or row.key in row.moved_from
+def test_every_key_equals_its_path_or_its_name_but_one() -> None:
+    """The context row keeps the key profiles spell while its directory is ``context``."""
+    assert {
+        row.key: row.path
         for row in repo_layout.ROOT_ENTRIES
-    )
-
-
-def test_no_retired_path_is_a_live_path() -> None:
-    live = set(paths(repo_layout.ROOT_ENTRIES))
-    assert live.isdisjoint(retired_paths(repo_layout.ROOT_ENTRIES))
-
-
-def test_only_the_layer_directory_carries_a_retired_path() -> None:
-    carriers = {row.key: row.retired_paths for row in repo_layout.ROOT_ENTRIES if row.retired_paths}
-    assert carriers == {"tiers": ("personas",)}  # retired-spelling
+        if row.key not in (row.path, row.path.rsplit("/", 1)[-1])
+    } == {"web-terminal-context": "agent/context"}
 
 
 def test_every_row_states_its_purpose() -> None:
@@ -184,43 +179,6 @@ def test_child_keys_name_roles() -> None:
         ),
         (
             lambda rows: tuple(
-                replace(row, retired_paths=("web/old",)) if row.key == "tiers" else row
-                for row in rows
-            ),
-            "'web/old' lies inside 'web'",
-        ),
-        (
-            lambda rows: tuple(
-                replace(row, retired_paths=("agent/rules/old",)) if row.key == "tiers" else row
-                for row in rows
-            ),
-            "'agent/rules/old' lies inside 'agent/rules'",
-        ),
-        (
-            lambda rows: (
-                tuple(
-                    replace(row, retired_paths=("old",)) if row.key == "tiers" else row
-                    for row in rows
-                )
-                + (RootEntry("inside", "old/inside", EntryKind.DIRECTORY, "x."),)
-            ),
-            "'old/inside' lies inside 'old'",
-        ),
-        (
-            lambda rows: tuple(
-                replace(row, retired_paths=("a\\b",)) if row.key == "tiers" else row for row in rows
-            ),
-            "retired path 'a\\\\b' is not a POSIX path",
-        ),
-        (
-            lambda rows: tuple(
-                replace(row, retired_paths=("profile.yml",)) if row.key == "tiers" else row
-                for row in rows
-            ),
-            "paths declared twice ['profile.yml']",
-        ),
-        (
-            lambda rows: tuple(
                 replace(row, zone=Zone.SECRETS) if row.key == "rules" else row for row in rows
             ),
             "'rules' is a convention or layer row outside the source zone",
@@ -245,14 +203,6 @@ def test_a_broken_layout_is_refused(
     with pytest.raises(ValueError, match="inconsistent deployment-root layout") as caught:
         check_layout(change(repo_layout.ROOT_ENTRIES), repo_layout.ROOT_CHILDREN)
     assert message in str(caught.value)
-
-
-def test_a_retired_path_may_lie_inside_another_retired_path() -> None:
-    rows = tuple(
-        replace(row, retired_paths=("old", "old/inner")) if row.key == "tiers" else row
-        for row in repo_layout.ROOT_ENTRIES
-    )
-    check_layout(rows, repo_layout.ROOT_CHILDREN)
 
 
 def test_a_misplaced_convention_file_is_reported_for_its_kind_alone() -> None:
@@ -311,176 +261,61 @@ def test_children_of_different_parents_may_share_a_path() -> None:
     )
 
 
-# --- moved paths -----------------------------------------------------------------
+# --- former names ----------------------------------------------------------------
 
 
-#: Planted ``moved_from`` declarations over :data:`NESTED_PATHS`, beside the live
-#: ones, so the projection and its invariants are exercised on a wider layout.
-PLANTED_MOVES: dict[str, tuple[str, ...]] = {
-    "rules": ("rules",),
-    "web-terminal-context": ("web-terminal-context", "context"),
-    "scripts": ("scripts",),
-}
-
-
-def _planted_rows(
-    moves: dict[str, tuple[str, ...]] = PLANTED_MOVES,
-    new_paths: dict[str, str] = NESTED_PATHS,
-) -> tuple[RootEntry, ...]:
-    return tuple(
-        replace(row, moved_from=moves[row.key]) if row.key in moves else row
-        for row in with_paths(new_paths)
-    )
-
-
-def _planted_children() -> tuple[RootChild, ...]:
-    """The live children: the web content and the runtime child moved out of ``data``."""
-    return repo_layout.ROOT_CHILDREN
-
-
-def _move_row(rows: tuple[RootEntry, ...], key: str, *old: str) -> tuple[RootEntry, ...]:
-    return tuple(replace(row, moved_from=old) if row.key == key else row for row in rows)
-
-
-#: What the agent is made of, grouped under ``agent/`` at the root: each row's
-#: moved-from path and its successor, in declaration order.
-AGENT_MOVES = (
-    ("rules", "agent/rules"),
-    ("skills", "agent/skills"),
-    ("agents", "agent/agents"),
-    ("commands", "agent/commands"),
-    ("output-styles", "agent/output-styles"),
-    ("hooks", "agent/hooks"),
-    ("web-terminal-context", "agent/context"),
-    ("watchdogs", "agent/watchdogs"),
-    ("data/code_review", "agent/code_review"),
-    ("mcp_servers", "agent/mcp_servers"),
-)
-
-#: The top-level names an unmigrated repo holds for those rows. ``data`` is the
-#: facility row's moved-from name, first in declaration order, so
-#: ``data/code_review`` adds nothing new.
-AGENT_GROUP = (
-    "rules",
-    "skills",
-    "agents",
-    "commands",
-    "output-styles",
-    "hooks",
-    "web-terminal-context",
-    "watchdogs",
-    "mcp_servers",
-)
-
-#: What runs the deployment, grouped under ``ops/`` at the root: each row's
-#: moved-from path, its successor and its kind, in declaration order.
-OPS_MOVES = (
-    ("services", "ops/services", EntryKind.DIRECTORY),
-    ("project", "ops/project", EntryKind.DIRECTORY),
-    ("scripts", "ops/scripts", EntryKind.DIRECTORY),
-    ("osprey.service", "ops/osprey.service", EntryKind.FILE),
-    ("ci-extra.yml", "ops/ci-extra.yml", EntryKind.FILE),
-)
-
-#: The top-level names an unmigrated repo holds for the ``ops/`` rows.
-OPS_GROUP = tuple(old for old, _new, _kind in OPS_MOVES)
-
-
-#: What the dissolved ``data`` tree held, and where each part lives now: the
-#: web children's moves, in declaration order.
-WEB_MOVES = (
-    ("data/canopy/library", "web/canopy/library"),
-    ("data/canopy/collections", "web/canopy/collections"),
-    ("data/canopy/theme", "web/canopy/theme"),
-    ("data/landing", "web/landing"),
-)
-
-#: The runtime child's moves: the old runtime directory whole, then one
-#: certificate directory per registered bluesky lane.
-RUNTIME_MOVES = (
-    ("data/.runtime", "var/runtime"),
-    *((f"data/{lane}_curve", f"var/runtime/{lane}_curve") for lane in LANE_KEYS),
-)
-
-
-def test_the_live_moves_group_the_agent_and_ops_trees_and_dissolve_data() -> None:
-    assert retired_moves() == (
-        RootMove("data/facility", "facility", EntryKind.DIRECTORY),
-        *(RootMove(old, new, EntryKind.DIRECTORY) for old, new in AGENT_MOVES),
-        *(RootMove(old, new, kind) for old, new, kind in OPS_MOVES),
-        *(RootMove(old, new, EntryKind.EITHER) for old, new in WEB_MOVES),
-        *(RootMove(old, new, EntryKind.EITHER) for old, new in RUNTIME_MOVES),
-    )
-    assert [
-        (item.parent, item.key)
-        for item in repo_layout.ROOT_CHILDREN
-        if item.moved_from or item.moved_into
-    ] == [
-        ("web", "canopy-library"),
-        ("web", "canopy-collections"),
-        ("web", "canopy-theme"),
-        ("web", "landing"),
-        ("var", "runtime"),
-    ]
-
-
-def test_the_lane_moves_are_the_registry_and_nothing_else() -> None:
-    (runtime,) = [item for item in repo_layout.ROOT_CHILDREN if item.moved_into]
-    assert runtime.key == "runtime"
-    assert [sub for _old, sub in runtime.moved_into] == [f"{lane}_curve" for lane in LANE_KEYS]
-    assert len(LANE_KEYS) > 1
-
-
-def test_the_moved_from_top_level_names_are_the_first_segments_once_each() -> None:
-    assert repo_layout.moved_from_top_level_names(repo_layout.ROOT_ENTRIES) == (
+def test_the_protected_former_names_are_exactly_these() -> None:
+    """Dropping one lets an agent write what ``osprey upgrade`` carries into live sources."""
+    assert PROTECTED_FORMER_NAMES == (
+        "personas",  # retired-spelling
         "data",
-        *AGENT_GROUP,
-        *OPS_GROUP,
-    )
-    rows = _move_row(repo_layout.ROOT_ENTRIES, "watchdogs", "old/watchdogs", "old/more")
-    assert repo_layout.moved_from_top_level_names(rows) == (
-        "data",
-        *AGENT_GROUP[:-2],
-        "old",
+        "rules",
+        "skills",
+        "agents",
+        "commands",
+        "output-styles",
+        "hooks",
+        "web-terminal-context",
+        "watchdogs",
         "mcp_servers",
-        *OPS_GROUP,
+        "services",
+        "project",
+        "scripts",
+        "osprey.service",
+        "ci-extra.yml",
     )
 
 
-def test_a_moved_from_first_segment_that_is_still_live_is_no_moved_from_name() -> None:
-    rows = _move_row(repo_layout.ROOT_ENTRIES, "watchdogs", "web/watchdogs")
-    assert "web" in top_level_names(rows)
-    assert "web" not in repo_layout.moved_from_top_level_names(rows)
+def test_the_protected_former_names_are_the_old_places_the_upgrade_moves_from() -> None:
+    """What the upgrade carries into the live sources was closed to the agent before the move."""
+    step = load_entry_function(
+        DEPLOYMENT_ENTRIES / "002-regroup-deployment-root" / "step.py", "plan"
+    ).__globals__
+    olds = {step["_DATA"], *(old.split("/", 1)[0] for old, _new in step["_ROOT_MOVES"])}
+    assert olds == {old.split("/", 1)[0] for old, _new, _is_dir in FORMER_PATHS}
+    assert {*olds, FORMER_LOGIN_DIR} == set(PROTECTED_FORMER_NAMES)
 
 
-def test_the_source_zone_names_both_successors_and_the_dissolved_name() -> None:
-    source = rows_in_zone(Zone.SOURCE)
-    assert {"facility", "web"} <= set(top_level_names(source))
-    assert "data" not in top_level_names(repo_layout.ROOT_ENTRIES)
-    assert "data" in repo_layout.moved_from_top_level_names(source)
+def test_no_protected_former_name_is_a_live_source_name() -> None:
+    live = top_level_names(rows_in_zone(Zone.SOURCE))
+    assert set(live).isdisjoint(PROTECTED_FORMER_NAMES)
+    assert workspace.source_zone_entries() == (*live, *PROTECTED_FORMER_NAMES)
 
 
-# --- dissolved names and render paths --------------------------------------------
+def test_a_live_row_at_a_former_name_is_protected_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(repo_layout, "ROOT_ENTRIES", with_paths({"rules": "rules"}))
+    entries = workspace.source_zone_entries()
+    assert entries.count("rules") == 1
+    assert set(PROTECTED_FORMER_NAMES) <= set(entries)
 
 
-def test_data_is_the_one_dissolved_name() -> None:
-    assert repo_layout.dissolved_names() == ("data",)
+def test_the_former_locations_the_host_and_other_checkouts_still_name() -> None:
+    assert FORMER_FACILITY_DIR == "data/facility"
+    assert FORMER_BOOT_UNIT == "osprey.service"
+    assert FORMER_BOOT_HOOK == "scripts/osprey-boot-hook.sh"
 
 
-def test_a_name_a_move_names_whole_is_not_dissolved(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``watchdogs`` moves whole, so an unmigrated root's ``watchdogs/`` has a successor."""
-    assert "watchdogs" in {move.old for move in retired_moves()}
-    assert "watchdogs" not in repo_layout.dissolved_names()
-    rows = _move_row(repo_layout.ROOT_ENTRIES, "watchdogs", "old/watchdogs")
-    monkeypatch.setattr(repo_layout, "ROOT_ENTRIES", rows)
-    assert repo_layout.dissolved_names() == ("data", "old")
-
-
-def test_the_dissolved_name_follows_the_table(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Moving the facility row's whole tree under another name dissolves that name too."""
-    rows = _move_row(repo_layout.ROOT_ENTRIES, "facility", "content/facility")
-    monkeypatch.setattr(repo_layout, "ROOT_ENTRIES", rows)
-    assert repo_layout.dissolved_names() == ("content", "data")
+# --- render paths --------------------------------------------
 
 
 def test_the_rendered_sources_are_the_facility_and_web_rows() -> None:
@@ -504,12 +339,6 @@ def test_a_render_path_is_the_one_its_row_or_child_declares() -> None:
         repo_layout.child_render_path("scripts", "verify")
 
 
-def test_each_rendered_source_moved_from_its_render_name() -> None:
-    """Each source's old home is where the render has always put it."""
-    for source in repo_layout.rendered_sources():
-        assert former_locations(source.source_rel) == (source.render_rel,), source.key
-
-
 def test_the_rendered_sources_follow_a_moved_row(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(repo_layout, "ROOT_ENTRIES", with_paths({"web": "site"}))
     assert [(s.key, s.source_rel) for s in repo_layout.rendered_sources()][1:] == [
@@ -518,205 +347,6 @@ def test_the_rendered_sources_follow_a_moved_row(monkeypatch: pytest.MonkeyPatch
         ("web:canopy-theme", "site/canopy/theme"),
         ("web:landing", "site/landing"),
     ]
-
-
-def test_the_retired_moves_project_planted_rows_in_declaration_order(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    rows = _planted_rows()
-    monkeypatch.setattr(repo_layout, "ROOT_ENTRIES", rows)
-    monkeypatch.setattr(repo_layout, "ROOT_CHILDREN", _planted_children())
-    expected_rows = [RootMove(old, row.path, row.kind) for row in rows for old in row.moved_from]
-    assert retired_moves() == (
-        *expected_rows,
-        *(RootMove(old, new, EntryKind.EITHER) for old, new in (*WEB_MOVES, *RUNTIME_MOVES)),
-    )
-    assert RootMove("rules", "agent/rules", EntryKind.DIRECTORY) in expected_rows
-    old_order = [move.old for move in expected_rows]
-    assert old_order.index("context") == old_order.index("web-terminal-context") + 1
-
-
-def test_the_retired_moves_leave_the_retired_paths_alone(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    declared = retired_paths(repo_layout.ROOT_ENTRIES)
-    monkeypatch.setattr(repo_layout, "ROOT_ENTRIES", _planted_rows())
-    assert retired_paths(repo_layout.ROOT_ENTRIES) == declared == ("personas",)  # retired-spelling
-    assert "personas" not in {move.old for move in retired_moves()}  # retired-spelling
-
-
-def test_a_planted_moved_layout_passes_the_invariants() -> None:
-    check_layout(_planted_rows(), _planted_children())
-
-
-def test_a_moved_path_may_lie_inside_a_plain_directory_row() -> None:
-    """``web`` is a directory row that is no convention and no layer."""
-    check_layout(_move_row(_planted_rows(), "rules", "web/rules"), _planted_children())
-
-
-def test_a_child_old_path_is_refused_while_the_child_lives() -> None:
-    children = (*_planted_children(), RootChild("web", "code-review", "code_review", "x."))
-    rows = _move_row(_planted_rows(), "code_review", "web/code_review")
-    with pytest.raises(ValueError, match="inconsistent deployment-root layout") as caught:
-        check_layout(rows, children)
-    assert "moved-from path 'web/code_review' is a live path" in str(caught.value)
-
-
-@pytest.mark.parametrize(
-    ("change", "message"),
-    [
-        (
-            lambda rows: _move_row(rows, "rules", "profile.yml"),
-            "moved-from path 'profile.yml' is a live path",
-        ),
-        (
-            lambda rows: _move_row(rows, "rules", "agent/watchdogs"),
-            "moved-from path 'agent/watchdogs' is a live path",
-        ),
-        (
-            lambda rows: _move_row(rows, "rules", "web/landing"),
-            "moved-from path 'web/landing' is a live path",
-        ),
-        (
-            lambda rows: _move_row(rows, "rules", "agent"),
-            "moved-from path 'agent' holds its successor 'agent/rules'",
-        ),
-        (
-            lambda rows: _move_row(rows, "scripts", "agent"),
-            "moved-from path 'agent' holds the live path 'agent/rules'",
-        ),
-        (
-            lambda rows: _move_row(rows, "rules", "agent/rules/old"),
-            "moved-from path 'agent/rules/old' lies inside its successor 'agent/rules'",
-        ),
-        (
-            lambda rows: _move_row(rows, "skills", "rules"),
-            "moved-from paths declared twice ['rules']",
-        ),
-        (
-            lambda rows: _move_row(rows, "rules", "rules", "rules"),
-            "moved-from paths declared twice ['rules']",
-        ),
-        (
-            lambda rows: _move_row(rows, "rules", "personas"),  # retired-spelling
-            "moved-from path 'personas' is also a retired path",  # retired-spelling
-        ),
-        (
-            lambda rows: _move_row(rows, "rules", "tiers/rules"),
-            "moved-from path 'tiers/rules' lies inside 'tiers'",
-        ),
-        (
-            lambda rows: _move_row(rows, "rules", "profile.yml/rules"),
-            "moved-from path 'profile.yml/rules' lies inside 'profile.yml'",
-        ),
-        (
-            lambda rows: _move_row(rows, "rules", "web/landing/rules"),
-            "moved-from path 'web/landing/rules' lies inside 'web/landing'",
-        ),
-        (
-            lambda rows: _move_row(rows, "rules", "data/facility/rules"),
-            "moved-from path 'data/facility/rules' lies inside the moved-from path 'data/facility'",
-        ),
-        (
-            lambda rows: _move_row(rows, "rules", "personas/rules"),  # retired-spelling
-            "moved-from path 'personas/rules' lies inside the retired path "  # retired-spelling
-            "'personas'",  # retired-spelling
-        ),
-        (
-            lambda rows: _move_row(rows, "rules", "/rules"),
-            "moved-from path '/rules' has a leading or trailing slash",
-        ),
-        (
-            lambda rows: _move_row(rows, "rules", "a/../rules"),
-            "moved-from path 'a/../rules' has an empty, '.' or '..' segment",
-        ),
-    ],
-)
-def test_a_broken_moved_path_is_refused(
-    change: Callable[[tuple[RootEntry, ...]], tuple[RootEntry, ...]], message: str
-) -> None:
-    with pytest.raises(ValueError, match="inconsistent deployment-root layout") as caught:
-        check_layout(change(_planted_rows()), _planted_children())
-    assert message in str(caught.value)
-
-
-@pytest.mark.parametrize(
-    ("moved_from", "message"),
-    [
-        (("var",), "moved-from path 'var' is a live path"),
-        (("var/runtime/old",), "moved-from path 'var/runtime/old' lies inside its successor"),
-        (("rules",), "moved-from paths declared twice ['rules']"),
-        (("web/canopy/library",), "moved-from path 'web/canopy/library' is a live path"),
-        (
-            ("data/landing",),
-            "moved-from paths declared twice ['data/landing']",
-        ),
-        (("data/.runtime/x/../y",), "has an empty, '.' or '..' segment"),
-    ],
-)
-def test_a_broken_moved_child_is_refused(moved_from: tuple[str, ...], message: str) -> None:
-    children = tuple(
-        replace(item, moved_from=moved_from) if item.key == "runtime" else item
-        for item in _planted_children()
-    )
-    with pytest.raises(ValueError, match="inconsistent deployment-root layout") as caught:
-        check_layout(_planted_rows(), children)
-    assert message in str(caught.value)
-
-
-def test_a_child_old_path_holding_its_successor_is_refused() -> None:
-    children = (
-        *_planted_children(),
-        RootChild("web", "deep", "x/y", "x.", moved_from=("web/x",)),
-    )
-    with pytest.raises(ValueError) as caught:
-        check_layout(_planted_rows(), children)
-    assert "moved-from path 'web/x' holds its successor 'web/x/y'" in str(caught.value)
-
-
-def _with_runtime(**changes) -> tuple[RootChild, ...]:
-    return tuple(
-        replace(item, **changes) if item.key == "runtime" else item
-        for item in repo_layout.ROOT_CHILDREN
-    )
-
-
-@pytest.mark.parametrize(
-    ("moved_into", "message"),
-    [
-        (
-            (("data/.runtime/x_curve", "x_curve"),),
-            "moved-from path 'data/.runtime/x_curve' lies inside the moved-from path "
-            "'data/.runtime'",
-        ),
-        (
-            (("data/landing/x_curve", "x_curve"),),
-            "moved-from path 'data/landing/x_curve' lies inside the moved-from path 'data/landing'",
-        ),
-        (
-            (("personas/x_curve", "x_curve"),),  # retired-spelling
-            "lies inside the retired path 'personas'",  # retired-spelling
-        ),
-        (
-            (("data/x_curve", "x_curve"), ("data/x_curve", "y_curve")),
-            "moved-from paths declared twice ['data/x_curve']",
-        ),
-        ((("data/../x_curve", "x_curve"),), "has an empty, '.' or '..' segment"),
-    ],
-)
-def test_a_broken_lane_move_is_refused(
-    moved_into: tuple[tuple[str, str], ...], message: str
-) -> None:
-    with pytest.raises(ValueError, match="inconsistent deployment-root layout") as caught:
-        check_layout(repo_layout.ROOT_ENTRIES, _with_runtime(moved_into=moved_into))
-    assert message in str(caught.value)
-
-
-def test_a_lane_move_joins_the_child_path_and_its_subpath() -> None:
-    children = _with_runtime(moved_into=(("old/certs", "deep/certs"),))
-    moves = repo_layout._moves(repo_layout.ROOT_ENTRIES, children)
-    assert RootMove("old/certs", "var/runtime/deep/certs", EntryKind.EITHER) in moves
-    check_layout(repo_layout.ROOT_ENTRIES, children)
 
 
 def _with_render(key: str, render: str | None) -> tuple[RootChild, ...]:
@@ -871,8 +501,7 @@ def test_lookups_follow_a_rebound_registry(tmp_path: Path) -> None:
 
 def test_a_nested_layout_changes_the_top_level_names(monkeypatch: pytest.MonkeyPatch) -> None:
     def known_names() -> set[str]:
-        zoned = zoned_rows()
-        return {*top_level_names(zoned), *retired_paths(zoned)}
+        return set(top_level_names(zoned_rows()))
 
     declared = known_names()
     regrouped = {"profiles": "config/profiles", "triggers.yml": "config/triggers.yml"}
@@ -940,13 +569,11 @@ def _derived_tables() -> dict[str, types.SimpleNamespace]:
 
     return {
         "profile_conventions": types.SimpleNamespace(
-            _SOURCE_ZONE_ENTRIES=frozenset(
-                (*top_level_names(source_plain), *retired_paths(source_plain))
-            ),
+            _SOURCE_ZONE_ENTRIES=frozenset(top_level_names(source_plain)),
             _SECRETS_ZONE_ENTRIES=frozenset(paths(rows_in_zone(Zone.SECRETS))),
             _GENERATED_ZONE_ENTRIES=frozenset(paths(rows_in_zone(Zone.GENERATED))),
             REPO_CLAUDE_CODE_ENTRIES=frozenset(paths(rows_in_zone(Zone.CLAUDE_CODE))),
-            KNOWN_ROOT_ENTRIES=frozenset((*top_level_names(zoned), *retired_paths(zoned))),
+            KNOWN_ROOT_ENTRIES=frozenset(top_level_names(zoned)),
             CONVENTION_SOURCES=tuple(keys),
             SELECTED_CONVENTION_SOURCES={
                 render[key]["list_field"]: key
@@ -976,17 +603,10 @@ def _derived_tables() -> dict[str, types.SimpleNamespace]:
         ),
         "workspace": types.SimpleNamespace(
             LAYER_DIR_KINDS={row.path: row.layer_kind for row in layers},
-            RETIRED_LAYER_DIRS={
-                retired: row.path for row in layers for retired in row.retired_paths
-            },
-            LAYER_DIRNAMES=(*paths(layers), *retired_paths(layers)),
+            LAYER_DIRNAMES=paths(layers),
         ),
         "executor": types.SimpleNamespace(
-            PROFILE_SOURCE_ENTRIES=(
-                *top_level_names(source),
-                *retired_paths(source),
-                *repo_layout.moved_from_top_level_names(source),
-            ),
+            PROFILE_SOURCE_ENTRIES=(*top_level_names(source), *PROTECTED_FORMER_NAMES),
         ),
     }
 

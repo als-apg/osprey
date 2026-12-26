@@ -1,0 +1,3 @@
+channel_faults:
+  stuck: [SR:HCM1:SP]
+stopped_servers: [sim-SR]

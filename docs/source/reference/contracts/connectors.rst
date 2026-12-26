@@ -533,13 +533,17 @@ Earlier releases armed writes per connector type, with
 ``control_system.writes_enabled`` and
 ``control_system.connector.<type>.writes_enabled``. Those keys are retired.
 
-- **Run** ``osprey init --revalidate``. It rewrites every layer to the tier
-  key in place: a layer with a literal ``true`` in its flat or any per-type key
-  becomes ``writes: allowed`` --- for every control target, not only the type it
+- **Run** ``osprey upgrade`` (:ref:`upgrading-osprey`). It rewrites every
+  layer to the tier key in place:
+  a layer with a literal ``true`` in its flat or any per-type key becomes
+  ``writes: allowed`` --- for every control target, not only the type it
   named; any other value becomes ``never``. A shared login always becomes
-  ``never``.
-- **Until you do**, ``osprey build`` and ``osprey validate`` refuse the profile,
-  naming the retired key and the command that rewrites it.
+  ``never``. A layer it cannot decide is left to you, with a guide.
+- **Approval policies of governed tools are deleted.** The login's write switch,
+  not ``approval.tools.<tool>``, decides whether a governed write asks first. For
+  a login that must keep prompting, change ``writes: allowed`` to ``asked``.
+- **Until you do**, ``osprey build`` and ``osprey validate`` refuse the
+  repository, naming the step and ``osprey upgrade``.
 - **A render built before this release** is not reread with the old rule: at
   run time it has no tier key and reads ``never`` until it is rebuilt.
 - **Every target starts at off.** After the rebuild, nothing writes until a
@@ -552,8 +556,8 @@ Earlier releases armed writes per connector type, with
 - **Two edits by hand.** A facility tool that a server lists under
   ``permissions.ask``, or whose name carries a destructive marker, and that is
   missing from that server's ``mcp_servers.<server>.writes`` list, fails the
-  build: add it to the list. A non-empty ``control_system.write_tools`` fails
-  the build too: move each entry to its server's
+  build: add it to the list. A non-empty ``control_system.write_tools`` stops
+  ``osprey upgrade``: move each entry to its server's
   ``mcp_servers.<server>.writes`` and delete the key.
 - **Shared containers read a login→tier map.** The Bluesky queue and dispatch
   workers carry every login's job, so the build renders

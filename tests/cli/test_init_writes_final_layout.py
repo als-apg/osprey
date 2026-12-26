@@ -1,10 +1,9 @@
 """A fresh ``osprey init`` writes the final layout, which validates and is not refused.
 
 The facility lands at the facility row and the web content at the web row's
-children; nothing lands under the dissolved ``data`` name. The tree is then
+children; nothing lands at a path an earlier release used. The tree is then
 accepted by every reader that judges a deployment root before reading it:
-``osprey validate``, the profile's own validation and the retired-layout
-refusal.
+``osprey validate``, the profile's own validation and the upgrade gate.
 """
 
 from __future__ import annotations
@@ -18,8 +17,9 @@ from click.testing import CliRunner
 from osprey import repo_layout
 from osprey.cli.build_profile_load import load_profile
 from osprey.cli.main import cli
-from osprey.repo_retired import find_retired_root, refuse_retired_layout
+from osprey.upgrade.gate import refuse_pending_upgrade
 from tests._builds import init_project
+from tests._former_root_layout import DISSOLVED, FORMER_LOGIN_DIR, FORMER_PATHS
 
 pytestmark = pytest.mark.usefixtures("container_runtime_is_up")
 
@@ -101,15 +101,14 @@ def test_the_web_content_is_the_packaged_content_byte_for_byte(demo: Path) -> No
 @pytest.mark.parametrize("repo_name", ["demo", "hello_world"])
 def test_nothing_lands_under_the_dissolved_name(repo_name: str, request) -> None:
     repo = request.getfixturevalue(repo_name)
-    for name in repo_layout.dissolved_names():
-        assert not (repo / name).exists(), name
+    assert not (repo / DISSOLVED).exists()
 
 
 @pytest.mark.parametrize("repo_name", ["demo", "hello_world"])
 def test_no_retired_path_is_occupied(repo_name: str, request) -> None:
     repo = request.getfixturevalue(repo_name)
-    for move in repo_layout.retired_moves():
-        assert not (repo / move.old).exists(), move.old
+    for old in (FORMER_LOGIN_DIR, *(former.old for former in FORMER_PATHS)):
+        assert not (repo / old).exists(), old
 
 
 def test_hello_world_has_a_facility_and_no_web_tree(hello_world: Path) -> None:
@@ -122,10 +121,7 @@ def test_hello_world_has_a_facility_and_no_web_tree(hello_world: Path) -> None:
 
 @pytest.mark.parametrize("repo_name", ["demo", "hello_world"])
 def test_the_fresh_tree_is_not_refused(repo_name: str, request) -> None:
-    repo = request.getfixturevalue(repo_name)
-    found = find_retired_root(repo)
-    assert found.empty, found
-    refuse_retired_layout(repo)
+    refuse_pending_upgrade(request.getfixturevalue(repo_name))
 
 
 @pytest.mark.parametrize("repo_name", ["demo", "hello_world"])

@@ -93,6 +93,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from unittest.mock import patch
@@ -1511,8 +1512,6 @@ env:
   required:
     - EVENT_DISPATCHER_TOKEN
     - DISPATCH_WORKER_TOKEN
-# Minimum OSPREY release that understands this profile's keys. Builds below it abort.
-requires_osprey_version: '>=2026.10.0'
 # What this profile was materialized from. Emitted, not hand-written: a
 # build mentions it when the preset has changed since the repo last took
 # it. This profile is the source of truth: edit it freely.
@@ -2604,9 +2603,15 @@ render-build:
   stage: validate
   image: python:3.12-slim
   before_script:
-    # The floor the profile itself declares (requires_osprey_version), so the
-    # pipeline can never run an OSPREY that does not understand it.
-    - pip install --no-cache-dir "osprey-framework>=2026.10.0"
+    # Installs exactly the OSPREY release recorded in .osprey/format, so the
+    # pipeline moves to a new release only when `osprey upgrade` records one.
+    # A pre-release is installed with --pre, which lets the resolve take the
+    # osprey-connectors pre-release that ships beside it.
+    - |
+      OSPREY_RELEASE=$(sed -n 's/^osprey_release: "\\(.*\\)"$/\\1/p' .osprey/format 2>/dev/null || true)
+      test -n "$OSPREY_RELEASE" || { echo ".osprey/format records no released OSPREY; run osprey upgrade with a released osprey-framework and commit .osprey/format"; exit 1; }
+      case "$OSPREY_RELEASE" in *a[0-9]*|*b[0-9]*|*rc[0-9]*) PRE=--pre ;; *) PRE= ;; esac
+      pip install --no-cache-dir $PRE "osprey-framework==$OSPREY_RELEASE"
   script:
     - osprey validate
     - osprey build --skip-lifecycle --skip-deps
@@ -3355,8 +3360,13 @@ def saved_preset_copy(files: dict[str, str]) -> dict[str, str]:
     """
     from osprey.cli.build_profile_updates import covered_files, saved_copy_texts
 
-    nowhere = Path("/nonexistent-exemplar-root")
-    return saved_copy_texts(nowhere, covered_files(nowhere, texts=files))
+    with tempfile.TemporaryDirectory() as scratch:
+        root = Path(scratch)
+        for rel, text in files.items():
+            path = root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        return saved_copy_texts(root, covered_files(root))
 
 
 def _exemplar_source_texts(*, with_ci: bool = False) -> dict[str, str]:

@@ -484,7 +484,6 @@ class BuildProfile:
     ``None`` check. Coexists with :attr:`dependencies` — both contribute
     packages to the built environment."""
     dependencies: list[str] = field(default_factory=list)
-    requires_osprey_version: str | None = None  # PEP 440 specifier, e.g. ">=0.12.0"
     osprey_install: str = (
         # "local" (auto-detect from importlib.metadata: editable → source tree,
         # otherwise pin to running version) | "pip" | PEP 508 spec
@@ -737,30 +736,14 @@ class BuildProfile:
             )
         identity = machine / "identity.yaml"
         if not identity.is_file():
+            from osprey.cli.machine_missing import machine_missing_remedy
+
             named = self.machine.rstrip("/")
-            # A machine repository is another deployment root on its own
-            # release: its facility sits at the facility row's path, or at
-            # that row's former location on a release before the move.
-            spellings = (facility_in_repo, *repo_layout.former_locations(facility_in_repo))
-            found = next(
-                (rel for rel in spellings if machine.joinpath(*rel.split("/")).is_dir()), None
-            )
-            if found is not None:
-                hint = (
-                    f"; {named}/{found} exists, so `machine:` likely names the repository "
-                    f"top instead of its facility directory: state `machine: {named}/{found}`"
-                )
-            else:
-                hint = "; a machine repository holds it at " + " or ".join(
-                    f"`<machine>/{rel}`" for rel in spellings
-                )
             raise FacilityBuildError(
                 "machine-missing",
                 f"{named}/identity.yaml",
                 [self.machine],
-                "point `machine:` at the machine repository's facility directory "
-                "(the one holding identity.yaml); for a git submodule, run "
-                "`git submodule update --init`" + hint,
+                machine_missing_remedy(named, machine),
                 record_kind="path",
                 detail=(
                     f"the machine root {self.machine!r} (resolved: {machine}) holds no "
@@ -1802,10 +1785,10 @@ class BuildProfile:
         Resolved through the registry, so a server counts here exactly as it counts
         in a render, whichever key spelled it. Gathers the framework's write-gated
         tools, each ``extends`` clone's, the facility write set, every custom
-        server's ``permissions.ask`` tools, the built-ins a read-only run denies,
-        and the ``control_system.write_tools`` extras. A declared server the
-        registry would not render is taken whole, as the read-only run's floor
-        takes it, because a stale ``.mcp.json`` can still launch it.
+        server's ``permissions.ask`` tools and the built-ins a read-only run
+        denies. A declared server the registry would not render is taken whole,
+        as the read-only run's floor takes it, because a stale ``.mcp.json`` can
+        still launch it.
 
         Raises:
             ValueError, TypeError, AttributeError: A server spec no render could
@@ -1859,10 +1842,6 @@ class BuildProfile:
             for name, spec in specs.items()
             if spec.get("enabled") is not False and name not in rendered
         )
-        control_system = config.get("control_system")
-        extras = control_system.get("write_tools") if isinstance(control_system, dict) else None
-        if isinstance(extras, list):
-            tools.extend(tool for tool in extras if isinstance(tool, str))
         return tools
 
     def _watchdog_errors(self, profile_dir: Path) -> list[str]:
@@ -2209,18 +2188,6 @@ class BuildProfile:
             for dep in self.dependencies
             if not isinstance(dep, str) or not dep.strip()
         )
-
-        # Validate requires_osprey_version specifier
-        if self.requires_osprey_version:
-            try:
-                from packaging.specifiers import SpecifierSet
-
-                SpecifierSet(self.requires_osprey_version)
-            except Exception:
-                errors.append(
-                    f"Invalid requires_osprey_version specifier: "
-                    f"'{self.requires_osprey_version}' (must be PEP 440, e.g. '>=0.12.0')"
-                )
 
         # Validate web_panels: each entry must either be a built-in (rendered
         # by the framework) or a custom panel backed by a ``web.panels.<id>.url``

@@ -1,0 +1,5 @@
+name: Admin
+config:
+  control_system:
+    type: "standin"
+    connector: {standin: {prefix: "S:"}}

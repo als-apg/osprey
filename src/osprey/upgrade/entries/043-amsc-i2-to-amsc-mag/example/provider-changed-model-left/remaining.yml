@@ -1,0 +1,1 @@
+- '`tiers/operator.yml` line 2 names `claude-sonnet` under `model`, a model `amsc-mag` does not serve: name `claude-sonnet-5-5` or another model of its list.'

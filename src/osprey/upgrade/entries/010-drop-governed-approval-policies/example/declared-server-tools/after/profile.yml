@@ -1,0 +1,14 @@
+mcp_servers:
+  plc:
+    command: python3
+    writes: [set_output]
+    permissions:
+      allow: [read_input, mcp__plc__clear_fault]
+      ask: [arm, trip_*]
+  viewer:
+    command: python3
+    permissions:
+      ask: [open_view]
+config:
+  approval.tools.read_input: skip
+  approval.tools.open_view: always

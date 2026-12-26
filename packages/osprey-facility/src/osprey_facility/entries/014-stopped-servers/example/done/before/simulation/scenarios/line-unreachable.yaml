@@ -1,0 +1,4 @@
+description: The transfer line gives no answer, as with stopped_servers.
+channel_faults:
+  unreachable:
+    - {place: LINE}

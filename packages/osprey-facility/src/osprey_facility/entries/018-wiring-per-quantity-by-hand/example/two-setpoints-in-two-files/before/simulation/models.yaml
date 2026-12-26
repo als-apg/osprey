@@ -1,0 +1,4 @@
+- name: SR
+  wiring:
+  # The trim supply of the same magnet.
+  - {address: TRIM:SP, element: QD, engine: {attribute: PolynomB, index: 1}}

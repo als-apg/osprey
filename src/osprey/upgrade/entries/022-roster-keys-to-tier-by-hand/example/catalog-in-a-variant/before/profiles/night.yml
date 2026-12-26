@@ -1,0 +1,4 @@
+config:
+  modules.web_terminals.personas:
+    readwrite:
+      image: registry.example.org/readwrite:night

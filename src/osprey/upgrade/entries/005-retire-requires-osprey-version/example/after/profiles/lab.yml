@@ -1,0 +1,3 @@
+extends: ../base.yml
+config:
+  timezone: America/Los_Angeles

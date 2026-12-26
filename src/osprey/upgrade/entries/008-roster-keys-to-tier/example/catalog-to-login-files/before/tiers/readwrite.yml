@@ -1,0 +1,6 @@
+# The login of the control room.
+name: Read-write
+
+# What it may do.
+config:
+  control_system.writes: asked

@@ -1,0 +1,4 @@
+# Long runs overnight.
+bluesky:
+  live_max_runs: 100
+  live_max_rows_per_run: 50000

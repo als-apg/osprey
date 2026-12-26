@@ -1,0 +1,5 @@
+# rules: are placed by what a login enables.
+name: Storage Ring
+exclude:
+  skills:
+    - diagnose

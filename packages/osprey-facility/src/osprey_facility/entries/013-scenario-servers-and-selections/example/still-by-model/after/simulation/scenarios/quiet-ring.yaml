@@ -1,0 +1,8 @@
+still:
+  # Everything that moves in the ring.
+  - SR:BPM1:X
+  - SR:BPM1:Y
+  - SR:HCM1:SP
+  - SR:HCM1:SP:SLOW
+  - SR:RACK:TEMPERATURE
+  - BR:DCCT:CURRENT

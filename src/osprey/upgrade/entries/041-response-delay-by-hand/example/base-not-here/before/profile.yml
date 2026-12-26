@@ -1,0 +1,4 @@
+name: Light Source
+extends: ../site/base.yml
+config:
+  control_system.connector.virtual_accelerator.response_delay_ms: 25

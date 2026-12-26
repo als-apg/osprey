@@ -1,0 +1,3 @@
+- '`simulation/behaviours.yaml` line 3: `BPM1:X` states `linear`, and the model `SR` wires the channel; delete the key, or take the channel out of the wiring'
+- '`simulation/behaviours.yaml` line 6: `QD:RACK` states `gate`, and the model `SR` wires the channel; delete the key, or take the channel out of the wiring'
+- '`records/channels.yaml` line 5: `QD:RB` states `linear`, and the model `SR` wires the channel; delete the key, or take the channel out of the wiring'

@@ -697,6 +697,10 @@ def _resolve_render(repo: Path | None) -> tuple[Path, Path, Path]:
     terminal is the one process that holds them by design; a containerised
     terminal receives the same names from its compose ``env_file``.
 
+    It passes no upgrade gate: ``osprey web sessions clear`` resolves through
+    it too, and keeps working on a repo that needs ``osprey upgrade``. A
+    launch hands in the root the gate let pass.
+
     Returns:
         ``(repo_root, build_dir, config_path)``, all absolute.
 
@@ -1319,7 +1323,7 @@ def web(
     Serves the deployment enclosing the current directory — the nearest
     profile.yml above it, or --repo — and what it serves is that repo's build/
     as it was last rendered. A repo with no build/ is refused rather than
-    served as an empty terminal.
+    served as an empty terminal, and so is one that needs `osprey upgrade`.
 
     On launch it mints a single-user operator secret and prints an ``Open:``
     login URL carrying it as a ``?token=``; that URL is the only way into the
@@ -1349,8 +1353,12 @@ def web(
     # below — the vendor check's offline flag, host/port/shell resolution,
     # pre-flight's probes, and the server itself — reads the render's config,
     # so an unresolvable one must abort here rather than degrade into a mystery
-    # terminal serving another directory's defaults.
-    repo_root, build_dir, project_config = _resolve_render(repo)
+    # terminal serving another directory's defaults. The upgrade gate is part of
+    # finding it: the server brings build/ up to date as it starts, so a repo
+    # that needs `osprey upgrade` is refused before anything in it is touched.
+    from osprey.repo_roots import deployment_root
+
+    repo_root, build_dir, project_config = _resolve_render(deployment_root(repo))
     output.section("", {"Repo": repo_root, "Build": build_dir})
 
     _preflight_vendor_check()

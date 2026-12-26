@@ -1,0 +1,15 @@
+description: A swapped cable and a misaligned lattice.
+errors:
+  channels:
+    SR:DIAG:BPM:17:POSITION:X:
+      polarity: -1
+  elements:
+    SR:
+      # Surveyed at the last shutdown.
+      QF03:
+        dx: 0.0002
+      HCM01: {dy: 1.0e-4}  # by eye
+    TL:
+      QF01: {roll: 0.001}
+  places:
+    SR: {circumference_error: 0.0001}

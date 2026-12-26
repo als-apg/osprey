@@ -3,12 +3,12 @@
 The shapes themselves are rejected elsewhere (``test_render_images.py`` for
 the deploy path, ``test_lint.py`` for the gate). What these tests pin is the
 remedy, on both paths at once: the operator most likely to hit either
-rejection is one whose variant build predates the layer layout, so
+rejection is one whose repository predates the login files in ``tiers/``, so
 "set this value to ``tiers/<name>.yml``" is advice about a file they do not
-have. Both messages must therefore also link the guided setup's page
-(``SETUP_DOCS_URL``), which covers converting an old variant into that file — and they must keep saying
-the same thing as each other, since a config can be rejected by whichever path
-the operator happens to reach first.
+have. Both messages must therefore also link the upgrade's page
+(``UPGRADE_DOCS_URL``), whose command writes that file — and they must keep
+saying the same thing as each other, since a config can be rejected by
+whichever path the operator happens to reach first.
 """
 
 from __future__ import annotations
@@ -20,8 +20,8 @@ import pytest
 from osprey.deployment.web_terminals import render_images
 from osprey.deployment.web_terminals.lint import lint_web_terminals
 from osprey.deployment.web_terminals.render_images import PREDATES_DELTA_REMEDY
-from osprey.docs_links import SETUP_DOCS_URL
-from osprey.utils.workspace import RETIRED_LAYER_DIRS, TIERS_DIRNAME
+from osprey.docs_links import UPGRADE_DOCS_URL
+from osprey.utils.workspace import TIERS_DIRNAME
 from tests._renders import tier_render
 
 #: A pre-delta value: the bundled preset name a facility used to write here.
@@ -73,20 +73,19 @@ def _lint_rejection(tmp_path: Path, build_profile: str) -> str:
     "reject",
     [pytest.param(_deploy_rejection, id="deploy"), pytest.param(_lint_rejection, id="lint")],
 )
-def test_rejection_links_the_install_page(tmp_path: Path, reject):
+def test_rejection_links_the_upgrade_page(tmp_path: Path, reject):
     message = reject(tmp_path, _LEGACY_VALUE)
 
-    assert SETUP_DOCS_URL in message
+    assert UPGRADE_DOCS_URL in message
     assert "/osprey:setup" not in message
 
 
-@pytest.mark.parametrize("layer_dir", [TIERS_DIRNAME, *RETIRED_LAYER_DIRS])
-def test_missing_delta_file_also_links_the_install_page(tmp_path: Path, layer_dir: str):
+def test_missing_delta_file_also_links_the_upgrade_page(tmp_path: Path):
     """A well-shaped value pointing at nothing is the *likeliest* pre-delta
     symptom: the operator took the advice, wrote the path, and has no file to
     put there. That message shares the same remedy sentence, so it inherits
     the pointer rather than dead-ending."""
-    message = _deploy_rejection(tmp_path, f"{layer_dir}/ops.yml")
+    message = _deploy_rejection(tmp_path, f"{TIERS_DIRNAME}/ops.yml")
 
     assert "no file exists at" in message
     assert message.endswith(PREDATES_DELTA_REMEDY)
@@ -101,7 +100,7 @@ def test_missing_delta_file_also_links_the_install_page(tmp_path: Path, layer_di
         "profiles/ops.yml",  # the registry-mode lone-YAML spelling
     ],
 )
-def test_both_paths_recommend_the_same_delta_and_the_install_page(
+def test_both_paths_recommend_the_same_delta_and_the_upgrade_page(
     tmp_path: Path, build_profile: str
 ):
     """One predicate decides the shape, but the two callers write their own
@@ -112,6 +111,6 @@ def test_both_paths_recommend_the_same_delta_and_the_install_page(
 
     for message in (deploy_message, lint_message):
         assert f"{TIERS_DIRNAME}/ops.yml" in message
-        assert SETUP_DOCS_URL in message
+        assert UPGRADE_DOCS_URL in message
         assert message.endswith(PREDATES_DELTA_REMEDY)
         assert "/osprey:setup" not in message

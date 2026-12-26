@@ -1,0 +1,1 @@
+- '`simulation/scenarios/jammed.yaml` line 6: `channel_faults` states `SR:DIAG:BPM:01:POSITION:X: jammed`; that is not a fault word, so list the address under the one you mean (`stuck`, `frozen`, `disconnected`, `unreachable`), or delete the entry'

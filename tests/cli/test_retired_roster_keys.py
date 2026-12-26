@@ -1,16 +1,16 @@
-"""The retired roster spellings are refused at the single profile parse point.
+"""The roster's access level is a tier, in every word OSPREY writes or reads.
 
-``persona`` / ``default_persona`` / ``authorization.roles.<r>.persona`` and the
-``personas:`` catalog are refused in every config spelling (dotted, partly
-nested, nested), naming the file and ``osprey init --revalidate``; a document
-carrying both spellings of one key is refused naming both.
+A login's access is spelled ``tier`` and ``default_tier``, and each render is a
+login file or an application. No kind's key set accepts ``persona``,
+``default_persona`` or ``personas``, no preset, rendered config or message
+spells one, and a hand-written config that does is read as though the key were
+absent.
 """
 
 from __future__ import annotations
 
 import importlib
 import re
-import textwrap
 from pathlib import Path
 from typing import Any
 
@@ -19,14 +19,6 @@ import yaml
 
 from osprey.cli.build_profile import resolve_build_profile
 from osprey.cli.build_profile_deploy import parse_deploy_block
-from osprey.cli.build_profile_document import (
-    RETIRED_CATALOG_KEY,
-    RETIRED_DEFAULT_TIER_KEY,
-    RETIRED_TIER_KEY,
-    _parse_profile_document,
-    _read_profile_document,
-    refuse_retired_roster_keys,
-)
 from osprey.cli.build_profile_emit import emit_standalone_profile_yaml, emits_layer_profiles
 from osprey.cli.build_profile_load import known_profile_keys
 from osprey.cli.build_profile_merge import resolve_profile_document
@@ -52,268 +44,6 @@ from osprey.utils.workspace import TIERS_DIRNAME
 from osprey_connectors.errors import BuildProfileError
 from tests._renders import tier_render
 
-_REMEDY = "Run `osprey init --revalidate`"
-
-
-def _parse(text: str, source: str = "profile.yml"):
-    return _parse_profile_document(textwrap.dedent(text), source)
-
-
-OLD = """\
-name: demo
-config:
-  modules.web_terminals:
-    enabled: true
-    default_persona: readonly
-    users:
-      - name: alice
-        index: 0
-        persona: readonly
-      - name: bob
-        index: 1
-        persona: readwrite
-      - carol
-    authorization:
-      roles:
-        operator: {persona: readwrite}
-        viewer: {persona: readonly}
-    personas:
-      readonly:
-        build_profile: personas/readonly.yml
-      readwrite:
-        build_profile: personas/readwrite.yml
-"""
-
-NEW = """\
-name: demo
-config:
-  modules.web_terminals:
-    enabled: true
-    default_tier: readonly
-    users:
-      - name: alice
-        index: 0
-        tier: readonly
-      - name: bob
-        index: 1
-        tier: readwrite
-      - carol
-    authorization:
-      roles:
-        operator: {tier: readwrite}
-        viewer: {tier: readonly}
-"""
-
-
-# ── refusal ──────────────────────────────────────────────────────────────────
-
-
-def test_the_old_spelled_profile_is_refused_naming_the_file_and_the_fix():
-    with pytest.raises(BuildProfileError) as refused:
-        _parse(OLD, source="p.yml")
-    message = str(refused.value)
-    assert "p.yml" in message
-    assert message.rstrip(".").endswith(_REMEDY + " to rewrite it")
-
-
-def test_new_spelling_parses():
-    assert _parse(NEW)["config"]["modules.web_terminals"]["default_tier"] == "readonly"
-
-
-def test_document_without_config_is_untouched():
-    raw = {"name": "x", "persona": "kept"}
-    refuse_retired_roster_keys(raw, "f.yml")
-
-
-def test_top_level_persona_outside_config_is_not_a_roster_key():
-    raw = {"name": "x", "config": {"persona": "unrelated", "web.persona": 1}}
-    refuse_retired_roster_keys(raw, "f.yml")
-
-
-@pytest.mark.parametrize(
-    ("old", "new"),
-    [
-        (
-            {"modules.web_terminals.default_persona": "ro"},
-            {"modules.web_terminals.default_tier": "ro"},
-        ),
-        (
-            {"modules": {"web_terminals": {"default_persona": "ro"}}},
-            {"modules": {"web_terminals": {"default_tier": "ro"}}},
-        ),
-        (
-            {"modules": {"web_terminals.default_persona": "ro"}},
-            {"modules": {"web_terminals.default_tier": "ro"}},
-        ),
-        (
-            {"modules.web_terminals.users": [{"name": "a", "persona": "ro"}]},
-            {"modules.web_terminals.users": [{"name": "a", "tier": "ro"}]},
-        ),
-        (
-            {"modules": {"web_terminals": {"users": [{"name": "a", "persona": "ro"}]}}},
-            {"modules": {"web_terminals": {"users": [{"name": "a", "tier": "ro"}]}}},
-        ),
-        (
-            {"modules.web_terminals.authorization.roles.op.persona": "rw"},
-            {"modules.web_terminals.authorization.roles.op.tier": "rw"},
-        ),
-        (
-            {"modules.web_terminals.authorization.roles": {"op": {"persona": "rw"}}},
-            {"modules.web_terminals.authorization.roles": {"op": {"tier": "rw"}}},
-        ),
-        (
-            {"modules.web_terminals.authorization": {"roles.op.persona": "rw"}},
-            {"modules.web_terminals.authorization": {"roles.op.tier": "rw"}},
-        ),
-        (
-            {"modules": {"web_terminals": {"authorization": {"roles": {"op": {"persona": "rw"}}}}}},
-            {"modules": {"web_terminals": {"authorization": {"roles": {"op": {"tier": "rw"}}}}}},
-        ),
-        (
-            {"modules.web_terminals.personas": {"ro": {"build_profile": "personas/ro.yml"}}},
-            {},
-        ),
-        (
-            {"modules.web_terminals.personas.ro.build_profile": "personas/ro.yml"},
-            {},
-        ),
-        (
-            {"modules": {"web_terminals": {"enabled": True, "personas": {"ro": None}}}},
-            {"modules": {"web_terminals": {"enabled": True}}},
-        ),
-    ],
-    ids=[
-        "default-dotted",
-        "default-nested",
-        "default-partly-dotted",
-        "users-dotted",
-        "users-nested",
-        "role-leaf-dotted",
-        "role-block",
-        "role-dotted-inside-block",
-        "role-nested",
-        "catalog-dotted",
-        "catalog-leaf-dotted",
-        "catalog-nested",
-    ],
-)
-def test_every_config_spelling_is_refused_and_its_successor_is_not(old, new):
-    with pytest.raises(BuildProfileError, match=re.escape(_REMEDY)):
-        refuse_retired_roster_keys({"name": "x", "config": old}, "f.yml")
-    raw = {"name": "x", "config": new}
-    refuse_retired_roster_keys(raw, "f.yml")
-    assert raw == {"name": "x", "config": new}
-
-
-def test_wrong_shapes_are_left_for_the_schema():
-    config = {
-        "modules.web_terminals": {
-            "users": "not-a-list",
-            "authorization": {"roles": ["op"]},
-        }
-    }
-    refuse_retired_roster_keys({"config": config}, "f.yml")
-
-
-def test_user_entry_persona_in_bare_string_list_is_ignored():
-    raw = {"config": {"modules.web_terminals.users": ["alice", "bob"]}}
-    refuse_retired_roster_keys(raw, "f.yml")
-
-
-# ── mixed spellings ──────────────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize(
-    ("config", "old", "new"),
-    [
-        (
-            {"modules.web_terminals": {"default_persona": "ro", "default_tier": "ro"}},
-            "default_persona",
-            "default_tier",
-        ),
-        (
-            {
-                "modules.web_terminals.default_persona": "ro",
-                "modules": {"web_terminals": {"default_tier": "ro"}},
-            },
-            "default_persona",
-            "default_tier",
-        ),
-        (
-            {
-                "modules.web_terminals.users": [
-                    {"name": "a", "persona": "ro"},
-                    {"name": "b", "tier": "rw"},
-                ]
-            },
-            "users[].persona",
-            "users[].tier",
-        ),
-        (
-            {"modules.web_terminals.users": [{"name": "a", "persona": "ro", "tier": "ro"}]},
-            "users[].persona",
-            "users[].tier",
-        ),
-        (
-            {
-                "modules.web_terminals.authorization.roles": {
-                    "op": {"persona": "rw"},
-                    "viewer": {"tier": "ro"},
-                }
-            },
-            "roles.<role>.persona",
-            "roles.<role>.tier",
-        ),
-    ],
-    ids=["default", "default-across-spellings", "users", "users-one-entry", "roles"],
-)
-def test_document_with_both_spellings_is_refused_naming_both(config, old, new):
-    with pytest.raises(BuildProfileError) as excinfo:
-        refuse_retired_roster_keys({"config": config}, "mixed.yml")
-    message = str(excinfo.value)
-    assert "mixed.yml" in message
-    assert old in message
-    assert new in message
-
-
-def test_a_catalog_beside_renders_is_the_plain_retired_refusal():
-    """``renders`` is a current key, not a second spelling of the catalog.
-
-    The catalog is retired on its own, and revalidate moves it into
-    ``tiers/``, so the refusal promises that rewrite.
-    """
-    config = {
-        "modules.web_terminals.personas": {"ro": {"build_profile": "personas/ro.yml"}},
-        "modules.web_terminals.renders": {"ro": {"kind": "tier"}},
-    }
-    with pytest.raises(BuildProfileError) as excinfo:
-        refuse_retired_roster_keys({"config": config}, "mixed.yml")
-    message = str(excinfo.value)
-    assert message.startswith("mixed.yml: `modules.web_terminals.personas` is retired")
-    assert "`tiers/<name>.yml`" in message
-    assert "Run `osprey init --revalidate` to rewrite it." in message
-
-
-def test_refusal_reaches_through_the_parse_point():
-    with pytest.raises(BuildProfileError, match="default_persona"):
-        _parse(
-            """\
-            config:
-              modules.web_terminals.default_persona: ro
-              modules.web_terminals.default_tier: ro
-            """
-        )
-
-
-# ── file reads ───────────────────────────────────────────────────────────────
-
-
-def test_file_reads_are_refused_naming_the_path(tmp_path: Path):
-    path = tmp_path / "profile.yml"
-    path.write_text(OLD, encoding="utf-8")
-    with pytest.raises(BuildProfileError, match=re.escape(str(path))):
-        _read_profile_document(path)
-
 
 def test_a_final_release_is_not_below_the_vocabulary_floor():
     """A final release tagged below the floor would refuse its own renders.
@@ -325,23 +55,19 @@ def test_a_final_release_is_not_below_the_vocabulary_floor():
     """
     from packaging.version import Version
 
-    from osprey.cli.build_profile_load import _PROFILE_SCHEMA_MIN_OSPREY
+    from osprey.deployment.staleness import LOGIN_VOCABULARY_RELEASE
     from osprey.version import get_release_version, is_prerelease, is_release
 
     release = get_release_version()
     if not is_release() or is_prerelease(release):
         pytest.skip("only a tagged final release is bound by the floor")
-    assert Version(release) >= Version(_PROFILE_SCHEMA_MIN_OSPREY)
+    assert Version(release) >= Version(LOGIN_VOCABULARY_RELEASE)
 
 
-# ---------------------------------------------------------------------------
-# The retired words never leave the parse point
-# ---------------------------------------------------------------------------
-#
-# Past the refusal above, nothing the framework validates, emits, renders or
-# reports spells a retired roster word: no kind's key set accepts one, the
-# deploy block sends each to its real home, no verb or message is named for
-# one, and no preset or rendered config carries one.
+#: The words the tier vocabulary took the place of.
+RETIRED_TIER_KEY = "persona"
+RETIRED_DEFAULT_TIER_KEY = "default_persona"
+RETIRED_CATALOG_KEY = "personas"
 
 
 @pytest.mark.parametrize("kind", list(ProfileKind))
@@ -349,7 +75,6 @@ def test_a_final_release_is_not_below_the_vocabulary_floor():
     "retired", [RETIRED_TIER_KEY, RETIRED_CATALOG_KEY, RETIRED_DEFAULT_TIER_KEY]
 )
 def test_no_profile_kind_accepts_a_retired_roster_key(kind: ProfileKind, retired: str) -> None:
-    """Retired spellings are refused before validation, never accepted there."""
     assert retired not in known_profile_keys(kind)
 
 
@@ -423,8 +148,6 @@ def test_an_emitted_preset_carries_no_retired_catalog() -> None:
 
 
 def test_a_retired_catalog_in_a_profile_config_emits_no_render() -> None:
-    # The retired catalog is dropped when a profile is read; a raw spelling of
-    # it no longer triggers anything either.
     legacy = {
         "modules.web_terminals.enabled": True,
         f"modules.web_terminals.{RETIRED_CATALOG_KEY}": {
@@ -602,8 +325,7 @@ def test_a_render_shadowing_the_project_image_is_reported_without_the_retired_ti
 
 # ── Rendered readers know only the new keys ─────────────────────────────────
 #
-# A rendered config is written after the parse point, so it never carries a
-# retired key. A hand-authored one that does is read as though the key were
+# A hand-written config that spells a retired key is read as though the key were
 # absent: a role or default spelled only the old way names no render, and the
 # strict readers fail closed rather than guess.
 

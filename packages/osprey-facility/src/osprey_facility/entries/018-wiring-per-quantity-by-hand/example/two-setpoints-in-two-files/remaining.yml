@@ -1,0 +1,3 @@
+- '`simulation/models.yaml` line 4: the wiring of `SR` states a record for the address `TRIM:SP`; list the channel under `inputs` or `reads` of the one record of its quantity'
+- '`imported/mml/models.yaml` line 4: the wiring of `SR` states a record for the address `QD:SP`; list the channel under `inputs` or `reads` of the one record of its quantity'
+- '`imported/mml/models.yaml` line 5: the wiring of `SR` states a record for the address `QD:RB`; list the channel under `inputs` or `reads` of the one record of its quantity'

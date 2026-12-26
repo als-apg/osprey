@@ -1,0 +1,9 @@
+fixes:
+  - op: set
+    kind: channel
+    id: OPS:NEXT
+    fields:
+      value_type: string
+      simulation: {start: "Machine studies until 16:00, then user beam"}
+    was: {simulation: {epics: {start: "Machine studies"}}}
+    why: The export states no type.

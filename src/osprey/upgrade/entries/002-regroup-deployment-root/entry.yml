@@ -1,0 +1,12 @@
+row: deployment
+format: 2
+kind: automatic
+title: Many files at the deployment root move into four folders
+refuse_from: "2026.12"
+files: ["rules/**", "skills/**", "agents/**", "commands/**", "output-styles/**", "hooks/**", "web-terminal-context/**", "watchdogs/**", "mcp_servers/**", "services/**", "project/**", "scripts/**", "osprey.service", "ci-extra.yml", "data/**", "agent/**", "ops/**", "facility/**", "web/**", "var/runtime/**", "canopy_payload/**", "*.whl", "profile.yml", "tiers/*.yml", "personas/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml", ".dockerignore"]  # retired-spelling
+note: >-
+  The sources at the deployment root move under `agent/`, `ops/`, `facility/`
+  and `web/`. The `data/` directory, the `data:` profile key and the CANOPY
+  copies an older build left at the root are gone. The step also rewrites the
+  paths in the profile files and in `.dockerignore`; the lines of
+  `.gitlab-ci.yml` are left to you in `regroup-pipeline-and-foreign-data`.

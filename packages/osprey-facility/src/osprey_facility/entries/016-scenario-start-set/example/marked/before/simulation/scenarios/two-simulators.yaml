@@ -1,0 +1,2 @@
+description: The same start on both simulators.
+start_on: [va, standin]

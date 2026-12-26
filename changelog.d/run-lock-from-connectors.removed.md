@@ -1,1 +1,8 @@
-The run lock is imported from `osprey_connectors.run_lock` alone: `osprey.runtime.guarded_run` keeps only `command_write`, and `osprey.runtime` no longer exports `guarded_run_dir`, `GUARDED_RUN_DIR` or `LOCK_FILE_NAME`.
+**Breaking change:** `osprey.runtime` and `osprey.runtime.guarded_run` no
+longer export the run lock. Import its names, such as `lock`,
+`guarded_run_dir`, `guarded_run_target`, `ActionContext`, `OspreyRunBusy`,
+`OspreyWriteRefused`, `GUARDED_RUN_DIR` and `LOCK_FILE_NAME`, from
+`osprey_connectors.run_lock`. `command_write` stays in
+`osprey.runtime.guarded_run`.
+
+Upgrade entry: none (Python API only)

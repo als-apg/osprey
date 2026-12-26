@@ -1,0 +1,3 @@
+config:
+    approval.tools.queue_add: skip   # four spaces, kept elsewhere
+    approval.tools.setup_patch: always

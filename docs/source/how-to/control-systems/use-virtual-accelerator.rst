@@ -326,13 +326,6 @@ honest answer to "is this archive still being written". Flipping back to
 A stand-in beside the simulator changes none of this: it is never what the
 recorder samples.
 
-``mock`` is no longer a control-system type. A config or profile that states it
-is refused, and the refusal names the new spelling:
-
-.. code-block:: text
-
-   `mock` is retired: the simulator in process is `control_system.type: virtual_accelerator` with `control_system.connector.virtual_accelerator.serving: in_process` (`osprey set connector=virtual_accelerator config.control_system.connector.virtual_accelerator.serving=in_process`), then rebuild with `osprey build`.
-
 Connecting to the IOC
 =====================
 

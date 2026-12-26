@@ -1,0 +1,4 @@
+# Everything but the ring.
+stopped_servers: [sim-BR, sim-texture]
+channel_faults:
+  frozen: [SR:BPM1:X]

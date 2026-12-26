@@ -1,0 +1,4 @@
+name: beamline
+config:
+  control_system.target_switch.drain_timeout_s: 30
+  bluesky.plan_dirs: [facility/plans]

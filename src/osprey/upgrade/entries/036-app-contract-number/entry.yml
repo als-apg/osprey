@@ -1,0 +1,9 @@
+row: deployment
+format: 36
+kind: guided
+refuse_from: "2026.12"
+files: ["apps/*/app.yml"]
+note: >-
+  Every `app.yml` must state the application contract it is written for, today
+  `contract: 1`. Check the application against that contract before you write
+  the line.

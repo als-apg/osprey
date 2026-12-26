@@ -18,6 +18,7 @@ from enum import StrEnum
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
+from osprey.repo_layout import display_path
 from osprey.utils.workspace import (
     APPS_DIRNAME,
     LAYER_DIR_KINDS,
@@ -159,6 +160,14 @@ def _deep_merge(base: dict, child: dict) -> dict:
         merged["apps"] = _merge_app_lines(base_apps, child_apps)
     return merged
 
+
+#: The refusal of ``exclude: {rules: …}``. ``rules`` is a convention directory,
+#: so an entry there would otherwise read as an exclusion.
+EXCLUDE_RULES_REFUSAL = (
+    "`exclude.rules` names nothing to exclude: OSPREY places its own instruction texts by "
+    f"what the login enables, and a file in `{display_path('rules')}/` is taken out by "
+    "deleting it. Delete the `rules:` entry under `exclude:`."
+)
 
 # String-list profile fields that ``exclude:`` may subtract from. Deliberately
 # excludes ``config`` — list subtraction only makes sense for the plain string
@@ -443,7 +452,7 @@ def _apply_exclude(
             _apply_config_exclude(merged, entries)
             continue
         if field_name == "rules":
-            raise BuildProfileError(_document.RETIRED_EXCLUDE_RULES_REFUSAL)
+            raise BuildProfileError(EXCLUDE_RULES_REFUSAL)
         key = _convention_key_for_field(field_name)
         if field_name not in _EXCLUDABLE_FIELDS and key is None:
             raise BuildProfileError(
@@ -1068,8 +1077,7 @@ def _pin_write_switches(config: dict[str, Any]) -> dict[str, Any]:
     leaf is pinned: the tier key alone states the posture, and a per-type pin
     would keep a retired key alive in every shared render. Dropping a leaf prunes
     a connector block it was the only key of; a host's resolved profile holds
-    no such block, because the normalizer has already removed its retired
-    leaves (and judged the emptied block).
+    no such block, because the parse point refuses a retired leaf.
     """
     from osprey_connectors.types import WRITES_KEY
 
@@ -1543,12 +1551,12 @@ def _refuse_login_image_platform(layer: dict[str, Any], layer_rel: str) -> None:
 def _is_retired_spelling(dotted: str, value: Any, source: str) -> bool:
     """Whether the parse point refuses ``dotted: value`` as a retired spelling.
 
-    The parse point (:func:`refuse_retired_spellings`) is the one owner of
+    The parse point (:func:`refuse_unsafe_spellings`) is the one owner of
     retired keys; a check that judges current keys asks it rather than keeping
     a list of its own.
     """
     try:
-        _document.refuse_retired_spellings({"config": {dotted: value}}, source)
+        _document.refuse_unsafe_spellings({"config": {dotted: value}}, source)
     except _document.RetiredSpellingError:
         return True
     return False
@@ -1781,7 +1789,7 @@ class ResolvedProfileDocument:
             only files under its root (:func:`refuse_inputs_outside_repository`).
         seal: How the login's render was sealed (:func:`seal_login_render`),
             which a ``--set`` edit of it is sealed with again; ``None`` for
-            the root and for an unshared file in the retired layer directory.
+            the root.
     """
 
     raw: dict[str, Any]
@@ -2051,6 +2059,9 @@ def _fold_source_tree(
     (:data:`MACHINE_INPUT_LABEL`) folds only what
     :func:`~osprey_facility.roots.is_machine_entry` admits, so the machine
     root's own copies of the deployment content directories do not move the hash.
+    The facility stamp at the root of either facility input (the ``facility``
+    source and the ``machine`` input) is tree metadata
+    (:func:`~osprey_facility.roots.is_tree_metadata`), never build input.
 
     Two limits of the walk, both deliberate:
 
@@ -2073,7 +2084,12 @@ def _fold_source_tree(
     """
     import hashlib
 
-    from osprey_facility.roots import FacilityRoots, is_machine_entry, is_vcs_metadata
+    from osprey_facility.roots import (
+        FacilityRoots,
+        is_machine_entry,
+        is_tree_metadata,
+        is_vcs_metadata,
+    )
 
     # The machine input is listed only when mounted, so its tree folds as the
     # machine root of a mounted pair: the content root is never walked here and
@@ -2081,13 +2097,14 @@ def _fold_source_tree(
     machine_roots = (
         FacilityRoots(machine=source, content=Path()) if label == MACHINE_INPUT_LABEL else None
     )
+    is_metadata = is_tree_metadata if label == _FACILITY_SOURCE else is_vcs_metadata
     if source.is_dir():
         entries = []
         for path in source.rglob("*"):
             if not path.is_file():
                 continue
             relative = path.relative_to(source)
-            if is_vcs_metadata(relative):
+            if is_metadata(relative):
                 continue
             if machine_roots is not None and not is_machine_entry(machine_roots, relative):
                 continue
@@ -2172,7 +2189,7 @@ def _fold_profile_material(digest: Any, inputs: Iterable[ProfileInput]) -> None:
       minus the vendor files the build fetches into it
       (:func:`~osprey.cli.application_material.app_build_output`), and every
       local-path ``dependencies`` package outside it, under ``package:<path>``;
-    * every layer file in ``tiers/`` and the retired layer directory
+    * every layer file in ``tiers/``
       (:func:`~osprey.cli.profile_root.layer_files`, the same listing the build
       loop renders from) — the files a deployment's own per-layer projects are
       rendered from. Without them, editing a delta
@@ -2431,7 +2448,7 @@ def profile_inputs(
             A preset is one file among many in a shared package directory, so
             its neighbours, its own file and any overlay are package content.
     """
-    from osprey.repo_layout import display_path, rendered_sources, watchdogs_source_dir
+    from osprey.repo_layout import rendered_sources, watchdogs_source_dir
     from osprey.services.watchdog.config import WATCHDOGS_BLOCK
 
     from .build_profile_watchdogs import enabled_watchdogs

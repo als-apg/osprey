@@ -1,0 +1,16 @@
+- name: SR
+  wiring:
+  - reads:
+    - address: BPM1:TBT:X
+    calibration:
+      curve:
+        linear: {gain: 1000.0, offset: 0.0}
+    element: BPM1
+    engine: {signal: turn_x}
+  - reads:
+    - address: BPM2:TBT:X
+      calibration:
+        curve:
+          linear: {gain: 1000.0, offset: 0.0}
+    element: BPM2
+    engine: {signal: turn_x}

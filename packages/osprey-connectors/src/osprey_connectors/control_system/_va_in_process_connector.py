@@ -174,7 +174,9 @@ JOURNAL_FILE = "writes.json"
 _JOURNAL_LOCK = f"{JOURNAL_FILE}.lock"
 
 #: The folder the journal lived in before the venue was spelled ``in_process``.
-#: It is never read; a connector that finds it says so once per process.
+#: It is never read; a connector that finds it says so once per process. The
+#: state directory is outside the deployment repository, so `osprey upgrade`
+#: does not reach it.
 _RETIRED_JOURNAL_DIR = "inprocess"
 _retired_journals_named: set[Path] = set()
 

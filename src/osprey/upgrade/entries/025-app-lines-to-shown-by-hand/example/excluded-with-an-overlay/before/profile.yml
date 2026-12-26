@@ -1,0 +1,8 @@
+extends: demo
+name: The list written again
+exclude:
+  config:
+    modules.web_terminals.shared: [logbook]
+apps:
+  trim:
+    panel_hidden: true

@@ -1,0 +1,9 @@
+faults:
+  SR:
+    # The monitor hangs askew.
+    SR:DIAG:BPM:17:POSITION:X: {offset: 1.0e-4, roll: 0.002}
+    SR:MAG:HCM:01:CURRENT:SP:
+      cal_factor: -0.5  # wired backwards
+    SR:MAG:HCM:02:CURRENT:SP: 0.5  # a start value
+overrides:
+  SR:VAC:GAUGE:01:PRESSURE: 1.0e-9

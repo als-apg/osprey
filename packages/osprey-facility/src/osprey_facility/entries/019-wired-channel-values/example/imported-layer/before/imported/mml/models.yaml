@@ -1,0 +1,7 @@
+- name: SR
+  engine: pyat
+  wiring:
+  - reads:
+    - {address: BPM1:X}
+    element: BPM1
+    engine: {axis: x}

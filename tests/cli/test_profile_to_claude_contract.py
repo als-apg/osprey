@@ -646,7 +646,7 @@ def test_extends_clone_rendered_artifacts(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# hook_config.json: control_system.write_tools merge + empty-server rendering
+# hook_config.json: empty-server rendering
 # ---------------------------------------------------------------------------
 
 
@@ -657,60 +657,6 @@ def _read_hook_config(project: Path) -> dict:
 def _server_names_from_prefixes(hook_cfg: dict) -> list[str]:
     """Recover enabled server names from ``mcp__<name>__`` hook_config prefixes."""
     return [p[len("mcp__") : -len("__")] for p in hook_cfg["server_prefixes"]]
-
-
-def test_hook_config_write_tools_dedupe(tmp_path):
-    """``control_system.write_tools`` merges into hook_config without duplicating.
-
-    The writes-check hook rules of every enabled server already contribute their
-    matcher to ``write_tools``. A facility that re-states one of those matchers
-    in ``control_system.write_tools`` (a natural thing to do when spelling out
-    the kill-switch set explicitly) must not get it twice — only genuinely new
-    entries are appended, in config order, after the server-derived ones.
-    """
-    manager = TemplateManager()
-    project = create_project_with_manifest(
-        manager,
-        project_name="write-tools-dedupe",
-        output_dir=tmp_path,
-        data_bundle="hello_world",
-        repo_root=bundle_source_root("hello_world"),
-    )
-
-    baseline = _read_hook_config(project)["write_tools"]
-    assert "mcp__controls__channel_write" in baseline, (
-        f"expected the controls writes-check rule to seed write_tools; got {baseline}"
-    )
-
-    from osprey.utils.config_writer import config_update_fields
-
-    config_update_fields(
-        project / "config.yml",
-        {
-            "control_system.write_tools": [
-                "mcp__controls__channel_write",  # already server-derived
-                "mcp__facility__custom_write",  # genuinely new
-            ]
-        },
-    )
-    manager.regenerate_claude_code(project)
-
-    write_tools = _read_hook_config(project)["write_tools"]
-
-    assert write_tools.count("mcp__controls__channel_write") == 1, (
-        f"already-present entry duplicated by the config merge: {write_tools}"
-    )
-    assert write_tools == [*baseline, "mcp__facility__custom_write"], (
-        f"expected only the new entry appended to {baseline}; got {write_tools}"
-    )
-    # The appended-only semantics, on a real build path: the re-stated matcher
-    # is already in the writes kill switch's deny list, so it must NOT appear
-    # here — osprey_config_drift.py subtracts this key from the set it compares
-    # against a deployment's stale deny list, and an entry that IS denied
-    # belongs in that comparison.
-    assert _read_hook_config(project)["control_system_write_tools"] == [
-        "mcp__facility__custom_write"
-    ]
 
 
 def test_hook_config_with_no_enabled_servers(tmp_path):
@@ -746,8 +692,7 @@ def test_hook_config_with_no_enabled_servers(tmp_path):
         "server_prefixes": [],
         "approval_prefixes": [],
         "write_tools": [],
-        # Only the extras this render APPENDED to write_tools; the project
-        # names none, and with every server off there is nothing to append to.
+        # Never filled: a server's own `writes:` declares its write tools.
         "control_system_write_tools": [],
         # The facility servers' declared write tools; with every server off
         # there is none.

@@ -401,18 +401,33 @@ def scan(sources: tuple[Path, ...], sides: Sides) -> tuple[tuple[str | None, Rea
     return tuple(_scan(sources, sides))
 
 
+#: A ledger entry folder (``entries/<format:03d>-<slug>``): data, not a package. Its
+#: ``step.py`` and ``check.py`` are never imported, so they are no module of any side.
+_LEDGER_ENTRY = re.compile(r"^\d{3}-.+$")
+
+
+def _in_ledger_entry(path: Path) -> bool:
+    """Whether ``path`` lies in a ledger entry folder."""
+    return any(
+        parent == "entries" and _LEDGER_ENTRY.match(name)
+        for parent, name in zip(path.parts, path.parts[1:], strict=False)
+    )
+
+
 def _module_files(sources: tuple[Path, ...]) -> Iterator[tuple[Path, Path, str]]:
     """Each source file of the packages under ``sources`` with its root and module.
 
     A file's module is named against its own root, so a package installed from another
-    ``src`` reads as it imports.
+    ``src`` reads as it imports. Ledger entry folders are skipped.
     """
     for src in sources:
         for package in sorted(src.iterdir()):
             if not (package / "__init__.py").is_file():
                 continue
             for path in sorted(package.rglob("*.py")):
-                if "__pycache__" not in path.parts and (module := _module_of(src, path)):
+                if "__pycache__" in path.parts or _in_ledger_entry(path.relative_to(src)):
+                    continue
+                if module := _module_of(src, path):
                     yield src, path, module
 
 
@@ -1044,3 +1059,38 @@ def test_code_outside_the_engine_imports_only_its_public_modules() -> None:
         "declare (import a public module, or make the module public with its consumer row):\n  "
         + "\n  ".join(private)
     )
+
+
+def test_ledger_entry_code_is_excluded_from_the_module_walk_and_mypy(tmp_path: Path) -> None:
+    """Two entries' ``step.py``/``check.py`` never become modules, here or for mypy."""
+    entry_files = [
+        "osprey_facility/entries/009-x/step.py",
+        "osprey_facility/entries/010-y/check.py",
+        "osprey/upgrade/entries/009-x/step.py",
+        "osprey/upgrade/entries/010-y/check.py",
+    ]
+    for name in ("osprey_facility/__init__.py", "osprey/__init__.py", "osprey/upgrade/__init__.py"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("", encoding="utf-8")
+    (tmp_path / "osprey" / "upgrade" / "entries.py").write_text("", encoding="utf-8")
+    for name in entry_files:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("def plan(_root):\n    return {}\n", encoding="utf-8")
+
+    assert modules((tmp_path,)) == [
+        "osprey",
+        "osprey.upgrade",
+        "osprey.upgrade.entries",
+        "osprey_facility",
+    ]
+
+    excludes = tomllib.loads(_pyproject_text())["tool"]["mypy"]["exclude"]
+
+    def excluded(path: str) -> bool:
+        return any(re.search(pattern, path) for pattern in excludes)
+
+    for name in entry_files:
+        root = "src" if name.startswith("osprey/") else "packages/osprey-facility/src"
+        assert excluded(f"{root}/{name}"), f"mypy would check {root}/{name}"
+    assert not excluded("src/osprey/upgrade/entries.py")
+    assert not excluded("packages/osprey-facility/src/osprey_facility/ledger.py")
