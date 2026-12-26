@@ -199,7 +199,7 @@ def test_an_unreleased_entry_with_another_date_fails(
 
 
 def test_every_entry_with_another_date_is_named(repo: Path, judge) -> None:
-    write_files(repo, _notice("deployment", "004-newer", "2026.12"))
+    write_files(repo, {**_notice("deployment", "004-newer", "2026.12"), **_compat('"2027.1.0"')})
     answer = judge("v2027.1.0")
     assert answer.code == 1
     assert [problem.partition("/entry.yml: ")[0] for problem in answer.problems] == [
@@ -293,7 +293,8 @@ def test_a_missing_snapshot_of_any_patch_fails(
     assert f"make_upgrade_snapshot.py presets {release} " in problem
 
 
-def test_the_judged_release_needs_no_snapshots_of_itself(judge) -> None:
+def test_the_judged_release_needs_no_snapshots_of_itself(repo: Path, judge) -> None:
+    write_files(repo, _compat('"2026.10.2"'))
     assert judge("v2026.10.2").problems == [
         f'{_folder(row, "003-new")}/entry.yml: `refuse_from` is "2026.12", but no final release '
         'holds this entry and it would first ship in 2026.10; write `refuse_from: "2026.10"`'
@@ -356,7 +357,35 @@ def test_a_facility_tag_needs_a_planned_framework_release(
     assert answer.code == 1
     (problem,) = answer.problems
     assert problem.startswith(f"{PYPROJECT}: [tool.osprey-facility.compat] ") and says in problem
-    assert judge(FRAMEWORK_TAG) == READY
+
+
+@pytest.mark.parametrize(
+    ("tag", "stated", "release"),
+    [
+        (FRAMEWORK_TAG, None, "2026.12.0"),
+        (FRAMEWORK_TAG, '"2026.12"', "2026.12.0"),
+        (FRAMEWORK_TAG, '"2027.1.0"', "2026.12.0"),
+        (FRAMEWORK_TAG, '"2025.12.0"', "2026.12.0"),
+        ("v2026.12.3", '"2027.1.0"', "2026.12.3"),
+        ("v2026.12.0rc1", '"2026.11.0"', "2026.12.0"),
+    ],
+)
+def test_a_framework_tag_needs_its_own_month_as_the_planned_release(
+    repo: Path, judge, tag: str, stated: str | None, release: str
+) -> None:
+    write_files(repo, _compat(stated))
+    answer = judge(tag)
+    assert answer.code == 1
+    (problem,) = answer.problems
+    assert problem.startswith(f"{PYPROJECT}: [tool.osprey-facility.compat] ")
+    assert f'write `next-framework = "{release}"`' in problem
+
+
+def test_a_framework_tag_is_judged_in_full_whatever_is_planned(repo: Path, judge) -> None:
+    write_files(repo, {**_compat('"2027.1.0"'), **_notice("deployment", "003-new", "2027.1")})
+    planned, date = judge(FRAMEWORK_TAG).problems
+    assert planned.startswith(f"{PYPROJECT}: ")
+    assert date.startswith(f"{_folder('deployment', '003-new')}/entry.yml: ")
 
 
 def test_a_facility_tag_is_judged_as_the_planned_release(repo: Path, judge) -> None:

@@ -9,7 +9,9 @@ judges counts as not yet made, so the answer is the same in both places.
 The release judged is the framework release: the tag's own year and month, or,
 for an ``osprey-facility`` tag, the release ``next-framework`` plans in
 ``[tool.osprey-facility.compat]`` of the package's ``pyproject.toml``. That
-plan has to lie after the last final framework release.
+plan has to lie after the last final framework release. For a framework tag it
+has to name the tag's year and month, because until the tag exists the
+"Upgrading to" page of the docs is made for the planned release.
 
 It is a problem when
 
@@ -70,6 +72,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 #: The planned framework release, a key of the facility package's compat table.
 NEXT_FRAMEWORK = "next-framework"
+_PLAN = f"{FACILITY.package_dir}/pyproject.toml: {FACILITY.table}"
 
 #: Where the framework keeps its presets: one ``<name>.yml`` each.
 PRESETS = "src/osprey/profiles/presets"
@@ -113,22 +116,40 @@ def next_framework(root: Path) -> Any:
 
 def plan_problems(root: Path, tag: str) -> list[str]:
     """Why ``next-framework`` cannot say which framework release comes next."""
-    where = f"{FACILITY.package_dir}/pyproject.toml: {FACILITY.table}"
     stated = next_framework(root)
     if stated is None:
         return [
-            f"{where} states no `{NEXT_FRAMEWORK}`; add the framework release this package "
+            f"{_PLAN} states no `{NEXT_FRAMEWORK}`; add the framework release this package "
             f'goes into, such as `{NEXT_FRAMEWORK} = "2026.12.0"`'
         ]
     if not isinstance(stated, str) or not _CALENDAR_VERSION.fullmatch(stated):
-        return [f"{where} `{NEXT_FRAMEWORK}` is {stated!r}, not a final release such as 2026.12.0"]
+        return [f"{_PLAN} `{NEXT_FRAMEWORK}` is {stated!r}, not a final release such as 2026.12.0"]
     last = last_final_release(root, before=tag)
     if version_key(stated) <= version_key(last.removeprefix(TAG_PREFIXES["deployment"])):
         return [
-            f"{where} `{NEXT_FRAMEWORK}` is {stated}, but {last} is already released; "
+            f"{_PLAN} `{NEXT_FRAMEWORK}` is {stated}, but {last} is already released; "
             "state the framework release planned after it"
         ]
     return []
+
+
+def month_problems(root: Path, version: str) -> list[str]:
+    """Why ``next-framework`` does not name the month of the framework release ``version``."""
+    stated = next_framework(root)
+    if (
+        isinstance(stated, str)
+        and _CALENDAR_VERSION.fullmatch(stated)
+        and _month(stated) == _month(version)
+    ):
+        return []
+    says = (
+        f"states no `{NEXT_FRAMEWORK}`" if stated is None else f"`{NEXT_FRAMEWORK}` is {stated!r}"
+    )
+    final = _CALENDAR_VERSION.match(version).group()
+    return [
+        f"{_PLAN} {says}, but the tag is for {final}; write `{NEXT_FRAMEWORK} = "
+        f'"{final}"` and read the "Upgrading to" page of the docs again'
+    ]
 
 
 def _month(date: str) -> tuple[int, int]:
@@ -281,8 +302,10 @@ def main(argv: list[str] | None = None) -> int:
         if package == "facility":
             problems += plan_problems(REPO_ROOT, tag)
             version = next_framework(REPO_ROOT)
-        # Without a planned release there is no date to compare anything with.
-        if not problems:
+        else:
+            problems += month_problems(REPO_ROOT, version)
+        # A facility tag without a planned release has no date to compare anything with.
+        if package == "framework" or not problems:
             release = "{}.{}".format(*_month(version))
             found, notes = date_findings(REPO_ROOT, tag, release)
             for note in notes:
