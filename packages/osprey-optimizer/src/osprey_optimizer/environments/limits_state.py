@@ -11,6 +11,7 @@ limit, so an environment with a refused knob can still be listed and read.
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Iterable, Mapping
 
 from osprey_connectors.v2.limits import LimitsVerdict, limits_verdicts
@@ -80,8 +81,10 @@ def range_refusals(
     """Why the known limits refuse the range of a knob, a sentence per knob refused.
 
     A range that goes beyond a limit the file states is refused, and so is a
-    knob on a writable channel listed without any number. A knob no write goes to
-    is not refused here: its range may still be stated and kept.
+    knob on a writable channel listed without a finite low or high limit: the
+    write approval refuses such a channel, a largest step alone included, so a
+    run on it could never write. A knob no write goes to is not refused here:
+    its range may still be stated and kept.
 
     Args:
         variables: The knobs to judge.
@@ -90,7 +93,7 @@ def range_refusals(
     refusals: list[str] = []
     for name, knob in variables.items():
         verdict = limits[knob.setpoint_pv]
-        if verdict.numeric:
+        if _bounded(verdict):
             if _inside(knob, verdict):
                 continue
             refusals.append(
@@ -99,8 +102,8 @@ def range_refusals(
             )
         elif verdict.writable:
             refusals.append(
-                f"knob {name!r}: the limits file lists {knob.setpoint_pv} without a numeric "
-                "limit, so it cannot be a knob"
+                f"knob {name!r}: the limits file lists {knob.setpoint_pv} without a low or "
+                "high limit, so it cannot be a knob"
             )
     return refusals
 
@@ -118,6 +121,11 @@ def limits_refusals(knobs: Mapping[str, VariableMetadata], *, target: str) -> li
         for name, knob in knobs.items()
         if (verdict := limits[knob.setpoint_pv]).reason is not None
     ]
+
+
+def _bounded(verdict: LimitsVerdict) -> bool:
+    """Whether the entry states a finite low or high limit, as the write approval asks."""
+    return any(limit is not None and math.isfinite(limit) for limit in (verdict.low, verdict.high))
 
 
 def _inside(knob: VariableMetadata, verdict: LimitsVerdict) -> bool:

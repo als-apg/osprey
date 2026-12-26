@@ -91,12 +91,12 @@ export function limitsWords(verdict) {
       text: `Writes are allowed, inside the knob's range. ${stepWords(verdict)}`,
     };
   }
-  if (verdict.low === null && verdict.high === null && verdict.largest_step === null) {
+  if (verdict.low === null && verdict.high === null) {
     return {
       kind: 'not-a-number',
       tone: 'err',
       label: 'no numeric limits',
-      text: 'The limits file lists the channel without a number, so it cannot be a knob. Pick another channel.',
+      text: 'The limits file lists the channel without a low or high limit, so it cannot be a knob. Pick another channel.',
     };
   }
   return {

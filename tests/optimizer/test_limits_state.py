@@ -178,7 +178,6 @@ def test_limits_do_not_apply_to_a_channel_that_is_only_read(deployment) -> None:
         pytest.param({"max_value": 4.0}, "at most 4.0", id="upper_only_above"),
         pytest.param({"min_value": -5.0}, None, id="lower_only_inside"),
         pytest.param({"min_value": -4.0}, "at least -4.0", id="lower_only_below"),
-        pytest.param({"max_step": 1.0}, None, id="only_a_largest_step"),
     ],
 )
 def test_a_range_beyond_a_known_limit_is_refused_and_not_changed(
@@ -203,8 +202,17 @@ def test_limits_bind_with_checking_switched_off(deployment) -> None:
     assert refusal.startswith("knob 'k':")
 
 
-def test_a_channel_listed_without_a_number_cannot_be_a_knob(deployment) -> None:
-    deployment()
+@pytest.mark.parametrize(
+    "entry",
+    [
+        pytest.param({}, id="no_number"),
+        pytest.param({"max_step": 1.0}, id="only_a_largest_step"),
+        pytest.param({"min_value": float("-inf"), "max_value": float("inf")}, id="open_both_sides"),
+    ],
+)
+def test_a_channel_listed_without_a_low_or_high_limit_cannot_be_a_knob(deployment, entry) -> None:
+    """The write approval refuses such a channel, so a run on it could never write."""
+    deployment(limits={"MODE:SP": {"writable": True, **entry}})
     knobs = {"mode": _knob("MODE:SP")}
     [refusal] = range_refusals(knobs, _limits_of(*knobs.values()))
     assert "MODE:SP" in refusal

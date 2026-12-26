@@ -59,8 +59,8 @@ const STATES = [
   [
     'known limits that name a largest step alone',
     verdict({ low: null, high: null, largest_step: 0.5 }),
-    'known',
-    ['limits known', 'The low and the high side are not limited', 'Largest step per write: 0.5'],
+    'not-a-number',
+    ['no numeric limits', 'cannot be a knob'],
   ],
   [
     'limits without a number',

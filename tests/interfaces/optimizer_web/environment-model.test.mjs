@@ -221,7 +221,7 @@ describe('the field a refusal belongs to', () => {
     ],
     ["The name 'steering' is already used by a stored environment", () => 'name'],
     [
-      "knob 'H:SP': the limits file lists H:SP without a numeric limit, so it cannot be a knob",
+      "knob 'H:SP': the limits file lists H:SP without a low or high limit, so it cannot be a knob",
       (f) => `${f.knobs[0].id}:channel`,
     ],
     [[{ loc: ['body'], msg: "Value error, preset 'fine' names unknown variable(s)" }], () => null],
