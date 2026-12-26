@@ -2,7 +2,9 @@
 /**
  * The knob picker of the set-up: a preset to start from, one filter over
  * every knob of the environment, the knobs in the run (each with its search
- * window and step behind a disclosure) and the other knobs, to add.
+ * window and step behind a disclosure) and the other knobs, to add. Each knob
+ * shows what its limits are on the target picked (knob-limits.js); one that is
+ * not in the run shows the state alone, with the words when no run can set it.
  *
  * The picker edits the form of draft-model.js in place: a switch includes or
  * leaves out a knob, the window fields set its bounds and step. Under the
@@ -21,6 +23,7 @@ import { rangeBar, setupZoom } from './draft-history.js';
 import { parseNumber } from './draft-model.js';
 import { fmt, h, replaceChildren } from './hyperscript.js';
 import { knobLabel } from './knob-bar.js';
+import { answerNode } from './knob-limits.js';
 import { knobMatches, withUnlisted } from './setup-model.js';
 
 /**
@@ -35,7 +38,10 @@ import { knobMatches, withUnlisted } from './setup-model.js';
  *   presets: Record<string, import('./draft-model.js').Preset>,
  *   values: Record<string, number|null>,
  *   issues: Record<string, string[]>,
+ *   limits: (channel: string|undefined) =>
+ *     import('./channel-limits.js').LimitsAnswer|null|undefined,
  * }} PickerContext
+ * `limits`: what the service answered on a channel; undefined when it was not asked
  * @typedef {{
  *   onChange: (structural: boolean) => void,
  *   onPreset: (name: string) => void,
@@ -68,6 +74,9 @@ export function createKnobPicker(hooks) {
   let zoomLife = setupZoom.life;
   /** The open knob's bar, and how to draw it as its fields stand. */
   let range = /** @type {{ el: HTMLElement, draw: () => HTMLElement|null }|null} */ (null);
+
+  /** The limits of each knob listed, each to be drawn again in place. @type {(() => void)[]} */
+  let limitsShown = [];
 
   /** Draw the open knob's bar again, in place. */
   function redrawRange() {
@@ -153,6 +162,11 @@ export function createKnobPicker(hooks) {
         ? windowText(v, meta)
         : channel || `safe ${fmt(meta?.min_value)} to ${fmt(meta?.max_value)}`,
     });
+    const limits = h('div', { class: 'opt-pick-limits', 'data-limits-of': v.name });
+    const drawLimits = () =>
+      replaceChildren(limits, answerNode(ctx?.limits(meta?.setpoint_pv), { brief: !inRun }));
+    limitsShown.push(drawLimits);
+    drawLimits();
     const isOpen = inRun && open === v.name;
     const now = ctx.values[v.name];
     const drawRange = () =>
@@ -270,6 +284,7 @@ export function createKnobPicker(hooks) {
             })
           : null
       ),
+      limits,
       opts
     );
   }
@@ -278,6 +293,7 @@ export function createKnobPicker(hooks) {
   function fill() {
     if (!ctx) return;
     range = null;
+    limitsShown = [];
     const { form, env } = ctx;
     const vars = form.vars.map((v, i) => ({ v, i }));
     const match = (/** @type {FormVar} */ v) => knobMatches(v.name, env.variables[v.name], query);
@@ -361,6 +377,10 @@ export function createKnobPicker(hooks) {
       const named = form.vars.find((v) => v.include && next.issues[v.name]?.length);
       if (named && open === null) open = named.name;
       fill();
+    },
+    /** Draw the limits of the knobs again, after an answer. */
+    limits() {
+      for (const draw of limitsShown) draw();
     },
     /**
      * Where the knobs have been (draft-history.js). The open knob's bar is

@@ -18,7 +18,7 @@ from osprey_optimizer.services.orchestration import (
 from osprey_optimizer.utils.cancellation import CancellationToken
 from osprey_optimizer.utils.job_keys import cancellation_key
 
-from .conftest import wait_until
+from .conftest import from_registry, wait_until
 
 
 def simulate_background_worker(
@@ -90,7 +90,7 @@ def simulate_background_worker(
             ),
             patch.object(OptimizationEngine, "run", patched_run),
         ):
-            service = ExecutionService(control_key=control_key)
+            service = ExecutionService(control_key=control_key, environment_factory=from_registry)
             # start_optimization propagates the outcome (no swallow): success
             # returns the results dir, a cancel raises CancellationError — exactly
             # what the wrapping JobLifecycle.__exit__ classifies in production.

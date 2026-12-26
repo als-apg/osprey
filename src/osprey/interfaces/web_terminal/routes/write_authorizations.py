@@ -21,7 +21,7 @@ posture route's envelope, ``{detail: {reason, phrase?, ceiling?}}``:
   ``allowed`` ends it.
 * ``GET /api/terminal/write-authorizations/requests/{id}`` — one request as the
   approve card shows it (:func:`osprey.write_authorization.card`): channels,
-  ranges, the limits bound each range sits inside, current values read through
+  ranges, each channel's limits or that none are known, current values read through
   this terminal's own connector, steps, expiry, lease, holder, label, the
   completion the run will perform, and that a write the limits refuse still
   costs its step; plus the locks that would refuse the approval.
@@ -29,8 +29,8 @@ posture route's envelope, ``{detail: {reason, phrase?, ceiling?}}``:
   approve. Shaped like ``POST /api/terminal/posture``:
   the login is the acting identity, the login's ceiling is checked (``tier_caps`` for ``never`` or
   ``unknown``), then the locks no gesture lifts (``tier_never``,
-  ``readonly_run``), then the request against the limits database (422
-  ``not_in_limits`` / ``not_writable`` / ``not_numeric`` / ``outside_limits``,
+  ``readonly_run``), then every channel against its limits on the target (422
+  ``writes_refused`` / ``not_writable`` / ``not_numeric`` / ``outside_limits``,
   503 ``limits_unavailable``), then the grant is issued under the record lock,
   refusing 409 ``auth_overlap`` against another program's live grant on the
   same channel of the same machine: one in this login's directory, or a
@@ -203,13 +203,12 @@ class _Facts:
     """What an approval or a card decides on, read in one worker-thread hop."""
 
     login: str
+    config: Any
     configured: tuple[str, ...]
     ceiling: str
     lock: posture_store.WriteVerdict | None = None
     request: wa.WriteRequest | None = None
     request_problem: str | None = None
-    limits: dict[str, Any] | None = None
-    limits_refused: approval.ApprovalRefused | None = None
     answered: dict[str, str] | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
@@ -279,12 +278,13 @@ def _configured_targets(config_path: Path | None) -> tuple[str, ...]:
 
 
 def _facts(config_path: Path | None, request_id: str) -> _Facts:
-    """Render, ceiling, locks, the request and the limits database. BLOCKING."""
+    """Render, ceiling, locks and the request. BLOCKING."""
     login = acting_identity()
     config = rendered_config(config_path)
     section = section_of(config)
     facts = _Facts(
         login=login,
+        config=config,
         configured=posture_routes._configured_target_names(section),
         ceiling=login_tier(section, login),
     )
@@ -302,15 +302,6 @@ def _facts(config_path: Path | None, request_id: str) -> _Facts:
         if verdict.reason in posture_routes._TURN_ON_LOCKS:
             facts.lock = verdict
     facts.answered = _own_answer(request_id)
-    if config is UNREADABLE or not isinstance(config, dict):
-        facts.limits_refused = approval.ApprovalRefused(
-            approval.LIMITS_UNAVAILABLE, "No approval without a readable render."
-        )
-        return facts
-    try:
-        facts.limits = approval.load_limits(config, config_path)
-    except approval.ApprovalRefused as refused:
-        facts.limits_refused = refused
     return facts
 
 
@@ -470,15 +461,19 @@ async def get_write_request(request_id: str, request: Request):
             await read_current_values(config_path, facts.request.target, addresses)
         ).items()
     }
-    checks = approval.check_channels(facts.request, facts.limits or {}, current)
+    checks = await run_in_threadpool(
+        approval.check_channels,
+        facts.request,
+        config=facts.config,
+        config_path=config_path,
+        current=current,
+    )
     body = approval.card(facts.request, checks, current=current)
     refusal = None
     if facts.request.target not in facts.configured:
         refusal = {"reason": posture_routes.POSTURE_REASON_UNKNOWN_TARGET}
     elif (lock := _locks(facts)) is not None:
         refusal = {key: value for key, value in lock.items() if key != "status"}
-    elif facts.limits_refused is not None:
-        refusal = {"reason": facts.limits_refused.reason, "phrase": facts.limits_refused.detail}
     elif facts.answered is not None:
         refusal = dict(facts.answered)
     if refusal is not None:
@@ -499,7 +494,7 @@ async def approve_write_authorization(body: ApproveRequest, request: Request):
     * **403** ``tier_caps`` with ``ceiling`` — the login's ceiling is
       ``never`` or ``unknown``; ``tier_never`` / ``readonly_run`` with
       ``phrase`` — a lock no gesture lifts.
-    * **503** ``limits_unavailable``; **422** ``not_in_limits`` /
+    * **503** ``limits_unavailable``; **422** ``writes_refused`` /
       ``not_writable`` / ``not_numeric`` / ``outside_limits`` with ``phrase``.
     * **409** ``auth_overlap`` (another program holds a channel of it),
       ``already_approved``, ``already_answered`` with ``phrase`` (declined
@@ -542,15 +537,18 @@ async def approve_write_authorization(body: ApproveRequest, request: Request):
         status = lock.pop("status")
         reason = lock.pop("reason")
         raise refuse(status, reason, **lock)
-    if facts.limits_refused is not None or facts.limits is None:
-        refused = facts.limits_refused or approval.ApprovalRefused(
-            approval.LIMITS_UNAVAILABLE, "No approval without the limits database."
-        )
-        raise refuse(503, refused.reason, phrase=refused.detail)
     current = await read_current_values(config_path, wanted.target, list(wanted.channels))
-    problem = approval.refusal(approval.check_channels(wanted, facts.limits, current))
+    checks = await run_in_threadpool(
+        approval.check_channels,
+        wanted,
+        config=facts.config,
+        config_path=config_path,
+        current=current,
+    )
+    problem = approval.refusal(checks)
     if problem is not None:
-        raise refuse(422, problem.reason, phrase=problem.detail)
+        status = 503 if problem.reason == approval.LIMITS_UNAVAILABLE else 422
+        raise refuse(status, problem.reason, phrase=problem.detail)
 
     try:
         grant = await run_in_threadpool(lambda: wa.approve_request(wanted, surface="chip"))

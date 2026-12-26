@@ -8,6 +8,8 @@
 /** `GET environments/{name}` */
 export function envDetails() {
   return {
+    id: 'injector',
+    revision: 'env-1',
     name: 'injector',
     environment_type: 'simulation',
     variables: {

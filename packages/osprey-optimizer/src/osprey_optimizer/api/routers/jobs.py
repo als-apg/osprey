@@ -14,7 +14,7 @@ from osprey_optimizer.api.dependencies import (
     get_job_tracker,
     require_job_meta,
 )
-from osprey_optimizer.api.environment_ops import guard_environment_start, load_environment
+from osprey_optimizer.api.environment_ops import load_run_environment
 from osprey_optimizer.api.job_control import (
     cancel_with_reread,
     draft_changed_409,
@@ -35,7 +35,7 @@ from osprey_optimizer.api.owner import OWNER_HEADER, owner_from_header
 from osprey_optimizer.api.security import require_launch_token
 from osprey_optimizer.api.start_gates import run_start_gates
 from osprey_optimizer.models.api import CurrentJobRequest, CurrentJobResponse, JobResponse
-from osprey_optimizer.models.config import OptimizationConfig, machine_config
+from osprey_optimizer.models.config import OptimizationConfig
 from osprey_optimizer.models.enums import JobStatus
 from osprey_optimizer.optimization.state import get_optimization_reader, get_optimization_writer
 from osprey_optimizer.services.plugin_registry import EnvironmentRegistry
@@ -227,6 +227,12 @@ def start_job(
     ``config_revision`` is the draft revision the caller showed (the
     ``X-Config-Revision`` of ``GET /jobs/{id}/config``): 409 when the draft
     changed since, checked first and again atomically with the start.
+
+    The environment is loaded once and every check is made on it
+    (:func:`~osprey_optimizer.api.start_gates.run_start_gates`): 409 when it
+    changed since the draft was made, 412 with every reason when it cannot be
+    loaded or the machine or its limits refuse the run. The run works from that
+    environment, so a change made after the checks does not reach it.
     """
     config, config_json = read_optimization_draft(job_id)  # 404 when no config is stored
     if config_revision != draft_revision(config):
@@ -241,15 +247,28 @@ def start_job(
                 "control_target (va, standin or live)."
             ),
         )
-    guard_environment_start(env_name, target, registry, override_unhealthy=override_unhealthy)
-    env_config = {
-        **(config.environment_config or {}),
-        **machine_config(target, config.execution_mode),
-    }
     require_model_file_under_results(config)
-    run_start_gates(config, load_environment(env_name, registry, env_config), env_name=env_name)
+    # One read: every check is made on this environment, and the run is handed it.
+    env = load_run_environment(
+        env_name, target, config, registry, refusal=status.HTTP_412_PRECONDITION_FAILED
+    )
+    run_start_gates(
+        config,
+        env,
+        registry,
+        env_name=env_name,
+        target=target,
+        override_unhealthy=override_unhealthy,
+    )
     owner = owner_from_header(x_osprey_owner)
-    return start_optimization_job(job_id, tracker, config, config_json, owner=owner)
+    return start_optimization_job(
+        job_id,
+        tracker,
+        config,
+        config_json,
+        environment=registry.snapshot(env_name, env),
+        owner=owner,
+    )
 
 
 @router.put("/{job_id}/config", response_model=JobResponse)

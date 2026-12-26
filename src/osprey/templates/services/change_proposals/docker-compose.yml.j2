@@ -83,9 +83,9 @@ services:
       # The request store, bound read-only below: the service re-reads every
       # line and decision it is named by id, and never writes either side.
       OSPREY_SETTINGS_CHANGES_DIR: {{ settings_changes_container_dir }}
-      # The logins its gate admits: the admins, the only cards whose render
-      # declares this service's panel.
-      OSPREY_SETTINGS_ADMINS: "{{ grant.credentials | default([]) | map(attribute='owner') | join(',') }}"
+      # The admin logins, the only ones this service answers. Blank admits
+      # nobody.
+      OSPREY_SETTINGS_ADMINS: "{{ settings_admins | default([]) | join(',') }}"
       # The operator credential for this service's own web gate
       # (WebAuthMiddleware). No :-default: an unset secret must stay EMPTY
       # rather than arm the gate with a guessable one; `osprey up` mints it.

@@ -54,6 +54,7 @@ from osprey_optimizer.services.orchestration import (
     RunnerServices,
     apply_best_point,
 )
+from osprey_optimizer.services.plugin_registry import EnvironmentSnapshot
 from osprey_optimizer.services.write_authorization import RunAuthorization
 from tests.facility.served_tree import in_process_config, served_tree
 
@@ -731,6 +732,8 @@ def _run_dir(root: Path, start: dict[str, float]) -> str:
             }
         )
     )
+    snapshot = EnvironmentSnapshot(name="knobs", revision="r1", channels={A: A, B: B}, content=SPEC)
+    (run / "environment.json").write_text(snapshot.model_dump_json())
     (run / "initial_point.json").write_text(json.dumps({**start, "knob_a": 0.0}))
     return "knobs/2026-11-02_10-00-00"
 

@@ -173,7 +173,7 @@ describe('the runs offered for a comparison', () => {
   const shown = {
     runId: SHOWN.run_id,
     jobId: SHOWN.job_id,
-    environment: 'injector',
+    environmentId: 'injector',
     objective: 'charge',
     direction: 'MAXIMIZE',
   };
@@ -184,6 +184,22 @@ describe('the runs offered for a comparison', () => {
       OLDER.run_id,
       'injector/2026-11-11_08-00-00',
     ]);
+  });
+
+  test('a new environment under a used name is offered no run of the old one', () => {
+    const mine = listed('2026-11-17_09-15-00', { environment_id: 'new1' });
+    const twin = listed('2026-11-15_10-00-00', { environment_id: 'new1' });
+    const earlier = listed('2026-11-14_10-00-00', { environment_id: 'old1' });
+    const unmarked = listed('2026-11-13_10-00-00', { environment_id: null });
+    const all = run(onScreen([mine, twin, earlier, unmarked]));
+    /** @param {string} environmentId */
+    const offered = (environmentId) =>
+      compareCandidates(all, { ...shown, runId: null, jobId: mine.job_id, environmentId }).map(
+        (r) => r.run_id
+      );
+    expect(offered('new1')).toEqual([twin.run_id]);
+    // A run that recorded no id belongs to the file or plugin of its name.
+    expect(offered('injector')).toEqual([unmarked.run_id]);
   });
 
   test('a run still open, or read as going the other way, is not offered', () => {

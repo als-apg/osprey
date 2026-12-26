@@ -1,7 +1,7 @@
 /**
- * Unit tests for the fields of the set-up's inspector (setup-form.js): a
- * reason a save was refused shows under the field it names and nowhere else;
- * a segmented control reports the value picked; each field writes what is
+ * Unit tests for the fields of the set-up's inspector (setup-form.js):
+ * a reason a save was refused shows under the field it names and nowhere else;
+ * each field writes what is
  * typed or picked into the form, and asks for a redraw only when the fields'
  * structure changes; a value no list offers stays selected; the readouts
  * follow the form and leave out a figure the form does not give.
@@ -21,11 +21,8 @@ import {
 import { h } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/hyperscript.js';
 import {
   endFields,
-  field,
   goalFields,
-  issueLine,
   searchFields,
-  seg,
   whereFields,
   writeReadouts,
 } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/setup-form.js';
@@ -85,90 +82,6 @@ const issuesAt = (root, key) =>
     (n) => n.textContent
   );
 
-describe('a field', () => {
-  test('shows one line per reason a save was refused for it, and none without one', () => {
-    const control = h('input');
-    const plain = field('Iterations', control, { key: 'iterations' });
-    expect(plain.contains(control)).toBe(true);
-    expect(plain.querySelectorAll('.opt-field-issue')).toHaveLength(0);
-    expect(plain.classList.contains('is-err')).toBe(false);
-
-    const refused = field('Iterations', h('input'), { key: 'iterations', issues: ['a', 'b'] });
-    expect(Array.from(refused.querySelectorAll('.opt-field-issue'), (n) => n.textContent)).toEqual([
-      'a',
-      'b',
-    ]);
-    expect(refused.classList.contains('is-err')).toBe(true);
-    expect(issueLine('c').textContent).toBe('c');
-  });
-
-  test('leaves out a unit, an identifier or a help that is null', () => {
-    const bare = field('Method', h('select'), { key: 'method' });
-    expect(bare.querySelector('.osprey-field-unit')).toBeNull();
-    expect(bare.querySelector('.opt-raw')).toBeNull();
-    expect(bare.querySelector('[data-tip-detail]')).toBeNull();
-
-    const full = field('Method', h('select'), {
-      key: 'method',
-      unit: 'steps',
-      raw: 'random',
-      help: 'Why it matters',
-    });
-    expect(full.querySelector('.osprey-field-unit')?.textContent).toBe('steps');
-    expect(full.querySelector('.opt-raw')?.textContent).toBe('random');
-    expect(full.querySelector('[data-tip-detail]')?.getAttribute('data-tip-detail')).toBe(
-      'Why it matters'
-    );
-  });
-});
-
-describe('a segmented control', () => {
-  /** @param {HTMLElement} el */
-  const pressed = (el) =>
-    Array.from(el.querySelectorAll('[aria-pressed="true"]'), (b) => b.getAttribute('data-value'));
-
-  test('reports the option picked and presses it; the pressed one reports nothing', () => {
-    const onChange = vi.fn();
-    const el = seg(
-      'opt-x',
-      [
-        ['a', 'A'],
-        ['b', 'B'],
-      ],
-      'a',
-      onChange,
-      { label: 'X' }
-    );
-    expect(pressed(el)).toEqual(['a']);
-    click(el, 'opt-x-a');
-    expect(onChange).not.toHaveBeenCalled();
-    click(el, 'opt-x-b');
-    expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onChange.mock.calls[0][0]).toBe('b');
-    expect(pressed(el)).toEqual(['b']);
-  });
-
-  test('with an empty value presses none, unless one option is the empty one', () => {
-    /** @type {[string, string][]} */
-    const targets = [
-      ['va', 'Virtual'],
-      ['standin', 'Rehearsal'],
-    ];
-    expect(pressed(seg('opt-t', targets, '', vi.fn(), { label: 'T' }))).toEqual([]);
-
-    /** @type {[string, string][]} */
-    const directions = [
-      ['', 'Its own'],
-      ['MAXIMIZE', 'Maximize'],
-    ];
-    expect(pressed(seg('opt-d', directions, '', vi.fn(), { label: 'D' }))).toEqual(['']);
-    const onChange = vi.fn();
-    const el = seg('opt-e', directions, 'MAXIMIZE', onChange, { label: 'E' });
-    click(el, 'opt-e-default');
-    expect(onChange.mock.calls[0][0]).toBe('');
-  });
-});
-
 describe('where the run goes', () => {
   test('no control target is pressed until one is picked', () => {
     const root = mount(whereFields(context(null, null, { target: '' }), spyHooks()));
@@ -193,6 +106,36 @@ describe('where the run goes', () => {
       /** @type {HTMLOptionElement} */ (root.querySelector(`#opt-su-env option[value="${v}"]`));
     expect(option('broken').disabled).toBe(true);
     expect(option('injector').disabled).toBe(false);
+  });
+
+  test('an environment that cannot be used is named with its reason', () => {
+    const environments = [
+      { name: 'injector' },
+      { name: 'broken', display_name: 'Broken', valid: false, error: 'bad content; line 3' },
+      // A stored one whose name a file uses too: the file is the one to pick.
+      { id: 'ab12', name: 'injector', valid: false, error: 'a file has this name' },
+    ];
+    const root = mount(whereFields(context(null, null, { environments }), spyHooks()));
+    const lines = Array.from(
+      root.querySelectorAll('[data-part="unusable"] .opt-field-issue'),
+      (n) => n.textContent
+    );
+    expect(lines).toEqual([
+      'Broken cannot be used: bad content; line 3',
+      'injector cannot be used: a file has this name',
+    ]);
+    const select = /** @type {HTMLSelectElement} */ (root.querySelector('#opt-su-env'));
+    expect(select.value).toBe('injector');
+    expect(select.selectedOptions[0].disabled).toBe(false);
+    expect(select.querySelectorAll('option[value="injector"]')).toHaveLength(1);
+  });
+
+  test('an environment that is renamed or deleted is said to be gone', () => {
+    const over = { environments: [{ name: 'linac' }], environment: 'injector' };
+    const root = mount(whereFields(context(null, null, over), spyHooks()));
+    expect(root.querySelector('[data-part="unusable"]')?.textContent).toContain(
+      'injector is not in the list of environments'
+    );
   });
 
   test('a list of environments that could not be read shows right under the environment picker', () => {

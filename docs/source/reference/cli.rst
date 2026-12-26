@@ -726,7 +726,9 @@ What survives, the plan lists before you confirm:
   (``<project>_agent_record_clickhouse_data``);
 - ``var/archive/`` — the archive: the record's daily exports, with the artifact
   and Bluesky copies beside them;
-- ``var/state/`` — each identity's locks, leases and markers;
+- ``var/state/`` — each identity's locks, leases and markers, and the
+  :doc:`optimizer environments </how-to/optimizer/environments>` made in the
+  panel;
 - ``var/runtime/`` — the Bluesky document-plane certificates ``osprey up``
   minted, which the next start keeps rather than rotating;
 - everything in ``.env`` that a deploy did not mint — your provider keys.
@@ -911,9 +913,13 @@ terminal.
        the deployment does not configure, a ``never`` or unknown tier (judged
        as the program's own writes will be: by the staged login map for a
        request in ``var/write_ledger``, by the rendered config for one filed on
-       the host), a range
-       outside the limits database, a channel with no numeric range there, and
+       the host), a range outside the channel's limits on that target, a
+       listed channel with no numeric range, a channel whose writes the target
+       refuses, limits that cannot be read, and
        a channel another program of the same owner holds (``auth_overlap``).
+       A channel with no known limits can be approved where
+       ``limits_checking.mode`` is ``optional`` or limits checking is off; the
+       *Limits* column marks it *no known limits*.
      - ``--owner LOGIN``, ``--config FILE``, ``--yes``
    * - ``list``
      - The requests waiting for approval and the authorizations, each in force

@@ -798,6 +798,20 @@ class TestLimitsUnderAnotherSpelling:
         ]
         assert await plant.held(SETPOINT) == 1.0
 
+    async def test_a_batch_is_sent_and_reported_under_the_name_it_was_given(self, plant):
+        """The listed spelling is for the limits alone: an authorization names the given one."""
+        connector = await connected(plant, _limits_for(SETPOINT, mode="optional"))
+        by_index = f"ns={plant.index};s=Q1.Setpoint"
+        try:
+            with patch.object(connector, "_send_refusal", return_value=None) as judged_again:
+                (result,) = await connector.write_multiple_channels([(by_index, 5.0)])
+        finally:
+            await connector.disconnect()
+
+        assert (result.channel_address, result.outcome) == (by_index, WriteOutcome.CONFIRMED)
+        judged_again.assert_called_once_with([(by_index, 5.0)])
+        assert await plant.held(SETPOINT) == 5.0
+
 
 class TestNumeralsAreNotLabels:
     def test_a_numeral_that_is_also_a_label_is_not_mapped_to_its_index(self):

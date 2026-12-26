@@ -379,7 +379,7 @@ class TestOptimizationEngineValidation:
     ) -> None:
         """OPTIMIZATION_STARTED carries the resolved [min, max] per variable (the VOCS bounds).
 
-        var_a's override exceeds its safety range, so draft resolution clamps it before
+        var_a's window exceeds its safety range, so draft resolution cuts it before
         run() ever sees the config — proving the event is sourced from the resolved grid,
         not a raw request run() would have to compute itself.
         """
@@ -398,7 +398,7 @@ class TestOptimizationEngineValidation:
         config = _config(
             environment_name="test_env",
             variables=["var_a", "var_b"],
-            variable_overrides={"var_a": VariableOverride(min=-3.0, max=15.0)},  # exceeds [0, 10]
+            variable_overrides={"var_a": VariableOverride(window_abs=20.0)},  # exceeds [0, 10]
         )
         with mock_env:
             resolve_draft_config(config, mock_env)

@@ -661,6 +661,8 @@ describe('the catalogue', () => {
     await readCatalog(api, store);
     expect(reads).toEqual(['environments', 'models']);
     expect(dispatch.mock.calls.map(([event]) => event)).toEqual([
+      // What was held under a name before it was listed is dropped.
+      { type: 'env/forget', names: ['injector', 'linac'] },
       { type: 'environments', list: [{ name: 'injector' }, { name: 'linac' }], error: null },
       { type: 'models', list: [], error: null },
     ]);

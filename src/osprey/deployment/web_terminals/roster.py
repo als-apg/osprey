@@ -1051,7 +1051,7 @@ def _render_configs(
         yield render_name, render_config
 
 
-def rendered_configs(config: Any, project_root: Any) -> dict[str, Any]:
+def rendered_configs(config: Any, project_root: Any, layer_root: Any = None) -> dict[str, Any]:
     """Referenced render name → its parsed rendered ``config.yml``.
 
     The public face of :func:`_render_configs` for callers that want the
@@ -1066,13 +1066,15 @@ def rendered_configs(config: Any, project_root: Any) -> dict[str, Any]:
         config: The parsed deploy config.
         project_root: Deploy project root; relative ``project_path`` values
             resolve against it.
+        layer_root: Where a build in flight has rendered its renders; see
+            :func:`_render_configs`.
 
     Returns:
         One entry per referenced render whose rendered ``config.yml`` could be
         read. A render that is unset, unrendered or unreadable is absent —
         never present with a guessed document.
     """
-    return dict(_render_configs(config, project_root))
+    return dict(_render_configs(config, project_root, layer_root))
 
 
 def renders_needing_dispatcher_token(config: Any, project_root: Any) -> set[str]:
@@ -1145,7 +1147,9 @@ BUILTIN_PANEL_ROSTER_GRANTS: Mapping[str, PanelRosterGrant] = {
     BLUESKY_PANEL_ID: PanelRosterGrant(service="bluesky_web"),
     OPTIMIZER_PANEL_ID: PanelRosterGrant(service="optimizer_web", names_single_user_operator=True),
     # Published on loopback whatever the bind address, so the single-user
-    # operator's alias holds on every interface.
+    # operator's alias holds on every interface. The alias names who is asking;
+    # whether that account is an admin is the service's admin list
+    # (compose_generator.settings_admins), blank on a network interface.
     CHANGE_PROPOSALS_PANEL_ID: PanelRosterGrant(
         service="change_proposals", names_single_user_operator=True, loopback_only=True
     ),
@@ -1449,9 +1453,10 @@ def service_panel_grant(
     console account and approves that account's writes — so naming the operator
     at the panel's service gives its holder nothing the terminal does not. That
     holds only where the terminal is the one door: ``osprey web`` listens on
-    loopback, so a service that publishes on a network interface would hand the
-    operator's name to a holder off this machine who cannot reach the terminal
-    at all. Such a service is granted no alias and names nobody, as before.
+    loopback unless ``web_terminal.host`` names another address, so a service
+    that publishes on a network interface would hand the operator's name to a
+    holder off this machine who cannot reach the terminal at all. Such a
+    service is granted no alias and names nobody, as before.
 
     :param config: The parsed deploy config.
     :param project_root: Deploy project root; relative ``project_path`` values

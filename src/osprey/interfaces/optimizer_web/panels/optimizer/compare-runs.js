@@ -2,8 +2,8 @@
 /**
  * A comparison of two runs on the objective chart of an ended run: was it
  * better than last time? Under the chart of an ended or stored run, "Compare
- * with…" lists the other stored runs of the same environment and objective
- * that have ended, newest first, each named as the runs list names it (its
+ * with…" lists the other stored runs of the same environment (by its id, so
+ * not those of an earlier environment of that name) and objective that have ended, newest first, each named as the runs list names it (its
  * day and start time). The run picked is drawn behind this one
  * (objective-chart.js `overlay`), a key names both runs, and one sentence
  * gives each run's best and evaluation count and the difference of the bests
@@ -21,7 +21,7 @@
  */
 
 import { renderState } from '/design-system/js/panel-state.js';
-import { TERMINAL_STATUSES } from './approval-model.js';
+import { TERMINAL_STATUSES, recordedEnvironmentId } from './approval-model.js';
 import { fmt, h } from './hyperscript.js';
 import { compareLegend } from './objective-chart.js';
 import { resultFigures } from './run-model.js';
@@ -33,7 +33,7 @@ import { directionWords } from './words.js';
  * @typedef {import('./outcome-inspector.js').Source} Source
  * @typedef {ReturnType<typeof import('./objective-chart.js').mountObjectiveChart>} Chart
  * @typedef {import('./objective-chart.js').ChartOther} ChartOther
- * @typedef {{ runId: string|null, jobId: string|null, environment: string|null,
+ * @typedef {{ runId: string|null, jobId: string|null, environmentId: string|null,
  *   objective: string|null, direction: string|null }} RunOnScreen
  * @typedef {{ best: number|null, done: number }} RunBest
  */
@@ -66,8 +66,8 @@ function sameDirection(a, b) {
  * @returns {any[]}  `GET results` entries
  */
 export function compareCandidates(state, run) {
-  const { environment, objective } = run;
-  if (!environment || !objective) return [];
+  const { environmentId, objective } = run;
+  if (!environmentId || !objective) return [];
   const open = [state.job, state.activeJob, ...(state.openJobs.list || [])]
     .filter((j) => j?.job_id && !TERMINAL_STATUSES.includes(j.status))
     .map((j) => j.job_id);
@@ -75,7 +75,8 @@ export function compareCandidates(state, run) {
   return (state.results.list || [])
     .filter((r) => {
       if (hidden.has(r.run_id)) return false;
-      if (r.environment !== environment || r.objective_name !== objective) return false;
+      if (recordedEnvironmentId(r.environment_id, r.environment) !== environmentId) return false;
+      if (r.objective_name !== objective) return false;
       if (r.run_id === run.runId || (run.jobId && r.job_id === run.jobId)) return false;
       if (r.job_id && open.includes(r.job_id)) return false;
       const held = state.past[r.run_id];
@@ -249,7 +250,7 @@ export function mountCompare({ actions, now = Date.now }) {
       const offered = compareCandidates(state, {
         runId: source.runId,
         jobId: source.job?.job_id || source.info?.job_id || null,
-        environment: source.environment,
+        environmentId: source.environmentId,
         objective: f.objective,
         direction: f.direction,
       }).map((r) => ({ value: String(r.run_id), text: runName(r, t) }));

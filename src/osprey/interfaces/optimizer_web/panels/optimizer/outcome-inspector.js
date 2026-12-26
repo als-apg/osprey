@@ -28,7 +28,8 @@ import { changeText, methodLabel } from './words.js';
  * What the outcome screens show, gathered from the screen and the state.
  * `applied`: the stored run's `best_point` (the row an `apply_best` run
  * wrote); `bounds`: the search windows the run used (`variable_bounds` of
- * its job), when the service sent them.
+ * its job), when the service sent them; `environmentId`: the id of the
+ * environment it was made from, null while that is not known.
  * @typedef {{
  *   key: string,
  *   stored: boolean,
@@ -42,6 +43,7 @@ import { changeText, methodLabel } from './words.js';
  *   records: Record<string, unknown>[],
  *   variables: string[],
  *   environment: string|null,
+ *   environmentId: string|null,
  *   started: { day: string, clock: string }|null,
  *   applied: Record<string, unknown>|null,
  *   bounds: Record<string, number[]>|null,

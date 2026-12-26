@@ -67,6 +67,9 @@ services:
       # terminal proxies its OPTIMIZER tab here with ITS OWN secret — see the
       # roster grant just below.
       OSPREY_TERMINAL_SECRET: ${OSPREY_TERMINAL_SECRET}
+      # The admin logins, among all the logins that show the OPTIMIZER panel.
+      # Blank means nobody is an admin.
+      OSPREY_SETTINGS_ADMINS: ""
       # Marks the container shape for web_auth: an empty secret then refuses
       # startup naming the variable.
       OSPREY_TERMINAL_BIND_HOST: "0.0.0.0"

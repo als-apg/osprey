@@ -5,7 +5,7 @@ run-config, results/restore) share one machine-access path and error mapping.
 """
 
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -14,10 +14,16 @@ from fastapi import HTTPException, status
 if TYPE_CHECKING:
     from osprey_optimizer.api.job_tracker import JobTracker
 
-from osprey_optimizer.models.api import EnvironmentDetails, EnvironmentStatusResponse
+from osprey_optimizer.environments.spec import reason_of
+from osprey_optimizer.models.api import (
+    EnvironmentDetails,
+    EnvironmentInfo,
+    EnvironmentStatusResponse,
+)
 from osprey_optimizer.models.config import (
     ControlTarget,
     ExecutionMode,
+    OptimizationConfig,
     Preset,
     machine_config,
 )
@@ -40,6 +46,11 @@ def require_known_environment(name: str, registry: EnvironmentRegistry) -> None:
         )
 
 
+def environment_info(name: str, registry: EnvironmentRegistry) -> EnvironmentInfo | None:
+    """The list entry of the usable environment ``name``; ``None`` when there is none."""
+    return next((e for e in registry.list_environments() if e.name == name and e.valid), None)
+
+
 def environment_details(name: str, registry: EnvironmentRegistry) -> EnvironmentDetails:
     """Assemble an environment's metadata — the single details builder.
 
@@ -48,7 +59,7 @@ def environment_details(name: str, registry: EnvironmentRegistry) -> Environment
     """
     env = load_environment(name, registry)
     with env:
-        return EnvironmentDetails.from_environment(name, env)
+        return EnvironmentDetails.from_environment(name, env, environment_info(name, registry))
 
 
 def probe_environment_health(
@@ -59,8 +70,12 @@ def probe_environment_health(
     404 for an unknown name; any other probe failure degrades to
     ``connected=None`` with the error message rather than a 5xx.
     """
+    return _probe(name, lambda: lookup_environment(name, registry, machine_config(target)))
+
+
+def _probe(name: str, build: Callable[[], EnvironmentProtocol]) -> EnvironmentStatusResponse:
     try:
-        env = lookup_environment(name, registry, machine_config(target))
+        env = build()
         with env:
             connected = env.check_connection()
         return EnvironmentStatusResponse(name=name, connected=connected, message=None)
@@ -80,22 +95,6 @@ def is_sim_target(target: ControlTarget) -> bool:
     return target == "va"
 
 
-def _environment_connected(name: str, registry: EnvironmentRegistry, target: ControlTarget) -> bool:
-    return probe_environment_health(name, registry, target).connected is True
-
-
-def _assert_healthy(
-    name: str, registry: EnvironmentRegistry, target: ControlTarget, override_unhealthy: bool
-) -> None:
-    if is_sim_target(target) or override_unhealthy:
-        return
-    if not _environment_connected(name, registry, target):
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Environment '{name}' is not reachable on '{target}'; pass override_unhealthy to proceed.",
-        )
-
-
 def guard_environment_write(
     name: str,
     target: ControlTarget,
@@ -111,23 +110,48 @@ def guard_environment_write(
     this returns; that residual race is the accepted best-effort behavior. Whether
     ``target`` may be written at all is the connector's decision, on every put.
     """
+    guard_built_environment_write(
+        name,
+        target,
+        tracker,
+        lambda: lookup_environment(name, registry, machine_config(target)),
+        override_unhealthy=override_unhealthy,
+    )
+
+
+def guard_built_environment_write(
+    name: str,
+    target: ControlTarget,
+    tracker: "JobTracker",
+    build: Callable[[], EnvironmentProtocol],
+    *,
+    override_unhealthy: bool,
+) -> None:
+    """:func:`guard_environment_write` for the environment ``build`` makes.
+
+    A restore writes to the environment its run kept, not to the one that has
+    the name now. ``build`` is called only for the health check, which closes
+    what it opened.
+    """
     if tracker.get_active_job() is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="A job is active; manual writes are locked.",
         )
-    _assert_healthy(name, registry, target, override_unhealthy)
+    if is_sim_target(target) or override_unhealthy:
+        return
+    if _probe(name, build).connected is not True:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=not_reachable(name, target),
+        )
 
 
-def guard_environment_start(
-    name: str, target: ControlTarget, registry: EnvironmentRegistry, *, override_unhealthy: bool
-) -> None:
-    """Point-in-time precondition for a job start: the environment healthy on its target.
-
-    The active-slot claim (claim_active_job) enforces the single-running-job
-    rule, so this does not check the active-job lock.
-    """
-    _assert_healthy(name, registry, target, override_unhealthy)
+def not_reachable(name: str, target: ControlTarget) -> str:
+    """What an operator reads when environment ``name`` does not answer on ``target``."""
+    return (
+        f"Environment '{name}' is not reachable on '{target}'; pass override_unhealthy to proceed."
+    )
 
 
 def machine_env_config(
@@ -168,6 +192,40 @@ def load_environment(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to load environment '{name}': {e}",
         ) from e
+
+
+def load_run_environment(
+    name: str,
+    target: ControlTarget,
+    config: OptimizationConfig,
+    registry: EnvironmentRegistry,
+    *,
+    refusal: int,
+) -> EnvironmentProtocol:
+    """Environment ``name`` as the run of ``config`` on ``target`` builds it.
+
+    The draft and the start both load it here, from the same configuration, so
+    a plugin's revision is the same at both. Whatever keeps it from loading is
+    an HTTP ``refusal``, never a server error.
+    """
+    env_config = {
+        **(config.environment_config or {}),
+        **machine_config(target, config.execution_mode),
+    }
+    try:
+        return registry.load_environment(name, env_config)
+    except Exception as e:  # plugin code may raise anything
+        logger.warning("Environment '%s' cannot be loaded for a run", name, exc_info=True)
+        raise HTTPException(
+            status_code=refusal, detail=f"Environment '{name}' cannot be loaded: {_reason(e)}"
+        ) from e
+
+
+def _reason(error: Exception) -> str:
+    """The text of *error*; a ``KeyError`` prints its own in quotes."""
+    if isinstance(error, KeyError) and error.args:
+        return str(error.args[0])
+    return reason_of(error)
 
 
 @contextmanager
@@ -241,7 +299,7 @@ def validate_observable_names(names: list[str], env: EnvironmentProtocol) -> Non
 
 
 def lookup_preset(registry: EnvironmentRegistry, name: str, preset: str) -> Preset:
-    """Environment ``name``'s preset ``preset``; 404 for either unknown, 422 for a bad declaration."""
+    """Environment ``name``'s preset ``preset``; 404 for either unknown, 422 when unreadable."""
     presets = environment_presets(registry, name)
     if preset not in presets:
         raise HTTPException(
@@ -252,7 +310,7 @@ def lookup_preset(registry: EnvironmentRegistry, name: str, preset: str) -> Pres
 
 
 def environment_presets(registry: EnvironmentRegistry, name: str) -> dict[str, Preset]:
-    """Environment ``name``'s presets; 404 when it is unknown, 422 for a bad declaration."""
+    """Environment ``name``'s presets; 404 when it is unknown, 422 when they cannot be read."""
     try:
         return registry.get_presets(name)
     except KeyError as e:
@@ -260,8 +318,10 @@ def environment_presets(registry: EnvironmentRegistry, name: str) -> dict[str, P
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Environment '{name}' not found",
         ) from e
-    except ValueError as e:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(e)) from e
+    except Exception as e:  # loading a plugin's class may raise anything
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=_reason(e)
+        ) from e
 
 
 def validate_variable_names(

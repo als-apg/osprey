@@ -44,7 +44,8 @@ first and the last:
    is always asked. Stopping a plan is never refused.
 
 2. **Is the value within limits?** (``osprey_limits``) --- checks a channel write against the
-   limits database: that the channel is in it, that it may be written, and the allowed range.
+   limits database: that it may be written, and the allowed range. A channel the database does
+   not list is refused unless ``limits_checking.mode`` is ``optional``.
    The step size is left to the connector, the only layer that can read the channel first.
    Channel writes only.
 

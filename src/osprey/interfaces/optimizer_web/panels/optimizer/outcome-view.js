@@ -22,7 +22,7 @@
  */
 
 import { renderState } from '/design-system/js/panel-state.js';
-import { TERMINAL_STATUSES, initialSamples } from './approval-model.js';
+import { TERMINAL_STATUSES, initialSamples, runEnvironmentId } from './approval-model.js';
 import { mountCompare } from './compare-runs.js';
 import { observableLabel } from './config-sections.js';
 import { evaluationsTable } from './evaluations-table.js';
@@ -35,7 +35,7 @@ import { knobHistories, knobsKey, knobsView } from './outcome-knobs.js';
 import { outcomeOf } from './outcome-model.js';
 import { isActive } from './poller.js';
 import { jobFigures, resultFigures } from './run-model.js';
-import { environmentLabel, runTime } from './runs-list.js';
+import { environmentById, environmentLabelById, runTime } from './runs-list.js';
 import { changeText, methodLabel } from './words.js';
 
 /**
@@ -84,6 +84,7 @@ export function outcomeSource(state, screen) {
       records: job?.data || [],
       variables: config?.variables || job?.variable_names || [],
       environment: screen.subject.environment,
+      environmentId: runEnvironmentId(null, config),
       started: null,
       applied: null,
       bounds: job?.variable_bounds || null,
@@ -122,6 +123,7 @@ export function outcomeSource(state, screen) {
     records,
     variables: config?.variables || job?.variable_names || [],
     environment: config?.environment_name || info?.environment || job?.environment_name || null,
+    environmentId: runEnvironmentId(info, config),
     started: runTime(info?.timestamp),
     applied: best && Object.keys(best).length ? best : null,
     bounds: job?.variable_bounds || null,
@@ -129,17 +131,18 @@ export function outcomeSource(state, screen) {
 }
 
 /**
- * The environment's details, when the panel has read them.
+ * Where the run's knobs have been, by the channels the run wrote to: those
+ * its record names, else those of its environment.
  *
  * @param {State} state
- * @param {string|null} name
+ * @param {Source} source
+ * @param {import('./approval-model.js').EnvironmentDetails|null} env
  */
-function envOf(state, name) {
-  if (!name) return null;
-  const own = state.envs[name]?.details;
-  if (own) return own;
-  const draft = state.approvalEnv.details;
-  return draft && draft.name === name ? draft : null;
+function knobsPast(state, { config, variables, entry }, env) {
+  const recorded = Object.entries(entry?.details?.channels || {});
+  const by = Object.fromEntries(recorded.map(([name, setpoint_pv]) => [name, { setpoint_pv }]));
+  const named = recorded.length ? /** @type {any} */ ({ variables: by }) : env;
+  return knobHistories(state, config?.control_target, variables, named);
 }
 
 /**
@@ -245,7 +248,9 @@ export function mountOutcomeView(ctx) {
    * @param {Source} source
    */
   function askReads(state, source) {
-    const env = source.environment;
+    // Its environment may have another name now.
+    const listed = (state.environments.list || []).find((e) => e.id === source.environmentId);
+    const env = listed?.name || source.environment;
     if (env && !state.envs[env] && !asked.has(`env:${env}`)) {
       asked.add(`env:${env}`);
       void actions.loadEnvironment(env);
@@ -371,7 +376,7 @@ export function mountOutcomeView(ctx) {
   function drawBody(state, source, outcome, objective) {
     const f = source.figures;
     const entry = source.entry;
-    const env = envOf(state, source.environment);
+    const env = environmentById(state, source.environmentId);
     if (!f || !source.records.length) {
       dropChart();
       let text = 'No evaluation was recorded.';
@@ -423,7 +428,7 @@ export function mountOutcomeView(ctx) {
     }
     dropChart();
     if (view === 'knobs') {
-      const past = knobHistories(state, source.config?.control_target, source.variables, env);
+      const past = knobsPast(state, source, env);
       replaceChildren(
         caption,
         title(`Knobs · ${source.variables.length}`, null),
@@ -466,7 +471,7 @@ export function mountOutcomeView(ctx) {
   function draw(state, screen) {
     const read = outcomeSource(state, screen);
     askReads(state, read);
-    const env = envOf(state, read.environment);
+    const env = environmentById(state, read.environmentId);
     const outcome = outcomeOf({
       status: read.status,
       job: read.job,
@@ -480,7 +485,7 @@ export function mountOutcomeView(ctx) {
     const f = source.figures;
     const named = observableLabel(env, f?.objective || source.config?.objective_name || null);
     const objective = { title: named.title, units: named.units };
-    const envLabel = source.environment ? environmentLabel(state, source.environment) : null;
+    const envLabel = environmentLabelById(state, source.environmentId, source.environment) || null;
     const shown = JSON.stringify([
       source.key,
       source.status,
@@ -504,10 +509,10 @@ export function mountOutcomeView(ctx) {
       drawBand(source, outcome, objective, screen.id === 'result');
     }
     // Where the knobs have been: asked for once their channels are known (the
-    // environment is read), so the Knobs view has it by the time it is opened.
+    // run or its environment is read), so the Knobs view has it when it opens.
     const target = source.config?.control_target || '';
-    const past = knobHistories(state, target, source.variables, env);
-    if (env && target && past.channels.length) {
+    const past = knobsPast(state, source, env);
+    if ((env || source.entry?.details?.channels) && target && past.channels.length) {
       void actions.loadKnobHistory(target, past.channels);
     }
     const nextBody = JSON.stringify([shown, view, !!env, source.records.length, past.count]);

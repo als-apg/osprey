@@ -52,6 +52,8 @@
 .opt-dialog {
   width: min(var(--opt-dialog-w), calc(100vw - 2 * var(--space-4)));
   max-height: calc(100vh - 2 * var(--space-4));
+  /* base.css clears every margin, which would pin the dialog to a corner. */
+  margin: auto;
   padding: 0;
   border: var(--opt-hairline) solid var(--border-default);
   border-radius: var(--radius-xl);

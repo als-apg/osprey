@@ -1,4 +1,4 @@
-"""MCP tools: read the optimizer's environments.
+"""MCP tools: read the optimizer's environments. None creates or changes one.
 
 ==========================  ===================================================
 Tool                        Optimizer route
@@ -34,16 +34,21 @@ def _machine() -> dict[str, Any]:
 
 @mcp.tool()
 async def list_environments() -> str:
-    """List the optimization environments the optimizer offers (name and summary of each)."""
+    """List the optimization environments the optimizer has; empty when there is none.
+
+    Each entry: ``name``, ``display_name``, ``description``; ``id`` and ``revision``, which changes with the content (null for a plugin); ``source`` (``stored``: made in the optimizer panel; otherwise the plugin or file it comes from); ``valid``. An entry with ``valid`` false is unusable, and ``error`` says why.
+    """
     return json.dumps(await request("GET", "/environments"))
 
 
 @mcp.tool()
 async def get_environment(name: str) -> str:
-    """Read one environment's definition: its metadata and its variable and observable definitions (safety ranges, step sizes). Reads no machine.
+    """Read one environment's definition: its metadata and its variable and observable definitions (ranges, step sizes). Reads no machine.
+
+    The ranges are the environment's own, not the channel limits. Those depend on the control target and are not read here, so a null ``max_step`` does not mean that a knob has no largest step.
 
     Args:
-        name: Environment name, from list_environments.
+        name: Name of a usable environment, from list_environments.
     """
     return json.dumps(await request("GET", _env(name)))
 
@@ -84,7 +89,7 @@ async def list_presets(name: str) -> str:
 async def initial_bounds(name: str, preset: str | None = None) -> str:
     """Resolve the starting bounds for each variable from its current setpoint on the session's control target.
 
-    Without a preset every variable gets its safety range; with one, only the preset's variables, with its overrides applied around the current setpoints. Returns ``bounds`` and ``current_values`` (each variable's current setpoint reading).
+    Without a preset every variable gets its whole range in the environment; with one, only the preset's variables, with its overrides applied around the current setpoints. Returns ``bounds`` and ``current_values`` (each variable's current setpoint reading).
 
     Args:
         name: Environment name.

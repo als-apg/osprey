@@ -17,7 +17,7 @@
 import { describe, test, expect } from 'vitest';
 
 import { envDetails, storedConfig } from './_fixtures.mjs';
-import { choose, flush, mountWith, type } from './_views.mjs';
+import { choose, flush, mountOver, mountWith, type } from './_views.mjs';
 import {
   buildConfig,
   formFromConfig,
@@ -81,6 +81,35 @@ const click = (root, id) => /** @type {HTMLElement} */ (root.querySelector(`#${i
 /** @param {HTMLElement} root @param {string} id */
 const disabled = (root, id) =>
   /** @type {HTMLButtonElement} */ (root.querySelector(`#${id}`)).disabled;
+
+test('an environment made under the name of a deleted one can be set up at once', async () => {
+  /** @type {any[]} */
+  const list = [];
+  const t = await mountOver(mountSetupView, {
+    'GET /environments': () => list,
+    'GET /models': () => [],
+    'GET /jobs/current': () => ({ job_id: null }),
+    'GET /environments/injector': () =>
+      list.length ? envDetails() : { status: 404, body: { detail: 'injector not found' } },
+    'GET /environments/injector/presets': () => ({}),
+    'GET /environments/injector/initial-bounds': () => ({ bounds: BOUNDS }),
+    'POST /relay/environments': () => {
+      list.push({ id: 'injector', revision: 'env-1', name: 'injector' });
+      return list[0];
+    },
+  });
+  // The runs list asks for the environment of a stored run, which is gone.
+  await t.actions.loadEnvironment('injector');
+  expect(t.store.state.envs.injector.error).toContain('not found');
+
+  await t.actions.saveEnvironment({ name: 'injector' }, 'va', null);
+  t.actions.newRun();
+  t.actions.setSetupWhere('injector', 'va');
+  await flush();
+  await flush();
+  expect(t.inspector.textContent).not.toContain('could not be read');
+  expect(t.inspector.querySelector('.opt-pick[data-knob="phase_a"]')).not.toBeNull();
+});
 
 describe('saving a set-up', () => {
   test('a new set-up names no target, and a save without one is refused beside the target', () => {

@@ -7,9 +7,9 @@ expiry and a lease the run renews. The machine's switch can stay off.
 
 **What is asked** (:func:`write_plan`). The channels are the setpoints the run
 writes, spelled exactly as written: each tuned variable's setpoint with the
-run's resolved window, narrowed to the environment's range (which is already
-the limits database's), and each fixed feature at the one value it is written
-with. The steps are the resolved evaluations (``n_initial + n_iterations``),
+run's resolved window, and each fixed feature at the one value it is written
+with. A run whose window goes beyond the environment's range, or that writes a
+knob the channel limits refuse, asks for nothing. The steps are the resolved evaluations (``n_initial + n_iterations``),
 each one ``write_multiple_channels`` call, plus one for the completion write:
 ``apply_best`` and an explicitly set ``restore`` are one step each, and
 ``hold`` writes nothing (``completion: none``). An evaluation whose objective is
@@ -54,6 +54,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from osprey_optimizer.environments.limits_state import limits_refusals
 from osprey_optimizer.environments.write_authority import WriteAuthority
 from osprey_optimizer.models.config import OnComplete
 from osprey_optimizer.models.exceptions import (
@@ -61,7 +62,7 @@ from osprey_optimizer.models.exceptions import (
     AUTHORIZATION_TOO_MANY_STEPS,
     AuthorizationEndedError,
 )
-from osprey_optimizer.models.protocols import EnvironmentProtocol
+from osprey_optimizer.models.protocols import EnvironmentProtocol, VariableMetadata
 from osprey_optimizer.utils.interval_thread import IntervalThread
 
 logger = logging.getLogger(__name__)
@@ -126,17 +127,6 @@ class WritePlan:
         return self.evaluations + (0 if self.completion == "none" else 1)
 
 
-def _narrow(
-    channels: dict[str, tuple[float, float]], channel: str, low: float, high: float, what: str
-) -> None:
-    """Record *channel*'s range, intersected with any range already recorded for it."""
-    if channel in channels:
-        low, high = max(low, channels[channel][0]), min(high, channels[channel][1])
-    if not low <= high:
-        raise ValueError(f"{what}: its setpoint {channel} has no value the run may write")
-    channels[channel] = (float(low), float(high))
-
-
 def write_plan(
     env: EnvironmentProtocol,
     windows: Mapping[str, tuple[float, float]],
@@ -146,65 +136,55 @@ def write_plan(
     on_complete: OnComplete,
     fixed: Mapping[str, float] | None = None,
     label: str = "",
-    limits: Mapping[str, Any] | None = None,
 ) -> WritePlan:
     """The authorization a run asks for, from its resolved windows.
 
     Args:
         env: The run's environment; its variables name the setpoint channels
-            and the range each may take (the environment's own, narrowed to
-            the limits database).
+            and the range each may take.
         windows: ``{variable: (min, max)}``, the run's resolved search window.
         target: The control target.
         evaluations: The resolved evaluation count, ``n_initial + n_iterations``.
         on_complete: The run's ``on_complete``.
         fixed: The fixed features written on every candidate, ``{variable: value}``.
         label: The run, shown to the approver.
-        limits: The deployment's channel limits for the target
-            (:func:`~osprey_optimizer.environments.connector_env.deployment_limits`),
-            or ``None`` when limits checking is off. Every range is narrowed to
-            its channel's entry, so an authorization never reaches past the
-            limits database, whatever environment the run drives.
 
     Raises:
-        ValueError: A variable is not the environment's, its window does not
-            meet the environment's range or its channel's limits, or its
-            channel is read-only in the limits database.
+        ValueError: A variable is not the environment's, or, with every reason
+            in one message, a value to be written is outside the environment's
+            range or the channel limits refuse a knob
+            (:func:`~osprey_optimizer.environments.limits_state.limits_refusals`).
     """
+    asked = [
+        *((f"Variable {name!r}", name, low, high) for name, (low, high) in windows.items()),
+        *((f"Fixed feature {name!r}", name, v, v) for name, v in (fixed or {}).items()),
+    ]
     variables = env.variables
+    knobs: dict[str, VariableMetadata] = {}
     channels: dict[str, tuple[float, float]] = {}
-    for name, (low, high) in windows.items():
-        meta = variables.get(name)
-        if meta is None:
-            raise ValueError(f"Variable {name!r} is not one of the environment's")
-        _narrow(
-            channels,
-            meta.setpoint_pv,
-            max(low, meta.min_value),
-            min(high, meta.max_value),
-            f"Variable {name!r}",
-        )
-    for name, value in (fixed or {}).items():
-        meta = variables.get(name)
-        if meta is None:
-            raise ValueError(f"Fixed feature {name!r} is not one of the environment's variables")
-        _narrow(channels, meta.setpoint_pv, value, value, f"Fixed feature {name!r}")
-    for channel, (low, high) in list(channels.items()):
-        entry = (limits or {}).get(channel)
-        if entry is None:
-            continue
-        if not getattr(entry, "writable", True):
-            raise ValueError(f"{channel} is read-only in the channel limits database")
-        floor = getattr(entry, "min_value", None)
-        ceiling = getattr(entry, "max_value", None)
-        del channels[channel]
-        _narrow(
-            channels,
-            channel,
-            low if floor is None else max(low, floor),
-            high if ceiling is None else min(high, ceiling),
-            f"Channel {channel} within its limits",
-        )
+    refusals: list[str] = []
+    for what, name, low, high in asked:
+        knob = variables.get(name)
+        if knob is None:
+            raise ValueError(f"{what} is not one of the environment's variables")
+        knobs[name] = knob
+        if not knob.min_value <= low <= high <= knob.max_value:
+            refusals.append(
+                f"{what}: [{low}, {high}] is not inside its range "
+                f"{knob.min_value} to {knob.max_value}"
+            )
+        # Two variables on one setpoint may write only what both allow.
+        if knob.setpoint_pv in channels:
+            other_low, other_high = channels[knob.setpoint_pv]
+            low, high = max(low, other_low), min(high, other_high)
+            if low > high:
+                refusals.append(
+                    f"{what}: its setpoint {knob.setpoint_pv} has no value the run may write"
+                )
+        channels[knob.setpoint_pv] = (float(low), float(high))
+    refusals += limits_refusals(knobs, target=target)
+    if refusals:
+        raise ValueError("; ".join(refusals))
     return WritePlan(
         target=target,
         channels=channels,

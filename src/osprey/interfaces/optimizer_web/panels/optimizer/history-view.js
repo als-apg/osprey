@@ -23,15 +23,7 @@ import { icon } from '/design-system/js/icons.js';
 import { noteLine, removedLine, removedRuns } from './history-tools.js';
 import { h, replaceChildren } from './hyperscript.js';
 import { wireRunMenu } from './run-menu.js';
-import {
-  dayLabel,
-  environmentLabel,
-  moreButton,
-  objectiveLabel,
-  pastRuns,
-  runTime,
-  storedRuns,
-} from './runs-list.js';
+import { dayLabel, moreButton, pastRuns, runLabels, runTime, storedRuns } from './runs-list.js';
 
 /**
  * @typedef {import('./store.js').State} State
@@ -61,14 +53,14 @@ export function historyRows(state, now) {
   const hidden = new Set(state.hidden.ids);
   return pastRuns(state).map((r) => {
     const when = runTime(r.timestamp);
-    const objective = objectiveLabel(state, r.environment, r.objective_name);
+    const { objective, environment } = runLabels(state, r);
     return {
       runId: r.run_id,
       day: when ? dayLabel(when.day, now) : String(r.timestamp ?? ''),
       clock: when?.clock ?? '',
       objective,
       objectiveRaw: objective && objective !== r.objective_name ? r.objective_name : null,
-      environment: environmentLabel(state, r.environment),
+      environment,
       model: !!r.has_model,
       job: r.job_id || null,
       removed: hidden.has(r.run_id),

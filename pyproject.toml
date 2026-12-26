@@ -1053,7 +1053,8 @@ name = "The connector package's top-level modules, in layers"
 # `logger`, just above the config loader.
 #
 # `v2`, the V2 API built beside V1 one module at a time, is the bottom layer:
-# a V1 module routes into it, and it imports nothing from V1.
+# a V1 module routes into it, and it imports nothing from V1 but the write
+# rules `v2.limits` answers by (named in `ignore_imports` below).
 #
 # `command` fires a command through any control-system connector and compares
 # its status by the control-system contract's own rule, so it sits above them.
@@ -1117,6 +1118,13 @@ ignore_imports = [
     # authorizations on the stopped machines revoked inside its record lock,
     # through one function-local import of the grant format's own writer.
     "osprey_connectors.control_context -> osprey_connectors.write_authorization",
+    # The limits verdict is a V2 record over V1's own rule: it asks the modules
+    # a V1 connector asks, so the rule is stated once until the write path moves.
+    "osprey_connectors.v2.limits -> osprey_connectors.types",
+    "osprey_connectors.v2.limits -> osprey_connectors.control_system",
+    "osprey_connectors.v2.limits -> osprey_connectors.control_system._epics_bulk",
+    "osprey_connectors.v2.limits -> osprey_connectors.control_system._epics_connector",
+    "osprey_connectors.v2.limits -> osprey_connectors.control_system._opcua_connector",
 ]
 
 [[tool.importlinter.contracts]]

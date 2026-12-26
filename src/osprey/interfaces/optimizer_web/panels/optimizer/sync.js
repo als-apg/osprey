@@ -23,6 +23,7 @@
 import { seg } from './api-client.js';
 import { approvalEnvKey } from './approval-model.js';
 import { fetchApprovalEnv, readApprovalReadbacks } from './approval-env.js';
+import { changedNames } from './environment-model.js';
 import { hiddenIds } from './hidden-runs.js';
 import { isActive } from './poller.js';
 import { deriveScreen, runJob } from './store.js';
@@ -35,7 +36,9 @@ const CONNECTION_MS = 10000;
 /**
  * Read the catalogue: the environments and the model files. A list that
  * fails keeps the last one read (null before the first) and names the error.
- * The panel reads it at start-up; actions.js reads it again on request.
+ * The panel reads it at start-up; actions.js reads it again on request. What
+ * the panel holds of an environment that has changed or gone is dropped, so it
+ * is read again where it is shown.
  *
  * @param {import('./api-client.js').Api} api
  * @param {import('./store.js').Store} store
@@ -43,6 +46,10 @@ const CONNECTION_MS = 10000;
 export async function readCatalog(api, store) {
   const [environments, models] = await Promise.all([api.get('environments'), api.get('models')]);
   const held = store.state;
+  if (environments.ok && Array.isArray(environments.data)) {
+    const names = changedNames(held.environments.list || [], environments.data);
+    if (names.length) store.dispatch({ type: 'env/forget', names });
+  }
   store.dispatch({
     type: 'environments',
     list: environments.ok ? environments.data || [] : held.environments.list,
@@ -133,7 +140,8 @@ export function createSync({ api, store, now = Date.now }) {
    * Read the stored draft's own environment (details, models, readbacks on
    * its own target) once per draft environment. A failed read is retried on
    * the next tick; until one lands the direction reads unverified and Start
-   * is held (approvalGateFor).
+   * is held (approvalGateFor). An answer to an earlier read is dropped: it may
+   * hold content the environment no longer has.
    */
   async function loadApprovalEnv() {
     const config = store.state.approval.config;
@@ -143,7 +151,9 @@ export function createSync({ api, store, now = Date.now }) {
     dispatch({ type: 'approvalEnv/reset', key });
     if (!config || !key) return;
     readback.approvalReadAt = now();
-    dispatch({ type: 'approvalEnv/loaded', env: await fetchApprovalEnv(api, config, key) });
+    const asked = store.state.approvalEnv;
+    const env = await fetchApprovalEnv(api, config, key);
+    if (store.state.approvalEnv === asked) dispatch({ type: 'approvalEnv/loaded', env });
   }
 
   async function refreshApprovalReadbacks() {

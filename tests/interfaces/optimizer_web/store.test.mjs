@@ -248,6 +248,21 @@ describe('Start', () => {
     expect(screenOf(state)).toBe('waiting-approval');
   });
 
+  test('a refusal stays while it is about the draft on screen, and goes with a new version', () => {
+    const refused = run([...draftOnScreen(), { type: 'start/answered', error: 'refused' }]);
+    const { jobId, revision, config } = refused.approval;
+    /** @param {string|null} next */
+    const read = (next) =>
+      reduce(refused, {
+        type: 'poll/config',
+        jobId: /** @type {string} */ (jobId),
+        revision: next,
+        config: /** @type {any} */ (config),
+      });
+    expect(read(revision).startError).toBe('refused');
+    expect(read('another').startError).toBeNull();
+  });
+
   test('a start error goes when another job comes', () => {
     const state = run([
       ...draftOnScreen(),

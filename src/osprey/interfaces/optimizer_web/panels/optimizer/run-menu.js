@@ -38,7 +38,7 @@ import {
   openContextMenu,
   openContextMenuAt,
 } from '/design-system/js/context-menu.js';
-import { TERMINAL_STATUSES } from './approval-model.js';
+import { TERMINAL_STATUSES, recordedEnvironmentId } from './approval-model.js';
 import { compareCandidates } from './compare-runs.js';
 import { h } from './hyperscript.js';
 import { NO_CONFIG_WHY } from './outcome-inspector.js';
@@ -130,17 +130,20 @@ function compareItem(state, runId, actions) {
   const f = stage.figures;
   if (!f) return held('The run on the stage is still being read.');
   if (state.hidden.ids.includes(runId)) return held('Put it back in the history to compare it.');
+  if (!stage.environmentId) return held('The environment of the run on the stage is not known.');
   const offered = compareCandidates(state, {
     runId: stage.runId,
     jobId: stageJob,
-    environment: stage.environment,
+    environmentId: stage.environmentId,
     objective: f.objective,
     direction: f.direction,
   });
   if (offered.some((r) => r.run_id === runId)) {
     return { label: COMPARE_LABEL, run: () => void actions.compareWith(stage.key, runId) };
   }
-  const same = info?.environment === stage.environment && info?.objective_name === f.objective;
+  const same =
+    recordedEnvironmentId(info?.environment_id, info?.environment) === stage.environmentId &&
+    info?.objective_name === f.objective;
   return held(
     same
       ? 'It has not ended, or it seeks its objective in the other direction.'

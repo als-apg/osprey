@@ -29,16 +29,14 @@ class TestResolveBoundsEndpoint:
             ({"var1": {"window_fraction": 0.1}}, 4.5, 5.5, False, 4.5, 5.5),
             ({"var1": {"window_abs": 2.0}}, 3.0, 7.0, False, 3.0, 7.0),
             ({"var1": {"min": 2.0}}, 2.0, 10.0, False, 2.0, 10.0),
-            ({"var1": {"min": 20.0, "max": 30.0}}, 10.0, 10.0, True, 20.0, 30.0),
-            ({"var1": {"min": -5.0, "max": 20.0}}, 0.0, 10.0, True, -5.0, 20.0),
+            ({"var1": {"window_abs": 8.0}}, 0.0, 10.0, True, -3.0, 13.0),
         ],
         ids=[
             "no_overrides_returns_safety_bounds",
             "window_fraction_centers_on_current",
             "window_abs_centers_on_current",
             "min_only_falls_back_to_safety_max",
-            "disjoint_override_collapses_to_safety_endpoint",
-            "override_clamped_against_safety",
+            "window_cut_at_the_safety_range",
         ],
     )
     def test_resolve_bounds_response_shape(
@@ -65,6 +63,24 @@ class TestResolveBoundsEndpoint:
         assert bounds["was_clamped"] is expected_clamped
         assert bounds["requested_min"] == pytest.approx(expected_requested_min)
         assert bounds["requested_max"] == pytest.approx(expected_requested_max)
+
+    @pytest.mark.parametrize(
+        "bounds",
+        [
+            pytest.param({"min": 20.0, "max": 30.0}, id="disjoint"),
+            pytest.param({"min": -5.0, "max": 20.0}, id="wider"),
+            pytest.param({"max": 10.5}, id="one_side"),
+        ],
+    )
+    def test_an_explicit_bound_outside_the_range_is_refused(
+        self, client: TestClient, bounds: dict[str, float]
+    ) -> None:
+        resp = client.post(
+            "/environments/sim/resolve-bounds",
+            json={"overrides": {"var1": bounds}, "current_values": {"var1": 5.0}},
+        )
+        assert resp.status_code == 422
+        assert "outside its range 0.0 to 10.0" in resp.json()["detail"]
 
     def test_non_finite_override_bound_returns_serializable_422(self, client: TestClient) -> None:
         """A NaN bound (sent via the ``NaN`` JSON literal stdlib json accepts) is
@@ -115,10 +131,10 @@ class TestResolveBoundsEndpoint:
     def test_resolve_bounds_value_error_maps_to_422(
         self, client: TestClient, mock_env: MockEnvironment
     ) -> None:
-        """``_resolve_one_bound`` maps a ValueError out of resolve_bounds to 422."""
+        """A window that cannot be resolved is a 422 with the reason."""
         var = next(iter(mock_env.variables))
         with patch(
-            "osprey_optimizer.api.routers.run_config.resolve_bounds",
+            "osprey_optimizer.services.draft_resolution.resolve_bounds",
             side_effect=ValueError("bad window"),
         ):
             resp = client.post(
@@ -152,7 +168,7 @@ class TestResolveBoundsEndpoint:
             resp = client.post(
                 "/environments/sim/resolve-bounds",
                 json={
-                    "overrides": {"var1": {"min": -5.0, "max": 20.0}},
+                    "overrides": {"var1": {"window_abs": 8.0}},
                     "current_values": {"var1": 5.0},
                 },
             )
@@ -184,11 +200,11 @@ class TestInitialBoundsEndpoint:
             ),
             pytest.param(None, 0.0, 10.0, False, id="no_preset_passes_safety_through"),
             pytest.param(
-                {"variable_overrides": {"var1": {"min": 50.0, "max": 60.0}}},
-                10.0,
+                {"variable_overrides": {"var1": {"window_abs": 8.0}}},
+                0.0,
                 10.0,
                 True,
-                id="disjoint_override_collapses_to_safety_endpoint",
+                id="window_cut_at_the_safety_range",
             ),
         ],
     )
@@ -202,8 +218,7 @@ class TestInitialBoundsEndpoint:
         expected_clamped: bool,
     ) -> None:
         """A preset's variable_overrides drive the window; without a preset the
-        safety range passes through; an override entirely outside safety collapses
-        to the nearest safety endpoint."""
+        safety range passes through; a window reaching past it is cut there."""
         params = {}
         if preset is not None:
             mock_registry.get_presets.return_value = {"p": Preset.model_validate(preset)}
@@ -216,6 +231,24 @@ class TestInitialBoundsEndpoint:
         assert bounds["max"] == pytest.approx(expected_max)
         assert bounds["was_clamped"] is expected_clamped
         assert body["current_values"]["var1"]["value"] == 5.0
+
+    @pytest.mark.parametrize("readable", [True, False])
+    def test_a_preset_bound_outside_the_range_is_refused_as_the_draft_refuses_it(
+        self,
+        client: TestClient,
+        mock_registry: MagicMock,
+        mock_env: MockEnvironment,
+        readable: bool,
+    ) -> None:
+        if not readable:
+            mock_env.get_variables = lambda names: {  # type: ignore[method-assign]
+                n: PVReading(value=None, connected=False) for n in names
+            }
+        preset = {"variable_overrides": {"var1": {"min": 50.0, "max": 60.0}}}
+        mock_registry.get_presets.return_value = {"p": Preset.model_validate(preset)}
+        resp = client.get("/environments/sim/initial-bounds", params={"preset": "p"})
+        assert resp.status_code == 422
+        assert "min 50.0 and max 60.0" in resp.json()["detail"]
 
     def test_unknown_preset_returns_404(self, client: TestClient, mock_registry: MagicMock) -> None:
         mock_registry.get_presets.return_value = {}
@@ -305,6 +338,7 @@ class TestPresetsEndpoint:
         [
             pytest.param(KeyError("nope"), 404, id="unknown_env"),
             pytest.param(ValueError("bad"), 422, id="bad_plugin_presets"),
+            pytest.param(ImportError("no such module"), 422, id="plugin_does_not_load"),
         ],
     )
     def test_errors(

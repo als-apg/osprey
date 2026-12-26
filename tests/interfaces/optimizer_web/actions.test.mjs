@@ -174,7 +174,7 @@ test('an environment that could not be read is read again when asked; one that w
   expect(reads).toHaveLength(count);
 });
 
-test('a set-up that opens after a failed catalogue read reads it again', async () => {
+test('a set-up that opens reads the catalogue again, after a failed read and a good one', async () => {
   const { store, actions, reads } = routed({
     environments: [
       [503, { detail: 'down' }],
@@ -188,10 +188,10 @@ test('a set-up that opens after a failed catalogue read reads it again', async (
   await vi.waitFor(() => expect(store.state.environments.list).toEqual([{ name: 'injector' }]));
   expect(store.state.environments.error).toBeNull();
   expect(reads.filter((p) => p === 'environments')).toHaveLength(2);
-  // A set-up after a read that answered reads nothing more.
+  // A set-up after a read that answered reads it once more: it may have changed.
   actions.closeSetup();
   actions.newRun();
-  expect(reads.filter((p) => p === 'environments')).toHaveLength(2);
+  await vi.waitFor(() => expect(reads.filter((p) => p === 'environments')).toHaveLength(3));
 });
 
 test('a save refused with a 422 list holds one issue per item', async () => {

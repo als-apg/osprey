@@ -1,0 +1,124 @@
+/*
+ * OPTIMIZER panel: the dialog of the environments (environment-form.js), its
+ * list (environment-list.js) and the rows of the form (environment-fields.js),
+ * with the chip of a channel's limits. The card of the dialog is
+ * history-tools.css. Tokens and the `--opt-` sizes of shell.css only.
+ */
+
+/* The head and the foot stay in sight; the body scrolls between them. */
+.opt-env-dialog {
+  --opt-dialog-w: var(--opt-env-dialog-w);
+}
+
+.opt-env-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.opt-env-head,
+.opt-env-foot {
+  flex: none;
+  display: flex;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+}
+
+.opt-env-head {
+  align-items: center;
+  border-bottom: var(--opt-hairline) solid var(--surface-hairline);
+}
+
+.opt-env-foot {
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  border-top: var(--opt-hairline) solid var(--surface-hairline);
+}
+
+.opt-env-foot > .osprey-banner,
+.opt-env-foot > .opt-dialog-foot {
+  flex: 1 1 100%;
+}
+
+.opt-env-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+
+.opt-env-body > .osprey-btn {
+  align-self: flex-start;
+}
+
+.opt-env-body .osprey-banner-text {
+  overflow-wrap: anywhere;
+}
+
+/* One environment, one knob, one measurement: a block under a hairline. */
+.opt-env-entry,
+.opt-env-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
+  border-bottom: var(--opt-hairline) solid var(--surface-hairline);
+}
+
+/* A field, or a name, with the buttons that act on it at its end. */
+.opt-env-line,
+.opt-env-ask {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.opt-env-line {
+  align-items: flex-end;
+}
+
+.opt-env-line > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.opt-env-line:has(> .is-err) {
+  align-items: flex-start;
+}
+
+.opt-env-channels,
+.opt-env-channel,
+.opt-env-status {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.opt-env-channels {
+  gap: var(--space-2);
+}
+
+.opt-env-status:empty {
+  display: none;
+}
+
+/* What a channel is limited to: the chip, then its values or the reason. */
+.opt-limits {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.opt-limits > .osprey-chip {
+  flex: none;
+}
+
+.opt-limits > .opt-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.opt-env-dialog .osprey-field.is-err .channel-combobox > .osprey-field-input {
+  box-shadow: 0 0 0 var(--opt-hairline) var(--color-error);
+}

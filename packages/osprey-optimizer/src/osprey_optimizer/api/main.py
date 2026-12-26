@@ -37,6 +37,7 @@ from osprey_optimizer.environments.write_authority import (
     install_process_authority,
 )
 from osprey_optimizer.models.process_scope import allow_multiple_targets
+from osprey_optimizer.services.environment_store import EnvironmentStore
 from osprey_optimizer.services.plugin_registry import EnvironmentRegistry
 from osprey_optimizer.utils.json_safe import map_floats
 from osprey_optimizer.utils.redis_client import get_redis_url, ping_redis
@@ -142,6 +143,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         env_registry = EnvironmentRegistry()
         env_registry.discover_environments()
     app.state.environment_registry = env_registry
+    app.state.environment_store = EnvironmentStore(env_registry)
 
     yield
 
