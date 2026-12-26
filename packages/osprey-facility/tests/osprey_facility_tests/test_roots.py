@@ -10,6 +10,7 @@ mounted, and when a tree on disk holds a machine fact at all.
 from __future__ import annotations
 
 import dataclasses
+import os
 from pathlib import Path, PurePath, PurePosixPath
 
 import pytest
@@ -266,3 +267,19 @@ def test_one_machine_entry_is_enough(tmp_path: Path, tree, rel: str) -> None:
     _plant(root, rel)
 
     assert holds_machine_facts(root)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root looks into every directory")
+@pytest.mark.parametrize("tree", TREES)
+def test_a_closed_folder_neither_holds_a_fact_nor_hides_one(tmp_path: Path, tree) -> None:
+    root = _plant(tree(tmp_path), "records/x.yaml")
+    closed = root / "records"
+    closed.chmod(0o600)  # its names can be listed, its files not looked at
+    try:
+        assert not holds_machine_facts(root)
+        for name in ("a", "z"):
+            fact = _plant(root, f"{name}/x.yaml") / name / "x.yaml"
+            assert holds_machine_facts(root)
+            fact.unlink()
+    finally:
+        closed.chmod(0o700)

@@ -8,6 +8,7 @@ was.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -260,26 +261,23 @@ def test_a_machine_stated_in_a_base_has_its_row(tmp_path: Path) -> None:
     ]
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root looks into every directory")
 @pytest.mark.parametrize("machine", ["lab", ""])
 def test_an_overlay_tree_this_user_cannot_look_into_adds_no_row(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: str
+    tmp_path: Path, machine: str
 ) -> None:
-    """``Path.is_file`` raises on such a tree before Python 3.14."""
     deployment = _stamped_deployment(tmp_path / "deploy")
     _machine(deployment / "machine")
     (deployment / "profile.yml").write_text("machine: machine\n", encoding="utf-8")
-    (deployment / "lab").mkdir()
-    (deployment / "facility" / "closed.yaml").write_text("a: 1\n", encoding="utf-8")
     _overlay(deployment, "lab", machine)
-    real = Path.is_file
-
-    def is_file(path: Path, **kwargs: bool) -> bool:
-        if path.name == "closed.yaml" or path.parent.name == "lab":
-            raise PermissionError(13, "Permission denied", str(path))
-        return real(path, **kwargs)
-
-    monkeypatch.setattr(Path, "is_file", is_file)
-    assert [row.label for row in locate_rows(deployment).rows] == ["deployment", "facility"]
+    closed = _machine(deployment / (machine or "facility"))
+    labels = [row.label for row in locate_rows(deployment).rows]
+    assert labels == ["deployment", "facility", "facility of profiles/lab.yml"]
+    closed.chmod(0o600)  # its names can be listed, its files not looked at
+    try:
+        assert [row.label for row in locate_rows(deployment).rows] == ["deployment", "facility"]
+    finally:
+        closed.chmod(0o700)
 
 
 def test_an_overlay_tree_git_cannot_answer_for_stops_only_itself(tmp_path: Path) -> None:

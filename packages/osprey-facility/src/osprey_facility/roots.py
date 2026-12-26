@@ -22,6 +22,7 @@ is bookkeeping about the tree, never a fact of it: :func:`is_tree_metadata`.
 
 from __future__ import annotations
 
+import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path, PurePath, PurePosixPath
@@ -132,12 +133,14 @@ def holds_machine_facts(root: Path) -> bool:
     :data:`DEPLOYMENT_CONTENT_DIRS` folder. The answer is the same whether
     ``root`` is a single tree or a mounted machine root. A missing root, an
     empty one, and one holding only version control, the stamp or deployment
-    content hold none.
+    content hold none. A file this user cannot look at counts as absent, so it
+    never hides a fact beside it.
     """
-    if not root.is_dir():
+    # `os.path` because `Path.is_file` raises on such a file before Python 3.14.
+    if not os.path.isdir(root):
         return False
     for path in root.rglob("*"):
-        if not path.is_file():
+        if not os.path.isfile(path):
             continue
         rel = PurePosixPath(path.relative_to(root).as_posix())
         if is_tree_metadata(rel) or rel.parts[0] in DEPLOYMENT_CONTENT_DIRS:
