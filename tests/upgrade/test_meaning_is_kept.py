@@ -23,7 +23,14 @@ import pytest
 from osprey_facility.sources import read_yaml
 from tests.cli._lifecycle_build import invoke_build
 from tests.upgrade.driven_values import Facts, before, built, differences
-from tests.upgrade.hand_edited_2026_11 import ANSWERS, TRIM_SUPPLY, _swap, lay
+from tests.upgrade.hand_edited_2026_11 import (
+    ANSWERS,
+    SHUNT,
+    TRIM_SUPPLY,
+    TURN_SUM,
+    _swap,
+    lay,
+)
 from tests.upgrade.test_upgrade_from_2026_11 import UNEDITED, _unpack, _upgrade_to_current
 
 pytestmark = [pytest.mark.slow]
@@ -41,6 +48,12 @@ def _server_answers(scenario: str, model: str) -> Changes:
     return {f"{scenario}: fault ca:SIM:{model}:{signal}": None for signal in signals}
 
 
+def _texture_answers(scenario: str) -> Changes:
+    """The same of the server ``sim-texture``, which serves no status."""
+    own = _server_answers(scenario, "texture")
+    return {key: gone for key, gone in own.items() if not key.endswith(":STATUS")}
+
+
 def _refused(*pairs: str) -> Changes:
     return dict.fromkeys(pairs, "refused")
 
@@ -56,6 +69,17 @@ def _add_scenarios(repo: Path, scenarios: Mapping[str, str]) -> None:
     for name, text in scenarios.items():
         path = repo / f"data/facility/scenarios/{name}.yaml"
         path.write_text(f"description: {name}.\n{text}", encoding="utf-8")
+
+
+def _probe_a_channel_left_alone(repo: Path) -> None:
+    """The build refuses a scenario that silences the channel the target switch probes."""
+    timeout = "  control_system.connector.virtual_accelerator.timeout_s: 5.0\n"
+    _swap(
+        repo / "profile.yml",
+        timeout,
+        f"{timeout}  control_system.connector.virtual_accelerator.probe_channel:"
+        " LTB:DIAG:BPM:01:POSITION:X\n",
+    )
 
 
 #: A bare value under ``faults`` is a start value; it joins the overrides the file has.
@@ -104,14 +128,7 @@ def _lay_each_rewrite(repo: Path) -> None:
             ),
         },
     )
-    # The build refuses a scenario that silences the channel the target switch probes.
-    timeout = "  control_system.connector.virtual_accelerator.timeout_s: 5.0\n"
-    _swap(
-        repo / "profile.yml",
-        timeout,
-        f"{timeout}  control_system.connector.virtual_accelerator.probe_channel:"
-        " LTB:DIAG:BPM:01:POSITION:X\n",
-    )
+    _probe_a_channel_left_alone(repo)
     models = repo / "data/facility/models.yaml"
     # One supply feeds two quadrupoles; the second one's own supply is on no model.
     for side in ("RB", "SP"):
@@ -143,12 +160,15 @@ def _lay_each_rewrite(repo: Path) -> None:
 
 
 def _lay_an_idle_model(repo: Path) -> None:
-    """Leave the model ``LINE`` out of the simulator, with two scenarios that reach for it.
-
-    No scenario here stops ``sim-texture``: that server also held the channels of
-    an idle model, and the list the step writes in its place leaves them out.
-    """
-    _add_scenarios(repo, {"start-value": _START_VALUE})
+    """Leave the model ``LINE`` out of the simulator, with three scenarios that reach for it."""
+    _add_scenarios(
+        repo,
+        {
+            "start-value": _START_VALUE,
+            "texture-server-stopped": "stopped_servers: [sim-texture]\n",
+        },
+    )
+    _probe_a_channel_left_alone(repo)
     _swap(
         repo / "profile.yml",
         "\n  simulation.models:\n",
@@ -192,16 +212,20 @@ def _hand_edited(was: Facts, channels: list[str]) -> dict[str, Changes]:
             f"wired {one}": {**was[f"wired {one}"], "adds up with": [other]}
             for one, other in ((main, TRIM_SUPPLY), (TRIM_SUPPLY, main))
         },
+        "a calibration of a turn-by-turn signal, which the simulator never used": {
+            f"wired {TURN_SUM}": {**was[f"wired {TURN_SUM}"], "calibration": None}
+        },
+        "the answer to 022-readback-weights": {
+            f"wired {SHUNT}": {**was[f"wired {SHUNT}"], "slices": [("QF02", 1.0, None)]}
+        },
     }
 
 
 def _each_rewrite(_was: Facts, _channels: list[str]) -> dict[str, Changes]:
-    texture = _server_answers("texture-server-stopped", "texture")
     return {
         "a stopped server's own addresses": {
             **_server_answers("line-server-stopped", "LINE"),
-            # The texture server serves no status.
-            **{key: gone for key, gone in texture.items() if not key.endswith(":STATUS")},
+            **_texture_answers("texture-server-stopped"),
         },
         "two scenarios refused together": _refused(
             "line-server-stopped with start-value",
@@ -225,7 +249,17 @@ def _idle_model(was: Facts, _channels: list[str]) -> dict[str, Changes]:
         "a start value of a model that is not simulated": {
             "start-value: override LINE:MAG:HCM:01:CURRENT:SP": 1.5
         },
-        "two scenarios refused together": _refused("line-server-stopped with start-value"),
+        # `sim-texture` served every channel no simulated model drives; the list the step
+        # writes in its place holds only those no model of the facility drives.
+        "a stopped texture server held the channels of a model that is not simulated": {
+            f"texture-server-stopped: fault {address}": None for address in line
+        },
+        "a stopped server's own addresses": _texture_answers("texture-server-stopped"),
+        "two scenarios refused together": _refused(
+            "line-server-stopped with start-value",
+            "rf-thermal with texture-server-stopped",
+            "rf-thermal-live with texture-server-stopped",
+        ),
     }
 
 

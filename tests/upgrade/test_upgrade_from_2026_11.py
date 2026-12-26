@@ -77,6 +77,13 @@ BEHAVIOURS_FILE = "005-behaviours-file"
 STOCK_BLOCK = "042-amsc-i2-stock-block"
 UNEDITED_ONLY = {(BEHAVIOURS_FILE, "facility"), (STOCK_BLOCK, "deployment")}
 
+#: The step for the endings of the health channels. It edits only where one block
+#: states them for every build, and then leaves nothing to the by-hand entry after
+#: it, so no deployment gives both work. The hand-edited one states them in two blocks;
+#: :func:`test_one_block_of_health_endings_is_completed_without_a_stop` has one.
+HEALTH_ENDINGS = "048-server-health-suffixes"
+APPLIED_ELSEWHERE = {*UNEDITED_ONLY, (HEALTH_ENDINGS, "deployment")}
+
 
 # --- what a failure says --------------------------------------------------------------
 
@@ -265,7 +272,7 @@ def test_stops_come_in_format_order_and_every_guided_entry_stops_once(walked: _W
 
 def test_every_automatic_entry_is_applied_in_format_order(walked: _Walk) -> None:
     applied = [entry for run in walked.runs for entry in run.applied]
-    assert applied == [entry for entry in _shipped("automatic") if entry not in UNEDITED_ONLY]
+    assert applied == [entry for entry in _shipped("automatic") if entry not in APPLIED_ELSEWHERE]
 
 
 def test_the_host_steps_are_shown_in_the_run_that_moves_the_root(walked: _Walk) -> None:
@@ -358,6 +365,29 @@ def test_an_excluded_shared_login_does_not_see_the_application_it_hid(walked: _W
 
 def test_the_hand_edited_deployment_validates_and_builds(walked: _Walk) -> None:
     _assert_finished(walked.repo)
+
+
+# --- the entry the hand-edited deployment rules out --------------------------------------
+
+
+def test_one_block_of_health_endings_is_completed_without_a_stop(tmp_path: Path) -> None:
+    repo = _unpack("hello-world-2026.11.0", tmp_path)
+    profile = repo / "profile.yml"
+    anchor = "\n  archiver.type: mock_archiver\n"
+    text = profile.read_text(encoding="utf-8")
+    assert text.count(anchor) == 1
+    stated = '\n  pv_directory.display.ioc_health_suffixes:\n    heartbeat: ":HB"'
+    profile.write_text(text.replace(anchor, f"{stated}{anchor}"), encoding="utf-8")
+
+    (run,) = _upgrade_to_current(repo, {})
+
+    assert (HEALTH_ENDINGS, "deployment") in run.applied
+    config = yaml.safe_load(profile.read_text(encoding="utf-8"))["config"]
+    assert config["channel_directory.display.server_health_suffixes"] == {
+        "heartbeat": ":HB",
+        "uptime": None,
+    }
+    _assert_finished(repo)
 
 
 # --- a facility tree in another repository -------------------------------------------

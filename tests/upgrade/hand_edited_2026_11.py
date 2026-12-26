@@ -3,15 +3,17 @@
 :func:`lay` edits the unpacked ``demo-2026.11.0`` snapshot in place, the way a
 facility would have: files of its own, and lines changed in the files ``osprey
 init`` wrote. Afterwards every guided entry of both ledgers has work, and every
-automatic one but the two that other edits rule out: the behaviours file, which
-stands at both its paths, and the untouched block of ``amsc-i2``, which this
-deployment uses. An entry can hold more spellings than this deployment does; the
-examples in its folder show each. ``stopped_servers`` is the one spelling only
-2026.11.1 accepted.
+automatic one but the three that other edits rule out: the behaviours file, which
+stands at both its paths, the untouched block of ``amsc-i2``, which this
+deployment uses, and the endings of the health channels, which two files state
+together. An entry can hold more spellings than this deployment does; the
+examples in its folder show each. ``stopped_servers`` and a second address under
+``also`` are the two spellings only 2026.11.1 accepted.
 
 A host may build ``profile.yml`` alone or with one overlay of ``profiles/``.
 Alone it runs the simulator in its container; ``laptop`` runs it in process, and
-``control-room`` points the plan lane at the facility's own machine.
+``control-room`` points the plan lane at the facility's own machine and pulls the
+images of the web terminals.
 
 :data:`ANSWERS` holds, for each guided entry, the edit its guide asks for.
 """
@@ -74,6 +76,9 @@ _ADDED: dict[str, str] = {
         "name: Laptop\n"
         "config:\n"
         "  control_system.connector.virtual_accelerator.serving: in_process\n"
+        "  pv_directory:\n"
+        "    display:\n"
+        '      ioc_health_suffixes: {uptime: ":UP"}\n'
     ),
     # Runs plans on the facility's own machine.
     "profiles/control-room.yml": (
@@ -82,6 +87,26 @@ _ADDED: dict[str, str] = {
         "config:\n"
         "  control_system.type: epics\n"
         "  services.bluesky.env: [EPICS_CA_NAME_SERVERS]\n"
+        "  modules.web_terminals.image_source: registry\n"
+    ),
+    # A plan that moves a channel and says it writes nothing.
+    "plans/nudge.py": (
+        '"""Moves one corrector to a value."""\n\n'
+        "import bluesky.plan_stubs as bps\n"
+        "from pydantic import BaseModel\n\n"
+        "from osprey.services.bluesky_bridge.plan_fields import MovableChannel\n\n"
+        "PLAN_METADATA = {\n"
+        '    "name": "nudge",\n'
+        '    "description": "Move one corrector to a value.",\n'
+        '    "writes": False,\n'
+        "}\n\n\n"
+        "class PARAMS(BaseModel):\n"
+        "    corrector: MovableChannel\n"
+        "    value: float\n\n\n"
+        "def build_plan(devices, params):\n"
+        "    yield from bps.open_run()\n"
+        "    yield from bps.mv(devices[params.corrector], params.value)\n"
+        "    yield from bps.close_run()\n"
     ),
     # --- one person's own text -------------------------------------------------------
     "users/alice.yml": "# Alice's own settings\nskills: []\n",
@@ -174,6 +199,31 @@ _CORRECTOR_SHARE = "  linear: {SR:MAG:HCM:01:CURRENT:RB: 0.02}\n"
 #: The setpoint that sets one quantity together with ``SR:MAG:QF:01:CURRENT:SP``.
 TRIM_SUPPLY = "SR:MAG:QF:01:TRIM:SP"
 
+#: The sum signal of one monitor over the turns of a turn-by-turn measurement.
+TURN_SUM = "SR:DIAG:BPM:01:TBT:SUM"
+
+#: A readback in the rack room that shows the current of ``SR:MAG:QF:02:CURRENT:SP``
+#: and states half its weight.
+SHUNT = "SR:MAG:QF:02:CURRENT:SHUNT"
+_QF02_GRADIENT = """\
+    engine:
+      attribute: PolynomB
+      index: 1
+    calibration:
+      curve:
+        linear:
+          gain: 0.005942244485748658
+          offset: 0.0
+      energy_scaling: brho
+"""
+
+#: The second address of a corrector's readback.
+_RACK = "SR:MAG:HCM:07:CURRENT:RACK"
+
+#: A text channel, and a first text longer than an EPICS string.
+_MESSAGE = "SR:OPS:MESSAGE"
+_MESSAGE_TEXT = "User beam at 500 mA, top-up every 30 seconds"
+
 #: What both supplies set.
 _QF01_GRADIENT = """\
     element: QF01
@@ -220,7 +270,18 @@ def lay(repo: Path) -> None:
         "  phoebus.port: 7979\n"
         "  approval.tools.phoebus_open_panel: always\n"
         "  web.bar_items:\n"
-        "    header: [clock]\n",
+        "    header: [clock]\n"
+        "  # Every login gets the shell, the one of the dispatched runs too.\n"
+        "  web.terminal: true\n"
+        '  images.tag: "2026.11"\n'
+        "  registry.url: registry.example.org/demo\n",
+    )
+    _swap(
+        profile,
+        "      replay_file: demo:example-alarms\n",
+        "      replay_file: demo:example-alarms\n"
+        "    display:\n"
+        '      ioc_health_suffixes: {heartbeat: ":HB"}\n',
     )
     _swap(
         profile,
@@ -273,7 +334,8 @@ def lay(repo: Path) -> None:
         profile,
         "  tiled_enabled: true      # also runs the Tiled data catalog\n",
         "  tiled_enabled: true      # also runs the Tiled data catalog\n"
-        "  live_max_rows_per_run: 50000\n",
+        "  live_max_rows_per_run: 50000\n"
+        "  plan_dir: plans\n",
     )
     _swap(profile, "        - type: shared\n", "        - type: apps\n")
     _swap(profile, "  - diagnose        #", "  - skills/diagnose  #")
@@ -344,6 +406,68 @@ def lay(repo: Path) -> None:
     models = repo / "data/facility/models.yaml"
     main = f"  - address: SR:MAG:QF:01:CURRENT:SP\n{_QF01_GRADIENT}"
     _swap(models, main, f"{main}  - address: {TRIM_SUPPLY}\n{_QF01_GRADIENT}")
+    _lay_channels_of_the_models(repo)
+
+
+def _lay_channels_of_the_models(repo: Path) -> None:
+    """A turn-by-turn signal, a readback elsewhere, a second address and a text channel."""
+    models = repo / "data/facility/models.yaml"
+    head = "  deck: decks/SR.json\n  settings:\n    pyat:\n      solve: periodic\n"
+    _swap(
+        models,
+        f"{head}  wiring:\n",
+        f"{head}      turn_by_turn: {{injection_element: INJ}}\n"
+        "  wiring:\n"
+        f"  - address: {TURN_SUM}\n"
+        "    element: BPM01\n"
+        "    engine:\n"
+        "      signal: turn_sum\n"
+        "    calibration:\n"
+        "      curve:\n"
+        "        linear:\n"
+        "          gain: 2.0\n"
+        "          offset: 0.0\n",
+    )
+    setpoint = "  - address: SR:MAG:QF:02:CURRENT:SP\n    element: QF02\n"
+    _swap(
+        models,
+        f"{setpoint}{_QF02_GRADIENT}",
+        f"{setpoint}{_QF02_GRADIENT}"
+        f"  - address: {SHUNT}\n"
+        "    slices:\n"
+        "    - {element: QF02, weight: 0.5}\n"
+        f"{_QF02_GRADIENT}",
+    )
+    own = "SR:MAG:HCM:07:CURRENT:RB\n"
+    _swap(models, f"  - address: {own}", f"  - address: {own}    also: [{_RACK}]\n")
+    # The second address repeats two facts of the first and states one of its own.
+    _swap(
+        repo / "data/facility/records/channels.yaml",
+        f"- id: {own}",
+        f"- id: {_RACK}\n"
+        "  'on':\n"
+        "    device: SR/HCM07\n"
+        "  signal: current_readback\n"
+        "  unit: A\n"
+        "  precision: 3\n"
+        f"- id: {TURN_SUM}\n"
+        "  'on':\n"
+        "    device: SR/BPM01\n"
+        "  value_type: waveform\n"
+        "  shape: [260]\n"
+        f"- id: {SHUNT}\n"
+        "  'on':\n"
+        "    place: SR\n"
+        "  unit: A\n"
+        f"- id: {_MESSAGE}\n"
+        "  value_type: string\n"
+        f"- id: {own}",
+    )
+    seeds = repo / "data/facility/seeds.yaml"
+    seeds.write_text(
+        f'{seeds.read_text(encoding="utf-8")}{_MESSAGE}:\n  nominal: "{_MESSAGE_TEXT}"\n',
+        encoding="utf-8",
+    )
 
 
 # --- the answers ---------------------------------------------------------------------
@@ -518,6 +642,35 @@ def _live_data(repo: Path) -> None:
     )
 
 
+def _health_endings(repo: Path) -> None:
+    _swap(repo / "profile.yml", '{heartbeat: ":HB"}', '{heartbeat: ":HB", uptime: null}')
+
+
+def _terminal_images(repo: Path) -> None:
+    pulled = "  modules.web_terminals.image_source: registry\n"
+    _swap(
+        repo / "profiles/control-room.yml",
+        pulled,
+        f"{pulled}  modules.web_terminals.image_tag: latest\n",
+    )
+
+
+def _plan_writes(repo: Path) -> None:
+    _swap(repo / "plans/nudge.py", '"writes": False', '"writes": True')
+
+
+def _raw_terminal(repo: Path) -> None:
+    """The administrators keep the shell."""
+    _swap(
+        repo / "profile.yml",
+        "  # Every login gets the shell, the one of the dispatched runs too.\n"
+        "  web.terminal: true\n",
+        "",
+    )
+    panel = "  web.config_panel.enabled: true\n"
+    _swap(repo / "tiers/admin.yml", panel, f"{panel}  web.terminal: true\n")
+
+
 def _regroup_facility(repo: Path) -> None:
     old = repo / "facility/scenarios"
     (old / "orm-dual-fault.yaml").replace(
@@ -576,6 +729,25 @@ def _wired_channel(repo: Path) -> None:
     _swap(repo / "facility/simulation/behaviours.yaml", _CORRECTOR_SHARE, "")
 
 
+def _readback_weight(repo: Path) -> None:
+    """The readback shows the value of the setpoint."""
+    _swap(
+        repo / "facility/simulation/models.yaml",
+        "{element: QF02, weight: 0.5}",
+        "{element: QF02}",
+    )
+
+
+def _long_text(repo: Path) -> None:
+    channel = f"- id: {_MESSAGE}\n  value_type: string\n"
+    _swap(repo / "facility/records/channels.yaml", channel, f"{channel}  shape: [1024]\n")
+
+
+def _second_address(repo: Path) -> None:
+    channel = f"- id: {_RACK}\n  'on':\n    device: SR/HCM07\n"
+    _swap(repo / "facility/records/channels.yaml", f"{channel}  precision: 3\n", channel)
+
+
 #: The guided entries as the report names them, in the order their stops come,
 #: each with the edit its guide asks for.
 ANSWERS: dict[str, Callable[[Path], None]] = {
@@ -600,6 +772,10 @@ ANSWERS: dict[str, Callable[[Path], None]] = {
     "043-amsc-i2-to-amsc-mag": _provider,
     "044-plan-lane-target": _plan_lane,
     "045-live-rows-to-bytes": _live_data,
+    "049-server-health-suffixes-by-hand": _health_endings,
+    "050-images-in-registry-mode": _terminal_images,
+    "051-plan-declares-writes": _plan_writes,
+    "052-raw-terminal-on-open-login": _raw_terminal,
     "003-regroup-facility-tree-by-hand": _regroup_facility,
     "006-behaviours-file-by-hand": _behaviours_file,
     "010-behaviours-keys-by-hand": _behaviours_keys,
@@ -620,4 +796,7 @@ ANSWERS: dict[str, Callable[[Path], None]] = {
     "016-scenario-start-set": _start_set,
     "018-wiring-per-quantity-by-hand": _wiring,
     "019-wired-channel-values": _wired_channel,
+    "022-readback-weights": _readback_weight,
+    "023-long-text-channels": _long_text,
+    "025-further-address-facts-by-hand": _second_address,
 }
