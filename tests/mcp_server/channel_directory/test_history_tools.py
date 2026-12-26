@@ -54,7 +54,9 @@ _REAL_CREATE = ConnectorFactory.create_service
 
 VA_BUILD = {"type": "virtual_accelerator"}
 LIVE_BUILD = {"type": "epics"}
-FACILITY = {"type": "channelfinder", "settings": {"url": "http://cf.example", "timeout_s": 0.5}}
+#: The fakes answer at once and no test here waits for a deadline, so the bound is one
+#: no loaded host reaches: a short one failed a lookup that a busy runner had held up.
+FACILITY = {"type": "channelfinder", "settings": {"url": "http://cf.example", "timeout_s": 60.0}}
 ALARM_LOG = {"type": "phoebus_alarm_logger", "settings": {"url": "http://al.example"}}
 PUT_LOG = {"type": "caputlog", "settings": {"url": "http://pl.example"}}
 KAFKA = {
