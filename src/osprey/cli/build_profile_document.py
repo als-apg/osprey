@@ -949,6 +949,98 @@ def refuse_retired_gallery_write_key(raw: dict[str, Any], source: str) -> None:
     )
 
 
+#: The removed Phoebus bridge: the server it ran as, which is also the
+#: ``config:`` section it read, and its tools by bare name.
+RETIRED_BRIDGE_SERVER = "phoebus"
+RETIRED_BRIDGE_TOOLS: tuple[str, ...] = (
+    "phoebus_list_displays",
+    "phoebus_perceive",
+    "phoebus_perceive_region",
+    "phoebus_snapshot",
+    "phoebus_open_panel",
+    "phoebus_open_databrowser",
+    "phoebus_panel_lookup",
+    "phoebus_drive",
+)
+_SERVERS_PATH = ("claude_code", "servers")
+
+
+def _spellings_at_or_below(
+    node: dict, prefix: tuple[str, ...], path: tuple[str, ...] = ()
+) -> list[tuple[str, tuple[tuple[dict, str], ...]]]:
+    """Every key of *node* at or below *prefix*, however spelled.
+
+    Each hit is ``(dotted, chain)``: the key's full dotted path and the
+    ``(mapping, key)`` chain from *node* down to it, so a caller can prune what
+    a removal empties.
+    """
+    hits: list[tuple[str, tuple[tuple[dict, str], ...]]] = []
+    for key, value in list(node.items()):
+        if not isinstance(key, str):
+            continue
+        full = path + tuple(key.split("."))
+        if len(full) >= len(prefix) and full[: len(prefix)] == prefix:
+            hits.append((".".join(full), ((node, key),)))
+        elif full == prefix[: len(full)] and isinstance(value, dict):
+            for dotted, chain in _spellings_at_or_below(value, prefix, full):
+                hits.append((dotted, ((node, key), *chain)))
+    return hits
+
+
+def retired_bridge_spellings(config: Any) -> list[tuple[str, tuple[tuple[dict, str], ...]]]:
+    """Every spelling of a Phoebus bridge key under *config*, in order.
+
+    The ``phoebus`` section, the ``claude_code.servers.phoebus`` entry, every
+    server entry with ``extends: phoebus`` and an ``approval.tools`` policy for
+    one of :data:`RETIRED_BRIDGE_TOOLS`. Each hit is ``(dotted, chain)``
+    (:func:`_spellings_at_or_below`).
+    """
+    if not isinstance(config, dict):
+        return []
+    prefixes: list[tuple[str, ...]] = [
+        (RETIRED_BRIDGE_SERVER,),
+        (*_SERVERS_PATH, RETIRED_BRIDGE_SERVER),
+    ]
+    servers = _expand_config(config).get(_SERVERS_PATH[0], {})
+    servers = servers.get(_SERVERS_PATH[1]) if isinstance(servers, dict) else None
+    if isinstance(servers, dict):
+        prefixes.extend(
+            (*_SERVERS_PATH, name)
+            for name, spec in servers.items()
+            if name != RETIRED_BRIDGE_SERVER
+            and isinstance(spec, dict)
+            and spec.get("extends") == RETIRED_BRIDGE_SERVER
+        )
+    prefixes.extend((*APPROVAL_TOOLS_PATH, tool) for tool in RETIRED_BRIDGE_TOOLS)
+    hits: list[tuple[str, tuple[tuple[dict, str], ...]]] = []
+    for prefix in prefixes:
+        hits.extend(_spellings_at_or_below(config, prefix))
+    return hits
+
+
+def refuse_retired_bridge_keys(raw: dict[str, Any], source: str) -> None:
+    """Refuse a Phoebus bridge key under ``config:`` (:func:`retired_bridge_spellings`).
+
+    Args:
+        raw: One raw profile mapping; not changed.
+        source: How to name the document in the error.
+
+    Raises:
+        BuildProfileError: On the first such key, whatever its value, naming
+            ``osprey init --revalidate``.
+    """
+    hits = retired_bridge_spellings(raw.get("config"))
+    if not hits:
+        return
+    raise RetiredSpellingError(
+        source,
+        f"`{hits[0][0]}` is retired because the Phoebus bridge was removed",
+        hand_fix="delete it",
+        revalidate="delete it",
+        command_line="drop the pair",
+    )
+
+
 #: The stand-in switch under its retired name, and the name that replaced it.
 RETIRED_STANDIN_KEY = "virtual_accelerator.live_standin"
 STANDIN_KEY = "virtual_accelerator.standin"
@@ -1133,6 +1225,7 @@ def refuse_retired_spellings(raw: dict[str, Any], source: str) -> None:
 
     refuse_retired_roster_keys(raw, source)
     refuse_retired_write_keys(raw, source)
+    refuse_retired_bridge_keys(raw, source)
     refuse_retired_approval_policies(raw, source)
     refuse_retired_write_tools(raw, source)
     refuse_retired_gallery_write_key(raw, source)

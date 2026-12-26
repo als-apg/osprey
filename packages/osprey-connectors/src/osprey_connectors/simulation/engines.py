@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import math
 import numbers
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeAlias, runtime_checkable
 
@@ -100,10 +100,11 @@ ENGINE_HOST_PROTOCOL: int = 1
 TIME_CONTRACT = ("advance", "next_deadline", "emitted", "client_write")
 
 #: Every name a plug-in may state beyond :class:`EnginePlugin`'s, each looked
-#: up on the module by name; ``deckless_start_values`` and the ``*_ERRORS``
-#: tuples are values, the rest are functions.
+#: up on the module by name; ``deck_format``, ``deckless_start_values`` and the
+#: ``*_ERRORS`` tuples are values, the rest are functions.
 OPTIONAL_NAMES = (
     *TIME_CONTRACT,
+    "deck_format",
     "deck_length",
     "deckless_start_values",
     "describe_input",
@@ -138,7 +139,7 @@ class EnginePlugin(Protocol):
     """The functions an engine plug-in module states.
 
     A facility build calls the first four without building a model; the
-    virtual accelerator calls ``build`` once per served model.
+    virtual accelerator calls ``build`` once per simulated model.
     ``isinstance(module, EnginePlugin)`` checks each is present, not its
     signature.
 
@@ -153,6 +154,9 @@ class EnginePlugin(Protocol):
     ``client_write(model, values, t_s)``    tells the engine a client wrote these         a client write starts nothing
                                             setpoints, already forwarded; the one call
                                             that starts what a client write triggers
+    ``deck_format``                         ``"pyat"``: the deck is a lattice file        no reader loads the deck: the pyAT
+                                            ``at.load_lattice`` reads, so the pyAT        helper does not compute on the model
+                                            helper computes on it
     ``deck_length(deck, *, model=None)``    the length of the deck's lattice in metres    the model states no ring length
                                             (a ring's circumference)
     ``deckless_start_values``               ``True``: ``start_values`` may be called      ``start_values`` is not called without a
@@ -290,7 +294,7 @@ class EnginePlugin(Protocol):
         value_types: Mapping[str, str] | None = None,
         shapes: Mapping[str, _EngineAny] | None = None,
     ) -> Mapping[str, _EngineAny]:
-        """Each wired channel's operating point, derived from the deck."""
+        """Each wired channel's start value, derived from the deck."""
         ...
 
     def describe(self, wiring_record: _EngineAny) -> Mapping[str, _EngineAny]:
@@ -435,7 +439,9 @@ def field(record: _EngineAny, name: str) -> _EngineAny:
 #: The keys of a wiring record that list its channels, in the order a record is read.
 _CHANNEL_LISTS = ("inputs", "reads")
 #: The record keys no channel entry of :func:`wired_channels` copies from the record.
-_RECORD_ONLY = frozenset({*_CHANNEL_LISTS, "direction", "value_range", "marks", "provenance"})
+_RECORD_ONLY = frozenset(
+    {*_CHANNEL_LISTS, "setpoint", "direction", "value_range", "marks", "provenance"}
+)
 
 
 def _as_mapping(record: _EngineAny) -> Mapping[str, _EngineAny]:
@@ -462,6 +468,28 @@ def _entries(record: Mapping[str, _EngineAny], side: str) -> list[Mapping[str, _
     if not isinstance(stated, list | tuple):
         return []
     return [_as_mapping(entry) for entry in stated if entry is not None]
+
+
+def _own_input(
+    record: Mapping[str, _EngineAny], inputs: Sequence[Mapping[str, _EngineAny]]
+) -> Mapping[str, _EngineAny] | None:
+    """The input that is a record's own setpoint, or ``None`` for a record that has none.
+
+    A record's one input is; of several, the one the record's ``setpoint``
+    names. Either counts only at weight 1.
+    """
+    if len(inputs) == 1:
+        found = inputs[0]
+    else:
+        named = record.get("setpoint")
+        matches = [entry for entry in inputs if named is not None and entry.get("address") == named]
+        if len(matches) != 1:
+            return None
+        found = matches[0]
+    weight = found.get("weight")
+    if weight is None or (not isinstance(weight, bool | str) and weight == 1):
+        return found
+    return None
 
 
 def _weight_address(entry: Mapping[str, _EngineAny]) -> str | None:
@@ -518,10 +546,14 @@ def wired_channels(wiring: Iterable[_EngineAny]) -> list[dict[str, _EngineAny]]:
     * A record with inputs gives one entry of ``direction: write`` that
       carries ``inputs``, each ``{address, weight}`` in stated order, the
       record's ``calibration`` and, where the record has them,
-      ``value_range`` and ``marks``. Its ``address`` is the first input's when
-      that input has weight 1 and no earlier record of the list is named by
-      it: a write to that channel is then the quantity's own setpoint and the
-      other inputs add to it. Otherwise the entry is ``mixed``: its ``address`` is
+      ``value_range`` and ``marks``. Its ``address`` is that of the record's
+      own setpoint: its one input, or of several inputs the one its
+      ``setpoint`` key names, when that input has weight 1 and no earlier
+      record of the list is named by it. A write to that channel is then the
+      quantity's own setpoint and the other inputs add to it. A record of
+      several inputs whose ``setpoint`` is null has none, whatever its
+      inputs are: nothing is taken from their order, their weights or where
+      their channels are. Otherwise the entry is ``mixed``: its ``address`` is
       the record's ``id``, no channel is written under that name and it
       carries no ``default``.
     * Every other input, and every channel a weight names, gives one entry of
@@ -556,14 +588,12 @@ def wired_channels(wiring: Iterable[_EngineAny]) -> list[dict[str, _EngineAny]]:
         shared = {key: value for key, value in record.items() if key not in _RECORD_ONLY}
         inputs = _entries(record, "inputs")
         if inputs:
-            first = inputs[0]
-            weight = first.get("weight")
-            unweighted = weight is None or (not isinstance(weight, bool | str) and weight == 1)
+            stated = _own_input(record, inputs)
             written: dict[str, _EngineAny] = dict(shared)
-            if unweighted and str(first.get("address")) not in own:
-                written.update({k: v for k, v in first.items() if k != "weight"})
-                own.add(str(first.get("address")))
-                rest = inputs[1:]
+            if stated is not None and str(stated.get("address")) not in own:
+                written.update({k: v for k, v in stated.items() if k != "weight"})
+                own.add(str(stated.get("address")))
+                rest = [entry for entry in inputs if entry is not stated]
             else:
                 written.update({"address": record.get("id"), "mixed": True})
                 rest = inputs

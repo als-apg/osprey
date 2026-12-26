@@ -9,6 +9,9 @@ equipment or hurt people. When unsure, take the safe path and ask.
   adding a name, option or layer.
 - Enforce rules in code, not in docstrings. The easy way to use a thing must be
   the correct way.
+- Return what the source says, never a guess. If it says two things, return
+  both; if it says nothing, return nothing. Do not rank, vote, or put an old or
+  default value in its place. A field whose docstring needs "or else" is wrong.
 - Judge a design by its end state, not by the work of getting there.
 - Before designing or reviewing, read
   `plugins/osprey/skills/design-philosophy/SKILL.md`.

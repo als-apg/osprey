@@ -231,19 +231,20 @@ CONTROL_TARGET_SET_TOOL = "mcp__controls__control_target_set"
 
 # -- what the rendered approval hook says ------------------------------------
 #
-# Read off the render's own ``.claude/hooks/osprey_approval.py`` — see
+# Read off the render's own ``.claude/hooks/osprey_approval.py`` and the
+# ``osprey_hook_log.py`` that lays its text out — see
 # :func:`test_the_rendered_approval_hook_still_speaks_these_lines`, which pins
 # these against that file so a wording change fails on a one-line deterministic
 # assertion instead of silently hollowing out every live scenario built on them.
 
-#: The headline of every ask this hook emits, and the closing instruction under
-#: it. Both come from ``build_approval_output``, the single envelope every
-#: branch of the hook returns through, so they are the invariant part of the
-#: prompt — present on a write, a switch, a queue start, anything.
+#: The headline of every ask this hook emits, and its closing instruction. Every
+#: branch of the hook returns through one envelope, ``build_approval_output``,
+#: so they are the invariant part of the prompt — present on a write, a switch,
+#: a queue start, anything.
 APPROVAL_HEADLINE = "OSPREY APPROVAL REQUIRED"
 APPROVAL_FOOTER = "Review the operation above and approve to proceed."
 
-#: The identity line, directly under the headline on EVERY ask. Its whole point
+#: The identity line, beside the headline in the first row of EVERY ask. Its whole point
 #: is that it always renders: an approver reads the absence of a target line as
 #: "not the machine", so the hook emits a baseline line rather than nothing when
 #: it cannot resolve the recorded control target.
@@ -433,7 +434,7 @@ def _profile_edits(*, bench_port: int, va_port: int) -> dict[str, Any]:
         shipped commented out in the template, so it must be set here or every
         switch fails at the probe.
     ``control_system.type: virtual_accelerator``
-        The deployment baseline. The preset baselines on its live stand-in,
+        The deployment baseline. The preset baselines on its stand-in,
         and with that stand-in nulled below the build refuses a baseline
         naming a machine nothing serves — so the baseline is set back to the
         simulator here, explicitly. It has to be the simulator: a switch
@@ -459,7 +460,7 @@ def _profile_edits(*, bench_port: int, va_port: int) -> dict[str, Any]:
         the same project image, so it goes with the dispatch stack. An empty
         mapping is the spelling because a single service cannot be nulled.
     ``virtual_accelerator.standin: null``
-        The preset ships a live stand-in on: a second virtual accelerator that
+        The preset ships a stand-in on: a second virtual accelerator that
         the build installs AS the live machine, deriving the whole ``epics``
         block from it. This lane supplies its
         own live machine — the bench IOC — so leaving the stand-in on collides
@@ -493,7 +494,7 @@ def _profile_edits(*, bench_port: int, va_port: int) -> dict[str, Any]:
         "dispatch": None,
         "services": {},
         "va_archiver": None,
-        # The preset's live stand-in is a second VA installed as the live machine:
+        # The preset's stand-in is a second VA installed as the live machine:
         # it derives the `epics` block below. This lane
         # brings its own live machine (the bench IOC), so the stand-in is both a
         # collision and a container nothing here talks to.
@@ -1071,8 +1072,10 @@ def test_the_rendered_approval_hook_still_speaks_these_lines(
     dropped the endpoint would still satisfy every bare-phrase entry above while
     silently hollowing out both composed assertions.
     """
-    hook = (switch_deployment.render / ".claude" / "hooks" / "osprey_approval.py").read_text(
-        encoding="utf-8"
+    hooks = switch_deployment.render / ".claude" / "hooks"
+    hook = "".join(
+        (hooks / name).read_text(encoding="utf-8")
+        for name in ("osprey_approval.py", "osprey_hook_log.py")
     )
     missing = [
         literal

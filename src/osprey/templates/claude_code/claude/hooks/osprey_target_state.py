@@ -59,6 +59,11 @@ hook answer for a machine no other reader believes in::
     {"schema": 1, "target": "live"|"va"|"standin", "generation": int >= 0,
      "posture": {target: "sandbox"}, "owner": {...}|null, "last_switch": {...}|null}
 
+A record whose login has no control target is written at schema 2 with a null
+``target`` and a ``no_target`` block. It is not a record here: every write
+decision refuses it as unreadable, and :func:`read_no_target` is the one reader
+that tells it apart, for the hook that says so.
+
 ``schema``, ``target`` and ``generation`` are the record's IDENTITY: any of
 them absent, mistyped or unrecognised and there is no record at all, because
 every one of them is a field no reader can default. ``posture`` degrades on its
@@ -211,6 +216,13 @@ RECORD_FILENAME = "control_context.json"
 #: so a payload spelling anything else is not this record.
 SCHEMA_VERSION = 1
 
+#: The payload version of a record on no target, mirroring
+#: ``control_context._NO_TARGET_SCHEMA_VERSION``: ``target`` is null and a
+#: ``no_target`` block names the login's own targets and its start. Not a
+#: record :func:`parse_record` accepts, so every write decision here refuses it
+#: as unreadable; :func:`read_no_target` is the one reader of it.
+NO_TARGET_SCHEMA_VERSION = 2
+
 #: One report per controls server, beside the record. Read for the per-target
 #: display metadata only — the identity itself is the record's.
 REPORT_FILE_PREFIX = "server_"
@@ -250,7 +262,7 @@ CONTROL_TARGETS = [TARGET_LIVE, TARGET_VA, TARGET_STANDIN]
 VIRTUAL_ACCELERATOR_TYPE = "virtual_accelerator"
 SIMULATED_TYPES = (VIRTUAL_ACCELERATOR_TYPE,)
 
-#: The live stand-in's own connector type, and the tuple of types that serve it.
+#: The stand-in's own connector type, and the tuple of types that serve it.
 #: Served by the EPICS connector but keyed apart from ``epics``, so that the
 #: facility's authored block stays the one thing ``live`` can mean. Reachable
 #: only through the ``standin`` target: a stand-in is a machine in its own
@@ -349,6 +361,7 @@ __all__ = [
     "REPORT_FILE_PREFIX",
     "REPORT_FILE_SUFFIX",
     "SANDBOX_MODE",
+    "NO_TARGET_SCHEMA_VERSION",
     "SCHEMA_VERSION",
     "SIMULATED_TYPES",
     "STANDIN_TYPES",
@@ -392,6 +405,7 @@ __all__ = [
     "target_kind",
     "posture_unknown",
     "read_json_file",
+    "read_no_target",
     "read_record",
     "read_record_status",
     "read_target",
@@ -700,6 +714,42 @@ def parse_record(raw):
         "generation": generation,
         "posture": parse_posture(raw.get("posture")),
     }
+
+
+def read_no_target(hook_input=None):
+    """``{generation, targets, start, last_switch}`` of a record on no target, or ``None``.
+
+    The record's own statement that its login has no control target: schema
+    :data:`NO_TARGET_SCHEMA_VERSION`, a null ``target``, a usable generation and
+    a ``no_target`` block whose ``targets`` is a list of words and whose
+    ``start`` is a word or null. ``None`` for every other file, a record on a
+    target included. Never raises.
+    """
+    try:
+        raw = read_json_file(record_path(hook_input) or "")
+        if raw is None or _usable_int(raw.get("schema"), 0) != NO_TARGET_SCHEMA_VERSION:
+            return None
+        if raw.get("target") is not None:
+            return None
+        generation = _usable_int(raw.get("generation"), 0)
+        block = raw.get("no_target")
+        if generation is None or not isinstance(block, dict):
+            return None
+        targets = block.get("targets")
+        start = block.get("start")
+        if not isinstance(targets, list) or not all(isinstance(t, str) for t in targets):
+            return None
+        if start is not None and not isinstance(start, str):
+            return None
+        last = raw.get("last_switch")
+        return {
+            "generation": generation,
+            "targets": list(targets),
+            "start": start,
+            "last_switch": last if isinstance(last, dict) else None,
+        }
+    except Exception:
+        return None
 
 
 def _read_record(hook_input=None):

@@ -76,7 +76,6 @@ def _keys() -> frozenset[str]:
 
 _CATALOG = "src/osprey/agent_runner/build_artifacts/catalog.py"
 _CONVENTIONS = "src/osprey/cli/profile_conventions.py"
-_GALLERY = "src/osprey/interfaces/web_terminal/scaffold_gallery_service.py"
 _TEMPLATE_MANAGER = "src/osprey/cli/templates/manager.py"
 
 #: ``(file, constant text) -> (count, category)`` for each site still allowed

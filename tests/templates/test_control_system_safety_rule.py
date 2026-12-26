@@ -572,7 +572,7 @@ def test_no_rule_names_a_protocol_without_a_connector(cs_type):
 )
 def test_the_heading_follows_the_wire(cs_type, heading):
     """The heading names the protocol the connector speaks, the served
-    simulator and the live stand-in included."""
+    simulator and the stand-in included."""
     content = _render_template_directly(cs_type, set())
 
     assert content.lstrip().startswith(f"# Control System Connections — {heading}\n")
@@ -651,11 +651,19 @@ def _words(text: str) -> int:
     return len(text.split())
 
 
+#: The core's pieces every reader is given, and the main session's pointer to the skill.
+_CORE = ("control-system-safety", "control-system-safety-write-switch")
+_POINTER = "control-system-safety-connections"
+
+
 def test_the_core_holds_the_ruled_essentials_for_any_reader():
     """``osprey.runtime`` only, no raw client by name (OPC UA included), the
-    executor's refusal, the write switch, and a pointer to the skill. The core
-    reads true for whoever reads it: it never addresses the main session."""
-    prose = " ".join(_piece_text("control-system-safety").split())
+    executor's refusal and the write switch, for whoever reads it: it never
+    addresses the main session. The pointer to the skill is the main
+    session's, since no helper can open a skill."""
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+
+    prose = " ".join(" ".join(_piece_text(name) for name in _CORE).split())
 
     assert "Hardware is reached only through the control-system tools" in prose
     assert "the `osprey.runtime` API" in prose
@@ -667,14 +675,17 @@ def test_the_core_holds_the_ruled_essentials_for_any_reader():
         assert position in prose, position
     assert "`never`, `asked` or `allowed`" in prose
     assert 'execution_mode: "readwrite"' in prose
-    assert "`control-system-connections` skill" in prose
-    assert "no exception applies without it" in prose
     assert "main session" not in prose.lower()
+    assert "skill" not in prose
+    pointer = " ".join(_piece_text(_POINTER).split())
+    assert "`control-system-connections` skill" in pointer
+    assert "no exception applies without it" in pointer
+    assert {r.reader for r in instruction_pieces().get(_POINTER).readers} == {"main"}
 
 
 def test_the_core_and_roster_stay_near_the_ruled_size():
     """About 250 words always-on for the main session, roster included."""
-    core = _piece_text("control-system-safety")
+    core = "".join(_piece_text(name) for name in (*_CORE, _POINTER))
     roster = _piece_text("target-roster", writes_tier="asked", target_switch_enabled=True)
     assert _words(core) + _words(roster) <= 320
 

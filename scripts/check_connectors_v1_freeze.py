@@ -10,9 +10,12 @@ tag's tree and from the working tree, without importing it, and fails on:
   does not, or the other way round;
 - a breaking change griffe finds in what both have: an object of another kind,
   a parameter removed, moved, made required or given another default, a return
-  type or a public attribute's value changed, a base class removed. It does not
-  see a value changed inside a ``Literal`` annotation: such a change is recorded
-  by hand in ``ACCEPTED_UNSEEN_CHANGES``.
+  type changed, a base class removed;
+- a public attribute's value changed, which griffe does not count as breaking.
+
+It does not see a value changed inside a ``Literal`` annotation, nor a public
+attribute's annotation changed: such a change is recorded by hand in
+``ACCEPTED_UNSEEN_CHANGES``.
 
 The V2 API, ``osprey_connectors.v2``, is built beside V1 and is not part of
 what is frozen: a name under it is no departure.
@@ -108,9 +111,6 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.records.ScenarioRecord.errors",
         # Whether a channel fault still answers: `unreachable` gives no answer.
         "osprey_connectors.simulation.channel_faults.ChannelFault.answers",
-        # A scenario's channel faults on channels the deployment does not
-        # simulate, listed apart with why they have no effect.
-        "osprey_connectors.simulation.records.ScenarioRecord.inactive_channel_faults",
         # The reason the view gives for scenario content on a model not simulated.
         "osprey_connectors.simulation.view.INACTIVE_NOT_SIMULATED",
         # The reset of a simulator target: its readers rebuild, nothing is written.
@@ -163,6 +163,29 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
         "osprey_connectors.simulation.engines.BARE_QUANTITY_WORDS",
         "osprey_connectors.simulation.engines.wired_channels",
         "osprey_connectors.simulation.view.Model.wiring",
+        # Renamed apply time: an instant placed on the apply time (was anchored_instant).
+        "osprey_connectors.simulation.series.placed_instant",
+        # Renamed conflict: two scenarios that change one thing conflict (was Overlap).
+        "osprey_connectors.simulation.state.CONFLICT_EVENT",
+        "osprey_connectors.simulation.state.Conflict",
+        "osprey_connectors.simulation.state.Conflict.__init__",
+        "osprey_connectors.simulation.state.Conflict.__str__",
+        "osprey_connectors.simulation.state.Conflict.first",
+        "osprey_connectors.simulation.state.Conflict.motion",
+        "osprey_connectors.simulation.state.Conflict.second",
+        "osprey_connectors.simulation.state.Conflict.target",
+        "osprey_connectors.simulation.state.conflict_record",
+        "osprey_connectors.simulation.state.format_conflict_record",
+        # Additive: the state of a login that has no control target, opt-in
+        # through control_system.target_switch.targets (#3451).
+        "osprey_connectors.control_context.ControlContext.no_target",
+        "osprey_connectors.control_context.ControlContext.__post_init__",
+        "osprey_connectors.control_context.opened",
+        # The type of ControlContext.no_target, and its two fields.
+        "osprey_connectors.control_context.NoTarget",
+        "osprey_connectors.control_context.NoTarget.__init__",
+        "osprey_connectors.control_context.NoTarget.start",
+        "osprey_connectors.control_context.NoTarget.targets",
     }
 )
 
@@ -214,6 +237,13 @@ ACCEPTED_REMOVALS: frozenset[str] = frozenset(
         "osprey_connectors.simulation.view.IOC_HEALTH_SIGNALS",
         "osprey_connectors.simulation.view.PERIODIC_IOC_HEALTH",
         "osprey_connectors.simulation.view.SimulatorView.ioc_health_by_model",
+        # Renamed placed_instant: a scenario's instants sit on its apply time.
+        "osprey_connectors.simulation.series.anchored_instant",
+        # Renamed conflict: Conflict, conflict_record, format_conflict_record and CONFLICT_EVENT.
+        "osprey_connectors.simulation.state.OVERLAP_EVENT",
+        "osprey_connectors.simulation.state.Overlap",
+        "osprey_connectors.simulation.state.format_overlap_record",
+        "osprey_connectors.simulation.state.overlap_record",
     }
 )
 
@@ -282,10 +312,11 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
         "'osprey_connectors.control_system._opcua_connector', 'OPCUAConnector', 'OPC UA "
         "control system connector (requires asyncua)'), BuiltinConnector(types.STANDIN, "
         "'control_system', 'osprey_connectors.control_system._epics_connector', "
-        "'EPICSConnector', 'Live stand-in connector: the facility-shaped soft IOC a deployment "
-        "runs for itself, served over Channel Access'), BuiltinConnector(types.MOCK_ARCHIVER, "
-        "'archiver', 'osprey_connectors.archiver._mock_archiver_connector', "
-        "'MockArchiverConnector', 'Mock archiver connector for development and testing'), "
+        "'EPICSConnector', 'Stand-in connector: the facility-shaped soft IOC a "
+        "deployment runs for itself, served over Channel Access'), "
+        "BuiltinConnector(types.MOCK_ARCHIVER, 'archiver', "
+        "'osprey_connectors.archiver._mock_archiver_connector', 'MockArchiverConnector', "
+        "'Mock archiver connector for development and testing'), "
         "BuiltinConnector(types.EPICS_ARCHIVER, 'archiver', "
         "'osprey_connectors.archiver._epics_archiver_connector', 'EPICSArchiverConnector', "
         "'EPICS Archiver Appliance connector'), BuiltinConnector(types.MONGODB_ARCHIVER, "
@@ -301,13 +332,14 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
         "'osprey_connectors.archiver._no_archiver_connector', 'NoArchiverConnector', 'The "
         "archiver of a deployment that keeps no history: every read is empty'))",
     ),
-    # The engine hook that declares a model's errors, renamed with the scenario key.
+    # The engine hook that declares a model's errors, renamed with the scenario key,
+    # and the optional value an engine states its deck format with (additive).
     "osprey_connectors.simulation.engines.OPTIONAL_NAMES": (
         "Attribute value was changed: (*TIME_CONTRACT, 'deck_length', "
         "'deckless_start_values', 'describe_input', 'element_index', 'error_text', "
         "'fault_variables', 'polynomial_kicks', 'readout', 'response_matrix', "
         "'scenario_stops', 'served_settings', 'take_inputs', 'undefined', "
-        "'REFUSAL_ERRORS', 'SOLVE_ERRORS') -> (*TIME_CONTRACT, 'deck_length', "
+        "'REFUSAL_ERRORS', 'SOLVE_ERRORS') -> (*TIME_CONTRACT, 'deck_format', 'deck_length', "
         "'deckless_start_values', 'describe_input', 'element_index', 'error_text', "
         "'error_variables', 'polynomial_kicks', 'readout', 'response_matrix', "
         "'scenario_stops', 'served_settings', 'take_inputs', 'undefined', "
@@ -317,18 +349,18 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
     # and an `unreachable` channel fault in place of stopped servers (schema 5).
     # The fourth channel fault word: an `unreachable` channel gives no answer.
     "osprey_connectors.simulation.channel_faults.CHANNEL_FAULTS": (
-        "Attribute value was changed: MappingProxyType({STUCK: ChannelFault(roles=("
-        "frozenset({SETPOINT})), write=True, read=None, severity=None), _FROZEN: "
-        "ChannelFault(roles=(frozenset({READBACK, _NONE})), write=False, read=_snapshot, "
-        "severity=None), _DISCONNECTED: ChannelFault(roles=(frozenset({SETPOINT, READBACK, "
-        "_NONE})), write=True, read=_not_a_number, severity=_UNDEFINED)}) -> "
-        "MappingProxyType({STUCK: ChannelFault(roles=(frozenset({SETPOINT})), write=True, "
-        "read=None, severity=None), _FROZEN: ChannelFault(roles=(frozenset({READBACK, "
-        "_NONE})), write=False, read=_snapshot, severity=None), _DISCONNECTED: "
-        "ChannelFault(roles=(frozenset({SETPOINT, READBACK, _NONE})), write=True, "
-        "read=_not_a_number, severity=_UNDEFINED), _UNREACHABLE: ChannelFault(roles=("
-        "frozenset({SETPOINT, READBACK, _NONE})), write=False, read=None, severity=None, "
-        "answers=False)})",
+        "Attribute value was changed: MappingProxyType({STUCK: "
+        "ChannelFault(roles=frozenset({SETPOINT}), write=True, read=None, severity=None), "
+        "_FROZEN: ChannelFault(roles=frozenset({READBACK, _NONE}), write=False, read=_snapshot, "
+        "severity=None), _DISCONNECTED: ChannelFault(roles=frozenset({SETPOINT, READBACK, "
+        "_NONE}), write=True, read=_not_a_number, severity=_UNDEFINED)}) -> "
+        "MappingProxyType({STUCK: ChannelFault(roles=frozenset({SETPOINT}), write=True, "
+        "read=None, severity=None), _FROZEN: ChannelFault(roles=frozenset({READBACK, _NONE}), "
+        "write=False, read=_snapshot, severity=None), _DISCONNECTED: "
+        "ChannelFault(roles=frozenset({SETPOINT, READBACK, _NONE}), write=True, "
+        "read=_not_a_number, severity=_UNDEFINED), _UNREACHABLE: "
+        "ChannelFault(roles=frozenset({SETPOINT, READBACK, _NONE}), write=False, read=None, "
+        "severity=None, answers=False)})",
     ),
     "osprey_connectors.simulation.view.SCENARIOS_SCHEMA": (
         "Attribute value was changed: 'osprey.facility.scenarios/3' -> "
@@ -353,6 +385,19 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
     "osprey_connectors.types.STANDIN_TYPES": (
         "Attribute value was changed: (LIVE_STANDIN,) -> (STANDIN,)",
     ),
+    # The text calls the stand-in by its one name (was the live stand-in).
+    "osprey_connectors.honesty.VA_MOCK_ARCHIVER_WHY": (
+        "Attribute value was changed: 'a virtual accelerator and the live stand-in are "
+        "machines this deployment stands up for itself, with no past anybody recorded, "
+        "while the mock archiver synthesizes history at read time. Paired, the agent "
+        "reports a past that never happened and nothing can catch it — the one failure a "
+        "simulated facility exists to make visible rather than to have.' -> 'a virtual "
+        "accelerator and the stand-in are machines this deployment stands up for itself, "
+        "with no past anybody recorded, while the mock archiver synthesizes history at "
+        "read time. Paired, the agent reports a past that never happened and nothing can "
+        "catch it — the one failure a simulated facility exists to make visible rather "
+        "than to have.'",
+    ),
     # Renamed no_deck: a deckless model's status has one spelling, no_deck.
     "osprey_connectors.simulation.status.STATUS_NO_DECK": (
         "Attribute value was changed: 'no deck' -> 'no_deck'",
@@ -362,10 +407,34 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
         "Parameter was removed: [positional or keyword] served: bool = None -> None",
         "Parameter was added as required: None -> [positional or keyword] simulated: bool = None",
     ),
-    # The view's wiring records are one per quantity of a node.
+    # Renamed apply time: what an apply records is its apply time (was its anchor).
+    "osprey_connectors.simulation.archive.ArchiveComposite.__init__": (
+        "Parameter was removed: [keyword-only] anchor_s: float = None -> None",
+        "Parameter was added as required: None -> [keyword-only] applied_at_s: float = None",
+    ),
+    "osprey_connectors.simulation.archive.build": (
+        "Parameter was removed: [keyword-only] anchor_s: float | None = None -> None",
+    ),
+    "osprey_connectors.simulation.state.write_active_state": (
+        "Parameter was removed: [keyword-only] anchor: datetime | None = None -> None",
+    ),
+    "osprey_connectors.simulation.series.apply_events": (
+        "Parameter was removed: [positional or keyword] anchor: float = None -> None",
+        "Parameter was added as required: None -> [positional or keyword] applied_at: float = None",
+    ),
+    "osprey_connectors.simulation.series.event_positions": (
+        "Parameter was removed: [positional or keyword] anchor: float = None -> None",
+        "Parameter was added as required: None -> [positional or keyword] applied_at: float = None",
+    ),
+    "osprey_connectors.simulation.series.step_end": (
+        "Parameter was removed: [positional or keyword] anchor: float = None -> None",
+        "Parameter was added as required: None -> [positional or keyword] applied_at: float = None",
+    ),
+    # The view's wiring records are one per quantity of a node (/5), and a
+    # record of several inputs states its own setpoint as `setpoint` (/6).
     "osprey_connectors.simulation.view.VARIABLES_SCHEMA": (
         "Attribute value was changed: 'osprey.facility.simulator/4' -> "
-        "'osprey.facility.simulator/5'",
+        "'osprey.facility.simulator/6'",
     ),
 }
 
@@ -386,6 +455,10 @@ ACCEPTED_UNSEEN_CHANGES: dict[str, str] = {
         "refuses a behaviours.json that states `seeds`, or a record that states `nominal` "
         "or `nominal_array`, naming the new key, where the tag read them as absent"
     ),
+    "osprey_connectors.simulation.state.parse_active_state": (
+        "refuses a state file that states `anchor=`, naming `applied_at=`, where the tag "
+        "read it as the apply time"
+    ),
     "osprey_connectors.simulation.composite.Composite.reset": (
         "rebuilds every model at the active scenarios, as an apply does, where the tag "
         "reset each model in place and kept the channel-fault snapshot"
@@ -397,6 +470,12 @@ ACCEPTED_UNSEEN_CHANGES: dict[str, str] = {
     "osprey_connectors.simulation.composite.Composite.write": (
         "raises WriteRefusedError for a client value, or a waveform element, outside the "
         "channel's value_range, where the tag took it"
+    ),
+    # Additive with ControlContext.no_target (#3451): None only on a record of a
+    # login that states its own targets; a login without them always has a target.
+    "osprey_connectors.control_context.ControlContext.target": (
+        "is typed str | None, where the tag types it str: None when the record names "
+        "no target, which only a login stating control_system.target_switch.targets writes"
     ),
 }
 
@@ -411,13 +490,14 @@ def has_tag(repo: Path, tag: str) -> bool:
     return found.returncode == 0
 
 
-def public_paths(package: griffe.Object | griffe.Alias) -> set[str]:
-    """The path of every public object of *package*, class members included.
+def public_objects(package: griffe.Object | griffe.Alias) -> dict[str, griffe.Object | None]:
+    """Every public object of *package* by its path, class members included.
 
     A name re-exported from another module counts under the path it is exported
-    at; a re-exported module is not walked again under it.
+    at; a re-exported module is not walked again under it. A re-export of
+    something outside the package has no object here.
     """
-    paths: set[str] = set()
+    objects: dict[str, griffe.Object | None] = {}
     walked: set[str] = set()
 
     def walk(obj: griffe.Object | griffe.Alias, path: str) -> None:
@@ -428,10 +508,10 @@ def public_paths(package: griffe.Object | griffe.Alias) -> set[str]:
                 target = member.final_target if member.is_alias else member
             except (griffe.AliasResolutionError, griffe.CyclicAliasError):
                 # A re-export of something outside the package: the name is public.
-                paths.add(f"{path}.{name}")
+                objects[f"{path}.{name}"] = None
                 continue
             here = f"{path}.{name}"
-            paths.add(here)
+            objects[here] = target
             if target.is_module:
                 if member.is_alias or target.path in walked:
                     continue
@@ -441,7 +521,26 @@ def public_paths(package: griffe.Object | griffe.Alias) -> set[str]:
                 walk(target, here)
 
     walk(package, package.path)
-    return {path for path in paths if path != V2 and not path.startswith(f"{V2}.")}
+    return {
+        path: obj for path, obj in objects.items() if path != V2 and not path.startswith(f"{V2}.")
+    }
+
+
+def _changed_values(
+    was: dict[str, griffe.Object | None], now: dict[str, griffe.Object | None]
+) -> dict[str, str]:
+    """Each public attribute whose value changed, by the path it is defined at.
+
+    griffe does not count a changed value as breaking; the freeze does.
+    """
+    changes: dict[str, str] = {}
+    for path in sorted(was.keys() & now.keys()):
+        old, new = was[path], now[path]
+        if not (isinstance(old, griffe.Attribute) and isinstance(new, griffe.Attribute)):
+            continue
+        if str(old.value) != str(new.value):
+            changes[new.path] = f"Attribute value was changed: {old.value} -> {new.value}"
+    return changes
 
 
 def _load(repo: Path, tag: str | None) -> griffe.Object | griffe.Alias:
@@ -467,17 +566,20 @@ def departures(repo: Path, tag: str) -> dict[str, list[str]] | None:
     if not has_tag(repo, tag):
         return None
     old, new = _load(repo, tag), _load(repo, None)
+    old_objects, new_objects = public_objects(old), public_objects(new)
+    # Removals come from the public paths below: griffe misses a name dropped
+    # from ``__all__`` whose object stays, and names a re-export by its definition.
+    changes = [
+        (item.obj.path, f"{item.kind.value}: {item.old_value} -> {item.new_value}")
+        for item in griffe.find_breaking_changes(old, new)
+        if item.kind is not griffe.BreakageKind.OBJECT_REMOVED
+    ]
+    changes += _changed_values(old_objects, new_objects).items()
     found: dict[str, list[str]] = {}
-    for breakage in griffe.find_breaking_changes(old, new):
-        # Removals come from the public paths below: griffe misses a name dropped
-        # from ``__all__`` whose object stays, and names a re-export by its definition.
-        if breakage.kind is griffe.BreakageKind.OBJECT_REMOVED:
-            continue
-        change = f"{breakage.kind.value}: {breakage.old_value} -> {breakage.new_value}"
-        if change in ACCEPTED_CHANGES.get(breakage.obj.path, ()):
-            continue
-        found.setdefault(breakage.obj.path, []).append(change)
-    was, now = public_paths(old), public_paths(new) - ACCEPTED_NAMES
+    for path, change in changes:
+        if change not in ACCEPTED_CHANGES.get(path, ()):
+            found.setdefault(path, []).append(change)
+    was, now = old_objects.keys(), new_objects.keys() - ACCEPTED_NAMES
     # A module or class brings its members; the outermost object is the departure,
     # and an accepted removal takes its members with it.
     for paths, change, accepted in (

@@ -7,12 +7,14 @@ PROMPT-PROVIDER: Tool docstrings are static prompts visible to Claude Code.
 
 import json
 import logging
+from typing import Any
 
 from fastmcp.exceptions import ToolError
 
 from osprey.mcp_server.ariel.server import make_error, mcp, parse_date_filters
 from osprey.mcp_server.ariel.server_context import get_ariel_context
 from osprey.mcp_server.ariel.tools.search_envelope import serialize_page
+from osprey.services.ariel_search.filters import EntryFilter
 
 logger = logging.getLogger("osprey.mcp_server.ariel.tools.browse")
 
@@ -24,11 +26,12 @@ async def browse(
     end_date: str | None = None,
     author: str | None = None,
     source_system: str | None = None,
+    channel: str | None = None,
 ) -> str:
     """Browse recent logbook entries with optional filtering.
 
     Returns the most recent N entries, optionally filtered by date range,
-    author, or source system. Does not support offset pagination — use
+    author, source system, or a channel shown on a logged screen. Does not support offset pagination — use
     date filters to navigate through history.
 
     Args:
@@ -39,6 +42,8 @@ async def browse(
         author: Filter by author name (exact match — use ``filter_options``
             for the spelling).
         source_system: Filter by source system (exact match).
+        channel: Keep entries with a screen record that lists this channel
+            (full name, exact and case-sensitive).
 
     Returns:
         JSON with entries and total_count.
@@ -51,7 +56,11 @@ async def browse(
 
         parsed_start, parsed_end = parse_date_filters(start_date, end_date)
 
-        # Both filters go into the query rather than over its result: a
+        filters: dict[str, Any] = {"author": author, "source_system": source_system}
+        if channel is not None and channel.strip():
+            filters["entry_filter"] = EntryFilter(channels=(channel.strip(),))
+
+        # The filters go into the query rather than over its result: a
         # post-filter can only narrow the page the query already returned, so a
         # corpus larger than page_size loses the author's older entries and the
         # count describes a different set from the entries beside it.
@@ -59,15 +68,13 @@ async def browse(
             start=parsed_start,
             end=parsed_end,
             limit=page_size,
-            author=author,
-            source_system=source_system,
+            **filters,
         )
 
         total_count = await service.repository.count_entries(
             start=parsed_start,
             end=parsed_end,
-            author=author,
-            source_system=source_system,
+            **filters,
         )
 
         config = registry.config

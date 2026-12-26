@@ -13,7 +13,9 @@ lowered by them, and end station ES1's stage and detector are added, with
 their device classes, place and channels; the digests of the SR ``trm.json``
 and ``crm.json`` are those of the same matrices with each magnet under its
 device name, as the pyAML view names it; each facts model's ``served`` is
-``simulated``, and the top place level ``machine`` is ``system``. Such an edit lands in the commit
+``simulated``, and the top place level ``machine`` is ``system``; each kind member that is a
+group's array carries ``devices``, a key the ``/3`` build did not write, taken from the build
+that first wrote it and checked to stand for the member's addresses. Such an edit lands in the commit
 that changes the records. A capture of the current build would only compare
 the build with itself, so the golden is never recaptured to make a test pass.
 To re-capture the ``/3`` build byte for byte, before those edits, run from the

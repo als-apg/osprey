@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -104,6 +105,13 @@ def _hermetic_git(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         monkeypatch.setenv(var, "OSPREY")
     for var in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
         monkeypatch.setenv(var, "osprey@example.org")
+
+
+@pytest.fixture(autouse=True)
+def _own_osprey_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A printed block calls ``osprey`` by name: the one under test, not another install."""
+    own = str(Path(sys.executable).parent)
+    monkeypatch.setenv("PATH", os.pathsep.join([own, os.environ.get("PATH", os.defpath)]))
 
 
 @pytest.fixture(scope="module")

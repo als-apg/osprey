@@ -165,7 +165,13 @@ TEST_MIRRORS: tuple[tuple[str, str], ...] = (
 )
 
 #: The test directories of the ``rest-a`` shard.
-_REST_A = ("tests/facility", "tests/deployment")
+_REST_A = (
+    "tests/facility",
+    "tests/deployment",
+    "tests/scripts",
+    "tests/apps",
+    "tests/build_pipeline",
+)
 
 #: The test directories of the ``rest-c`` shard. None of them uses a session
 #: container another shard uses (agent_record's ClickHouse is its own; the
@@ -174,7 +180,6 @@ _REST_A = ("tests/facility", "tests/deployment")
 _REST_C = (
     "tests/interfaces",
     "tests/mcp_server",
-    "tests/scripts",
     "tests/hooks",
     "tests/agent_record",
     "tests/infrastructure",
@@ -583,15 +588,6 @@ _MACOS_RUNS = (
     "tests/interfaces/test_session_store.py::test_unwritable_directory_warns_once_and_never_raises",
     "tests/interfaces/web_terminal/test_chat_attachments.py::test_the_sweep_does_not_follow_a_symlink",
     "tests/interfaces/web_terminal/test_files_route_concealment.py::TestContentReturns404::test_case_variant_spellings_cannot_bypass_the_guard",
-    "tests/interfaces/web_terminal/test_protected_writes_integration.py::TestTheGateIsDiscriminating::test_a_knowledge_page_linked_into_the_facility_tree_is_refused",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestScanUntrackedJudgesTheResolvedFile::test_a_link_onto_an_ordinary_file_is_still_listed",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestScanUntrackedJudgesTheResolvedFile::test_an_entry_linked_onto_a_reserved_file_is_not_listed",
-    "tests/mcp_server/test_phoebus_tools.py::test_panel_lookup_accepts_a_file_url_from_the_caller",
-    "tests/mcp_server/test_phoebus_tools.py::test_panel_lookup_follows_a_symlinked_display_mount",
-    "tests/mcp_server/test_phoebus_tools.py::test_panel_lookup_matches_a_config_relative_registration",
-    "tests/mcp_server/test_phoebus_tools.py::test_panel_lookup_matches_a_file_url_registration",
-    "tests/mcp_server/test_phoebus_tools.py::test_panel_lookup_names_the_panel_that_opens_the_path",
-    "tests/mcp_server/test_phoebus_tools.py::test_panel_lookup_normalises_dot_segments",
     "tests/mcp_server/workspace/test_transcript_reader.py",
     "tests/runtime/test_guarded_run_dir.py",
     "tests/runtime/test_guarded_run_regular_files.py",
@@ -625,19 +621,22 @@ _MACOS_RUNS = (
     "tests/test_e2e_chart_value_reading_build.py",
 )
 
-#: The sweep's roots. An explicit path replaces testpaths, so each package's own
-#: suite runs only where it is named; the ``rest-b`` shard takes what the other
-#: shards leave of them. The engine packages' tests that need their engine skip
+#: The packages' own suites. They use no container, so the ``cli-b`` shard, the
+#: lightest, runs them. The engine packages' tests that need their engine skip
 #: here, naming why: PyORBIT3's run in the package's test image (the
 #: ``osprey-pyorbit`` job), dt4acc-lib's in the ``osprey-dt4acc`` job.
-_SWEEP_ROOTS = (
-    "tests/",
+_PACKAGE_ROOTS = (
     "packages/osprey-connectors/tests",
     "packages/osprey-facility/tests",
     "packages/osprey-panels/tests",
     "packages/osprey-pyorbit/tests",
     "packages/osprey-dt4acc/tests",
 )
+
+#: The sweep's roots. An explicit path replaces testpaths, so each package's own
+#: suite runs only where it is named; the ``rest-b`` shard takes what the other
+#: shards leave of ``tests/``.
+_SWEEP_ROOTS = ("tests/", *_PACKAGE_ROOTS)
 
 UNIT_SELECTION = UnitSelection(
     roots=_SWEEP_ROOTS,
@@ -664,9 +663,12 @@ UNIT_SELECTION = UnitSelection(
     quick_marker="not pty and not wallclock and not wheel_build and not canopy and not slow",
     shards={
         "cli-a": (("tests/cli",), (f"tests/cli/test_[!{_CLI_A_LETTERS}]*",)),
-        "cli-b": (("tests/cli",), ("tests/cli/templates", f"tests/cli/test_[{_CLI_A_LETTERS}]*")),
+        "cli-b": (
+            ("tests/cli", *_PACKAGE_ROOTS),
+            ("tests/cli/templates", f"tests/cli/test_[{_CLI_A_LETTERS}]*"),
+        ),
         "rest-a": (_REST_A, ()),
-        "rest-b": (_SWEEP_ROOTS, ("tests/cli", *_REST_A, *_REST_C)),
+        "rest-b": (("tests/",), ("tests/cli", *_REST_A, *_REST_C)),
         "rest-c": (_REST_C, ()),
     },
     subsets={"macos": _MACOS_RUNS},
@@ -2511,6 +2513,12 @@ E2E_OFF_CI: dict[str, str] = {
     "tests/e2e/tier2/test_chart_value_reading.py": "deploys a full stack; benchmark board only",
     "tests/e2e/tier2/test_channel_directory_agentic.py": "deploys a full stack; benchmark board only",
     "tests/e2e/browser/test_screen_record_tools.py": (
+        "deploys the demo stack with a CANOPY payload; run where a skip fails"
+    ),
+    "tests/e2e/browser/test_screen_log.py": (
+        "deploys the demo stack with a CANOPY payload; run where a skip fails"
+    ),
+    "tests/e2e/browser/test_screen_restore.py": (
         "deploys the demo stack with a CANOPY payload; run where a skip fails"
     ),
 }

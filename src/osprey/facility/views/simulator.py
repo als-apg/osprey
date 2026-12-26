@@ -7,7 +7,7 @@ Written into ``<render>/data/simulator/``::
                           server_health: [...]}
     decks/<model><suffix>   a byte copy of each deck-bearing model's deck, under its own suffix
     decks/<model>.<file>    a byte copy of each file the model's settings name beside its deck
-    variables.json       {schema: osprey.facility.simulator/5, code, models: [...], channels: [...]}
+    variables.json       {schema: osprey.facility.simulator/6, code, models: [...], channels: [...]}
     behaviours.json      {schema: osprey.facility.behaviours/1,
                           behaviours: {<address>: <behaviour record>}}
     arrays/<checksum>.npy  a byte copy of each NumPy array file a behaviour names
@@ -15,10 +15,10 @@ Written into ``<render>/data/simulator/``::
     scenarios.json       {schema: osprey.facility.scenarios/5, scenarios: [...]}
     scenarios/<name>/    a byte copy of each file a scenario's logbook entries attach
 
-``models`` lists the served physics models sorted by name, then ``texture``;
+``models`` lists the simulated models sorted by name, then ``texture``;
 readers building physics children or selectors skip engine ``texture``.
 ``channels`` is every channel address of the facility file, sorted; ``status``
-is ``<code>:SIM:<model>:STATUS`` for each served physics model and appears in
+is ``<code>:SIM:<model>:STATUS`` for each simulated model and appears in
 no other view. A deck is copied for every model that names one, served or not,
 so a render's deck set does not depend on ``simulation.models``.
 
@@ -70,13 +70,11 @@ agree.
 ``scenarios.json`` lists every scenario, sorted by name, with each block it
 states carried verbatim, but that a key of ``overrides``, ``couple``, ``noise``,
 ``channel_faults``, and an entry of ``still``, that
-names a served model's wiring record under ``also`` is written as the record's ``address``;
+names a simulated model's wiring record under ``also`` is written as the record's ``address``;
 ``channel_faults`` is ``{<address>: <word>}``, the addresses and selections the
 scenario file lists under each word resolved
-(:func:`osprey_facility.scenario_channels.channel_faults`) to the channels the
-render serves; a fault on a channel of a model the render does not serve is
-listed apart, under ``inactive_channel_faults`` as ``{<address>: {fault, model,
-inactive: model not simulated}}``, and has no effect;
+(:func:`osprey_facility.scenario_channels.channel_faults`) to channels, those of
+a model the render does not serve included, since the behaviour model answers them;
 ``errors`` maps each model a scenario's errors resolve to
 (:func:`osprey_facility.scenario_errors.scenario_errors`) to ``{targets, stated}``,
 each target a record address, an element name or ``lattice``, plus
@@ -128,11 +126,10 @@ from osprey_connectors.simulation.view import (
 )
 from osprey_facility import DEFAULT_ROLE, STILL_ALL, TEXTURE, source_tree, wiring_addresses
 from osprey_facility.behaviour_files import START_FILE, is_array_file, read_numbers
-from osprey_facility.records import ChannelSelection, FacilityRecords
+from osprey_facility.records import FacilityRecords
 from osprey_facility.scenario_channels import channel_faults
 from osprey_facility.scenario_errors import scenario_errors
 from osprey_facility.scenarios import scenario_logbook
-from osprey_facility.served import served_scope
 from osprey_facility.simulated import resolved_still, server_health_addresses, status_address
 from osprey_facility.validate import (
     limit_records,
@@ -211,6 +208,7 @@ _WIRING_RECORD_KEYS = (
     "slices",
     "engine",
     "inputs",
+    "setpoint",
     "reads",
     "calibration",
     "direction",
@@ -396,7 +394,7 @@ def _variables_document(inputs: ViewInputs) -> dict[str, Any]:
     serving = {
         str(model["name"])
         for model in models
-        if model["name"] in inputs.served
+        if model["name"] in inputs.simulated
         and model["name"] != TEXTURE
         and model.get("engine") != TEXTURE
     }
@@ -458,10 +456,10 @@ def _started_on_a_model(address: str, row: Mapping[str, Any], model: str) -> Exc
         "command-invalid",
         address,
         stating_files(row, "started_by"),
-        f"serve {address} from the texture in this render, or remove `started_by`; "
+        f"serve {address} from the behaviour model in this render, or remove `started_by`; "
         "a model's setpoint is not started by a command in the simulation",
         record_kind="channel",
-        detail=f"`started_by` on {address}, which served model {model} wires",
+        detail=f"`started_by` on {address}, which simulated model {model} wires",
     )
 
 
@@ -469,7 +467,7 @@ def _model_entry(inputs: ViewInputs, model: Mapping[str, Any]) -> dict[str, Any]
     entry: dict[str, Any] = {
         "name": model["name"],
         "engine": model.get("engine"),
-        "simulated": model["name"] in inputs.served,
+        "simulated": model["name"] in inputs.simulated,
         "settings": served_settings(inputs, model)[0],
         "deck": served_deck_path(model),
         "wiring": simulator_wiring(inputs.records, str(model["name"])),
@@ -560,7 +558,7 @@ def _follows_document(doc: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _record_addresses(records: FacilityRecords, served: Iterable[str]) -> dict[str, str]:
-    """Each address a served model's wiring record names under ``also``, mapped to its ``address``.
+    """Each address a simulated model's wiring record names under ``also``, mapped to its ``address``.
 
     A model the render does not serve leaves every address of its wiring to
     the texture model, each a channel of its own.
@@ -587,24 +585,8 @@ def _by_record_address(block: Any, record_of: Mapping[str, str]) -> Any:
     return copy.deepcopy(keyed)
 
 
-def _unserved_models(records: FacilityRecords, served: Iterable[str]) -> dict[str, str]:
-    """The unserved model each channel in an unserved model's selection belongs to.
-
-    A channel is outside the served scope only when it is in such a selection
-    (:func:`~osprey_facility.served.served_scope`); when two unserved models
-    select it, the first by name.
-    """
-    model_of: dict[str, str] = {}
-    for model in sorted(records.ids("model") - set(served) - {TEXTURE}):
-        for channel in records.select_channels(ChannelSelection(model=model)):
-            model_of.setdefault(str(channel["id"]), model)
-    return model_of
-
-
 def _scenarios_document(inputs: ViewInputs) -> dict[str, Any]:
-    record_of = _record_addresses(inputs.records, inputs.served)
-    in_scope: set[str] | None = None
-    model_of: dict[str, str] | None = None
+    record_of = _record_addresses(inputs.records, inputs.simulated)
     scenarios: list[dict[str, Any]] = []
     for scenario in sorted(
         inputs.records.document.get("scenarios", []), key=lambda s: str(s["name"])
@@ -618,32 +600,16 @@ def _scenarios_document(inputs: ViewInputs) -> dict[str, Any]:
             else:
                 entry[block] = copy.deepcopy(scenario[block])
         if scenario.get("channel_faults") is not None:
-            if in_scope is None:
-                in_scope = {str(c["id"]) for c in served_scope(inputs.records, inputs.served)}
-            resolved = channel_faults(inputs.records, scenario)
             entry["channel_faults"] = _by_record_address(
-                {address: word for address, word in resolved.items() if address in in_scope},
-                record_of,
+                channel_faults(inputs.records, scenario), record_of
             )
-            outside = {a: w for a, w in resolved.items() if a not in in_scope}
-            if outside:
-                if model_of is None:
-                    model_of = _unserved_models(inputs.records, inputs.served)
-                entry["inactive_channel_faults"] = {
-                    address: {
-                        "fault": word,
-                        "inactive": INACTIVE_NOT_SIMULATED,
-                        "model": model_of[address],
-                    }
-                    for address, word in outside.items()
-                }
         if scenario.get("still") is not None:
             still = resolved_still(inputs.records, scenario)
             entry["still"] = sorted({record_of.get(address, address) for address in still})
         if scenario.get("errors") is not None:
             entry["errors"] = scenario_errors(inputs.records.document, scenario)
             for model, errors in entry["errors"].items():
-                if model not in inputs.served:
+                if model not in inputs.simulated:
                     errors["inactive"] = INACTIVE_NOT_SIMULATED
         scenarios.append(entry)
     if all(str(entry["name"]) != STILL_SCENARIO for entry in scenarios):
@@ -690,16 +656,21 @@ def write_simulator_view(root: Path, inputs: ViewInputs) -> list[Path]:
     """
     doc = inputs.records.document
     code = str(doc["identity"]["code"])
-    physics = [name for name in inputs.served if name != TEXTURE]
+    physics = [name for name in inputs.simulated if name != TEXTURE]
     arrays: dict[str, Path] = {}
     documents = {
-        SIMULATED_MODELS_FILE: {"schema": SIMULATED_MODELS_SCHEMA, "models": list(inputs.served)},
+        SIMULATED_MODELS_FILE: {
+            "schema": SIMULATED_MODELS_SCHEMA,
+            "models": list(inputs.simulated),
+        },
         ADDRESSES_FILE: {
             "schema": ADDRESSES_SCHEMA,
             "channels": sorted(str(channel["id"]) for channel in doc.get("channels", [])),
             "status": [status_address(code, name) for name in physics],
             "server_health": [
-                address for name in inputs.served for address in server_health_addresses(code, name)
+                address
+                for name in inputs.simulated
+                for address in server_health_addresses(code, name)
             ],
         },
         VARIABLES_FILE: _variables_document(inputs),

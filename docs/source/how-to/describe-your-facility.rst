@@ -75,7 +75,8 @@ filled and the fixes applied. Both are described in full under
 
 A tree that still holds a file at a retired path is refused before anything is
 read, with the commands that move it (:ref:`profile-root-migration`).
-So is a tree that states one wiring record per address, as an earlier OSPREY
+So is a tree that states one wiring record per address, or a record of several
+inputs without ``setpoint``, as an earlier OSPREY
 had it (:ref:`facility-models-and-decks`). ``osprey init --revalidate`` makes
 the moves and rewrites the wiring
 (:ref:`--revalidate <cli-osprey-init-revalidate>`).
@@ -92,7 +93,7 @@ and ``description``:
    name: Example Research Facility
    description: A research facility with two instrument halls.
 
-The ``code`` names the facility in the knowledge graph and in each served
+The ``code`` names the facility in the knowledge graph and in each simulated
 model's status channel, ``<code>:SIM:<model>:STATUS``. Without the file the
 code is the project name, folded to letters, digits and underscores. The ``name`` is what agents and panels
 call the facility; a facility that states none is called by the project name.
@@ -224,7 +225,7 @@ its fields:
        and its GO: the command's address. The command states ``timeout_s``,
        its status states ``idle``, and no other setpoint names it. In the
        simulation the setpoint's readback moves when the command is written;
-       the build stops when a served model wires the setpoint.
+       the build stops when a simulated model wires the setpoint.
    * - ``stopped_by``
      - On a setpoint that states ``started_by``: the command that stops its
        move. A run that stops while the move is unfinished writes it 1, as the
@@ -371,6 +372,32 @@ until they agree or a ``set`` fix names ``members``. A place's or device's
 ``scheme_names`` are joined too, so a layer can add a name to a record another
 layer states; one name in one scheme that two layers state with different
 content is still a ``layer-conflict``.
+A wiring record's ``inputs`` and ``reads`` are joined as well, so a layer can
+add a channel to a record another layer states: the hand-kept
+``simulation/models.yaml`` adds a second read, or a further input after the
+setpoint, to a quantity an imported layer wires, and the build says nothing.
+Two layers that contradict each other still stop the build with
+``layer-conflict``: one address stated with a different ``calibration``,
+``weight`` or ``also``, or ``inputs`` that start with different addresses.
+A layer that adds an input therefore restates the setpoint first, puts its own
+channel after it, and states which input is the record's ``setpoint``, as
+every record of several inputs does.
+Where an imported layer wires ``inputs: [{address: QD:SP}]``, the hand-kept
+file adds a trim like this:
+
+.. code-block:: yaml
+
+   - name: SR
+     wiring:
+       - element: QD
+         setpoint: QD:SP         # stays the quantity's own setpoint
+         inputs:
+           - address: QD:SP      # the record's setpoint, as the import states it
+           - address: TRIM:SP    # the input this layer adds
+
+With ``TRIM:SP`` alone under ``inputs``, the build stops and names both
+addresses; without ``setpoint`` it stops and names ``osprey init --revalidate``. The build does not notice a layer that still wires a channel another layer has
+stopped wiring, as long as the channel record exists.
 A channel's behaviour (``simulation``, which ``simulation/behaviours.yaml`` states too) is joined
 per key: one layer may state ``follows`` and another the behaviour's values, and
 only one key two layers state differently is a ``layer-conflict``.
@@ -401,7 +428,7 @@ A MATLAB Middle Layer export
 ----------------------------
 
 ``osprey facility import mml`` reads a MATLAB Middle Layer export into
-``facility/imported/mml/``. From the export to a served model it is five
+``facility/imported/mml/``. From the export to a simulated model it is five
 steps; each is described in :doc:`/how-to/import-mml-export`.
 
 1. **Export.** ``osprey facility import mml --print-exporter > mml_export.m``
@@ -658,8 +685,8 @@ limits. The hello-world and demo presets ship ``optional``.
 Behaviours
 ==========
 
-``simulation/behaviours.yaml`` says how a channel behaves in the simulator when no model
-wires it. It is keyed by address. The preset's booster current starts at
+``simulation/behaviours.yaml`` says how a channel behaves in the simulator,
+keyed by address. The preset's booster current starts at
 1.2 mA with Gaussian noise (its ``gate`` key, described below, is left out
 here):
 
@@ -671,12 +698,21 @@ here):
        absolute: 0.01
 
 ``start`` is the value the channel starts at; ``noise`` is Gaussian, ``{absolute:
-<sigma>}`` in the channel's unit or ``{relative: <fraction>}``; ``drift`` is
-``{amplitude, period_s}``; ``clamp`` is ``[low, high]``; ``linear`` makes the
-value a weighted sum of other channels. A wired channel starts from its deck
-and needs no start value of its own. The build stops with ``behaviour-invalid`` when a
-start value, stated or taken from the deck, lies outside the ``min_value`` and
-``max_value`` of the channel's limits record.
+<sigma>}`` in the channel's unit or ``{relative: <fraction>}``, a fraction of
+the reading;
+``drift`` is ``{amplitude, period_s}``; ``clamp`` is ``[low, high]``;
+``linear`` makes the value a weighted sum of other channels. The build stops
+with ``behaviour-invalid`` when a start value, stated or taken from the deck,
+lies outside the ``min_value`` and ``max_value`` of the channel's limits
+record, or when a readback's noise (a relative one taken at the start value)
+and drift can carry it past the ``tolerance`` of its setpoint.
+
+A channel a model wires has one source for its value, the model, so its
+behaviour may not give it another. ``noise``, ``drift``, ``clamp`` and
+``alarm_limits`` act on the model's value and are accepted, as is ``follows``,
+which leaves that value alone. Every other key stops the build with
+``behaviour-invalid``. Remove the key, or take the channel out of the model's
+wiring to simulate it from its behaviour.
 
 ``alarm_limits`` gives a float channel its warning and alarm limits, each
 ``[low, high]`` in the channel's unit; either side may be null. Each read then
@@ -808,7 +844,7 @@ grid of the rate counted from the epoch, so a stream switched on between two
 grid points first posts at the next one. The simulator in a container posts
 streams, and in process only with ``evolve: true``; without it the waveform
 holds its value and the counter reads 0. A channel that ``counts`` is left out of the
-seeded archive history, which records no posts; the archive recorder samples
+generated archive history, which records no posts; the archive recorder samples
 it like any other int channel.
 
 The build stops with ``value-invalid`` when ``stream`` sits on a channel that
@@ -1000,7 +1036,7 @@ value is no index of the readback's labels. It stops too when a followed
 readback's behaviour gives it a value of its own (``topoff``, ``topoff_lifetime``,
 ``linear`` or ``pulse``): a write to the setpoint would replace that value, so
 state ``follows: none`` on it. The simulator view's ``follows.json`` lists every
-pair with whether the simulation follows it (``default``, ``seed`` or
+pair with whether the simulation follows it (``default``, ``behaviour`` or
 ``not followed``), why, and for a followed pair how it copies (``value`` or
 ``index``, with the label of each index), and counts each.
 
@@ -1014,8 +1050,8 @@ the command ``to``, the status reads ``value`` for ``for_s`` seconds, then its
 ``idle`` again; a second write while the act runs starts its time again.
 ``value`` may be left out on a status of two labels, where it is the label
 that is not ``idle``; the build writes it into the facility file and marks it
-filled by the build. The return to ``idle`` arrives on the simulator's next
-tick after ``for_s``, up to one tick late. A ``gate`` still wins: a gated
+filled by the build. The simulator in a container shows the return to ``idle``
+up to one tick late; in process a read shows it at once. A ``gate`` still wins: a gated
 status reads its gated value while an act runs.
 
 .. code-block:: yaml
@@ -1039,8 +1075,8 @@ build with ``reference-missing``.
 normally holds what was written to it; one that states ``momentary`` reads a
 written value for ``for_s`` seconds, then its ``start`` again (the zero of
 its type, or its first label, when the behaviour states none). A second write while
-the time runs starts it again, and the fall-back arrives on the simulator's
-next tick after ``for_s``, up to one tick late. Only a client's write starts
+the time runs starts it again, and in a container the fall-back shows up to one
+tick late, as for ``responds``. Only a client's write starts
 the time: a value an active scenario sets is held. The command's readback
 keeps the written value.
 
@@ -1064,7 +1100,7 @@ or enum reads the label ``gated``; a gated int reads the integer ``gated``.
 Each input is read as its own current value, its own gate included, so gates
 chain: an input that is itself gated blocks whenever its gate holds it at the
 blocking label. An input the simulator does not serve never
-blocks. Live reads, change notifications and the archive's seeded history all
+blocks. Live reads, change notifications and the archive's generated history all
 see the same gated value.
 
 .. _facility-models-and-decks:
@@ -1282,7 +1318,34 @@ reads the sum. Only the ``pyat`` engine sums: on ``injection``, ``ladder``,
 ``pyorbit`` and ``dt4acc`` a record takes one input of weight 1, and the build
 stops with ``engine-invalid`` on any other.
 
-Channels no served model wires are served by the behaviour model from
+A record's one input of weight 1 is its own setpoint: the channel the quantity
+is written by name. A record of several inputs says which of them is, with
+``setpoint``:
+
+.. code-block:: yaml
+
+   - setpoint: SR:MAG:QF:01:CURRENT:SP
+     inputs:
+     - {address: SR:MAG:QF:01:CURRENT:SP}
+     - {address: SR:MAG:QF:01:TRIM:SP}
+     - {address: SR:MAG:QF:FF:SP, weight: 0.1}
+     element: QF01
+     engine:
+       attribute: PolynomB
+       index: 1
+
+The other inputs add to it. The build stops with ``pair-invalid`` unless
+``setpoint`` names one of the record's inputs, one of weight 1, and with
+``wiring-conflict`` when it names the setpoint of another record of the model.
+A record of several inputs that has no setpoint of its own says so with
+``setpoint: null``: it is set from its inputs alone and named by its ``id``,
+as a strength a few supplies share is. A record of one input cannot state
+null: its input is its setpoint. A record of several inputs without the
+key is the form of an earlier OSPREY, where the first input was the setpoint
+unstated; the build stops at it, and ``osprey init --revalidate`` writes the
+key with what the record had (:ref:`--revalidate <cli-osprey-init-revalidate>`).
+
+Channels no simulated model wires are served by the behaviour model from
 their behaviours. Which models a deployment serves, and what a failed one looks like, is
 in :ref:`architecture-simulation-models`.
 
@@ -1316,7 +1379,7 @@ noise, a write to it is a write to ``address``, it reads back the ``pair`` of
 ``address`` and settles within its ``tolerance``, and on a command it has the
 time bound and the status of ``address``; a limit is still stated per address,
 and the build stops when a setpoint's ``pair`` names an address under
-``also``. An error target is named by ``address`` only; a scenario block that
+``also``. A scenario block that
 names channels by address (``overrides``, ``noise``, ``couple``,
 ``channel_faults``, ``still``, ``errors.channels``) may name either. An
 address is read through one record: the build stops when two records name it
@@ -1385,9 +1448,62 @@ unless its channel names the magnet in ``endpoint_of``.
 The build stops on a magnet
 role naming a setpoint that supplies a device that is no corrector, quadrupole,
 sextupole or
-octupole (a device stating no class is a corrector when its setpoint steers a
-plane), and on the ``bpm`` role naming a device that is no BPM. The tools
-that run these measurements are in :doc:`pyaml/index`.
+octupole, upright or skew (a device stating no class is a corrector when its
+setpoint steers a plane), and on the ``bpm`` role naming a device that is no
+BPM. The tools that run these measurements are in :doc:`pyaml/index`.
+
+A magnet with several strengths, such as a sextupole with corrector and skew
+quadrupole windings, is one device per strength, since a magnet is named and
+typed by its device. The magnet itself is a device of class
+``CombinedFunctionMagnet`` in ``records/devices.yaml``:
+
+.. code-block:: yaml
+
+   - id: SR/SH1
+     class: CombinedFunctionMagnet
+   - id: SR/SH1-S
+     class: Sextupole
+   - id: SR/SH1-H
+     class: HCorrector
+
+and each strength device states a ``part_of`` relation to it in
+``records/relations.yaml``:
+
+.. code-block:: yaml
+
+   - id: SH1-S-part-of-SH1
+     type: part_of
+     subject: {device: SR/SH1-S}
+     object: {device: SR/SH1}
+   - id: SH1-H-part-of-SH1
+     type: part_of
+     subject: {device: SR/SH1-H}
+     object: {device: SR/SH1}
+
+Each strength device carries its own setpoint, and the model wires each to the
+one lattice element, on its own engine quantity. pyAML sets one strength of
+such a magnet by writing the channel of every strength, the others at the
+strength they hold.
+
+Some magnets have no setpoint per strength: a few supplies feed the windings
+together, and each strength is a weighted sum of their currents. The supply
+setpoints are then channels of the magnet device, and a strength device holds
+no channel. Its wiring record names it with ``on: {device: SR/SH1-S}``, takes
+the supplies as ``inputs``, each with its ``weight``, and converts their sum
+by its ``calibration``. A measurement role holds such a strength by its
+device, which is why ``pyaml_measure`` takes a corrector by its device id.
+The pyAML view holds the magnet when all its strengths drive the one lattice
+element that carries the magnet's name in the view (``SR_SH1``) and the
+calibration of each is a strictly monotone ``table``; any other magnet is left
+out of the view, with the reason in a build note.
+
+pyAML sets one strength of such a magnet by writing every supply of the
+magnet, with the smallest currents that give the magnet's strengths, so the
+first step of a measurement moves supplies that hold another split of those
+strengths. State a ``max_step`` for each supply (`Limits`_): the measurement
+holds each supply to half of it, that move included, and refuses a supply
+without one. The two calls such a measurement takes are in
+:ref:`how-to-pyaml-shared-supplies`.
 
 Scenarios
 =========
@@ -1397,7 +1513,7 @@ the base scenario: value overrides, errors, channel faults, its own motion
 (drivers, couplings, noise), archive history and logbook entries. The
 simulator activates the scenarios the profile lists under
 ``simulation.default_scenarios`` when it first comes up. A scenario file that
-states ``start`` or ``start_on`` stops the build, naming the list. A deployment that runs the live stand-in has two
+states ``start`` or ``start_on`` stops the build, naming the list. A deployment that runs the stand-in has two
 simulator targets, and ``{va: [...], standin: [...]}`` gives each its own
 list, so one target starts clean and the other with a set of errors.
 Writing and applying them is in :ref:`how-to-run-scenarios`.

@@ -162,7 +162,7 @@ def _profile_edits() -> dict[str, Any]:
 
     The knowledge services go as every substrate lane drops them (the channel
     finder answers from the hierarchical database the bundle ships). The stored
-    archive, the live stand-in, the bluesky stack, dispatch, the record archive
+    archive, the stand-in, the bluesky stack, dispatch, the record archive
     and the web terminals are trimmed as the chart-value-reading lane trims
     them. The preset's ``channel_directory`` section stays as the preset ships
     it, with its replayed alarm feed and its server fleet: the liveness

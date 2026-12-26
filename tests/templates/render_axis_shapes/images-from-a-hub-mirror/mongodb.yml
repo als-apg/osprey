@@ -1,11 +1,11 @@
 # The mongodb service owns the archiver store: one collection of
 # `{date: ISODate, <PV>: value}` documents, written by the archive job — the
-# base seed `osprey up` stages and the event windows `osprey sim apply`
+# generated history `osprey up` stages and the event windows `osprey sim apply`
 # rewrites, both run in-network in the Virtual Accelerator's image (see the
 # archive_job service fragment) — and by the
 # archiver_recorder service (in-network) when a Virtual Accelerator is being
 # recorded. `MongoDBArchiverConnector` reads it. There is one store and one
-# timeline — seeded history and recorded history are the same documents in the
+# timeline — generated history and recorded history are the same documents in the
 # same collection.
 #
 # Neither the database nor the collection is created here: the seed creates
@@ -40,7 +40,7 @@ services:
     # highly repetitive keys); `services.mongodb.compression` moves it for a
     # facility that would rather trade disk for CPU. Whatever it is set to
     # becomes part of the seed-manifest fingerprint, so changing it triggers a
-    # reported reseed rather than a store that is half one codec and half the
+    # reported rebuild rather than a store that is half one codec and half the
     # other.
     #
     # The official image's entrypoint prepends `mongod` to any command starting
@@ -80,14 +80,14 @@ services:
       # initializing a FRESH data volume; a pre-existing volume keeps its
       # original credentials until recreated. Rotating the minted password
       # therefore requires removing the volume below — which also discards the
-      # seeded and recorded history, so `osprey up` warns before it comes to
+      # generated and recorded history, so `osprey up` warns before it comes to
       # that rather than leaving the store silently unauthenticatable.
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-osprey}
       TZ: UTC
     volumes:
       # The store itself. Named (not a bind mount) so it is namespaced per
-      # compose project and survives `osprey down`: a base seed costs minutes,
-      # and re-seeding on every restart would make the archiver's history
+      # compose project and survives `osprey down`: generating the history
+      # costs minutes, and doing it on every restart would make the archiver's history
       # younger than the machine it claims to describe.
       - archiver_mongodb_data:/data/db
     networks:

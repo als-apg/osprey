@@ -51,7 +51,6 @@ from osprey.cli.templates.person_text import (
     person_texts,
     place_person_texts,
 )
-from osprey.phoebus_agent_access import agent_access as phoebus_agent_access
 from osprey.services.watchdog.config import WATCHDOGS_BLOCK
 from osprey.utils.workspace import session_hold_dir
 from osprey_connectors import yaml_loader
@@ -474,7 +473,6 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         config_needs_dispatcher_token,
     )
     from osprey.facility.views.facts import hook_measurement, read_facts
-    from osprey.mcp_server.http import phoebus_bridge_default
     from osprey_connectors.types import connector_transport
     from osprey_connectors.workspace import agent_data_base_dir
 
@@ -558,23 +556,12 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # server, read the way the two above are. The predicate is the same
         # "this project shows that panel" the dispatcher key rests on.
         **panel_declared_context(lambda panel_id: config_declares_panel(config, panel_id)),
-        # Render-time fallback for the phoebus server's PHOEBUS_BRIDGE_URL env
-        # entry, derived from the same phoebus.host/phoebus.port the backend is
-        # deployed on. One spelling with the runtime resolution (the shared
-        # helper in osprey.mcp_server.http), so the rendered client and the
-        # deployed bridge cannot drift onto different ports.
-        "phoebus_bridge_default": phoebus_bridge_default(config),
-        # `phoebus.agent_access`, the key resolve_servers reads to decide
-        # whether phoebus_drive is offered. It must be merged before
-        # resolve_servers runs, which both render paths do, so both refuse an
-        # unknown value.
-        "phoebus_agent_access": _phoebus_agent_access(config),
         # The agent facts the build wrote: the facts page and the channel-finder
         # terminology tables render from them.
         "facility_facts": facility_facts,
         "middle_layer_families": _middle_layer_families(facility),
-        # The gate for the pyat-specialist agent: a render that serves no pyat
-        # model with a deck has no lattice for it to load. A plain truthiness test,
+        # The gate for the pyat-specialist agent: a render that serves no model
+        # with a pyAT deck has no lattice for it to load. A plain truthiness test,
         # merged before resolve_agents runs, like the server gates above.
         "served_decks": _served_decks(facility_facts, facility),
         "simulator_dir": _simulator_dir(),
@@ -869,7 +856,8 @@ def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[
         facility: The render's facility file (``{}`` when it holds none).
 
     Returns:
-        One entry for each of the facts' served ``pyat`` models whose
+        One entry for each of the facts' served models whose engine states
+        its deck a pyAT lattice (``deck_format: pyat``) and whose
         facility-file record names a deck, sorted by model: ``model``;
         ``path``, the file the simulator view writes the deck to, relative to
         the deployment root, the directory ``mcp__python__execute`` runs in;
@@ -884,6 +872,7 @@ def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[
     """
     from osprey.facility.views.simulator import served_deck_path
     from osprey.simulation.engines.pyat import _normalise_twiss
+    from osprey_facility import PYAT_DECK
 
     records = {
         str(model.get("name")): model
@@ -894,7 +883,7 @@ def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[
     for model in sorted(facts.get("models", []), key=lambda model: str(model["name"])):
         name = str(model["name"])
         record = records.get(name)
-        if not model.get("simulated") or model.get("engine") != "pyat" or record is None:
+        if not model.get("simulated") or model.get("deck_format") != PYAT_DECK or record is None:
             continue
         entry: dict[str, Any] = {
             "model": name,
@@ -902,7 +891,7 @@ def _served_decks(facts: dict[str, Any], facility: dict[str, Any]) -> list[dict[
             "periodic": model.get("periodic"),
         }
         if model.get("periodic") is False:
-            block = (record.get("settings") or {}).get("pyat") or {}
+            block = (record.get("settings") or {}).get(str(model.get("engine"))) or {}
             twiss = _normalise_twiss(block.get("twiss_in"), str(record["deck"]), name)
             entry["twiss_in"] = {key: values.tolist() for key, values in twiss.items()}
         decks.append(entry)
@@ -933,22 +922,6 @@ def _middle_layer_families(facility: dict[str, Any]) -> dict[str, list[dict[str,
             {"name": family, "system": system if qualified else None} for system, family in pairs
         ]
     return out
-
-
-def _phoebus_agent_access(config: dict) -> str:
-    """The ``phoebus.agent_access`` value: ``"read"`` (default) or ``"read_write"``.
-
-    The refusal happens at build, not at launch: a typo that fell back to
-    ``read`` would silently withhold a tool the profile asked for, and one that
-    fell back to ``read_write`` would offer a tool the profile never granted.
-
-    Raises:
-        BuildProfileError: If the value is neither ``read`` nor ``read_write``.
-    """
-    try:
-        return phoebus_agent_access(config)
-    except ValueError as exc:
-        raise BuildProfileError(str(exc)) from exc
 
 
 def _ariel_attachment_view(config: dict) -> bool:
@@ -1166,24 +1139,6 @@ def settings_draft_offered(
     return runtime_interpreter is not None or (
         project_root_override is not None and runtime_venv_dir is None
     )
-
-
-def held_back_rule_outputs(ctx: Mapping[str, Any]) -> frozenset[str]:
-    """The bundled rule outputs whose instruction piece's condition fails for *ctx*.
-
-    A bundled rule is placed by condition alone: what the login enables decides
-    it, and no profile list selects or subtracts it.
-    """
-    pieces = instruction_pieces()
-    held: set[str] = set()
-    for artifact in BuildArtifactCatalog.default().all_artifacts():
-        category, _, name = artifact.canonical_name.partition("/")
-        if category != "rules":
-            continue
-        piece = pieces.get(name)
-        if piece is not None and not pieces.holds(piece, ctx):
-            held.add(artifact.output_path)
-    return frozenset(held)
 
 
 #: Who reads ``CLAUDE.md``: the main session, so its everyone and main pieces.
@@ -1758,8 +1713,7 @@ def build_claude_code_context(
     #   is denied: the runtime switch decides each call.
     #   Every write tool stays behind `ask` unless its own rule carries BOTH the
     #   writes-check hook and an approval hook (`rule_carries_both_write_hooks`,
-    #   the test `governed_write_tools` is built on, so `phoebus_drive` leaves
-    #   `ask` here while keeping its policy). Such a tool is pulled from `ask`:
+    #   the test `governed_write_tools` is built on). Such a tool is pulled from `ask`:
     #   its approval hook decides the prompt from the switch's position, and with
     #   the switch off writes-check refuses it before any operator is offered an
     #   approval for a write the switch forbids. A tool missing either hook keeps
@@ -3563,26 +3517,6 @@ def helper_body_text(
     return compose_pieces(jinja_env, pieces, own_ctx, texts)
 
 
-def bundled_helper_text(
-    jinja_env,
-    name: str,
-    ctx: Mapping[str, Any],
-    catalog: InstructionPieceCatalog | None = None,
-) -> str:
-    """Bundled helper *name* as its row and its pieces give it: frontmatter, then own text.
-
-    The row template is the helper file's frontmatter; its own text is
-    :func:`helper_body_text`. Neither ``omitClaudeMd`` nor the everyone text
-    is added (:func:`assemble_helper_text` does that). Empty when the row
-    renders nothing (the helper is off).
-    """
-    row = jinja_env.get_template(f"claude_code/claude/agents/{name}.md.j2").render(**ctx)
-    if not row.strip():
-        return ""
-    body = helper_body_text(jinja_env, name, ctx, catalog)
-    return f"{row.rstrip()}\n\n{body}" if body else row
-
-
 def framework_helper_text(
     project_dir: Path,
     output_path: str,
@@ -3783,9 +3717,8 @@ def assemble_helper_prompts(
 
     Every ``.claude/agents/*.md`` with a frontmatter block is a helper, whoever
     wrote it: OSPREY, an application or the deployment. The key keeps
-    ``CLAUDE.md`` and the rule files from the helper, so its prompt is all it
-    reads: its own body, then :data:`EVERYONE_MARKER` and
-    :func:`helper_everyone_text`. A bundled helper's body is composed from its
+    ``CLAUDE.md`` from the helper, so its prompt is all it reads: its own body,
+    then :data:`EVERYONE_MARKER` and :func:`helper_everyone_text`. A bundled helper's body is composed from its
     ``helper:<name>`` pieces; any other body (an application's, the
     deployment's, an operator's claimed copy) is kept as written.
 
@@ -3922,7 +3855,6 @@ def render_skills(
     jinja_env,
     ctx: Mapping[str, Any],
     allowed_outputs: set[str] | None = None,
-    held_back: frozenset[str] = frozenset(),
     catalog: InstructionPieceCatalog | None = None,
     sources: Mapping[str, str] | None = None,
     texts: Mapping[str, Any] | None = None,
@@ -3930,7 +3862,7 @@ def render_skills(
     """Write each bundled skill's ``SKILL.md`` from its ``skill:<name>`` pieces.
 
     A user-owned skill file is left as it is. A skill the manifest leaves out,
-    that is held back, or whose text is empty has no file: a copy an earlier
+    or whose text is empty has no file: a copy an earlier
     render wrote is removed, with its directory when nothing else is in it.
 
     A deployment piece read on demand is a skill of its own: its name and
@@ -3942,7 +3874,6 @@ def render_skills(
         jinja_env: The environment whose loader serves ``claude_code/<source>``.
         ctx: The render context.
         allowed_outputs: The manifest's outputs; ``None`` filters nothing.
-        held_back: Outputs this login's conditions leave out.
         catalog: The piece catalog; the bundled one when omitted.
         sources: Skill name to its row's source; :func:`skill_sources` when omitted.
         texts: The deployment's piece texts by name (:func:`render_piece`).
@@ -3960,7 +3891,7 @@ def render_skills(
             continue
         dst = skills_dir / name / _SKILL_FILE
         text = ""
-        if (allowed_outputs is None or rel in allowed_outputs) and rel not in held_back:
+        if allowed_outputs is None or rel in allowed_outputs:
             text = render_skill_text(
                 jinja_env, source, pieces.placed(f"skill:{name}", ctx), ctx, texts
             )
@@ -4198,9 +4129,6 @@ def create_claude_code_integration(
     refuse_owned_rule_files(project_dir, ctx)
 
     files_created = 0
-    # The bundled rules this login's condition leaves out: never rendered, and
-    # a copy an earlier render left is removed.
-    held_back = held_back_rule_outputs(ctx)
 
     # 1. Render mcp.json.j2 -> .mcp.json
     mcp_template = claude_code_dir / "mcp.json.j2"
@@ -4276,9 +4204,7 @@ def create_claude_code_integration(
                 # file left by an earlier render pass with a wider manifest
                 # (e.g. an agent dropped from the profile's artifact
                 # selection) instead of orphaning it on disk.
-                if (
-                    allowed_outputs is not None and dst_rel not in allowed_outputs
-                ) or dst_rel in held_back:
+                if allowed_outputs is not None and dst_rel not in allowed_outputs:
                     if dst_file.exists():
                         dst_file.unlink()
                         if dst_file.parent != project_dir and not any(dst_file.parent.iterdir()):
@@ -4313,7 +4239,6 @@ def create_claude_code_integration(
                 selected = ctx.get("selected_hooks") or []
                 if (
                     (allowed_outputs is not None and dst_rel not in allowed_outputs)
-                    or dst_rel in held_back
                     or (
                         dst_rel == _WATCHDOG_TRIGGER_OUTPUT
                         and WATCHDOG_TRIGGER_HOOK not in selected
@@ -4331,7 +4256,7 @@ def create_claude_code_integration(
     # 3a. Every bundled skill: its row's frontmatter, then its skill:<name>
     #     pieces; a skill whose pieces are all blank leaves no file behind.
     files_created += render_skills(
-        project_dir, jinja_env, ctx, allowed_outputs, held_back, catalog, texts=texts
+        project_dir, jinja_env, ctx, allowed_outputs, catalog, texts=texts
     )
 
     # 3b. Every helper the render carries reads its own prompt and nothing else;

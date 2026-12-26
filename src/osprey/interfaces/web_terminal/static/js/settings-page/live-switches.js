@@ -25,9 +25,9 @@
 import { el } from '/design-system/js/dom.js';
 import { fadeOutOverlay } from '../modal-overlay.js';
 import { mountSettingsDialog } from './dialog.js';
-import { refreshSafetySwitches, watchSafetySwitches } from '../safety-switches.js';
+import { offSentence, refreshSafetySwitches, watchSafetySwitches } from '../safety-switches.js';
 import { postAnswer, sentenceOf, unanswered } from './draft.js';
-import { registerSettingsBanner, textEl, timeWords } from './page.js';
+import { registerSettingsBanner, textEl } from './page.js';
 
 /**
  * The live switches' words (the manifest's `checks.copy.live_switches`).
@@ -70,33 +70,6 @@ export function liveOf(overview) {
   const live = /** @type {any} */ (overview)?.live;
   if (!live || !live.copy) return null;
   return { switches: Array.isArray(live.switches) ? live.switches : [], copy: live.copy };
-}
-
-/**
- * `text` closed by a full stop unless it already ends a sentence.
- * @param {string} text
- */
-function closed(text) {
-  return /[.!?]$/.test(text) ? text : `${text}.`;
-}
-
-/**
- * The sentence for a switch held off: "Code review is off for your login
- * until 16:00. Set by carol 14:02: reason."
- * @param {LiveSwitch} sw
- * @param {LiveCopy} copy
- */
-function offWords(sw, copy) {
-  const words = /** @type {NonNullable<LiveCopy['banner']>} */ (copy.banner);
-  const until = typeof sw.until === 'number' ? ` ${words.until} ${timeWords(sw.until)}` : '';
-  let text = `${sw.label} ${words.off}${until}.`;
-  const at = typeof sw.off_at === 'number' ? timeWords(sw.off_at) : '';
-  const who = [sw.off_by ?? '', at].filter(Boolean).join(' ');
-  if (who) {
-    const reason = typeof sw.reason === 'string' ? sw.reason.trim() : '';
-    text += ` ${closed(`${words.set_by} ${who}${reason ? `: ${reason}` : ''}`)}`;
-  }
-  return text;
 }
 
 /**
@@ -280,7 +253,15 @@ function drawBanners(holder, switches, copy, bareLaunch) {
     const said = saidLine();
     const back = button(copy.turn_on ?? '');
     back.addEventListener('click', () => void turnOn(sw, copy, back, said));
-    banner.append(textEl(offWords(sw, copy), 'grow', 'span'), back, said);
+    banner.append(
+      textEl(
+        offSentence(sw, /** @type {NonNullable<LiveCopy['banner']>} */ (copy.banner)),
+        'grow',
+        'span'
+      ),
+      back,
+      said
+    );
     parts.push(banner);
   }
   if (off.length && bareLaunch) parts.push(textEl(bareLaunch, 'line sec settings-banner-note'));

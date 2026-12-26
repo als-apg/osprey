@@ -566,7 +566,7 @@ def _machine_group(profile: BuildProfile) -> CardGroup | None:
         control.append([("EPICS ", None), (f":{port}", Styles.ACCENT)])
         standin_port = profile.virtual_accelerator.standin
         if standin_port is not None:
-            control.append([("live stand-in ", None), (f":{standin_port}", Styles.ACCENT)])
+            control.append([("stand-in ", None), (f":{standin_port}", Styles.ACCENT)])
     if control:
         rows.append([[("control", Styles.DIM)], _joined(control)])
 

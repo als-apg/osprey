@@ -6,20 +6,24 @@ reading, and storing file attachments.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import mimetypes
 import re
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlsplit
 
+from osprey.services.ariel_search.models import EntryAttachment
 from osprey_connectors.logger import get_logger
 
 if TYPE_CHECKING:
     from osprey.services.ariel_search.database.repository import ARIELRepository
     from osprey.services.ariel_search.models import AttachmentInfo
+    from osprey.services.ariel_search.screen_record import ScreenRecord
 
 logger = get_logger("ariel")
 
@@ -35,6 +39,13 @@ _COPIED_ID_HEX = 24
 
 #: Used when ``ariel.attachments.max_file_mb`` is unset.
 DEFAULT_MAX_ATTACHMENT_MB = 10
+
+#: Metadata key holding one digest per screen record of an entry. Only
+#: :func:`with_screen_records` writes it.
+SCREEN_RECORDS_KEY = "screen_records"
+
+#: What PostgreSQL's ``jsonb`` refuses inside a string.
+_NOT_JSONB_RE = re.compile("[\0\ud800-\udfff]")
 
 
 class AttachmentValidationError(Exception):
@@ -126,14 +137,14 @@ def generate_attachment_id() -> str:
     return f"att-{uuid.uuid4().hex[:12]}"
 
 
-def read_local_file(path: str | Path) -> tuple[bytes, str, str | None]:
-    """Read a local file and return its data, filename, and MIME type.
+def read_entry_attachment(path: str | Path) -> EntryAttachment:
+    """Read a local file as one file of an entry.
 
     Args:
         path: Path to the file.
 
     Returns:
-        Tuple of (data, filename, mime_type).
+        The file's name, guessed MIME type and content.
 
     Raises:
         AttachmentValidationError: If file doesn't exist or exceeds size limit.
@@ -149,11 +160,11 @@ def read_local_file(path: str | Path) -> tuple[bytes, str, str | None]:
     size = file_path.stat().st_size
     validate_file_size(size, file_path.name)
 
-    data = file_path.read_bytes()
-    filename = file_path.name
-    mime_type = guess_mime_type(filename)
-
-    return data, filename, mime_type
+    return EntryAttachment(
+        filename=file_path.name,
+        mime_type=guess_mime_type(file_path.name),
+        data=file_path.read_bytes(),
+    )
 
 
 async def store_native_attachment(
@@ -243,37 +254,180 @@ async def store_native_attachment(
     }
 
 
+@dataclass(frozen=True)
+class ScreenRecordsFile(EntryAttachment):
+    """The one list file that holds an entry's screen records, made by :func:`collect_screen_records`."""
+
+    records: tuple[ScreenRecord, ...]
+
+
+async def collect_screen_records(files: Sequence[EntryAttachment]) -> list[EntryAttachment]:
+    """An entry's files with every screen record among them put into one list file.
+
+    Every write of an entry with files calls this before it writes anything. The
+    records, single or inside a list file, keep their order; the list file stands
+    where the first of them was. Files without a record come back unchanged.
+
+    Raises:
+        AttachmentValidationError: The entry would hold more records than allowed,
+            or they are too large together.
+    """
+    # Checking a record near its size limit takes about a second.
+    return await asyncio.to_thread(_collect_screen_records, files)
+
+
+def _collect_screen_records(files: Sequence[EntryAttachment]) -> list[EntryAttachment]:
+    from osprey.services.ariel_search.screen_record import (
+        LIST_FILENAME,
+        MAX_RECORDS,
+        write_record_list,
+    )
+
+    collected: list[EntryAttachment] = []
+    records: list[ScreenRecord] = []
+    position = 0
+    for file in files:
+        found = _screen_records_in(file)
+        if not found:
+            collected.append(file)
+            continue
+        if not records:
+            position = len(collected)
+        records.extend(found)
+    if not records:
+        return collected
+    if len(records) > MAX_RECORDS:
+        raise AttachmentValidationError(
+            f"An entry holds at most {MAX_RECORDS} screen records, this one has {len(records)}."
+        )
+    try:
+        data = write_record_list(records)
+    except ValueError as exc:
+        raise AttachmentValidationError(f"Screen records refused: {exc}.") from exc
+    collected.insert(
+        position,
+        ScreenRecordsFile(
+            filename=LIST_FILENAME,
+            mime_type="application/json",
+            data=data,
+            records=tuple(records),
+        ),
+    )
+    return collected
+
+
+def _screen_records_in(file: EntryAttachment) -> Sequence[ScreenRecord]:
+    from osprey.services.ariel_search.screen_record import records_in
+
+    return file.records if isinstance(file, ScreenRecordsFile) else records_in(file.data)
+
+
+def with_screen_records(
+    metadata: Mapping[str, Any] | None,
+    files: Sequence[EntryAttachment] = (),
+    items: Sequence[AttachmentInfo] = (),
+) -> dict[str, Any]:
+    """A copy of an entry's metadata whose ``screen_records`` come from its stored files.
+
+    A ``screen_records`` value already in *metadata* is dropped.
+
+    Args:
+        metadata: The entry's metadata.
+        files: The entry's files, as :func:`collect_screen_records` returned them.
+        items: The stored item of each file, in the same order.
+    """
+    from osprey.services.ariel_search.screen_record import digest
+
+    result = {key: value for key, value in (metadata or {}).items() if key != SCREEN_RECORDS_KEY}
+    for file, item in zip(files, items, strict=True):
+        if isinstance(file, ScreenRecordsFile):
+            attachment_id = item["url"].rsplit("/", 1)[-1]
+            result[SCREEN_RECORDS_KEY] = [
+                jsonb_safe(digest(record, n=n, attachment=attachment_id))
+                for n, record in enumerate(file.records, start=1)
+            ]
+    return result
+
+
+def jsonb_safe(value: Any) -> Any:
+    """*value* with the characters ``jsonb`` refuses replaced, so the entry can be stored."""
+    if isinstance(value, str):
+        return _NOT_JSONB_RE.sub("\ufffd", value)
+    if isinstance(value, dict):
+        return {key: jsonb_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [jsonb_safe(item) for item in value]
+    return value
+
+
+def _digests(metadata: Any) -> list[Mapping[str, Any]]:
+    digests = metadata.get(SCREEN_RECORDS_KEY) if isinstance(metadata, Mapping) else None
+    if not isinstance(digests, list):
+        return []
+    return [digest for digest in digests if isinstance(digest, Mapping)]
+
+
+def screen_record_digest(metadata: Any, n: int) -> Mapping[str, Any] | None:
+    """The digest of an entry's screen record *n*, or ``None`` when it has none."""
+    return next((digest for digest in _digests(metadata) if digest.get("n") == n), None)
+
+
+def screen_record_file_ids(metadata: Any) -> set[str]:
+    """The attachment ids an entry's screen record digests name."""
+    return {
+        digest["attachment"]
+        for digest in _digests(metadata)
+        if isinstance(digest.get("attachment"), str)
+    }
+
+
+def screen_record_channels(metadata: Any) -> set[str]:
+    """The distinct channels an entry's screen record digests list."""
+    channels: set[str] = set()
+    for digest in _digests(metadata):
+        names = digest.get("channels")
+        if isinstance(names, list):
+            channels.update(name for name in names if isinstance(name, str))
+    return channels
+
+
+def screen_record_counts(metadata: Any) -> tuple[int, int]:
+    """How many screen records an entry has, and how many distinct channels they list."""
+    return len(_digests(metadata)), len(screen_record_channels(metadata))
+
+
 async def process_attachments_for_entry(
     entry_id: str,
-    file_paths: list[str],
+    files: Sequence[EntryAttachment],
     repository: ARIELRepository,
 ) -> list[AttachmentInfo]:
-    """Read, validate, and store attachments for an entry.
+    """Store the files of an entry.
 
-    Every file is validated before any is stored; each is then stored through
+    Screen records are put into one list file (:func:`collect_screen_records`)
+    before any file is stored; each file is then stored through
     :func:`store_native_attachment`.
 
     Args:
         entry_id: The entry ID to associate attachments with.
-        file_paths: List of local file paths.
+        files: The entry's files.
         repository: ARIEL repository for database storage.
 
     Returns:
         List of AttachmentInfo dicts for the entry's attachments JSONB.
 
     Raises:
-        AttachmentValidationError: If any file fails validation.
+        AttachmentValidationError: If the screen records are too many or too large
+            together; nothing is stored.
     """
-    files = [read_local_file(path) for path in file_paths]
     return [
         await store_native_attachment(
             repository,
             entry_id,
-            filename=filename,
-            declared_mime=mime_type,
-            data=data,
+            filename=file.filename,
+            declared_mime=file.mime_type,
+            data=file.data,
         )
-        for data, filename, mime_type in files
+        for file in await collect_screen_records(files)
     ]
 
 

@@ -66,6 +66,7 @@ import {
   contextWritable,
   displayName,
   isPosition,
+  noTargetReading,
   targetKind,
   programQualifier,
   reasonPhrase,
@@ -156,6 +157,8 @@ import { AGENT_ACTIVITY_FRAME } from './activity-format.js';
  *             age_s: number|null}[]} execution_in_flight
  * @property {LastSwitch|null} last_switch
  * @property {{state: string, at?: string}|null} last_posture_realign
+ * @property {{start: string|null, start_refused: string|null, detail: string}|null} [no_target]
+ *   set while the login has no control target (its record is outside its own targets)
  * @property {string|null} switch_epoch  the login's switch epoch as read, a
  *   decimal string kept opaque (nanoseconds exceed a JS number's exact range);
  *   a turn-on carries it back unchanged so a stop that landed since refuses it
@@ -978,11 +981,13 @@ export function getChipElement() {
  * the deployment would stand on and is the route's own answer when
  * nothing has been published; the first row is a last resort for a roster whose
  * shape this module did not anticipate. Both are better than an empty chip,
- * which would read as "no control system here".
- * @param {PostureView} state
+ * which would read as "no control system here". A login with no control
+ * target stands on none of its rows, and no fallback is spoken for.
+ * @param {PostureView|null} state
  * @returns {TargetRow|null}
  */
 function activeRow(state) {
+  if (!state || state.no_target) return null;
   const rows = Array.isArray(state.targets) ? state.targets : [];
   if (!rows.length) return null;
   return (
@@ -1058,9 +1063,7 @@ export function stateWord(row) {
  * @returns {string|null}
  */
 export function activeKind() {
-  const state = getState();
-  if (!state) return null;
-  const row = activeRow(state);
+  const row = activeRow(getState());
   return row ? kindAttr(row) : null;
 }
 
@@ -1074,8 +1077,8 @@ export function activeKind() {
  */
 export function targetReading() {
   const state = getState();
-  const row = state ? activeRow(state) : null;
-  if (!row) return null;
+  const row = activeRow(state);
+  if (!row) return state?.no_target ? noTargetReading(state.no_target) : null;
   const kind = kindAttr(row);
   const word = stateWord(row);
   return {
@@ -1098,8 +1101,8 @@ function render() {
   const state = getState();
   if (chip && shortEl && stateEl) {
     const reading = targetReading();
-    const row = state ? activeRow(state) : null;
-    if (!state || !row || !reading) {
+    const row = activeRow(state);
+    if (!state || !reading) {
       // The ANCHOR is what hides: hiding the chip alone would leave an empty
       // positioning context holding its host's layout open.
       if (anchor) anchor.hidden = true;
@@ -1110,7 +1113,7 @@ function render() {
       chip.hidden = false;
       chip.dataset.targetKind = reading.kind;
       chip.dataset.state = reading.word;
-      chip.dataset.program = String(row.program_hold === true);
+      chip.dataset.program = String(row?.program_hold === true);
       const held = state.held === true;
       chip.dataset.held = String(held);
       // A question about the CONTEXT, not about the switch: whether a target
@@ -1134,7 +1137,7 @@ function render() {
       // answered, whatever the switch says.
       const phrase = held ? 'held' : reading.state;
       paintState(stateEl, pending ? reading.state : phrase);
-      chip.title = row.label || row.target;
+      chip.title = row ? row.label || row.target : String(state.no_target?.detail ?? '');
       chip.setAttribute(
         'aria-label',
         `Control target: ${reading.name} · ${pending ? 'switching' : phrase}`

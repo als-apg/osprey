@@ -834,7 +834,7 @@ class EngineRoleEnum(str, Enum):
 
 class ScenarioClockEnum(str, Enum):
     """
-    The clock a simulator instance serves its reads at.
+    The clock a simulator target serves its reads at.
     """
     wall = "wall"
     """
@@ -1131,6 +1131,38 @@ class Octupole(Magnet):
     pass
 
 
+class SkewSextupole(Sextupole):
+    """
+    Skew sextupole magnet, a sextupole turned by 30 degrees.
+    """
+    linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'aliases': ['skew sextupole', 'skew sext'],
+         'from_schema': 'https://narad.example.org/schema/osprey.facility.vocabulary'})
+
+    pass
+
+
+class SkewOctupole(Octupole):
+    """
+    Skew octupole magnet, an octupole turned by 22.5 degrees.
+    """
+    linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'aliases': ['skew octupole'],
+         'from_schema': 'https://narad.example.org/schema/osprey.facility.vocabulary'})
+
+    pass
+
+
+class CombinedFunctionMagnet(Magnet):
+    """
+    One magnet whose windings give the beam several strengths. Each strength is a device of its own class and part of this one.
+    """
+    linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'aliases': ['combined-function magnet',
+                     'combined function magnet',
+                     'multi-function magnet'],
+         'from_schema': 'https://narad.example.org/schema/osprey.facility.vocabulary'})
+
+    pass
+
+
 class WienFilter(Magnet):
     """
     Crossed-field Wien filter used for velocity and spin manipulation with minimal orbit distortion.
@@ -1214,6 +1246,16 @@ class Quadrupole(Magnet):
                      'focusing magnet',
                      'defocusing magnet',
                      'quadrupole magnet'],
+         'from_schema': 'https://narad.example.org/schema/osprey.facility.vocabulary'})
+
+    pass
+
+
+class SkewQuadrupole(Quadrupole):
+    """
+    Skew quadrupole magnet, a quadrupole turned by 45 degrees, used for coupling correction.
+    """
+    linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'aliases': ['skew quadrupole', 'skew quad', 'coupling corrector'],
          'from_schema': 'https://narad.example.org/schema/osprey.facility.vocabulary'})
 
     pass
@@ -1922,7 +1964,7 @@ class Behaviour(ConfiguredBaseModel):
 
 class AlarmLimits(ConfiguredBaseModel):
     """
-    The warning and alarm limits of a channel. A reading at or beyond a `warning` side is in MINOR alarm (LOW or HIGH), one at or beyond an `alarm` side in MAJOR alarm (LOLO or HIHI); any other reading is in no alarm. A seed states at least one of the two.
+    The warning and alarm limits of a channel. A reading at or beyond a `warning` side is in MINOR alarm (LOW or HIGH), one at or beyond an `alarm` side in MAJOR alarm (LOLO or HIHI); any other reading is in no alarm. A behaviour states at least one of the two.
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 
@@ -1943,16 +1985,16 @@ class Topoff(ConfiguredBaseModel):
 
 class TopoffLifetime(ConfiguredBaseModel):
     """
-    A channel that reads the `lifetime_h` of another channel's `topoff` seed.
+    A channel that reads the `lifetime_h` of another channel's `topoff` behaviour.
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 
-    of: str = Field(default=..., description="""The address of the channel whose `topoff` seed's lifetime this channel reads.""", json_schema_extra = { "linkml_meta": {'domain_of': ['TopoffLifetime']} })
+    of: str = Field(default=..., description="""The address of the channel whose `topoff` behaviour's lifetime this channel reads.""", json_schema_extra = { "linkml_meta": {'domain_of': ['TopoffLifetime']} })
 
 
 class Pulse(ConfiguredBaseModel):
     """
-    The channels a waveform channel's trace follows; the trace's shape is fixed in code, not in the seed.
+    The channels a waveform channel's trace follows; the trace's shape is fixed in code, not in the behaviour.
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 
@@ -1962,7 +2004,7 @@ class Pulse(ConfiguredBaseModel):
 
 class Stream(ConfiguredBaseModel):
     """
-    The posts of a waveform channel that is posted at a rate. Each post is a monitor event of the channel at its held value, and a channel whose seed states `counts` counts them.
+    The posts of a waveform channel that is posted at a rate. Each post is a monitor event of the channel at its held value, and a channel whose behaviour states `counts` counts them.
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 
@@ -2070,7 +2112,7 @@ class FrameFlip(ConfiguredBaseModel):
 
 class Gate(ConfiguredBaseModel):
     """
-    Applies `gated` to a channel while any listed input reads its blocking label; otherwise the channel behaves as its other seed keys say.
+    Applies `gated` to a channel while any listed input reads its blocking label; otherwise the channel behaves as its other behaviour keys say.
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 
@@ -2261,7 +2303,8 @@ class Wiring(ConfiguredBaseModel):
     element: Optional[str] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring', 'Slice']} })
     slices: Optional[list[Slice]] = Field(default=None, description="""The first slice is the element read from.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring'], 'list_elements_ordered': True} })
     engine: Optional[Any] = Field(default=None, description="""The engine's own words for the quantity.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Model', 'ModelInput', 'Wiring']} })
-    inputs: Optional[list[WiringInput]] = Field(default=None, description="""The written channels the quantity is set from: its value is the sum of each input's written value times its weight. Every input is a served, written channel of the model, in one unit. An input may feed several records of one model.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Gate', 'Model', 'Wiring'], 'list_elements_ordered': True} })
+    inputs: Optional[list[WiringInput]] = Field(default=None, description="""The written channels the quantity is set from: its value is the sum of each input's written value times its weight. Every input is a served, written channel of the model, in one unit. An input may feed several records of one model. One input of weight 1 is the quantity's own setpoint; of several, the one `setpoint` names.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Gate', 'Model', 'Wiring'], 'list_elements_ordered': True} })
+    setpoint: Optional[str] = Field(default=None, description="""Stated on every record of several inputs: the address of the input that is the quantity's own setpoint, an input of weight 1, or null for none. The quantity is written by that channel's name and the other inputs add to it; with null the record has no setpoint of its own and is set from its inputs alone.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring']} })
     reads: Optional[list[WiringRead]] = Field(default=None, description="""The channels the quantity is read back on.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring'], 'list_elements_ordered': True} })
     calibration: Optional[Calibration] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring', 'WiringRead']} })
     direction: Optional[str] = Field(default=None, description="""Computed: `write` for a record with inputs, else `read`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Wiring']} })
@@ -2437,9 +2480,9 @@ class Scenario(ConfiguredBaseModel):
     requests: Optional[list[Any]] = Field(default=None, description="""`[{kind, title, text, sender, when, facts?, origin?, thread?, outcome?}]`, requests and notices people filed before the scenario starts. `kind` is one of `publish`, `access`, `machine_data`, `environment`, `problem`, `agent`, `notice`; `sender` is a login; `facts` maps a name to a scalar; `origin` names where the request was filed from. A `thread` item is `{author, when, text}`; `outcome` is `{state, by, when?, reason?}` with `state` one of `accepted`, `live`, `declined` (which states a `reason`) or `withdrawn`, and a `notice` only ever `withdrawn`. Every `when` is `{days_ago, time}`, as in `logbook`, and none lies before the request's own.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario'], 'list_elements_ordered': True} })
     drivers: Optional[Any] = Field(default=None, description="""`{<driver>: {kind, amplitude, period_s}}`, slow signals shared by the channels `couple` names, so those channels move together.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario']} })
     couple: Optional[Any] = Field(default=None, description="""`{<address>: [{driver, gain, gain_wander?}]}`: the channel adds `gain` times each named driver to its value; `gain_wander` `{amplitude, period_s}` lets that gain wax and wane.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario']} })
-    noise: Optional[Any] = Field(default=None, description="""`{<address>: {absolute: <sigma>} | {relative: <fraction>}}`, the channel's noise while the scenario is active, in place of its seed's.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Behaviour', 'Frame', 'Scenario']} })
+    noise: Optional[Any] = Field(default=None, description="""`{<address>: {absolute: <sigma>} | {relative: <fraction>}}`, the channel's noise while the scenario is active, in place of its behaviour's.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Behaviour', 'Frame', 'Scenario']} })
     still: Optional[Any] = Field(default=None, description="""`all`, or a list of addresses and selections: while the scenario is active, those readings serve without drift, couplings or noise. A selection is `{place, group, signal, engine_role, plane}`, names a place or a group, and never a model.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario']} })
-    clock: Optional[ScenarioClockEnum] = Field(default=None, description="""The clock a simulator instance reads its motion and stamps its posts at while the scenario is active; absent means `wall`. A set holding one scenario that states `passes` serves the counted ticks, and every change of the active set counts from zero again.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario']} })
+    clock: Optional[ScenarioClockEnum] = Field(default=None, description="""The clock a simulator target reads its motion and stamps its posts at while the scenario is active; absent means `wall`. A set holding one scenario that states `passes` serves the counted ticks, and every change of the active set counts from zero again.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario']} })
     writes_per_step: Optional[int] = Field(default=None, description="""Stated beside `clock: passes`: the step advances once per this many client puts that reached the machine, accepted or refused by it, and no longer once per periodic pass. No pass and no read moves the step then, so every reading between two puts is of one step and two runs of one client program read the same values at the same call. Absent, the step advances once per periodic pass. A set holding one scenario that states it counts writes, by the smallest number stated.""", ge=1, json_schema_extra = { "linkml_meta": {'domain_of': ['Scenario']} })
 
 
@@ -2568,6 +2611,9 @@ VCorrector.model_rebuild()
 Solenoid.model_rebuild()
 Sextupole.model_rebuild()
 Octupole.model_rebuild()
+SkewSextupole.model_rebuild()
+SkewOctupole.model_rebuild()
+CombinedFunctionMagnet.model_rebuild()
 WienFilter.model_rebuild()
 Septum.model_rebuild()
 Kicker.model_rebuild()
@@ -2575,6 +2621,7 @@ Vacuum.model_rebuild()
 Pump.model_rebuild()
 Valve.model_rebuild()
 Quadrupole.model_rebuild()
+SkewQuadrupole.model_rebuild()
 RadioFrequency.model_rebuild()
 AcceleratingCavity.model_rebuild()
 NormalConducting.model_rebuild()

@@ -77,7 +77,7 @@ def built_view(tmp_path_factory: pytest.TempPathFactory) -> Path:
     from osprey.facility.views import ViewInputs
     from osprey.facility.views.simulator import write_simulator_view
     from osprey_facility.build import build_facility
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
 
     root = tmp_path_factory.mktemp("view")
     doc = build_facility(TEMPLATE_FACILITY, project_name="example", extra_checks=FRAMEWORK_CHECKS)
@@ -87,7 +87,7 @@ def built_view(tmp_path_factory: pytest.TempPathFactory) -> Path:
             records=FacilityRecords(doc),
             rendered_config=VIEW_CONFIG,
             facility_dir=TEMPLATE_FACILITY,
-            served=resolve_served(VIEW_CONFIG, FacilityRecords(doc)),
+            simulated=resolve_simulated(VIEW_CONFIG, FacilityRecords(doc)),
             reported=None,
         ),
     )
@@ -204,7 +204,7 @@ def test_apply_session_seed_file_carries_the_state_files_anchor(activated):
     seed = json.loads(_seed(project, HOST).read_text())
     _, epoch = read_active_state(resolve_simulation_state_dir(config, project))
     assert seed["version"] == 1
-    assert datetime.fromisoformat(seed["anchor"]).timestamp() == epoch
+    assert datetime.fromisoformat(seed["applied_at"]).timestamp() == epoch
     assert seed["sessions"], "a seed file never carries an empty sessions list"
 
 
@@ -266,7 +266,7 @@ def test_apply_session_ids_are_stable_across_calls(make_project, tmp_path):
     project, config = _activate_demo_history(make_project, tmp_path)
     first = json.loads(_seed(project, HOST).read_text())
 
-    anchor = datetime.fromisoformat(first["anchor"])
+    anchor = datetime.fromisoformat(first["applied_at"])
     write_scenario_sessions(config, project, ("nominal", "rf-thermal", "demo-history"), anchor)
     second = json.loads(_seed(project, HOST).read_text())
     assert _ids(first) == _ids(second)
@@ -342,7 +342,7 @@ def test_apply_session_apply_on_va_writes_the_sets_sessions_on_its_anchor(
 
     seed = json.loads(_seed(project, HOST).read_text())
     _, epoch = read_active_state(resolve_simulation_state_dir(config, project))
-    assert datetime.fromisoformat(seed["anchor"]).timestamp() == epoch
+    assert datetime.fromisoformat(seed["applied_at"]).timestamp() == epoch
     assert {s["scenario"] for s in seed["sessions"]} == {"demo-history"}
 
 

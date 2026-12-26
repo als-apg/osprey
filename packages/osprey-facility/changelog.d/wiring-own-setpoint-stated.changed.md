@@ -1,0 +1,1 @@
+**Breaking change:** `facility.json` is now `osprey.facility.facility/7`: a wiring record of several inputs states `setpoint`, the address of the input that is the quantity's own setpoint or `null` for none, the build refuses such a record without the key, and `python -m osprey_facility.wiring_rewrite <facility directory>` writes it with what the record had before.

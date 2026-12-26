@@ -1,7 +1,7 @@
 """Of the shared logins, only the channel finder carries the ``channel-directory`` server.
 
-One ``osprey init --preset demo`` materializes the three shared logins; the host's
-profile then replaces the preset's ``channel_directory`` section with a facility
+The exemplar holds the three shared logins ``osprey init --preset demo`` writes; the
+host's profile then replaces the preset's ``channel_directory`` section with a facility
 directory and one build renders every login. The section reaches each login's
 render through the deployment's config, so the logbook and knowledge logins
 switch the server off by name.
@@ -14,33 +14,31 @@ from pathlib import Path
 
 import pytest
 import yaml
-from click.testing import CliRunner
 
-from osprey.cli.build_cmd import build
-from osprey.cli.init_cmd import init
 from osprey_connectors.workspace import BUILD_DIR_NAME
-from tests.fixtures.lifecycle_repo import preserved_environ
+from tests.cli._lifecycle_build import invoke_build
+from tests.fixtures.lifecycle_repo import (
+    EXEMPLAR_DIRNAME,
+    build_exemplar_repo,
+    preserved_environ,
+)
 
 SERVER = "channel-directory"
 LOGINS = ("channel-finder", "logbook", "knowledge")
-REPO = "demo"
+REPO = EXEMPLAR_DIRNAME
 SECTION = {"type": "channelfinder", "settings": {"url": "https://directory.example/api"}}
 
 
 @pytest.fixture(scope="module")
 def built(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The demo preset with a configured ``channel_directory`` section, built once."""
-    outside = tmp_path_factory.mktemp("channel-directory-logins")
-    repo = outside / REPO
-    with pytest.MonkeyPatch.context() as patch, preserved_environ():
-        patch.chdir(outside)
-        made = CliRunner().invoke(init, [REPO, "--preset", "demo", "--no-git"])
-        assert made.exit_code == 0, made.output
-        profile = repo / "profile.yml"
-        document = yaml.safe_load(profile.read_text(encoding="utf-8"))
-        document["config"]["channel_directory"] = SECTION
-        profile.write_text(yaml.safe_dump(document, sort_keys=False), "utf-8")
-        result = CliRunner().invoke(build, ["--repo", str(repo), "--skip-deps", "--skip-lifecycle"])
+    """The exemplar with a configured ``channel_directory`` section, built once."""
+    repo = build_exemplar_repo(tmp_path_factory.mktemp("channel-directory-logins") / REPO)
+    profile = repo / "profile.yml"
+    document = yaml.safe_load(profile.read_text(encoding="utf-8"))
+    document["config"]["channel_directory"] = SECTION
+    profile.write_text(yaml.safe_dump(document, sort_keys=False), "utf-8")
+    with preserved_environ():
+        result = invoke_build(repo)
     assert result.exit_code == 0, result.output
     return repo / BUILD_DIR_NAME
 

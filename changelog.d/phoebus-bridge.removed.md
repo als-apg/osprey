@@ -1,0 +1,1 @@
+**Breaking change:** The Phoebus bridge (the `phoebus` MCP server, its `phoebus_*` tools and the `PHOEBUS_*` variables the build set) is removed; CANOPY shows Phoebus screens in the web terminal. The build refuses its keys (`phoebus.*`, `claude_code.servers.phoebus`, a server with `extends: phoebus`, `approval.tools.phoebus_*`), and `osprey init --revalidate` deletes them.

@@ -1,7 +1,7 @@
 {
   "$defs": {
     "AlarmLimits": {
-      "description": "The warning and alarm limits of a channel. A reading at or beyond a `warning` side is in MINOR alarm (LOW or HIGH), one at or beyond an `alarm` side in MAJOR alarm (LOLO or HIHI); any other reading is in no alarm. A seed states at least one of the two.",
+      "description": "The warning and alarm limits of a channel. A reading at or beyond a `warning` side is in MINOR alarm (LOW or HIGH), one at or beyond an `alarm` side in MAJOR alarm (LOLO or HIHI); any other reading is in no alarm. A behaviour states at least one of the two.",
       "properties": {
         "alarm": {
           "anyOf": [
@@ -1682,7 +1682,7 @@
       "type": "object"
     },
     "Gate": {
-      "description": "Applies `gated` to a channel while any listed input reads its blocking label; otherwise the channel behaves as its other seed keys say.",
+      "description": "Applies `gated` to a channel while any listed input reads its blocking label; otherwise the channel behaves as its other behaviour keys say.",
       "properties": {
         "gated": {
           "description": "The value while gated, typed by the gated channel: a factor > 0 on a float channel, a label on a bool or enum channel, an integer on an int channel.",
@@ -2719,7 +2719,7 @@
       "type": "object"
     },
     "Pulse": {
-      "description": "The channels a waveform channel's trace follows; the trace's shape is fixed in code, not in the seed.",
+      "description": "The channels a waveform channel's trace follows; the trace's shape is fixed in code, not in the behaviour.",
       "properties": {
         "driver": {
           "description": "The address whose reading scales the trace.",
@@ -3041,7 +3041,7 @@
             }
           ],
           "default": null,
-          "description": "The clock a simulator instance reads its motion and stamps its posts at while the scenario is active; absent means `wall`. A set holding one scenario that states `passes` serves the counted ticks, and every change of the active set counts from zero again."
+          "description": "The clock a simulator target reads its motion and stamps its posts at while the scenario is active; absent means `wall`. A set holding one scenario that states `passes` serves the counted ticks, and every change of the active set counts from zero again."
         },
         "couple": {
           "anyOf": [
@@ -3115,7 +3115,7 @@
             }
           ],
           "default": null,
-          "description": "`{<address>: {absolute: <sigma>} | {relative: <fraction>}}`, the channel's noise while the scenario is active, in place of its seed's.",
+          "description": "`{<address>: {absolute: <sigma>} | {relative: <fraction>}}`, the channel's noise while the scenario is active, in place of its behaviour's.",
           "title": "Noise"
         },
         "overrides": {
@@ -3190,7 +3190,7 @@
       "type": "object"
     },
     "ScenarioClockEnum": {
-      "description": "The clock a simulator instance serves its reads at.",
+      "description": "The clock a simulator target serves its reads at.",
       "enum": [
         "wall",
         "passes"
@@ -3304,7 +3304,7 @@
       "type": "string"
     },
     "Stream": {
-      "description": "The posts of a waveform channel that is posted at a rate. Each post is a monitor event of the channel at its held value, and a channel whose seed states `counts` counts them.",
+      "description": "The posts of a waveform channel that is posted at a rate. Each post is a monitor event of the channel at its held value, and a channel whose behaviour states `counts` counts them.",
       "properties": {
         "enable": {
           "anyOf": [
@@ -3418,10 +3418,10 @@
       "type": "object"
     },
     "TopoffLifetime": {
-      "description": "A channel that reads the `lifetime_h` of another channel's `topoff` seed.",
+      "description": "A channel that reads the `lifetime_h` of another channel's `topoff` behaviour.",
       "properties": {
         "of": {
-          "description": "The address of the channel whose `topoff` seed's lifetime this channel reads.",
+          "description": "The address of the channel whose `topoff` behaviour's lifetime this channel reads.",
           "title": "Of",
           "type": "string"
         }
@@ -3525,7 +3525,7 @@
             }
           ],
           "default": null,
-          "description": "The written channels the quantity is set from: its value is the sum of each input's written value times its weight. Every input is a served, written channel of the model, in one unit. An input may feed several records of one model.",
+          "description": "The written channels the quantity is set from: its value is the sum of each input's written value times its weight. Every input is a served, written channel of the model, in one unit. An input may feed several records of one model. One input of weight 1 is the quantity's own setpoint; of several, the one `setpoint` names.",
           "title": "Inputs"
         },
         "marks": {
@@ -3606,6 +3606,19 @@
           ],
           "default": null,
           "description": "Computed; when the engine recomputes the record's value."
+        },
+        "setpoint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Stated on every record of several inputs: the address of the input that is the quantity's own setpoint, an input of weight 1, or null for none. The quantity is written by that channel's name and the other inputs add to it; with null the record has no setpoint of its own and is set from its inputs alone.",
+          "title": "Setpoint"
         },
         "slices": {
           "anyOf": [
@@ -3803,7 +3816,7 @@
       "type": "object"
     }
   },
-  "$id": "https://als-apg.github.io/osprey/latest/schemas/facility/6.schema.json",
+  "$id": "https://als-apg.github.io/osprey/latest/schemas/facility/7.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "The whole facility file.",
   "properties": {
@@ -3966,7 +3979,7 @@
       "title": "Scenarios"
     },
     "schema": {
-      "const": "osprey.facility.facility/6",
+      "const": "osprey.facility.facility/7",
       "description": "The file header, `osprey.facility.<doc>/<version>`.",
       "title": "Schema",
       "type": "string"

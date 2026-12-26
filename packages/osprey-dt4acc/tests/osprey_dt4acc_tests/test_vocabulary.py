@@ -169,10 +169,11 @@ def test_a_record_outside_the_vocabulary_is_refused_naming_its_address(
 
 
 def test_a_record_of_several_inputs_is_refused() -> None:
+    """A record of several inputs has no setpoint of its own, so the refusal names the record."""
     summing = record({"property": "main_strength"}, direction="write")
     summing["inputs"].append({"address": "SR:B"})
 
-    with pytest.raises(ValueError, match="SR:TEST:1: states several inputs; the dt4acc engine"):
+    with pytest.raises(ValueError, match="wiring-test-1: states several inputs; the dt4acc engine"):
         vocabulary.describe(summing)
 
 
@@ -242,9 +243,9 @@ def test_check_record_accepts_main_strength_on_an_octupole(tmp_path: Path) -> No
 @pytest.mark.parametrize(
     ("prop", "element", "type_name"),
     [
-        ("main_strength", DIPOLE, "Dipole"),
         ("main_strength", HORIZONTAL_CORRECTORS[0], "Corrector"),
-        ("x_kick", QUADRUPOLES[0], "Quadrupole"),
+        ("A2", HORIZONTAL_CORRECTORS[0], "Corrector"),
+        ("x_kick", RF_CAVITY, "RFCavity"),
         ("y_kick", MONITORS[0], "Monitor"),
         ("frequency", QUADRUPOLES[0], "Quadrupole"),
         ("voltage", DIPOLE, "Dipole"),

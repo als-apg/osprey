@@ -7,6 +7,7 @@ Pattern: monkeypatch.chdir(tmp_path) -> write config.yml -> mock deps -> call ad
 import asyncio
 import json
 import os
+import signal
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -698,6 +699,10 @@ def _hanging_proc():
     proc = AsyncMock()
     proc.communicate = AsyncMock(side_effect=never_returns)
     proc.returncode = None
+    # A child that ignores the interrupt and dies when killed, its pipes closed.
+    proc.stdout = proc.stderr = None
+    proc.send_signal = MagicMock()
+    proc.kill = MagicMock(side_effect=lambda: setattr(proc, "returncode", -9))
     return proc
 
 
@@ -722,6 +727,8 @@ async def test_completed_script_is_reported_when_the_sandbox_fails_to_exit(tmp_p
     ):
         result = await execute_code("print('x')", "readwrite", "test")
 
+    # the script had finished: nothing is left to interrupt
+    proc.send_signal.assert_not_called()
     proc.kill.assert_called_once()
     assert result.pid == 4241
     assert result.success is True
@@ -740,6 +747,7 @@ async def test_a_script_still_running_at_the_timeout_is_a_timeout(tmp_path, monk
         "osprey.mcp_server.python_executor.executor._create_execution_folder", lambda: folder
     )
 
+    monkeypatch.setattr("osprey.mcp_server.python_executor.executor.TIMEOUT_INTERRUPT_GRACE_S", 0.2)
     proc = _hanging_proc()
     proc.pid = 4242
     with patch(
@@ -749,6 +757,8 @@ async def test_a_script_still_running_at_the_timeout_is_a_timeout(tmp_path, monk
     ):
         result = await execute_code("while True: pass", "readonly", "test")
 
+    # interrupted first, as a cancelled run is, and killed at the grace
+    proc.send_signal.assert_called_once_with(signal.SIGINT)
     proc.kill.assert_called_once()
     assert result.pid == 4242
     assert result.success is False

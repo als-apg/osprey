@@ -194,7 +194,7 @@ async def _run_suite(
     from osprey.health.runner import run_health_suite
     from osprey.health.runtime import HealthRuntime
 
-    async with HealthRuntime(control_system_config) as runtime:
+    async with HealthRuntime(control_system_config, config=config) as runtime:
         return await run_health_suite(
             records,
             runtime=runtime,

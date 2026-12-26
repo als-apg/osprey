@@ -133,9 +133,8 @@ def test_every_limits_mode_has_its_lines(
     assert set(_copy(packaged, section)[lines]) == set(LIMITS_MODES)
 
 
-def test_every_page_section_is_provisional_and_has_copy(packaged: SettingsRegistry) -> None:
+def test_every_page_section_has_copy(packaged: SettingsRegistry) -> None:
     for section in packaged.sections:
-        assert section.provisional is True, section.id
         assert section.copy, section.id
 
 

@@ -127,7 +127,9 @@ from osprey_hook_log import (
     AUDIT_DECISION_ASK,
     AUDIT_DECISION_REFUSED,
     agent_data_subdirs,
+    approval_text,
     emit_audit,
+    escape_backslashes,
     get_hook_input,
     get_project_dir,
     log_hook,
@@ -426,7 +428,7 @@ def _shown(text: str) -> str:
     text = text.strip()
     if len(text) > _SHOWN_NOTE_CHARS:
         text = text[: _SHOWN_NOTE_CHARS - 1].rstrip() + "\u2026"
-    return text.replace("\n", "\n    ")
+    return escape_backslashes(text).replace("\n", "\n    ")
 
 
 def _clock(at) -> str | None:
@@ -539,26 +541,24 @@ def describe_notebook_write(old_text: str, new_text: str, meta: dict) -> tuple[s
     lines = ["The assistant wants to save to its notebook."]
     shown = [notes.display_text(e) for e in change["added"] + change["removed"]]
     if change["added"]:
-        lines += ["", "Adds:"] + [f"  + {_shown(notes.display_text(e))}" for e in change["added"]]
+        lines += ["Adds:"] + [f"  + {_shown(notes.display_text(e))}" for e in change["added"]]
     if change["removed"]:
-        lines += ["", "Removes:"] + [
-            f"  - {_shown(notes.display_text(e))}" for e in change["removed"]
-        ]
+        lines += ["Removes:"] + [f"  - {_shown(notes.display_text(e))}" for e in change["removed"]]
     old_outside, new_outside = _outside_lines(old_text), _outside_lines(new_text)
     outside_added = _multiset_minus(new_outside, old_outside)
     outside_removed = _multiset_minus(old_outside, new_outside)
     if outside_added or outside_removed:
-        lines += ["", "Also changes text outside the notes:"]
+        lines += ["Also changes text outside the notes:"]
         lines += [f"  + {_shown(line)}" for line in outside_added]
         lines += [f"  - {_shown(line)}" for line in outside_removed]
         shown += outside_added + outside_removed
     elif not change["added"] and not change["removed"]:
-        lines += ["", "No note changes."]
+        lines += ["No note changes."]
     if any(_is_shortened(text) for text in shown):
-        lines += ["", f"Notes longer than {_SHOWN_NOTE_CHARS} characters are shortened here."]
+        lines += [f"Notes longer than {_SHOWN_NOTE_CHARS} characters are shortened here."]
     page_line = _page_line("removes", change["page"])
     if page_line:
-        lines += ["", page_line]
+        lines += [page_line]
     return "\n".join(lines), change
 
 
@@ -580,14 +580,14 @@ def describe_topic_write(old_text: str, new_text: str, meta: dict) -> tuple[str,
         heading = "The assistant wants to change a note"
     else:
         heading = "The assistant wants to save a note unchanged"
-    heading += f" \u201c{title}\u201d." if title else "."
+    heading += f" \u201c{escape_backslashes(title)}\u201d." if title else "."
     body = notes.show_links(new_body)
-    lines = [heading, "", f"  + {_shown(body)}"]
+    lines = [heading, f"  + {_shown(body)}"]
     if _is_shortened(body):
-        lines += ["", f"Notes longer than {_SHOWN_NOTE_CHARS} characters are shortened here."]
+        lines += [f"Notes longer than {_SHOWN_NOTE_CHARS} characters are shortened here."]
     page_line = _page_line("changes", page)
     if page_line:
-        lines += ["", page_line]
+        lines += [page_line]
     return "\n".join(lines), {"recorded": recorded, "dropped": dropped}
 
 
@@ -716,15 +716,17 @@ def attribute_write(target: Path, memory_dir: Path, tool_use_id: str) -> bool:
 
 
 def _ask(detail: str) -> dict:
-    """The ask envelope, in the shape ``osprey_approval`` sends."""
+    """The ask envelope, in the shape ``osprey_approval`` sends.
+
+    *detail* opens with the line that says what is saved, which heads the text.
+    """
+    heading, _, changes = detail.partition("\n")
     return {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
             "permissionDecision": "ask",
-            "permissionDecisionReason": (
-                "\u26a0\ufe0f  OSPREY APPROVAL REQUIRED\n\n"
-                f"{detail}\n\n"
-                "Review the note above and approve to save it."
+            "permissionDecisionReason": approval_text(
+                ([heading], []), changes, "Review the note above and approve to save it."
             ),
         }
     }

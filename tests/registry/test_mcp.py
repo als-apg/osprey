@@ -23,7 +23,6 @@ from osprey.registry.mcp import (
 )
 from osprey_connectors.workspace import DEFAULT_AGENT_DATA_BASE_DIR
 from tests._renders import tier_render
-from tests._skill_text import skill_template
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -37,16 +36,11 @@ def _base_ctx(**overrides):
     guarantees it to every Claude Code template; a context without it renders
     the permission globs against an empty string, which is valid JSON naming
     nothing.
-
-    ``phoebus_agent_access`` is ``read_write`` because the clone, ask-guard and
-    rendering tests describe the drive-offering shape; the withheld shape is
-    tested in ``TestPhoebusAgentAccess``.
     """
     ctx = {
         "project_root": "/tmp/test-project",
         "current_python_env": "/usr/bin/python3",
         "agent_data_root": DEFAULT_AGENT_DATA_BASE_DIR,
-        "phoebus_agent_access": "read_write",
         # The render funnel derives it from agent_record.retention_days;
         # settings.json.j2 renders it unconditionally.
         "cleanup_period_days": 30,
@@ -584,24 +578,16 @@ class TestResolveServers:
 # Extends (second framework-server instance) tests
 # ---------------------------------------------------------------------------
 
-_PHOEBUS2_SPEC = {
-    "extends": "phoebus",
-    "env": {"PHOEBUS_BRIDGE_URL": "${PHOEBUS2_BRIDGE_URL:-http://127.0.0.1:7980}"},
+#: The clone the generic extends tests stand up: a second Bluesky bridge. The
+#: template is off by default and gates its arming pair, so it shows both the
+#: enablement and the ask-union rules.
+_BLUESKY2_SPEC = {
+    "extends": "bluesky",
+    "env": {"BLUESKY_BRIDGE_URL": "${BLUESKY2_BRIDGE_URL:-}"},
 }
 
-_PHOEBUS_ALLOW = [
-    "phoebus_list_displays",
-    "phoebus_perceive",
-    "phoebus_perceive_region",
-    "phoebus_snapshot",
-    "phoebus_open_panel",
-    "phoebus_open_databrowser",
-    "phoebus_panel_lookup",
-]
-
-# Only drive actuates hardware-facing controls; open_panel touches no PVs
-# and is plain-allowed — see the registry entry.
-_PHOEBUS_ASK = ["phoebus_drive"]
+#: The bluesky template's approval-gated tools, which every clone keeps.
+_BLUESKY_ASK = list(FRAMEWORK_SERVERS["bluesky"].permissions_ask)
 
 
 def _resolve_one(cfg, name, ctx=None):
@@ -611,151 +597,131 @@ def _resolve_one(cfg, name, ctx=None):
     return matches[0]
 
 
-def test_phoebus_drive_carries_writes_check():
-    """A panel drive is a control-system write, so the writes kill switch
-    gates it ahead of the approval prompt — the same chain channel_write
-    carries. Dropping the binding would leave panel actuation open under
-    ``control_system.writes_enabled: false``."""
-    from osprey.registry.mcp import _APPROVAL, framework_write_tools
-
-    phoebus = FRAMEWORK_SERVERS["phoebus"]
-    rules = [r for r in phoebus.hooks_pre if r.matcher == "mcp__phoebus__phoebus_drive"]
-    assert len(rules) == 1
-    assert rules[0].hooks == [_WRITES_CHECK, _APPROVAL]
-    assert "mcp__phoebus__phoebus_drive" in framework_write_tools()
-
-
 class TestExtendsServers:
     """Tests for extends clones (claude_code.servers.<name>.extends)."""
 
-    def test_golden_parity_with_deleted_framework_entry(self):
-        """The extends clone reproduces the old hand-written framework phoebus2
-        entry field-for-field (golden capture taken BEFORE the deletion)."""
-        p2 = _resolve_one({"servers": {"phoebus2": dict(_PHOEBUS2_SPEC)}}, "phoebus2")
+    def test_clone_field_for_field(self):
+        """A clone keeps the template's command and permissions, wins with its
+        own env, and rewrites every hook matcher with an anchored prefix."""
+        template = _resolve_one({"servers": {"bluesky": {"enabled": True}}}, "bluesky")
+        p2 = _resolve_one({"servers": {"bluesky2": dict(_BLUESKY2_SPEC)}}, "bluesky2")
 
         assert p2["enabled"] is True  # despite template default_enabled=False
         assert p2["command"] == "/usr/bin/python3"
-        assert p2["args"] == ["-m", "osprey.mcp_server.phoebus"]
+        assert p2["args"] == ["-m", "osprey.mcp_server.bluesky"]
         # Spec env wins, ${...} NOT expanded; template keys survive with
-        # {project_root} resolved.
-        # OSPREY_SERVER_NAME is a deliberate post-golden addition (instance
-        # identity for UI signals, e.g. open_panel → panel_focus) — auto-set
-        # to the clone's own name, not inherited from the template.
-        # OSPREY_MCP_TOOL_PREFIX is the second such addition: the process-side
-        # mcp__<name>__ tool-prefix identity, assigned unconditionally after
-        # the env merge on every launch path, so a spec cannot pin it (see
-        # tests/registry/test_tool_prefix.py).
+        # {project_root} resolved. OSPREY_SERVER_NAME (instance identity for UI
+        # signals) and OSPREY_MCP_TOOL_PREFIX (the process-side mcp__<name>__
+        # tool-prefix identity, assigned after the env merge on every launch
+        # path, see tests/registry/test_tool_prefix.py) name the clone itself.
         assert p2["env"] == {
-            "OSPREY_CONFIG": "/tmp/test-project/build/config.yml",
-            "CONFIG_FILE": "/tmp/test-project/build/config.yml",
-            "PHOEBUS_BRIDGE_URL": "${PHOEBUS2_BRIDGE_URL:-http://127.0.0.1:7980}",
-            "OSPREY_SERVER_NAME": "phoebus2",
-            "OSPREY_MCP_TOOL_PREFIX": "phoebus2",
+            **template["env"],
+            "BLUESKY_BRIDGE_URL": "${BLUESKY2_BRIDGE_URL:-}",
+            "OSPREY_SERVER_NAME": "bluesky2",
+            "OSPREY_MCP_TOOL_PREFIX": "bluesky2",
         }
         # Permissions inherited as bare names (unrewritten).
-        assert p2["permissions_allow"] == _PHOEBUS_ALLOW
-        assert p2["permissions_ask"] == _PHOEBUS_ASK
-        # Hook matchers rewritten with the anchored prefix. A panel drive is
-        # a control-system write: the writes kill switch gates it ahead of
-        # the approval prompt, as on every other write path.
-        assert len(p2["hooks_pre"]) == 1
-        assert p2["hooks_pre"][0]["matcher"] == "mcp__phoebus2__phoebus_drive"
-        assert len(p2["hooks_pre"][0]["hooks"]) == 2
+        assert p2["permissions_allow"] == template["permissions_allow"]
+        assert p2["permissions_ask"] == _BLUESKY_ASK
+        # Hook matchers rewritten with the anchored prefix; the hook chains
+        # themselves are the template's.
+        assert [r["matcher"] for r in p2["hooks_pre"]] == [
+            r["matcher"].replace("mcp__bluesky__", "mcp__bluesky2__", 1)
+            for r in template["hooks_pre"]
+        ]
+        assert [r["hooks"] for r in p2["hooks_pre"]] == [r["hooks"] for r in template["hooks_pre"]]
+        assert p2["hooks_pre"][0]["matcher"] == "mcp__bluesky2__queue_add"
         assert "osprey_writes_check.py" in p2["hooks_pre"][0]["hooks"][0]["command"]
         assert "osprey_approval.py" in p2["hooks_pre"][0]["hooks"][1]["command"]
-        assert [r["matcher"] for r in p2["hooks_post"]] == ["mcp__phoebus2__.*"]
+        assert [r["matcher"] for r in p2["hooks_post"]] == ["mcp__bluesky2__.*"]
         assert p2["is_custom"] is False
         assert p2["url"] is None
 
     def test_server_name_env_identity(self):
-        """Each instance's env advertises its own name via OSPREY_SERVER_NAME:
-        the template keeps 'phoebus', a clone is auto-rewritten to the clone
-        name, and an explicit spec env pin wins over the auto-rewrite."""
-        pristine = _resolve_one({"servers": {"phoebus": {"enabled": True}}}, "phoebus")
-        assert pristine["env"]["OSPREY_SERVER_NAME"] == "phoebus"
-
-        p2 = _resolve_one({"servers": {"phoebus2": dict(_PHOEBUS2_SPEC)}}, "phoebus2")
-        assert p2["env"]["OSPREY_SERVER_NAME"] == "phoebus2"
+        """A clone's env advertises its own name via OSPREY_SERVER_NAME, and an
+        explicit spec env pin wins over the auto-rewrite."""
+        p2 = _resolve_one({"servers": {"bluesky2": dict(_BLUESKY2_SPEC)}}, "bluesky2")
+        assert p2["env"]["OSPREY_SERVER_NAME"] == "bluesky2"
 
         pinned_spec = {
-            "extends": "phoebus",
-            "env": {"OSPREY_SERVER_NAME": "custom-panel-id"},
+            "extends": "bluesky",
+            "env": {"OSPREY_SERVER_NAME": "custom-lane-id"},
         }
-        pinned = _resolve_one({"servers": {"phoebus2": pinned_spec}}, "phoebus2")
-        assert pinned["env"]["OSPREY_SERVER_NAME"] == "custom-panel-id"
+        pinned = _resolve_one({"servers": {"bluesky2": pinned_spec}}, "bluesky2")
+        assert pinned["env"]["OSPREY_SERVER_NAME"] == "custom-lane-id"
 
     def test_no_bare_name_rewrite(self):
-        """The matcher rewrite is an anchored prefix splice — 'phoebus2_drive'
-        (the bare-name-replace bug class) must appear NOWHERE in any matcher or
-        permission string."""
-        p2 = _resolve_one({"servers": {"phoebus2": dict(_PHOEBUS2_SPEC)}}, "phoebus2")
+        """The rewrite is an anchored prefix splice — 'health2_check' (the
+        bare-name-replace bug class) must appear NOWHERE in any matcher or
+        permission string. The health template's tool names carry the server
+        name, so a bare replace would show here."""
+        p2 = _resolve_one({"servers": {"health2": {"extends": "health"}}}, "health2")
 
         strings = [r["matcher"] for r in (*p2["hooks_pre"], *p2["hooks_post"])]
         strings += p2["permissions_allow"] + p2["permissions_ask"]
         strings += p2["fixed_allow"] + p2["fixed_ask"]
+        assert "health_check" in p2["permissions_allow"]
+        assert [r["matcher"] for r in p2["hooks_post"]] == ["mcp__health2__.*"]
         for s in strings:
-            assert "phoebus2_drive" not in s, f"bare-name rewrite corruption in {s!r}"
+            assert "health2_check" not in s, f"bare-name rewrite corruption in {s!r}"
 
     def test_template_isolation(self):
-        """Resolving an extends spec must not mutate the phoebus template —
+        """Resolving an extends spec must not mutate the bluesky template —
         neither in the same pass nor in a subsequent resolve_servers() call."""
-        cfg = {"servers": {"phoebus": {"enabled": True}, "phoebus2": dict(_PHOEBUS2_SPEC)}}
+        cfg = {"servers": {"bluesky": {"enabled": True}, "bluesky2": dict(_BLUESKY2_SPEC)}}
         servers = resolve_servers(cfg, _base_ctx())
-        phoebus = [s for s in servers if s["name"] == "phoebus"][0]
-        assert phoebus["hooks_pre"][0]["matcher"] == "mcp__phoebus__phoebus_drive"
-        assert (
-            phoebus["env"]["PHOEBUS_BRIDGE_URL"] == "${PHOEBUS_BRIDGE_URL:-http://127.0.0.1:7979}"
-        )
+        bluesky = [s for s in servers if s["name"] == "bluesky"][0]
+        assert bluesky["hooks_pre"][0]["matcher"] == "mcp__bluesky__queue_add"
+        assert bluesky["env"]["BLUESKY_BRIDGE_URL"] == "${BLUESKY_BRIDGE_URL:-}"
 
         # A fresh resolve with no overrides yields the pristine template.
-        pristine = _resolve_one({}, "phoebus")
-        assert pristine["hooks_pre"][0]["matcher"] == "mcp__phoebus__phoebus_drive"
-        assert pristine["hooks_post"][0]["matcher"] == "mcp__phoebus__.*"
+        pristine = _resolve_one({}, "bluesky")
+        assert pristine["hooks_pre"][0]["matcher"] == "mcp__bluesky__queue_add"
+        assert pristine["hooks_post"][0]["matcher"] == "mcp__bluesky__.*"
 
     def test_enabled_semantics(self):
         """Declared ⇒ enabled (template default_enabled=False must not leak);
         enabled: false ⇒ absent; independent of the template's own enablement."""
+        assert FRAMEWORK_SERVERS["bluesky"].default_enabled is False
         # No 'enabled' key → enabled, even with the template explicitly disabled.
-        cfg = {"servers": {"phoebus": {"enabled": False}, "phoebus2": dict(_PHOEBUS2_SPEC)}}
+        cfg = {"servers": {"bluesky": {"enabled": False}, "bluesky2": dict(_BLUESKY2_SPEC)}}
         servers = resolve_servers(cfg, _base_ctx())
         by_name = {s["name"]: s for s in servers}
-        assert by_name["phoebus2"]["enabled"] is True
-        assert by_name["phoebus"]["enabled"] is False
+        assert by_name["bluesky2"]["enabled"] is True
+        assert by_name["bluesky"]["enabled"] is False
 
         # enabled: false → clone absent entirely.
-        cfg = {"servers": {"phoebus2": {**_PHOEBUS2_SPEC, "enabled": False}}}
+        cfg = {"servers": {"bluesky2": {**_BLUESKY2_SPEC, "enabled": False}}}
         servers = resolve_servers(cfg, _base_ctx())
-        assert "phoebus2" not in {s["name"] for s in servers}
+        assert "bluesky2" not in {s["name"] for s in servers}
 
     def test_order_independence(self):
         """Clone output is identical regardless of YAML declaration order
         relative to a template override (copy-from-pristine-FRAMEWORK_SERVERS)."""
-        cfg_a = {"servers": {"phoebus": {"enabled": True}, "phoebus2": dict(_PHOEBUS2_SPEC)}}
-        cfg_b = {"servers": {"phoebus2": dict(_PHOEBUS2_SPEC), "phoebus": {"enabled": True}}}
-        p2_a = _resolve_one(cfg_a, "phoebus2")
-        p2_b = _resolve_one(cfg_b, "phoebus2")
+        cfg_a = {"servers": {"bluesky": {"enabled": True}, "bluesky2": dict(_BLUESKY2_SPEC)}}
+        cfg_b = {"servers": {"bluesky2": dict(_BLUESKY2_SPEC), "bluesky": {"enabled": True}}}
+        p2_a = _resolve_one(cfg_a, "bluesky2")
+        p2_b = _resolve_one(cfg_b, "bluesky2")
         assert p2_a == p2_b
         # Both servers enabled; template env/permissions unchanged either way.
-        phoebus = _resolve_one(cfg_b, "phoebus")
-        assert phoebus["enabled"] is True
-        assert (
-            phoebus["env"]["PHOEBUS_BRIDGE_URL"] == "${PHOEBUS_BRIDGE_URL:-http://127.0.0.1:7979}"
-        )
+        bluesky = _resolve_one(cfg_b, "bluesky")
+        assert bluesky["enabled"] is True
+        assert bluesky["env"]["BLUESKY_BRIDGE_URL"] == "${BLUESKY_BRIDGE_URL:-}"
 
     def test_unknown_target_warns_and_skips(self, caplog):
         """Unknown extends target → warning, no server emitted."""
         with caplog.at_level(logging.WARNING):
             servers = resolve_servers(
-                {"servers": {"phoebus2": {"extends": "phobeus"}}}, _base_ctx()
+                {"servers": {"bluesky2": {"extends": "bluesyk"}}}, _base_ctx()
             )
-        assert "phoebus2" not in {s["name"] for s in servers}
-        assert any("phobeus" in r.message for r in caplog.records)
+        assert "bluesky2" not in {s["name"] for s in servers}
+        assert any("bluesyk" in r.message for r in caplog.records)
 
     @pytest.mark.parametrize("order", ["a_first", "b_first"])
     def test_chaining_warns_and_skips(self, caplog, order):
         """Extends of an extends/custom server (chaining) → warn + skip the
         chained server, regardless of declaration order; the base clone survives."""
-        specs = [("a", {"extends": "phoebus"}), ("b", {"extends": "a"})]
+        specs = [("a", {"extends": "bluesky"}), ("b", {"extends": "a"})]
         if order == "b_first":
             specs.reverse()
         cfg = {"servers": dict(specs)}
@@ -767,21 +733,21 @@ class TestExtendsServers:
         assert any("'a'" in r.message or '"a"' in r.message for r in caplog.records)
 
     def test_framework_name_shadowing_warns_keeps_framework_definition(self, caplog):
-        """servers.phoebus: {extends: controls} must not rebase phoebus — the
+        """servers.bluesky: {extends: controls} must not rebase bluesky — the
         extends key is rejected loudly, only 'enabled' applies."""
-        cfg = {"servers": {"phoebus": {"extends": "controls", "enabled": True}}}
+        cfg = {"servers": {"bluesky": {"extends": "controls", "enabled": True}}}
         with caplog.at_level(logging.WARNING):
-            phoebus = _resolve_one(cfg, "phoebus")
+            bluesky = _resolve_one(cfg, "bluesky")
         # Framework definition intact: module, matchers, permissions.
-        assert phoebus["args"] == ["-m", "osprey.mcp_server.phoebus"]
-        assert phoebus["hooks_pre"][0]["matcher"] == "mcp__phoebus__phoebus_drive"
-        assert "channel_write" not in phoebus["permissions_ask"]
+        assert bluesky["args"] == ["-m", "osprey.mcp_server.bluesky"]
+        assert bluesky["hooks_pre"][0]["matcher"] == "mcp__bluesky__queue_add"
+        assert "channel_write" not in bluesky["permissions_ask"]
         # The enabled toggle still applies; the extends key warned.
-        assert phoebus["enabled"] is True
-        assert any("extends" in r.message and "phoebus" in r.message for r in caplog.records)
+        assert bluesky["enabled"] is True
+        assert any("extends" in r.message and "bluesky" in r.message for r in caplog.records)
 
     @pytest.mark.parametrize(
-        "bad_name", ["phoebus(2", "phoebus.2", "phoe__bus2", "-phoebus2", "controls_"]
+        "bad_name", ["bluesky(2", "bluesky.2", "blue__sky2", "-bluesky2", "controls_"]
     )
     def test_invalid_clone_name_rejected(self, caplog, bad_name):
         """Clone names are spliced into regexes and prefix matches — reject
@@ -789,26 +755,26 @@ class TestExtendsServers:
         in '_' ('controls_' → prefix 'mcp__controls___' startswith-collides
         with 'mcp__controls__' and corrupts approval short-name extraction)."""
         with caplog.at_level(logging.WARNING):
-            servers = resolve_servers({"servers": {bad_name: {"extends": "phoebus"}}}, _base_ctx())
+            servers = resolve_servers({"servers": {bad_name: {"extends": "bluesky"}}}, _base_ctx())
         assert bad_name not in {s["name"] for s in servers}
         assert any("Invalid extends server name" in r.message for r in caplog.records)
 
-    @pytest.mark.parametrize("good_name", ["phoebus2", "phoebus-2"])
+    @pytest.mark.parametrize("good_name", ["bluesky2", "bluesky-2"])
     def test_valid_clone_name_accepted(self, good_name):
         """The tightened name validation still accepts ordinary clone names
         (trailing digit, trailing hyphen-digit)."""
-        clone = _resolve_one({"servers": {good_name: {"extends": "phoebus"}}}, good_name)
+        clone = _resolve_one({"servers": {good_name: {"extends": "bluesky"}}}, good_name)
         assert clone["enabled"] is True
-        assert clone["hooks_pre"][0]["matcher"] == f"mcp__{good_name}__phoebus_drive"
+        assert clone["hooks_pre"][0]["matcher"] == f"mcp__{good_name}__queue_add"
 
     def test_non_string_extends_target_warns_and_skips(self, caplog):
-        """A non-string extends value (e.g. ``extends: [phoebus]``) must
+        """A non-string extends value (e.g. ``extends: [bluesky]``) must
         warn+skip like an unknown target, not TypeError on the dict lookup."""
         with caplog.at_level(logging.WARNING):
             servers = resolve_servers(
-                {"servers": {"phoebus2": {"extends": ["phoebus"]}}}, _base_ctx()
+                {"servers": {"bluesky2": {"extends": ["bluesky"]}}}, _base_ctx()
             )
-        assert "phoebus2" not in {s["name"] for s in servers}
+        assert "bluesky2" not in {s["name"] for s in servers}
         assert any("Unknown extends target" in r.message for r in caplog.records)
 
     @pytest.mark.parametrize(
@@ -821,34 +787,34 @@ class TestExtendsServers:
         clone now renders with the template's env alone and the warning names
         the spec, exactly as a custom server does. ``env: null`` stays valid
         and warning-free on both paths: absent, not malformed."""
-        cfg = {"servers": {"phoebus2": {"extends": "phoebus", "env": bad_env}}}
+        cfg = {"servers": {"bluesky2": {"extends": "bluesky", "env": bad_env}}}
         with caplog.at_level(logging.WARNING):
-            p2 = _resolve_one(cfg, "phoebus2")
-        template = _resolve_one({"servers": {"phoebus": {"enabled": True}}}, "phoebus")
+            p2 = _resolve_one(cfg, "bluesky2")
+        template = _resolve_one({"servers": {"bluesky": {"enabled": True}}}, "bluesky")
         expected = dict(template["env"])
-        expected["OSPREY_SERVER_NAME"] = "phoebus2"
-        expected["OSPREY_MCP_TOOL_PREFIX"] = "phoebus2"
+        expected["OSPREY_SERVER_NAME"] = "bluesky2"
+        expected["OSPREY_MCP_TOOL_PREFIX"] = "bluesky2"
         assert p2["env"] == expected
         if bad_env is None:
             assert "malformed env" not in caplog.text
         else:
-            assert "malformed env" in caplog.text and "phoebus2" in caplog.text
+            assert "malformed env" in caplog.text and "bluesky2" in caplog.text
 
     def test_duplicate_allow_override_cannot_defeat_ask_union(self, caplog):
         """Duplicated entries in an override's permissions.allow must not defeat
-        the single-.remove() ask-union guard: drive ends ONLY in ask."""
+        the single-.remove() ask-union guard: queue_start ends ONLY in ask."""
         cfg = {
             "servers": {
-                "phoebus2": {
-                    "extends": "phoebus",
-                    "permissions": {"allow": ["phoebus_drive", "phoebus_drive"], "ask": []},
+                "bluesky2": {
+                    "extends": "bluesky",
+                    "permissions": {"allow": ["queue_start", "queue_start"], "ask": []},
                 }
             }
         }
         with caplog.at_level(logging.WARNING):
-            p2 = _resolve_one(cfg, "phoebus2")
-        assert "phoebus_drive" in p2["permissions_ask"]
-        assert "phoebus_drive" not in p2["permissions_allow"]
+            p2 = _resolve_one(cfg, "bluesky2")
+        assert "queue_start" in p2["permissions_ask"]
+        assert "queue_start" not in p2["permissions_allow"]
 
     def test_fixed_lists_rewritten(self, monkeypatch):
         """fixed_allow/fixed_ask hold fully-qualified mcp__<server>__ strings —
@@ -894,210 +860,73 @@ class TestExtendsServers:
                 assert "{channel_finder_pipeline}" not in a
                 assert not a.endswith("channel_finder_")
 
-    def test_legacy_phoebus2_enabled_spec_warns_and_skips(self, caplog):
-        """The old form {'phoebus2': {'enabled': True}} (framework entry now
-        deleted; no extends/command/url) → warn + skip; no command=='' server
-        may ever be emitted (the broken-.mcp.json regression)."""
+    def test_a_spec_with_no_extends_command_or_url_warns_and_skips(self, caplog):
+        """A spec naming no framework server and carrying none of
+        extends/command/url (``{'bluesky2': {'enabled': True}}``) → warn + skip;
+        no command=='' server may ever be emitted (the broken-.mcp.json
+        regression)."""
         with caplog.at_level(logging.WARNING):
-            servers = resolve_servers({"servers": {"phoebus2": {"enabled": True}}}, _base_ctx())
-        assert "phoebus2" not in {s["name"] for s in servers}
-        assert any("phoebus2" in r.message and "extends" in r.message for r in caplog.records)
+            servers = resolve_servers({"servers": {"bluesky2": {"enabled": True}}}, _base_ctx())
+        assert "bluesky2" not in {s["name"] for s in servers}
+        assert any("bluesky2" in r.message and "extends" in r.message for r in caplog.records)
         for s in servers:
             assert not (s["url"] is None and s["command"] == ""), (
                 f"server {s['name']!r} rendered with an empty command"
             )
 
     def test_ask_override_cannot_narrow(self, caplog):
-        """An override that promotes phoebus_drive out of ask into allow is
-        corrected: drive stays in ask (union invariant) and leaves allow."""
+        """An override that promotes queue_start out of ask into allow is
+        corrected: it stays in ask (union invariant) and leaves allow."""
         cfg = {
             "servers": {
-                "phoebus2": {
-                    "extends": "phoebus",
-                    "permissions": {"allow": ["phoebus_drive", "phoebus_perceive"], "ask": []},
+                "bluesky2": {
+                    "extends": "bluesky",
+                    "permissions": {"allow": ["queue_start", "list_plans"], "ask": []},
                 }
             }
         }
         with caplog.at_level(logging.WARNING):
-            p2 = _resolve_one(cfg, "phoebus2")
-        assert "phoebus_drive" in p2["permissions_ask"]
-        assert "phoebus_drive" not in p2["permissions_allow"]
-        assert "phoebus_perceive" in p2["permissions_allow"]
-        assert any("phoebus_drive" in r.message for r in caplog.records)
+            p2 = _resolve_one(cfg, "bluesky2")
+        assert "queue_start" in p2["permissions_ask"]
+        assert "queue_start" not in p2["permissions_allow"]
+        assert "list_plans" in p2["permissions_allow"]
+        assert any("queue_start" in r.message for r in caplog.records)
 
     def test_ask_override_can_add(self):
         """Overrides may ADD approval-gated tools beyond the template's; the
         template's own ask set is re-added by the union invariant."""
         cfg = {
             "servers": {
-                "phoebus2": {
-                    "extends": "phoebus",
-                    "permissions": {"ask": ["phoebus_extra_tool"]},
+                "bluesky2": {
+                    "extends": "bluesky",
+                    "permissions": {"ask": ["bluesky_extra_tool"]},
                 }
             }
         }
-        p2 = _resolve_one(cfg, "phoebus2")
-        assert "phoebus_extra_tool" in p2["permissions_ask"]
-        for tool in _PHOEBUS_ASK:
+        p2 = _resolve_one(cfg, "bluesky2")
+        assert "bluesky_extra_tool" in p2["permissions_ask"]
+        for tool in _BLUESKY_ASK:
             assert tool in p2["permissions_ask"]
 
     def test_third_instance_scales(self):
-        """Two extends clones (phoebus2 + phoebus3) render side by side with
+        """Two extends clones (bluesky2 + bluesky3) render side by side with
         distinct prefixes — N-instance scaling without framework changes."""
         cfg = {
             "servers": {
-                "phoebus2": dict(_PHOEBUS2_SPEC),
-                "phoebus3": {
-                    "extends": "phoebus",
-                    "env": {"PHOEBUS_BRIDGE_URL": "${PHOEBUS3_BRIDGE_URL:-http://127.0.0.1:7981}"},
+                "bluesky2": dict(_BLUESKY2_SPEC),
+                "bluesky3": {
+                    "extends": "bluesky",
+                    "env": {"BLUESKY_BRIDGE_URL": "${BLUESKY3_BRIDGE_URL:-}"},
                 },
             }
         }
         servers = resolve_servers(cfg, _base_ctx())
         by_name = {s["name"]: s for s in servers}
-        for name in ("phoebus2", "phoebus3"):
+        for name in ("bluesky2", "bluesky3"):
             assert by_name[name]["enabled"] is True
-            assert by_name[name]["hooks_pre"][0]["matcher"] == f"mcp__{name}__phoebus_drive"
-            assert by_name[name]["permissions_ask"] == _PHOEBUS_ASK
-        assert by_name["phoebus3"]["env"]["PHOEBUS_BRIDGE_URL"] == (
-            "${PHOEBUS3_BRIDGE_URL:-http://127.0.0.1:7981}"
-        )
-
-
-class TestPhoebusBridgeFallback:
-    """The rendered PHOEBUS_BRIDGE_URL fallback follows the deployment (#829).
-
-    The env entry always materializes at launch, and the env var wins outright
-    in phoebus_bridge_url() — so a fallback rendered from anything but the
-    deployment's own phoebus.host/phoebus.port pins the client to a port the
-    backend does not serve.
-    """
-
-    def test_fallback_resolves_from_ctx(self):
-        ctx = _base_ctx(phoebus_bridge_default="http://127.0.0.1:19921")
-        phoebus = _resolve_one({"servers": {"phoebus": {"enabled": True}}}, "phoebus", ctx)
-        assert phoebus["env"]["PHOEBUS_BRIDGE_URL"] == (
-            "${PHOEBUS_BRIDGE_URL:-http://127.0.0.1:19921}"
-        )
-
-    def test_fallback_default_without_ctx_key(self):
-        """A context that skips config_derived_context keeps the stock 7979."""
-        phoebus = _resolve_one({"servers": {"phoebus": {"enabled": True}}}, "phoebus")
-        assert phoebus["env"]["PHOEBUS_BRIDGE_URL"] == (
-            "${PHOEBUS_BRIDGE_URL:-http://127.0.0.1:7979}"
-        )
-
-    def test_clone_spec_env_untouched(self):
-        """A clone's spec-authored bridge URL is the operator's, not the ctx's."""
-        ctx = _base_ctx(phoebus_bridge_default="http://127.0.0.1:19921")
-        p2 = _resolve_one({"servers": {"phoebus2": dict(_PHOEBUS2_SPEC)}}, "phoebus2", ctx)
-        assert p2["env"]["PHOEBUS_BRIDGE_URL"] == ("${PHOEBUS2_BRIDGE_URL:-http://127.0.0.1:7980}")
-
-    def test_server_env_leaves_require_handle_to_the_deployment(self):
-        """Neither the framework server nor a clone materializes PHOEBUS_REQUIRE_HANDLE:
-        an entry would win outright over phoebus.require_handle on every launch."""
-        phoebus = _resolve_one({"servers": {"phoebus": {"enabled": True}}}, "phoebus")
-        p2 = _resolve_one({"servers": {"phoebus2": dict(_PHOEBUS2_SPEC)}}, "phoebus2")
-        assert "PHOEBUS_REQUIRE_HANDLE" not in phoebus["env"]
-        assert "PHOEBUS_REQUIRE_HANDLE" not in p2["env"]
-
-
-class TestPhoebusAgentAccess:
-    """``phoebus.agent_access`` decides whether the agent is offered phoebus_drive.
-
-    Under ``read`` the drive is in neither permission list of the phoebus
-    server or any clone; its gate rule stays, because a matcher offers nothing.
-    """
-
-    _CFG = {"servers": {"phoebus": {"enabled": True}, "phoebus2": {"extends": "phoebus"}}}
-
-    @staticmethod
-    def _by_name(cfg, access):
-        ctx = _base_ctx(phoebus_agent_access=access)
-        return {s["name"]: s for s in resolve_servers(cfg, ctx)}
-
-    def test_read_withholds_drive_from_the_server_and_every_clone(self):
-        servers = self._by_name(self._CFG, "read")
-        for name in ("phoebus", "phoebus2"):
-            assert "phoebus_drive" not in servers[name]["permissions_ask"]
-            assert "phoebus_drive" not in servers[name]["permissions_allow"]
-            for tool in _PHOEBUS_ALLOW:
-                assert tool in servers[name]["permissions_allow"]
-
-    def test_context_without_the_key_resolves_as_read(self):
-        ctx = _base_ctx()
-        ctx.pop("phoebus_agent_access")
-        servers = {s["name"]: s for s in resolve_servers(self._CFG, ctx)}
-        for name in ("phoebus", "phoebus2"):
-            assert "phoebus_drive" not in servers[name]["permissions_ask"]
-
-    def test_read_keeps_the_drive_gate_rule(self):
-        from osprey.registry.mcp import _APPROVAL
-
-        phoebus = self._by_name(self._CFG, "read")["phoebus"]
-        rules = [r for r in phoebus["hooks_pre"] if r["matcher"] == "mcp__phoebus__phoebus_drive"]
-        assert len(rules) == 1
-        commands = [h["command"] for h in rules[0]["hooks"]]
-        assert commands == [_WRITES_CHECK.command, _APPROVAL.command]
-
-    def test_read_write_offers_drive_as_ask_only(self):
-        servers = self._by_name(self._CFG, "read_write")
-        for name in ("phoebus", "phoebus2"):
-            assert servers[name]["permissions_ask"] == ["phoebus_drive"]
-            assert "phoebus_drive" not in servers[name]["permissions_allow"]
-
-    def test_clone_spec_cannot_offer_drive_under_read(self):
-        cfg = {
-            "servers": {
-                "phoebus2": {
-                    "extends": "phoebus",
-                    "permissions": {"ask": ["phoebus_drive"], "allow": ["phoebus_drive"]},
-                }
-            }
-        }
-        p2 = self._by_name(cfg, "read")["phoebus2"]
-        assert "phoebus_drive" not in p2["permissions_ask"]
-        assert "phoebus_drive" not in p2["permissions_allow"]
-
-    def test_withholding_leaves_the_framework_template_untouched(self):
-        self._by_name(self._CFG, "read")
-        assert FRAMEWORK_SERVERS["phoebus"].permissions_ask == ["phoebus_drive"]
-
-    def _render(self, template_path, access, cfg=None):
-        from osprey.cli.templates.manager import TemplateManager
-
-        rendering = TestTemplateRendering()
-        ctx = rendering._full_ctx(
-            phoebus_agent_access=access,
-            _claude_code_config=cfg if cfg is not None else TestTemplateRendering._EXTENDS_CFG,
-        )
-        # A skill row renders only its frontmatter; its text is its pieces.
-        return skill_template(TemplateManager().jinja_env, template_path).render(**ctx)
-
-    def test_render_settings_json_without_drive_under_read(self):
-        data = json.loads(self._render("claude_code/claude/settings.json.j2", "read"))
-        offered = data["permissions"]["allow"] + data["permissions"]["ask"]
-        assert not [p for p in offered if p.endswith("__phoebus_drive")]
-        pre_matchers = [r["matcher"] for r in data["hooks"]["PreToolUse"]]
-        assert "mcp__phoebus__phoebus_drive" in pre_matchers
-
-    def test_render_settings_json_with_drive_under_read_write(self):
-        data = json.loads(self._render("claude_code/claude/settings.json.j2", "read_write"))
-        assert {"mcp__phoebus__phoebus_drive", "mcp__phoebus2__phoebus_drive"} <= set(
-            data["permissions"]["ask"]
-        )
-
-    def test_setup_skill_names_drive_only_under_read_write(self):
-        path = "claude_code/claude/skills/setup-mode/SKILL.md.j2"
-
-        def phoebus_row(access):
-            rendered = self._render(path, access)
-            rows = [line for line in rendered.splitlines() if line.startswith("| `phoebus` |")]
-            assert len(rows) == 1
-            return rows[0]
-
-        assert "Phoebus display bridge: open, perceive |" in phoebus_row("read")
-        assert "Phoebus display bridge: open, perceive, drive |" in phoebus_row("read_write")
+            assert by_name[name]["hooks_pre"][0]["matcher"] == f"mcp__{name}__queue_add"
+            assert by_name[name]["permissions_ask"] == _BLUESKY_ASK
+        assert by_name["bluesky3"]["env"]["BLUESKY_BRIDGE_URL"] == "${BLUESKY3_BRIDGE_URL:-}"
 
 
 # The ariel allow list before logbook pictures: the shape a deployment with
@@ -1110,6 +939,7 @@ _ARIEL_ALLOW_WITHOUT_VIEW = [
     "entries_by_ids",
     "browse",
     "entry_get",
+    "entry_screen_record",
     "entry_open",
     "capabilities",
     "status",
@@ -1591,60 +1421,57 @@ class TestTemplateRendering:
 
     _EXTENDS_CFG = {
         "servers": {
-            "phoebus": {"enabled": True},
-            "phoebus2": {
-                "extends": "phoebus",
-                "env": {"PHOEBUS_BRIDGE_URL": "${PHOEBUS2_BRIDGE_URL:-http://127.0.0.1:7980}"},
-            },
+            "bluesky": {"enabled": True},
+            "bluesky2": dict(_BLUESKY2_SPEC),
         }
     }
 
     def test_render_settings_json_with_extends(self, template_manager):
-        """settings.json: extends clone yields mcp__phoebus2__ permissions and a
-        drive-only PreToolUse approval hook (no wildcard, no stale template rule)."""
+        """settings.json: extends clone yields mcp__bluesky2__ permissions and a
+        per-tool PreToolUse approval hook (no wildcard, no stale template rule)."""
         ctx = self._full_ctx(_claude_code_config=self._EXTENDS_CFG)
         rendered = self._render(template_manager, "claude_code/claude/settings.json.j2", ctx)
         data = json.loads(rendered)
 
         allow = set(data["permissions"]["allow"])
-        for tool in _PHOEBUS_ALLOW:
-            assert f"mcp__phoebus2__{tool}" in allow
-        assert "mcp__phoebus2__phoebus_drive" not in allow
+        for tool in FRAMEWORK_SERVERS["bluesky"].permissions_allow:
+            assert f"mcp__bluesky2__{tool}" in allow
+        assert "mcp__bluesky2__queue_start" not in allow
         assert set(data["permissions"]["ask"]) >= {
-            "mcp__phoebus__phoebus_drive",
-            "mcp__phoebus2__phoebus_drive",
+            "mcp__bluesky__queue_start",
+            "mcp__bluesky2__queue_start",
         }
 
         pre = data["hooks"]["PreToolUse"]
-        drive_rules = [r for r in pre if r["matcher"] == "mcp__phoebus2__phoebus_drive"]
-        assert len(drive_rules) == 1
-        assert any("osprey_approval.py" in h["command"] for h in drive_rules[0]["hooks"])
-        # Drive-only gating: no wildcard pre rule for the clone.
-        assert not any(r["matcher"] == "mcp__phoebus2__.*" for r in pre)
+        start_rules = [r for r in pre if r["matcher"] == "mcp__bluesky2__queue_start"]
+        assert len(start_rules) == 1
+        assert any("osprey_approval.py" in h["command"] for h in start_rules[0]["hooks"])
+        # Per-tool gating: no wildcard pre rule for the clone.
+        assert not any(r["matcher"] == "mcp__bluesky2__.*" for r in pre)
         # The clone contributes no duplicate template-prefixed rule.
-        assert sum(1 for r in pre if r["matcher"] == "mcp__phoebus__phoebus_drive") == 1
+        assert sum(1 for r in pre if r["matcher"] == "mcp__bluesky__queue_start") == 1
 
     def test_render_mcp_json_with_extends(self, template_manager):
-        """.mcp.json: clone block equals the old framework rendering — python
-        -m osprey.mcp_server.phoebus with ${...} env preserved literally."""
+        """.mcp.json: the clone block renders like its template — python
+        -m osprey.mcp_server.bluesky with ${...} env preserved literally."""
         ctx = self._full_ctx(_claude_code_config=self._EXTENDS_CFG)
         rendered = self._render(template_manager, "claude_code/mcp.json.j2", ctx)
         data = json.loads(rendered)
-        p2 = data["mcpServers"]["phoebus2"]
+        p2 = data["mcpServers"]["bluesky2"]
         assert p2["command"] == "/usr/bin/python3"
-        assert p2["args"] == ["-m", "osprey.mcp_server.phoebus"]
-        assert p2["env"]["PHOEBUS_BRIDGE_URL"] == "${PHOEBUS2_BRIDGE_URL:-http://127.0.0.1:7980}"
+        assert p2["args"] == ["-m", "osprey.mcp_server.bluesky"]
+        assert p2["env"]["BLUESKY_BRIDGE_URL"] == "${BLUESKY2_BRIDGE_URL:-}"
         assert p2["env"]["OSPREY_CONFIG"] == "/tmp/test-project/build/config.yml"
 
     def test_render_hook_config_json_with_extends(self, template_manager):
-        """hook_config.json: both phoebus prefixes land in server_prefixes and
+        """hook_config.json: both bluesky prefixes land in server_prefixes and
         approval_prefixes (landmine D — templates are generic over s.name)."""
         ctx = self._full_ctx(_claude_code_config=self._EXTENDS_CFG)
         rendered = self._render(
             template_manager, "claude_code/claude/hooks/hook_config.json.j2", ctx
         )
         data = json.loads(rendered)
-        for prefix in ("mcp__phoebus__", "mcp__phoebus2__"):
+        for prefix in ("mcp__bluesky__", "mcp__bluesky2__"):
             assert prefix in data["server_prefixes"]
             assert prefix in data["approval_prefixes"]
 
@@ -1652,13 +1479,13 @@ class TestTemplateRendering:
         """facility remove_ask drops the clone's ask entry but the PreToolUse
         approval matcher survives (the hook is independent of the ask list)."""
         ctx = self._full_ctx(_claude_code_config=self._EXTENDS_CFG)
-        ctx["facility_permissions"] = {"remove_ask": ["mcp__phoebus2__phoebus_drive"]}
+        ctx["facility_permissions"] = {"remove_ask": ["mcp__bluesky2__queue_start"]}
         rendered = self._render(template_manager, "claude_code/claude/settings.json.j2", ctx)
         data = json.loads(rendered)
-        assert "mcp__phoebus2__phoebus_drive" not in data["permissions"]["ask"]
-        assert "mcp__phoebus__phoebus_drive" in data["permissions"]["ask"]
+        assert "mcp__bluesky2__queue_start" not in data["permissions"]["ask"]
+        assert "mcp__bluesky__queue_start" in data["permissions"]["ask"]
         pre_matchers = [r["matcher"] for r in data["hooks"]["PreToolUse"]]
-        assert "mcp__phoebus2__phoebus_drive" in pre_matchers
+        assert "mcp__bluesky2__queue_start" in pre_matchers
 
 
 # ---------------------------------------------------------------------------
@@ -1667,31 +1494,12 @@ class TestTemplateRendering:
 
 
 class TestGovernedWriteTools:
-    """Both write hooks and no ``keeps_policy``; the preset cases are in tests/cli."""
+    """Rules carrying both write hooks; the preset cases are in tests/cli."""
 
     def test_the_arming_pairs_preflight_budget_counts_as_approval(self):
         servers = resolve_servers({"servers": {"bluesky": {"enabled": True}}}, _base_ctx())
         governed = governed_write_tools(servers)
         assert {"mcp__bluesky__queue_add", "mcp__bluesky__queue_start"} <= set(governed)
-
-    def test_keeps_policy_is_set_on_the_drive_rule_alone(self):
-        flagged = [
-            rule.matcher
-            for sdef in FRAMEWORK_SERVERS.values()
-            for rule in sdef.hooks_pre
-            if rule.keeps_policy
-        ]
-        assert flagged == ["mcp__phoebus__phoebus_drive"]
-
-    def test_the_flag_reaches_the_resolved_rule(self):
-        servers = resolve_servers({"servers": {"phoebus": {"enabled": True}}}, _base_ctx())
-        phoebus = next(s for s in servers if s["name"] == "phoebus")
-        assert [r["keeps_policy"] for r in phoebus["hooks_pre"]] == [True]
-
-    def test_an_extends_clone_keeps_the_flag(self):
-        cfg = {"servers": {"phoebus2": {"extends": "phoebus"}}}
-        governed = governed_write_tools(resolve_servers(cfg, _base_ctx()))
-        assert not [tool for tool in governed if "phoebus" in tool]
 
     def test_an_extends_clones_tools_are_named_for_the_clone(self):
         cfg = {"servers": {"pyva": {"extends": "python"}}}

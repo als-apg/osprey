@@ -186,15 +186,31 @@ def join_channels(
             continue
         lead = setpoints[0] if setpoints else members[0]
         other = [
-            p for p in members if _text(old[p].get("slices")) != _text(old[lead].get("slices"))
+            p
+            for p in members
+            if _text(old[p].get("slices")) != _text(old[lead].get("slices"))
+            # A read that weighs nothing itself was served with its setpoint's weights.
+            and not (
+                setpoints
+                and not reads_unconverted
+                and _bare_slices_of(old[p].get("slices"), old[lead].get("slices"))
+            )
         ]
         if other:
             names = ", ".join(address_of(p) for p in other)
-            out.problems.append(
-                f"model {model}: {names} and {address_of(lead)} name the same elements with "
-                "different slices, and a record states one list of slices; give them the "
-                "same slices, or wire one of them by hand"
-            )
+            if setpoints and not reads_unconverted:
+                out.problems.append(
+                    f"model {model}: {names} states a `weight` or `factor` in its slices that "
+                    f"its setpoint {address_of(lead)} does not state for the same elements, "
+                    "and a record states one list of slices; state the setpoint's weights "
+                    "and factors, or none, or wire it by hand"
+                )
+            else:
+                out.problems.append(
+                    f"model {model}: {names} and {address_of(lead)} name the same elements with "
+                    "different slices, and a record states one list of slices; give them the "
+                    "same slices, or wire one of them by hand"
+                )
             continue
         reads = [p for p in members if p != lead] if setpoints else members
         calibration = old[lead].get("calibration")
@@ -229,16 +245,38 @@ def join_channels(
             read_entries.append(item)
             sources[READS].append(position)
         record: dict[str, Any] = {}
+        nodes = [
+            node_of(name)
+            for item in inputs
+            for name in (item.get("address"), item.get("weight"))
+            if isinstance(name, str)
+        ]
+        apart = (
+            bool(nodes)
+            and nodes[0] is not None
+            and any(node not in (None, nodes[0]) for node in nodes)
+        )
         for name, value in old[members[0]].items():
             if name == "address":
                 if inputs:
                     record[INPUTS] = inputs
+                if len(inputs) > 1:
+                    # The summing setpoint stays the quantity's own.
+                    record["setpoint"] = inputs[0]["address"]
                 if read_entries:
                     record[READS] = read_entries
             elif name not in ("also", "sum", "calibration"):
-                record[name] = copy.deepcopy(value)
+                record[name] = copy.deepcopy(old[lead][name] if name == "slices" else value)
         if calibration is not None:
             record["calibration"] = copy.deepcopy(calibration)
+        if apart and "on" not in record:
+            # A sum that takes a channel of another node is its setpoint's quantity.
+            placed_on = out.placed.get(address_of(lead))
+            record["on"] = (
+                {"device": placed_on}
+                if placed_on is not None
+                else copy.deepcopy(channels[address_of(lead)]["on"])
+            )
         out.records.append(
             Joined(
                 record,
@@ -249,6 +287,25 @@ def join_channels(
             )
         )
     return out
+
+
+def _bare_slices_of(slices: Any, setpoint: Any) -> bool:
+    """Whether ``slices`` is a setpoint's list without its weights and factors.
+
+    An engine that pairs a readback with its setpoint serves the readback
+    with the setpoint's weights where the readback states none, so such a
+    list says nothing the setpoint's does not.
+    """
+    if not (
+        isinstance(slices, list)
+        and isinstance(setpoint, list)
+        and all(isinstance(part, Mapping) for part in [*slices, *setpoint])
+    ):
+        return False
+    if any(word in part for part in slices for word in ("weight", "factor")):
+        return False
+    bare = [{k: v for k, v in part.items() if k not in ("weight", "factor")} for part in setpoint]
+    return _text(slices) == _text(bare)
 
 
 def records_by_quantity(

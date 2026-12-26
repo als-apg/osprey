@@ -34,8 +34,10 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
 import pytest
+from fastapi import FastAPI
 from starlette.testclient import TestClient
 
 from osprey.interfaces.common_middleware import (
@@ -82,20 +84,25 @@ def _cookie_pair(response) -> tuple[str, str]:
     return name, value
 
 
-@pytest.fixture
-def app(monkeypatch: pytest.MonkeyPatch):
+def _app(monkeypatch: pytest.MonkeyPatch, **credentials: Any) -> FastAPI:
     """A real web-terminal app with a known operator secret on its gate.
 
     The port is pinned through the environment so the gate derives the cookie
     name the assertions expect, and the credential holder is set directly on
     ``app.state`` — the object the gate reads and mints sessions on.
+    ``credentials`` are further :class:`WebCredentials` fields.
     """
     monkeypatch.setenv("OSPREY_WEB_PORT", WEB_PORT)
     application = create_app(shell_command="echo")
     application.state.web_credentials = WebCredentials(
-        operator_secret=OPERATOR_SECRET, panel_token=PANEL_TOKEN
+        operator_secret=OPERATOR_SECRET, panel_token=PANEL_TOKEN, **credentials
     )
     return application
+
+
+@pytest.fixture
+def app(monkeypatch: pytest.MonkeyPatch) -> FastAPI:
+    return _app(monkeypatch)
 
 
 # --------------------------------------------------------------------------- #
@@ -107,23 +114,24 @@ def app(monkeypatch: pytest.MonkeyPatch):
 def gated_app(request, tmp_path, monkeypatch: pytest.MonkeyPatch):
     """One real app per interface that calls ``configure_interface_app``.
 
-    The credential holder is swapped in through ``monkeypatch`` rather than
-    assigned, because one of these apps — ``bluesky_web`` — is assembled at
-    module scope and is therefore a process-wide singleton: an assignment would
-    outlive this test and leave every later suite that drives that app (the
-    Playwright visual snapshots authorize a browser against the *process*
-    holder) authenticating against a holder only this module knows about.
+    The credential holder is swapped in for the test rather than assigned,
+    because one of these apps — ``bluesky_web`` — is assembled at module scope
+    and is therefore a process-wide singleton: an assignment would outlive this
+    test and leave every later suite that drives that app (the Playwright
+    visual snapshots authorize a browser against the *process* holder)
+    authenticating against a holder only this module knows about.
     """
     monkeypatch.setenv("OSPREY_WEB_PORT", WEB_PORT)
     _, builder = request.param
     application = builder(tmp_path)
-    monkeypatch.setattr(
+    # Not ``monkeypatch``: its undo reads the old value from ``__dict__``, where Starlette's
+    # ``State`` does not keep it, and so deletes the holder instead of restoring it.
+    with patch.object(
         application.state,
         "web_credentials",
         WebCredentials(operator_secret=OPERATOR_SECRET, panel_token=PANEL_TOKEN),
-        raising=False,
-    )
-    return application
+    ):
+        yield application
 
 
 def test_every_gated_app_exchanges_a_token_for_a_cookie(gated_app):
@@ -205,13 +213,7 @@ def test_exchange_cookie_max_age_follows_the_configured_lifetime(
     long after the session was forgotten, and the operator would meet a 401
     rather than the login page.
     """
-    monkeypatch.setenv("OSPREY_WEB_PORT", WEB_PORT)
-    application = create_app(shell_command="echo")
-    application.state.web_credentials = WebCredentials(
-        operator_secret=OPERATOR_SECRET,
-        panel_token=PANEL_TOKEN,
-        session_ttl_seconds=60,
-    )
+    application = _app(monkeypatch, session_ttl_seconds=60)
 
     response = _client(application).get(f"/?token={OPERATOR_SECRET}", follow_redirects=False)
     header = _set_cookie_header(response).lower()
@@ -283,15 +285,10 @@ def _cookie_path(response) -> str:
     return paths[0]
 
 
-def _prefixed_app(monkeypatch: pytest.MonkeyPatch, prefix: str):
-    monkeypatch.setenv("OSPREY_WEB_PORT", WEB_PORT)
+def _prefixed_app(monkeypatch: pytest.MonkeyPatch, prefix: str) -> FastAPI:
     monkeypatch.delenv(TERMINAL_USER_ENV, raising=False)
     monkeypatch.setenv(URL_PREFIX_ENV, prefix)
-    application = create_app(shell_command="echo")
-    application.state.web_credentials = WebCredentials(
-        operator_secret=OPERATOR_SECRET, panel_token=PANEL_TOKEN
-    )
-    return application
+    return _app(monkeypatch)
 
 
 def test_without_an_explicit_prefix_the_cookie_is_the_ports_at_the_root(app):
@@ -303,12 +300,8 @@ def test_without_an_explicit_prefix_the_cookie_is_the_ports_at_the_root(app):
 
 def test_the_multi_user_mount_leaves_the_cookie_as_nginx_forwards_it(monkeypatch):
     """``/u/<user>`` keeps ``Path=/`` and the port's name: nginx forwards it by that name."""
-    monkeypatch.setenv("OSPREY_WEB_PORT", WEB_PORT)
     monkeypatch.setenv(TERMINAL_USER_ENV, "alice")
-    application = create_app(shell_command="echo")
-    application.state.web_credentials = WebCredentials(
-        operator_secret=OPERATOR_SECRET, panel_token=PANEL_TOKEN
-    )
+    application = _app(monkeypatch)
 
     response = _client(application).get(f"/?token={OPERATOR_SECRET}", follow_redirects=False)
 
@@ -392,12 +385,8 @@ def test_exchange_redirect_carries_the_multi_user_url_prefix(monkeypatch):
     resolved by the browser against the *front door's* root, landing it outside
     its own container's mount with a cookie it never gets to use.
     """
-    monkeypatch.setenv("OSPREY_WEB_PORT", WEB_PORT)
     monkeypatch.setenv(TERMINAL_USER_ENV, "alice")
-    application = create_app(shell_command="echo")
-    application.state.web_credentials = WebCredentials(
-        operator_secret=OPERATOR_SECRET, panel_token=PANEL_TOKEN
-    )
+    application = _app(monkeypatch)
 
     response = _client(application).get(f"/?token={OPERATOR_SECRET}", follow_redirects=False)
 
@@ -411,13 +400,7 @@ def test_exchange_redirect_carries_an_explicit_url_prefix(monkeypatch):
     The proxy serves the app at ``<JUPYTERHUB_SERVICE_PREFIX>proxy/<port>/``
     and strips it, so the exchange's ``Location`` must name the whole mount.
     """
-    monkeypatch.setenv("OSPREY_WEB_PORT", WEB_PORT)
-    monkeypatch.delenv(TERMINAL_USER_ENV, raising=False)
-    monkeypatch.setenv(URL_PREFIX_ENV, "/jupyter/user/alice/proxy/8899/")
-    application = create_app(shell_command="echo")
-    application.state.web_credentials = WebCredentials(
-        operator_secret=OPERATOR_SECRET, panel_token=PANEL_TOKEN
-    )
+    application = _prefixed_app(monkeypatch, "/jupyter/user/alice/proxy/8899/")
 
     response = _client(application).get(
         f"/?token={OPERATOR_SECRET}&theme=dark", follow_redirects=False
@@ -475,12 +458,14 @@ def test_token_on_a_non_exchange_path_does_not_authenticate(app):
     """A secret in the URL of an ordinary route is not a credential there."""
     response = _client(app).get(f"/api/config?token={OPERATOR_SECRET}", follow_redirects=False)
     assert response.status_code == 401
+    assert "set-cookie" not in response.headers
 
 
 def test_token_via_a_non_get_method_does_not_authenticate(app):
     """A URL-borne secret can never authenticate a mutating request."""
     response = _client(app).post(f"/?token={OPERATOR_SECRET}", follow_redirects=False)
     assert response.status_code == 401
+    assert "set-cookie" not in response.headers
 
 
 def test_session_html_without_a_token_renders(app):

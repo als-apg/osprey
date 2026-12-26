@@ -301,18 +301,6 @@ def test_a_seed_on_a_further_address_stops_the_build(tmp_path: Path) -> None:
     )
 
 
-def test_a_tolerance_on_a_further_address_stops_the_build(tmp_path: Path) -> None:
-    tree = _tree()
-    _channel(tree, SETPOINT)["unit"] = "A"
-    _channel(tree, SETPOINT_ALSO)["tolerance"] = {"absolute": 0.5}
-
-    assert _stop(tmp_path, tree) == (
-        "facility: value-invalid: channel RACK3:UNIT2:SP — `tolerance` on RACK3:UNIT2:SP, "
-        "which wiring record SR/SR/QD/QD.PolynomB[1] states under `also`; fix: state `tolerance` on QD:SP "
-        "only; it holds under each of its addresses"
-    )
-
-
 def test_a_further_address_naming_the_records_own_pair_stops_the_build(tmp_path: Path) -> None:
     """Two setpoints may share a readback; two addresses of one setpoint are not two."""
     tree = _tree()
@@ -324,37 +312,27 @@ def test_a_further_address_naming_the_records_own_pair_stops_the_build(tmp_path:
     )
 
 
-def test_a_pair_stated_on_a_further_address_alone_stops_the_build(tmp_path: Path) -> None:
-    tree = _tree()
-    _entry(tree, "QF:SP")["also"] = _entry(tree, SETPOINT).pop("also")
-    del _channel(tree, "QF:SP")["pair"]
-    _channel(tree, SETPOINT_ALSO).update(on={"device": "SR/QF"}, pair="QF:RB")
-
-    assert _stop(tmp_path, tree) == _further_stop(
-        "pair", SETPOINT_ALSO, "SR/SR/QF/QFA+1.PolynomB[1]", "QF:SP", "pair-invalid"
-    )
-
-
-#: A value of each record fact a source may state, for a setpoint's further address.
-_STATED: dict[str, Any] = {
-    "role": "setpoint",
-    "value_type": "float",
-    "options": ["Low", "High"],
-    "shape": [4],
-    "element_type": "uint16",
-    "signal": "current_setpoint",
-    "pair": "QF:RB",
-    "unit": "A",
-    "precision": 3,
-    "tolerance": {"absolute": 0.5},
-    "tags": ["rack"],
-    "attributes": {"slot": 2},
-    "simulation": {"start": 1.0},
-    "timeout_s": 2.0,
-    "start_window_s": 1.0,
-    "idle": 0,
-    "started_by": "QF:SP",
-    "stopped_by": "QF:SP",
+#: A value of each record fact a source may state, for a setpoint's further address, and the
+#: kind of the stop on it.
+_STATED: dict[str, tuple[Any, str]] = {
+    "role": ("setpoint", "pair-invalid"),
+    "value_type": ("float", "pair-invalid"),
+    "options": (["Low", "High"], "pair-invalid"),
+    "shape": ([4], "pair-invalid"),
+    "element_type": ("uint16", "pair-invalid"),
+    "signal": ("current_setpoint", "pair-invalid"),
+    "pair": ("QF:RB", "pair-invalid"),
+    "unit": ("A", "value-invalid"),
+    "precision": (3, "value-invalid"),
+    "tolerance": ({"absolute": 0.5}, "value-invalid"),
+    "tags": (["rack"], "value-invalid"),
+    "attributes": ({"slot": 2}, "value-invalid"),
+    "simulation": ({"start": 1.0}, "behaviour-invalid"),
+    "timeout_s": (2.0, "command-invalid"),
+    "start_window_s": (1.0, "command-invalid"),
+    "idle": (0, "command-invalid"),
+    "started_by": ("QF:SP", "command-invalid"),
+    "stopped_by": ("QF:SP", "command-invalid"),
 }
 
 
@@ -365,11 +343,12 @@ def test_the_stated_values_cover_every_record_fact_a_source_states() -> None:
 
 @pytest.mark.parametrize("slot", sorted(_STATED))
 def test_every_record_fact_on_a_further_address_stops_the_build(tmp_path: Path, slot: str) -> None:
+    value, code = _STATED[slot]
     tree = _tree()
-    _channel(tree, SETPOINT_ALSO)[slot] = _STATED[slot]
+    _channel(tree, SETPOINT_ALSO)[slot] = value
 
     assert _stop(tmp_path, tree) == _further_stop(
-        slot, SETPOINT_ALSO, "SR/SR/QD/QD.PolynomB[1]", SETPOINT, RECORD_FACTS[slot]
+        slot, SETPOINT_ALSO, "SR/SR/QD/QD.PolynomB[1]", SETPOINT, code
     )
 
 

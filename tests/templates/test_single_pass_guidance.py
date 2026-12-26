@@ -1,6 +1,6 @@
 """A served single-pass model's questions go to its served channels.
 
-For every served model whose path does not close, the facts page lists the
+For every simulated model whose path does not close, the facts page lists the
 ``served_quantities`` record as a table: the quantity, the channel address and
 the s source of each entry, a BPM's ``bpm_phase_advance`` accepted as its phase
 and its absolute ``bpm_phase`` not. The main session's one line sends questions
@@ -22,10 +22,11 @@ from typing import Any
 import pytest
 from tests._builds import FRAMEWORK_CHECKS
 from tests._facility_file import write_facility_v4
+from tests._helper_text import helper_text
 from tests.facility._pyaml_trees import built_document, measured_tree
 
 from osprey import repo_layout
-from osprey.cli.templates.claude_code import bundled_helper_text, config_derived_context
+from osprey.cli.templates.claude_code import config_derived_context
 from osprey.cli.templates.manager import TemplateManager
 from osprey.facility.views.facts import (
     FACTS_FILE,
@@ -230,7 +231,7 @@ def test_a_pyat_line_brief_keeps_its_questions_from_the_specialist(
     # The specialist itself is told the served quantities are readings.
     from osprey.cli.templates.manager import TemplateManager
 
-    helper = bundled_helper_text(TemplateManager().jinja_env, "pyat-specialist", ctx)
+    helper = helper_text(TemplateManager().jinja_env, "pyat-specialist", ctx)
     assert f"`{line}`" in helper
     assert "is a reading, not a computation" in helper
     assert "the quantity bpm_phase_advance" in helper

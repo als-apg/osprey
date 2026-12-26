@@ -4,7 +4,7 @@ A lane asks the built facility for a kind of channel -- a seeded reading, a
 bounded writable setpoint, a corrector a limits record bounds -- and never
 names an address. Every answer is read from the simulator view the build
 rendered: each channel's role, ``writable``, ``value_range`` (set only when its
-limits record states both ends), its seed, and the bindings of the served
+limits record states both ends), its seed, and the bindings of the simulated
 models. A facility change therefore moves a lane's channel with it instead of
 leaving the lane holding a stale address.
 
@@ -41,7 +41,7 @@ def repo_view(repo: Path) -> SimulatorView:
     """The simulator view the build rendered into ``repo``.
 
     The one authority on which channels the accelerator model drives and what
-    each of them does to it: every binding of a served model names the
+    each of them does to it: every binding of a simulated model names the
     address, its role and the transverse plane it steers or reads. A lane
     choosing devices with a plane or a role in mind reads them from here.
 
@@ -242,7 +242,7 @@ def lane_selection(view: SimulatorView) -> LaneSelection:
 
 
 def second_models(view: SimulatorView, document: dict[str, Any]) -> tuple[str, ...]:
-    """The served models a lane tests beside the lane model, sorted by name.
+    """The simulated models a lane tests beside the lane model, sorted by name.
 
     A second model is served, is not :func:`lane_model`, and measures ``orm``
     and not ``dispersion`` (its ``measurement.kinds`` in the built
@@ -266,7 +266,7 @@ def second_model(view: SimulatorView, document: dict[str, Any]) -> str:
     found = second_models(view, document)
     if not found:
         raise AssertionError(
-            "no served model other than the lane model measures orm without dispersion"
+            "no simulated model other than the lane model measures orm without dispersion"
         )
     return found[0]
 
@@ -289,7 +289,7 @@ def bounded_corrector(repo: Path) -> tuple[str, str, str]:
 
 def seeded_readback(view: SimulatorView) -> str:
     """The first float channel, in address order, that is not a setpoint, has a
-    seed and is wired by no served model.
+    seed and is wired by no simulated model.
 
     Reading it returns a number near the seed's nominal: no model moves it, and
     a flag or an enum, whose seed is a label, is passed over.
@@ -303,7 +303,7 @@ def seeded_readback(view: SimulatorView) -> str:
             and view.binding(address) is None
         ):
             return address
-    raise AssertionError("the view has no seeded float channel that no served model wires")
+    raise AssertionError("the view has no seeded float channel that no simulated model wires")
 
 
 def bounded_setpoint(view: SimulatorView) -> tuple[str, float]:

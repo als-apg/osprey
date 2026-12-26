@@ -241,7 +241,7 @@ def test_a_frame_beside_another_source_of_the_array(
 
 def test_a_frame_without_a_stream(tmp_path: Path) -> None:
     assert _stop(tmp_path, _image(simulation={"frame": FRAME})) == (
-        f"facility: behaviour-invalid: channel {IMAGE} — `frame` on a channel whose seed states no "
+        f"facility: behaviour-invalid: channel {IMAGE} — `frame` on a channel whose behaviour states no "
         "`stream`; fix: state `stream` beside `frame`; a frame is computed at each post"
     )
 

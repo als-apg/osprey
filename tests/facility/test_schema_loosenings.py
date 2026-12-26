@@ -88,6 +88,10 @@ ACCELERATOR_WORDS = (
 VOCABULARY_ADDITIONS = {
     "Septum": ("Magnet", False),
     "Kicker": ("Magnet", False),
+    "SkewQuadrupole": ("Quadrupole", False),
+    "SkewSextupole": ("Sextupole", False),
+    "SkewOctupole": ("Octupole", False),
+    "CombinedFunctionMagnet": ("Magnet", False),
     "Infrastructure": ("AcceleratorDevice", True),
     "PowerSupply": ("Infrastructure", False),
     "ElectronicsChassis": ("Infrastructure", False),
@@ -314,21 +318,32 @@ def test_a_seed_with_a_gate_beside_start_loads() -> None:
 
 
 @pytest.mark.parametrize(
-    "keys",
+    ("keys", "type_", "loc"),
     [
-        {"pulse": {"driver": "A", "enable": "B", "rise": 3}},
-        {"pulse": {"driver": "A"}},
-        {"pulse": {"enable": "B"}},
-        {"gate": {"inputs": {"A": "Closed"}, "gated": 0.1, "delay": 2}},
-        {"gate": {"inputs": {"A": "Closed"}}},
-        {"gate": {"gated": 0.1}},
+        (
+            {"pulse": {"driver": "A", "enable": "B", "rise": 3}},
+            "extra_forbidden",
+            ("pulse", "rise"),
+        ),
+        ({"pulse": {"driver": "A"}}, "missing", ("pulse", "enable")),
+        ({"pulse": {"enable": "B"}}, "missing", ("pulse", "driver")),
+        (
+            {"gate": {"inputs": {"A": "Closed"}, "gated": 0.1, "delay": 2}},
+            "extra_forbidden",
+            ("gate", "delay"),
+        ),
+        ({"gate": {"inputs": {"A": "Closed"}}}, "missing", ("gate", "gated")),
+        ({"gate": {"gated": 0.1}}, "missing", ("gate", "inputs")),
     ],
 )
-def test_unknown_or_missing_pulse_and_gate_keys_are_refused(keys: dict) -> None:
+def test_unknown_or_missing_pulse_and_gate_keys_are_refused(
+    keys: dict, type_: str, loc: tuple[str, str]
+) -> None:
     from pydantic import ValidationError
 
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError) as caught:
         _seed(start=1.0, **keys)
+    assert [(error["type"], error["loc"]) for error in caught.value.errors()] == [(type_, loc)]
 
 
 @pytest.mark.parametrize(

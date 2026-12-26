@@ -258,6 +258,65 @@ def test_behaviour_keys_are_renamed_with_the_move(tmp_path: Path) -> None:
     assert "-  nominal: " in result.output and "+  start: " in result.output, result.output
 
 
+#: An imported layer whose channel records still write the retired behaviour keys.
+_OLD_LAYER = (
+    "- id: SR:V\n  simulation: {nominal: 4.0}\n- id: SR:W\n  simulation:\n    nominal_file: w.npy\n"
+)
+_NEW_LAYER = (
+    "- id: SR:V\n  simulation: {start: 4.0}\n- id: SR:W\n  simulation:\n    start_file: w.npy\n"
+)
+
+
+def test_an_imported_layer_is_renamed_and_an_undecided_scenario_is_left_by_hand(
+    tmp_path: Path,
+) -> None:
+    root = init_project(tmp_path, "hello-world", "plant")
+    facility = root / _FACILITY
+    _write(
+        facility,
+        {
+            "imported/mml/channels.yaml": _OLD_LAYER,
+            "simulation/scenarios/warm.yaml": "faults: {SR: {}}\n",
+        },
+    )
+    _git(root, "init", "-q")
+    _commit_all(root, "retired keys")
+
+    result = _revalidate(root)
+
+    assert result.exit_code == 0, result.output
+    assert (facility / "imported/mml/channels.yaml").read_text(encoding="utf-8") == _NEW_LAYER
+    assert "rewrite it by hand" in result.output
+    assert f"{_FACILITY}/simulation/scenarios/warm.yaml: `faults" in result.output
+    assert find_retired(facility).empty
+
+
+def test_a_mounted_machine_gets_the_imported_renames_and_the_rewrite_printed(
+    tmp_path: Path,
+) -> None:
+    machine = tmp_path / "machine"
+    _write(
+        machine,
+        {
+            "identity.yaml": "name: Plant\n",
+            "imported/mml/channels.yaml": _OLD_LAYER,
+            "simulation/scenarios/warm.yaml": "stopped_servers: [a]\n",
+        },
+    )
+    _git(machine, "init", "-q")
+    _commit_all(machine, "machine facts")
+    root = init_project(tmp_path, "hello-world", "plant")
+    _mount(root, "../machine")
+
+    result = _revalidate(root)
+
+    assert result.exit_code == 0, result.output
+    assert "nothing to rewrite here" in result.output
+    output = result.output
+    assert "imported/mml/channels.yaml" in output and "perl " in output, output
+    assert f"python -m osprey_facility.scenario_rewrite {machine.resolve()}" in output
+
+
 def test_a_current_tree_has_nothing_to_do(tmp_path: Path) -> None:
     root = init_project(tmp_path, "hello-world", "plant")
     before = _files(root)

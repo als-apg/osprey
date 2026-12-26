@@ -126,7 +126,7 @@ SIMULATED_MODELS_SCHEMA = "osprey.facility.simulated_models/1"
 ADDRESSES_FILE: Final = "addresses.json"
 ADDRESSES_SCHEMA = "osprey.facility.addresses/1"
 VARIABLES_FILE: Final = "variables.json"
-VARIABLES_SCHEMA = "osprey.facility.simulator/5"
+VARIABLES_SCHEMA = "osprey.facility.simulator/6"
 BEHAVIOURS_FILE: Final = "behaviours.json"
 BEHAVIOURS_SCHEMA = "osprey.facility.behaviours/1"
 #: The name ``behaviours.json`` had before; a view holding only it is refused.
@@ -173,7 +173,8 @@ SCHEMAS: Mapping[str, str] = MappingProxyType(
 
 #: The schemas this OSPREY reads besides the one :data:`SCHEMAS` names, per
 #: file. A view from before ``simulator/5`` states wiring one record per
-#: address and is rebuilt, not read.
+#: address, and one from before ``simulator/6`` leaves the own setpoint of a
+#: record of several inputs unstated; either is rebuilt, not read.
 _ALSO_READ: Mapping[str, frozenset[str]] = MappingProxyType({})
 
 #: The engine of the model that serves every channel no physics model wires.
@@ -689,7 +690,7 @@ class SimulatorView:
             if entry.get("role") != SETPOINT:
                 refusal: str | None = "it is not a setpoint"
             elif owner in physics:
-                refusal = f"model {owner!r} serves it, not the texture"
+                refusal = f"model {owner!r} serves it, not the behaviour model"
             else:
                 refusal = self._command_refusal(entry["started_by"])
             if refusal is not None:
@@ -738,7 +739,7 @@ class SimulatorView:
                     refusal = "a setpoint's write moves it"
             if refusal is not None:
                 raise ViewSchemaError(
-                    f"{self.path / BEHAVIOURS_FILE}: the seed of {address!r} states `responds`, "
+                    f"{self.path / BEHAVIOURS_FILE}: the behaviour of {address!r} states `responds`, "
                     f"but {refusal}: rebuild with osprey build"
                 )
 
@@ -764,7 +765,7 @@ class SimulatorView:
                 refusal = self._command_refusal(address)
             if refusal is not None:
                 raise ViewSchemaError(
-                    f"{self.path / BEHAVIOURS_FILE}: the seed of {address!r} states `momentary`, "
+                    f"{self.path / BEHAVIOURS_FILE}: the behaviour of {address!r} states `momentary`, "
                     f"but {refusal}: rebuild with osprey build"
                 )
 
@@ -780,7 +781,7 @@ class SimulatorView:
             refusal = "it states `start` too" if "start" in seed else self._array_refusal(named)
             if refusal is not None:
                 raise ViewSchemaError(
-                    f"{self.path / BEHAVIOURS_FILE}: the seed of {address!r} states `start_array`, "
+                    f"{self.path / BEHAVIOURS_FILE}: the behaviour of {address!r} states `start_array`, "
                     f"but {refusal}: rebuild with osprey build"
                 )
 
@@ -815,7 +816,7 @@ class SimulatorView:
                 )
                 if refusal is not None:
                     raise ViewSchemaError(
-                        f"{self.path / BEHAVIOURS_FILE}: the seed of {address!r} states `frame`, "
+                        f"{self.path / BEHAVIOURS_FILE}: the behaviour of {address!r} states `frame`, "
                         f"but {refusal}: rebuild with osprey build"
                     )
 
@@ -973,7 +974,7 @@ class SimulatorView:
         return tuple(str(name) for name in self.document(SIMULATED_MODELS_FILE)["models"])
 
     def physics_models(self) -> tuple[Model, ...]:
-        """The served models whose engine is not ``texture``, sorted by name."""
+        """The simulated models whose engine is not ``texture``, sorted by name."""
         return tuple(
             model for model in self.models() if model.simulated and model.engine != _TEXTURE
         )
@@ -983,7 +984,7 @@ class SimulatorView:
         return tuple(str(address) for address in self.document(ADDRESSES_FILE)["channels"])
 
     def status_addresses(self) -> Mapping[str, str]:
-        """Each served physics model's status address, ``<code>:SIM:<model>:STATUS``."""
+        """Each simulated model's status address, ``<code>:SIM:<model>:STATUS``."""
         listed = set(self.document(ADDRESSES_FILE)["status"])
         return MappingProxyType(
             {
@@ -1072,7 +1073,7 @@ class SimulatorView:
             plane: Only records of this plane.
             node: Only records whose channel is on this node (a value of the
                 channel's ``on``).
-            served_only: Only the served models' records.
+            served_only: Only the simulated models' records.
         """
         channels = self._channels()
         return tuple(
@@ -1091,7 +1092,7 @@ class SimulatorView:
             yield from model.bindings
 
     def binding(self, address: str) -> Binding | None:
-        """The served physics model's wiring record of ``address``, or ``None``."""
+        """The simulated model's wiring record of ``address``, or ``None``."""
         for binding in self._all_bindings(served_only=True):
             if binding.address == address:
                 return binding
@@ -1104,7 +1105,7 @@ class SimulatorView:
             address: A channel address.
 
         Returns:
-            The ``address`` of the served physics model's wiring record that
+            The ``address`` of the simulated model's wiring record that
             names ``address`` under ``also``; ``address`` itself for any other
             channel.
         """
@@ -1177,6 +1178,13 @@ class SimulatorView:
                 self.document(BEHAVIOURS_FILE)["behaviours"],
                 {str(scenario["name"]): scenario for scenario in self.scenarios()},
                 key,
+                {
+                    str(address): channel["default"]
+                    for model in self.models()
+                    for channel in wired_channels(model.wiring)
+                    if channel.get("default") is not None
+                    for address in (channel["address"], *(channel.get("also") or ()))
+                },
             )
         return self._envelopes[key].get(address, 0.0)
 

@@ -882,6 +882,7 @@ def test_surface_change_swaps_chat_and_terminal_live(tmp_path, chromium_browser)
         expect(term).to_be_hidden()
         expect(console).to_be_attached()
         expect(term).to_be_attached()
+        assert _page_loads(page) == 1, "the swap reloaded the page"
 
         page.close()
 

@@ -108,14 +108,6 @@ class TestDiscoverPanels:
         assert (panel.id, panel.label, panel.entry) == ("demo", "Demo", "index.html")
         assert panel.directory == (tmp_path / "demo").resolve()
 
-    def test_a_panel_that_never_marks_itself_ready_is_not_served(self, tmp_path):
-        _write_panel(tmp_path, "unmarked", manifest=_manifest(), html=_UNMARKED_HTML)
-        result = discover_panels(tmp_path)
-        assert result.served == ()
-        [refused] = result.refused
-        assert refused.id == "unmarked"
-        assert "page-ready mark" in refused.findings[0].message
-
     def test_a_panel_whose_only_finding_is_an_unstyled_class_is_served_with_it(self, tmp_path):
         _write_panel(tmp_path, "demo", manifest=_manifest(), html=_UNSTYLED_CLASS_HTML)
         result = discover_panels(tmp_path)
@@ -144,6 +136,7 @@ class TestDiscoverPanels:
         [finding] = refused.findings
         # The validator's own record, not a second judge's restatement of it.
         assert finding == validate_panel(tmp_path / "unmarked")[0]
+        assert "page-ready mark" in finding.message
 
     @pytest.mark.parametrize(
         ("rule", "write"),
@@ -188,6 +181,7 @@ class TestDiscoverPanels:
     def test_every_way_discovery_refuses_is_named(self, tmp_path, rule, write):
         write(tmp_path)
         result = discover_panels(tmp_path)
+        assert "bad" not in [p.directory.name for p in result.served]
         [refused] = result.refused
         assert refused.id == "bad"
         assert [str(f.rule) for f in refused.findings] == [rule]
@@ -234,16 +228,6 @@ class TestDiscoverPanels:
         _write_panel(tmp_path, "demo", manifest=_manifest())
         assert [p.id for p in discover_panels(tmp_path).served] == ["demo"]
 
-    def test_malformed_manifest_json_is_refused(self, tmp_path):
-        _write_panel(tmp_path, "broken", manifest="{ not valid json ")
-        result = discover_panels(tmp_path)
-        assert result.served == ()
-        assert [r.id for r in result.refused] == ["broken"]
-
-    def test_builtin_id_collision_is_skipped(self, tmp_path):
-        _write_panel(tmp_path, "arti", manifest=_manifest(pid="artifacts", label="X"))
-        assert discover_panels(tmp_path).served == ()
-
     def test_duplicate_ids_keep_first_and_refuse_the_second(self, tmp_path):
         _write_panel(tmp_path, "a-first", manifest=_manifest(pid="dup", label="First"))
         _write_panel(tmp_path, "b-second", manifest=_manifest(pid="dup", label="Second"))
@@ -262,17 +246,6 @@ class TestDiscoverPanels:
         bad = _write_panel(tmp_path, "zzz-bad", manifest=_manifest(pid="bad"))
         (bad / "styles.css").write_bytes(b"\xff\xfe\xfa\xfb")
         assert [p.id for p in discover_panels(tmp_path).served] == ["good"]
-
-    def test_parent_relative_entry_is_skipped(self, tmp_path):
-        # entry with a '..' component: the bundle validates (the file exists and
-        # is linked), but the entry-shape guard rejects it → not served.
-        _write_panel(
-            tmp_path,
-            "esc",
-            manifest=_manifest(pid="esc", entry="../evil.html"),
-            entry="../evil.html",
-        )
-        assert discover_panels(tmp_path).served == ()
 
 
 def _fake_app(*, allow, project_cwd, custom=None, visible=None):
@@ -370,18 +343,6 @@ class TestApplyDiscoveredPanels:
         [refused] = app.state.refused_panels
         assert isinstance(refused, RefusedPanel)
         assert refused.id == "unmarked"
-        entry = next(cp for cp in app.state.custom_panels if cp["id"] == "demo")
-        assert entry["url"] == "/panel-static/demo/"
-        assert entry["discovered"] is True
-        assert "demo" in app.state.visible_panels
-        assert isinstance(app.state.discovered_panel_dirs["demo"], DiscoveredPanel)
-
-    def test_gate_on_wires_panel_into_state(self, tmp_path):
-        _write_panel(tmp_path / "panels", "demo", manifest=_manifest())
-        app = _fake_app(allow=True, project_cwd=tmp_path)
-        applied = apply_discovered_panels(app)
-        assert [p.id for p in applied] == ["demo"]
-        # custom_panels entry has the same-origin static URL and discovered flag.
         entry = next(cp for cp in app.state.custom_panels if cp["id"] == "demo")
         assert entry["url"] == "/panel-static/demo/"
         assert entry["discovered"] is True

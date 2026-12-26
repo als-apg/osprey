@@ -1,6 +1,6 @@
 """Start the archive job in the virtual accelerator's image, and read its answer.
 
-The plots of a session history, the seed of a stored archive and the rewrite of
+The plots of a session history, the behaviour of a stored archive and the rewrite of
 its event windows read every value from the deployment's model, and a model's
 engine is installed in the virtual accelerator's image alone. So that work is a
 job of that image (:mod:`osprey.simulation.archive_job`), and the host only

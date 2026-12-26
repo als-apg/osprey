@@ -7,3 +7,4 @@
 **Entry Retrieval**
 - `entry_get` — Fetch full entry details by ID
 - `entries_by_ids` — Batch fetch multiple entries by ID
+- `entry_screen_record` — Read a screen record of an entry (`record_count` in its result): the channels, values and writes of a logged screen

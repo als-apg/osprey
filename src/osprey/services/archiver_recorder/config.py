@@ -558,7 +558,7 @@ def _recorded_target_is_virtual_accelerator(config: dict[str, Any], config_path:
 
     **The archive belongs to the machine it records, and a model has no past.**
     This service samples the ``va`` target and nothing else, into the store
-    that already holds the simulator's seeded history. Two questions, both
+    that already holds the simulator's generated history. Two questions, both
     answered from the mounted config and neither re-derived here:
 
     1. **Did the deployment build a simulator?**

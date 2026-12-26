@@ -3272,7 +3272,7 @@ def _render_service_template(rel_path: str, project_name: str, **overrides: obje
         "control_system": {},
         "osprey_simulator_log_sources": simulator_log_mount_sources(),
         # Computed per config by the generator; spelled here as the default
-        # layout's answer, one source per simulator instance.
+        # layout's answer, one source per simulator target.
         "osprey_state_mount_sources": {
             "virtual_accelerator": f"./{DEFAULT_AGENT_DATA_BASE_DIR}/simulation",
             "standin": f"./{DEFAULT_AGENT_DATA_BASE_DIR}/simulation/standin",

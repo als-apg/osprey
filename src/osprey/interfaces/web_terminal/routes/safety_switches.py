@@ -124,11 +124,16 @@ def _record(request: Request, decision: str, reason: str, detail: str) -> None:
 
 @router.get("/api/safety-switches")
 async def get_switches(request: Request) -> dict[str, Any]:
-    """This process's switchable safety features and whether this tier may move them."""
+    """This process's switchable safety features and whether this tier may move them.
+
+    ``copy`` carries the banner words a switch held off is told in, so the
+    chat's notice and the Settings banner say it in the same words.
+    """
     switches = switches_of(request.app)
     return {
         "switches": switches.snapshot() if switches is not None else [],
         "can_change": bool(getattr(request.app.state, "config_panel_enabled", False)),
+        "copy": dict(live_switch_words()["banner"]),
     }
 
 

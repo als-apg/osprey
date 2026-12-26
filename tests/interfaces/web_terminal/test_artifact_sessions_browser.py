@@ -538,8 +538,14 @@ def test_unowned_dispatch_and_watchdog_artifacts_are_absent(hub, page):
         session_id=_PROFILE.session_key,
     )
 
+    seeded = next(e for e in store.list_entries() if e.kind == BEAM_PROFILE_KIND)
+
     _boot(page, hub)
+    # Only the session in use lists artifacts, so theirs is entered first; the
+    # session's own seeded artifact shows that its listing is on the page.
+    _open_session(page, _PROFILE.transcript_id)
     _open_all(page)
+    expect(_row(page, seeded.id)).to_have_count(1, timeout=_TIMEOUT_MS)
     # Every row the tree shows is an agent session's: no bucket for the rest.
     expect(page.locator(f"{_TREE} [data-tree-earlier]")).to_have_count(0)
     expect(_row(page, loose.id)).to_have_count(0)

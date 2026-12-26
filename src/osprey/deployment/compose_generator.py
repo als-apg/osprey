@@ -3076,7 +3076,7 @@ def _inject_project_metadata(config):
     # with an explicit ``./`` — a bind source that is neither absolute nor
     # dot-prefixed is not reliably read as a path by every runtime. A state dir
     # outside the repo has no relative spelling and is emitted absolute.
-    # One source per simulator instance, keyed by its service: each instance
+    # One source per simulator target, keyed by its service: each instance
     # has an active scenario set of its own, so each container is handed its
     # own directory at the one container path.
     from osprey.simulation.targets import SIMULATOR_SERVICES, target_state_dir
@@ -6046,7 +6046,7 @@ def simulator_log_mount_sources():
     Spelled relative to the repo root with an explicit ``./``, because that is
     the compose project directory every invocation pins (see
     :func:`compose_base_cmd`). Instance 1 binds the deployment's simulator log
-    directory, the live stand-in its own subdirectory of it.
+    directory, the stand-in its own subdirectory of it.
 
     :return: ``{instance key: bind source}``
     :rtype: dict[str, str]
@@ -6063,9 +6063,9 @@ def simulator_log_mount_sources():
 
 
 def render_shares_scenario_state(config, repo_root):
-    """Whether the render on disk mounts one scenario state into both simulator instances.
+    """Whether the render on disk mounts one scenario state into both simulator targets.
 
-    Each simulator instance holds a scenario set of its own only once its
+    Each simulator target holds a scenario set of its own only once its
     container mounts its own state directory, and the compose file is written
     by ``osprey build`` alone. A render made before instances had sets of their
     own still mounts the first instance's directory into the stand-in, so the
@@ -6128,7 +6128,7 @@ def simulated_target_configured(config):
     """Whether a session on this deployment can be on a simulator target.
 
     True when the deployment's own control system is the simulator, in either
-    venue, or the live stand-in, or when the ``va`` or ``standin`` target
+    venue, or the stand-in, or when the ``va`` or ``standin`` target
     has its connector block. Every such target is served by the composite, in
     process or in a Virtual Accelerator container, and so writes model logs.
 
@@ -6750,7 +6750,7 @@ def _ensure_agent_data_structure(config):
     # real mount source to the container runtime, which is exactly the
     # root-owned-directory failure this block exists to prevent.
     #
-    # One directory per simulator instance the deployment runs: each mounts its
+    # One directory per simulator target the deployment runs: each mounts its
     # own, and the stand-in's is a subdirectory of the first instance's.
     for target in deployed_simulator_targets(config):
         state_path = target_state_dir(config, Path(project_root), target)
@@ -7681,7 +7681,7 @@ def setup_build_dir(
             # The container will expand ${VAR} placeholders at runtime from environment variables
             try:
                 with quiet_logger(["registry", "CONFIG"]):
-                    global_config = ConfigBuilder()
+                    global_config = ConfigBuilder(load_env=False)
                     # Preserves ${VAR} placeholders - secrets not written to disk
                     flattened_config = global_config.get_unexpanded_config()
 

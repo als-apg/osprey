@@ -211,6 +211,8 @@ class TestSessionScopedDiagnostics:
         record.answers["timeline"] = ClientAnswer(data=self._call_nodes(), complete=True)
         data = client.get("/api/session-log?session_id=abc-123&since=2026-02-19T12:00:00Z").json()
         assert data["total_events"] == 1
+        data = client.get("/api/session-log?session_id=abc-123&since=2026-02-19T12:00:01Z").json()
+        assert data["total_events"] == 0
 
     @staticmethod
     def _point_key_at_cleared_transcript(client):

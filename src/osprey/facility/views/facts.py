@@ -2,7 +2,7 @@
 
 Written to ``<render>/data/``::
 
-    facility_facts.json   {schema: osprey.facility.facility_facts/4, identity,
+    facility_facts.json   {schema: osprey.facility.facility_facts/5, identity,
                            place_levels, hierarchy_levels, places,
                            unplaced_devices, device_classes, vocabulary, models,
                            served_quantities, measurement_models,
@@ -31,7 +31,9 @@ states it, so a further address counts with its record's signal and pair.
 ``models`` lists every model with its ``engine``, whether the render serves it,
 its engine's ``solve`` setting as authored and ``periodic``, whether its path
 closes as the build's deck preparation gives it (``null`` for a model with no
-deck, ``texture`` among them). ``served_quantities`` maps each served model
+deck, ``texture`` among them), and ``deck_format``, the format its engine states
+for its deck (``pyat`` for a lattice file ``at.load_lattice`` reads; ``null``
+when the engine states none). ``served_quantities`` maps each simulated model
 whose ``periodic`` is false to the quantities its wiring serves, one entry per
 monitor or output record whose binding words name one, sorted by address:
 ``{quantity, address, s, s_source, accepted}``. ``quantity`` is one of ``s``,
@@ -111,7 +113,7 @@ FACTS_FILE = "facility_facts.json"
 PYAML_DIR = "pyaml"
 CONFIGURATION_FILE = "configuration.yaml"
 FACTS_PAGE = "facility_facts.md"
-FACTS_SCHEMA = "osprey.facility.facility_facts/4"
+FACTS_SCHEMA = "osprey.facility.facility_facts/5"
 
 #: The class a classless device is counted under.
 NO_CLASS = "-"
@@ -342,9 +344,18 @@ def _models(records: FacilityRecords, served: list[str]) -> list[dict[str, Any]]
                 "simulated": model["name"] in served,
                 "solve": settings.get("solve"),
                 "periodic": model.get("periodic"),
+                "deck_format": _deck_format(engine),
             }
         )
     return models
+
+
+def _deck_format(engine: str) -> str | None:
+    """The ``deck_format`` the engine plug-in states, or ``None`` when it states none."""
+    from osprey_connectors.simulation.engine_runtime import lookup_engine
+
+    stated = getattr(lookup_engine(engine), "deck_format", None)
+    return None if stated is None else str(stated)
 
 
 #: The served quantity a wiring record names, read off its binding: the
@@ -480,7 +491,14 @@ def zero_source_facts(identity: Mapping[str, Any]) -> dict[str, Any]:
             "signals": {},
         },
         "models": [
-            {"name": TEXTURE, "engine": TEXTURE, "simulated": True, "solve": None, "periodic": None}
+            {
+                "name": TEXTURE,
+                "engine": TEXTURE,
+                "simulated": True,
+                "solve": None,
+                "periodic": None,
+                "deck_format": None,
+            }
         ],
         "served_quantities": {},
         "measurement_models": {},
@@ -614,16 +632,22 @@ def hook_measurement(facts: Mapping[str, Any], render_root: Path) -> dict[str, d
 
     Returns:
         ``{model: {kinds: {kind: {role: name}}, groups: {role: [address]},
-        rf: [address], by_kinds: [kind], corrector_roles: {kind: [role]},
-        view_sha256}}`` for each pyAML view, sorted by model: ``kinds`` each
+        devices: {role: {device: [address]}},
+        rf: [address], shared_supplies: [address], by_kinds: [kind],
+        corrector_roles: {kind: [role]}, view_sha256}}`` for each pyAML view, sorted by model: ``kinds`` each
         kind the file allows that steps a role, with the view name of each
         stepped role (``rf`` the RF plant), the role itself where the view has
         none; ``groups`` each group role a kind uses with the addresses its
         array's members stand for, and every other stepped role but the RF,
         group or instrument, with its members' addresses; ``rf`` the
         setpoint each of the view's RF plants steps, empty when it has none;
+        ``devices`` each corrector role's member devices with the addresses a
+        step of that device writes, which ``correctors`` names them by;
+        ``shared_supplies``, present where the view holds a matrix magnet,
+        the supplies of such magnets, which a step of any strength of their
+        magnet re-splits;
         ``by_kinds`` the kinds that take ``by``; ``corrector_roles`` the roles
-        whose setpoints ``correctors`` may name, for each kind that takes them.
+        whose devices ``correctors`` may name, for each kind that takes them.
     """
     del render_root
     block: dict[str, dict[str, Any]] = {}
@@ -634,6 +658,7 @@ def hook_measurement(facts: Mapping[str, Any], render_root: Path) -> dict[str, d
         arrays = [str(role) for role in names if role not in instruments]
         stepped: dict[str, dict[str, str]] = {}
         groups: dict[str, list[str]] = {}
+        devices: dict[str, dict[str, list[str]]] = {}
         for kind, entry in sorted(kinds.items()):
             roles = [str(role) for role in entry.get("stepped_roles") or []]
             if roles:
@@ -641,11 +666,22 @@ def hook_measurement(facts: Mapping[str, Any], render_root: Path) -> dict[str, d
             for role, member in (entry.get("members") or {}).items():
                 if role in arrays or (role in roles and role != _RF_ROLE):
                     groups[str(role)] = list(member.get("addresses") or [])
+                if role in (entry.get("corrector_roles") or []) and member.get("devices"):
+                    devices[str(role)] = {
+                        str(device): [str(address) for address in addresses]
+                        for device, addresses in member["devices"].items()
+                    }
         ordered = [*(role for role in arrays if role in groups), *sorted(set(groups) - set(arrays))]
         block[str(model)] = {
             "kinds": stepped,
             "groups": {role: groups[role] for role in ordered},
+            "devices": {role: devices[role] for role in ordered if role in devices},
             "rf": list(record.get("rf") or []),
+            **(
+                {"shared_supplies": list(record["shared_supplies"])}
+                if record.get("shared_supplies")
+                else {}
+            ),
             "by_kinds": sorted(str(k) for k, e in kinds.items() if e.get("takes_by")),
             "corrector_roles": {
                 str(k): list(e["corrector_roles"])
@@ -696,7 +732,7 @@ def write_facts_view(root: Path, inputs: ViewInputs) -> list[Path]:
     table = {name: kind_table_row(declaration) for name, declaration in declared.items()}
     facts = facts_document(
         inputs.records,
-        inputs.served,
+        inputs.simulated,
         str(project_name) if project_name else None,
         models,
         table,

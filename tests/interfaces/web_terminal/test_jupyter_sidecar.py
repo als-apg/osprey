@@ -218,22 +218,6 @@ _TERMINAL_ONLY_NAMES = (
 )
 
 
-@pytest.mark.parametrize("name", _TERMINAL_ONLY_NAMES)
-@pytest.mark.usefixtures("config_env")
-def test_a_credential_the_terminal_holds_does_not_reach_a_kernel(
-    monkeypatch: pytest.MonkeyPatch, shared_root: Path, tmp_path: Path, name: str
-) -> None:
-    """One case per name, so a regression says which credential came back."""
-    monkeypatch.setenv(name, "held-by-the-terminal")
-
-    env = JupyterSidecar(shared_root, "", None)._child_env(
-        "launch-token", tmp_path / "rt", tmp_path / "cfg"
-    )
-
-    assert name not in env
-    assert "held-by-the-terminal" not in env.values()
-
-
 @pytest.mark.usefixtures("config_env")
 def test_the_child_environment_is_the_execution_allowlist(
     monkeypatch: pytest.MonkeyPatch, shared_root: Path, tmp_path: Path

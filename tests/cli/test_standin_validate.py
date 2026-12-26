@@ -28,7 +28,7 @@ from tests.cli._profiles import validation_errors
 
 
 def _standin_profile(standin: int = 5074, **extra: Any) -> BuildProfile:
-    """A minimal profile whose VA block asks for a live stand-in."""
+    """A minimal profile whose VA block asks for a stand-in."""
     raw: dict[str, Any] = {
         "name": "standin",
         "virtual_accelerator": {"port": 5064, "standin": standin},
@@ -78,7 +78,7 @@ def test_standin_validate_rejects_a_port_another_block_claims(tmp_path: Path) ->
             {"control_system.connector.virtual_accelerator.gateways.write_access.port": 5074},
             "virtual_accelerator.standin (5074) collides with the profile's `config:` "
             "control_system.connector.virtual_accelerator.gateways.write_access.port (5074) — "
-            "the virtual accelerator and its live stand-in are two endpoints, never one",
+            "the virtual accelerator and its stand-in are two endpoints, never one",
         ),
         # Same refusal through the nested spelling -- either one reaches the same leaf.
         (
@@ -91,7 +91,7 @@ def test_standin_validate_rejects_a_port_another_block_claims(tmp_path: Path) ->
             },
             "virtual_accelerator.standin (5074) collides with the profile's `config:` "
             "control_system.connector.virtual_accelerator.gateways.read_only.port (5074) — "
-            "the virtual accelerator and its live stand-in are two endpoints, never one",
+            "the virtual accelerator and its stand-in are two endpoints, never one",
         ),
     ],
     ids=["config-service", "dotted-gateway", "nested-gateway"],

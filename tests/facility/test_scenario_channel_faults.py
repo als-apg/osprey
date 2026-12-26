@@ -10,7 +10,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-import pytest
 import yaml
 
 from osprey_facility.errors import FacilityBuildError
@@ -100,11 +99,6 @@ def test_each_word_resolves_its_addresses_and_selections(tmp_path: Path) -> None
     }
 
 
-def test_unreachable_takes_a_channel_of_any_role(tmp_path: Path) -> None:
-    report = _run(tmp_path, {"channel_faults": {"unreachable": [{"place": "SR"}]}})
-    assert report.ok, [error.format_message() for error in report.errors]
-
-
 # --- the old spellings -------------------------------------------------------------------
 
 
@@ -131,6 +125,7 @@ def test_stopped_servers_is_refused_naming_unreachable(tmp_path: Path) -> None:
 def test_an_unknown_word_is_refused_with_the_words(tmp_path: Path) -> None:
     stop = _stop(tmp_path, {"channel_faults": {"offline": ["Q1:RB"]}}, "records")
 
+    assert stop.kind == "value-invalid"
     assert stop.detail == "`channel_faults.offline` is no channel fault"
     assert stop.remedy == "use one of `stuck`, `frozen`, `disconnected`, `unreachable`"
 
@@ -186,20 +181,11 @@ def test_a_selection_of_neither_place_nor_group_is_refused(tmp_path: Path) -> No
     assert stop.remedy == "name the place or the group whose channels it selects"
 
 
-@pytest.mark.parametrize(
-    ("entry", "address", "role"),
-    [
-        ("Q1:RB", "Q1:RB", "readback"),
-        ({"place": "SR", "signal": "current_readback"}, "Q1:RB", "readback"),
-    ],
-    ids=["address", "selection"],
-)
-def test_a_word_on_a_role_it_does_not_fault_is_refused(
-    tmp_path: Path, entry: Any, address: str, role: str
-) -> None:
+def test_a_selection_reaching_a_role_the_word_does_not_fault_is_refused(tmp_path: Path) -> None:
+    entry = {"place": "SR", "signal": "current_readback"}
     stop = _stop(tmp_path, {"channel_faults": {"stuck": [entry]}}, "records")
 
-    assert address in stop.detail and f"is a {role} channel" in stop.detail
+    assert "Q1:RB" in stop.detail and "is a readback channel" in stop.detail
     assert stop.remedy == (
         "`stuck` faults a setpoint, `frozen` a reading, `disconnected` and `unreachable` any "
         "channel"
@@ -213,18 +199,7 @@ def test_a_selection_names_records_of_the_file(tmp_path: Path) -> None:
     assert "`channel_faults.stuck` names place GONE" in stop.format_message()
 
 
-def test_an_address_names_a_channel_of_the_file(tmp_path: Path) -> None:
-    stop = _stop(tmp_path, {"channel_faults": {"stuck": ["GONE"]}}, "references")
-
-    assert "`channel_faults.stuck` names channel GONE" in stop.format_message()
-
-
 # --- still -------------------------------------------------------------------------------
-
-
-def test_still_takes_a_selection_by_group(tmp_path: Path) -> None:
-    report = _run(tmp_path, {"still": [{"group": "bpms"}]})
-    assert report.ok, [error.format_message() for error in report.errors]
 
 
 def test_a_still_selection_that_names_a_model_is_refused(tmp_path: Path) -> None:

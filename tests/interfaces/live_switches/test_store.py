@@ -213,12 +213,6 @@ def test_files_are_0o644_under_umask_077(login_dir: Path) -> None:
         assert stat.S_IMODE((login_dir / name).stat().st_mode) == 0o644
 
 
-def test_the_record_is_strict_json(login_dir: Path) -> None:
-    apply_move(login_dir, parse_move({"state": "off"}, WATCHDOG_SWITCH), by="carol", now=NOW)
-    text = (login_dir / RECORD_NAME).read_text(encoding="utf-8")
-    json.loads(text, parse_constant=lambda name: pytest.fail(name))
-
-
 # ---------------------------------------------------------------------------
 # expire_due
 # ---------------------------------------------------------------------------

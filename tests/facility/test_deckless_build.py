@@ -161,16 +161,16 @@ def test_a_start_value_suppresses_seed_missing(tmp_path: Path) -> None:
         pytest.param(
             "SRC",
             12.0,
-            "facility: behaviour-invalid: channel SRC — nominal 12 lies above `max_value` 10; "
-            "fix: move the operating point inside [min_value, max_value], or widen the limits "
+            "facility: behaviour-invalid: channel SRC — start value 12 lies above `max_value` 10; "
+            "fix: move the start value inside [min_value, max_value], or widen the limits "
             "record",
             id="above",
         ),
         pytest.param(
             "STORED",
             1.5,
-            "facility: behaviour-invalid: channel STORED — nominal 1.5 lies below `min_value` 5; "
-            "fix: move the operating point inside [min_value, max_value], or widen the limits "
+            "facility: behaviour-invalid: channel STORED — start value 1.5 lies below `min_value` 5; "
+            "fix: move the start value inside [min_value, max_value], or widen the limits "
             "record",
             id="below",
         ),
@@ -188,17 +188,18 @@ def test_start_value_absent_starts_at_zero_and_zero_outside_band_stops(tmp_path:
     tree = _tree()
     del _wired(tree, "STORED")["engine"]["start"]
     assert _lines(_run(tmp_path, tree)) == [
-        "facility: behaviour-invalid: channel STORED — nominal 0 lies below `min_value` 5; "
-        "fix: move the operating point inside [min_value, max_value], or widen the limits record"
+        "facility: behaviour-invalid: channel STORED — start value 0 lies below `min_value` 5; "
+        "fix: move the start value inside [min_value, max_value], or widen the limits record"
     ]
 
 
 def test_engine_model_stop_is_the_build_stop(tmp_path: Path) -> None:
     tree = _tree()
     del tree["simulation/models.yaml"][0]["settings"]["injection"]["cycle"]
-    lines = _lines(_run(tmp_path, tree))
-    assert len(lines) == 1
-    assert lines[0].startswith(f"facility: engine-invalid: model {MODEL} — ")
+    assert _lines(_run(tmp_path, tree)) == [
+        f"facility: engine-invalid: model {MODEL} — settings key injection states no cycle map; "
+        "fix: state settings injection: {cycle: {period_s, width_s}, stages, current_per_charge}"
+    ]
 
 
 def test_engine_record_stop_names_the_wiring_record(tmp_path: Path) -> None:
@@ -219,7 +220,7 @@ def test_topoff_seed_on_a_wired_channel_stops(tmp_path: Path) -> None:
     tree["simulation/behaviours.yaml"] = {"STORED:RD": copy.deepcopy(TOPOFF)}
     assert _lines(_run(tmp_path, tree, later=())) == [
         f"facility: behaviour-invalid: channel STORED:RD — a `topoff` on a channel model {MODEL} "
-        "wires; fix: remove `topoff`; the model computes the channel's value"
+        "wires; fix: remove `topoff`; the model gives the channel its value"
     ]
 
 
@@ -235,7 +236,7 @@ def test_nominal_on_a_wired_channel_keeps_its_stop(tmp_path: Path) -> None:
     tree["simulation/behaviours.yaml"] = {"SRC": {"start": 1.0}}
     assert _lines(_run(tmp_path, tree, later=())) == [
         f"facility: behaviour-invalid: channel SRC — a `start` on a channel model {MODEL} wires; "
-        "fix: remove `start`; the operating point comes from the deck"
+        "fix: remove `start`; the start value comes from the engine"
     ]
 
 
@@ -258,10 +259,10 @@ def test_wiring_rules_do_not_load_the_lattice_engine(
 #: sha256 of the lattice-only tree's facility file, compact sorted-key JSON,
 #: frozen from the build before deckless start values existed (that build's
 #: file plus the ``length`` and ``periodic`` each deck model now carries, and the
-#: ``/6`` header with its ``signals`` and ``relation_types`` vocabulary tables), its
+#: ``/7`` header with its ``signals`` and ``relation_types`` vocabulary tables), its
 #: provenance naming the models and decks by their ``simulation/`` source paths, and
 #: its wiring one record per quantity, the channels under ``inputs`` and ``reads``.
-LATTICE_ONLY_DIGEST = "47b0dc78366212cff3f2ffe4a0a8879b941ad46c2418fb0d2d7e410024cc042a"
+LATTICE_ONLY_DIGEST = "684955a55c25ab40496795bf05ad1dd1bb9b7500f0c06648cd0a6c236e897f4b"
 
 
 def _lattice_tree() -> dict[str, Any]:

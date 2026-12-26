@@ -138,7 +138,7 @@ def test_the_check_is_the_trial_load_not_an_engine_name(pyorbit_measured, monkey
     from osprey.facility.views import ViewInputs
     from osprey.facility.views.pyaml import check_measured_decks
     from osprey_facility.records import FacilityRecords
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
 
     document, facility_dir, _ = pyorbit_measured
     records = FacilityRecords(document)
@@ -146,7 +146,7 @@ def test_the_check_is_the_trial_load_not_an_engine_name(pyorbit_measured, monkey
         records=records,
         rendered_config={},
         facility_dir=facility_dir,
-        served=resolve_served({}, records),
+        simulated=resolve_simulated({}, records),
     )
     with pytest.raises(FacilityBuildError):
         check_measured_decks(inputs)
@@ -165,7 +165,7 @@ def test_an_unserved_undecklable_model_does_not_stop(pyorbit_measured) -> None:
         records=FacilityRecords(document),
         rendered_config={},
         facility_dir=facility_dir,
-        served=[],
+        simulated=[],
     )
     check_measured_decks(inputs)
 

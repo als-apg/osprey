@@ -96,6 +96,7 @@ from osprey.deployment.web_terminals.roster import (
     effective_image_source,
     entry_is_shared,
     expand_tier_principals,
+    forwarded_identity_for,
     image_tag_problem,
     is_app_entry,
     resolve_access_principals,
@@ -111,6 +112,7 @@ from osprey.integrations.canopy import CHANNELS_FILE as CANOPY_CHANNELS_FILE
 from osprey.interfaces.design_system.favicon import favicon_data_uri
 from osprey.interfaces.live_switches import STORE_ROOT_ENV as LIVE_SWITCHES_ENV
 from osprey.interfaces.web_auth import DEFAULT_SESSION_LIFETIME
+from osprey.interfaces.web_terminal.signed_in import openers_value
 from osprey.port_layout import _MAX_PORT, default_port, resolve_port_base
 from osprey.services.auth_sidecar.roster_env import (
     HISTORY_ALL,
@@ -977,7 +979,6 @@ def render_web_terminals(
     archiver_ca_bundle_renders: dict[str, tuple[str, ...]] | None = None,
     channel_directory_credential_renders: dict[str, tuple[str, ...]] | None = None,
     channel_directory_ca_bundle_renders: dict[str, tuple[str, ...]] | None = None,
-    phoebus_handle_renders: set[str] | None = None,
     stop_grace_renders: dict[str, int] | None = None,
     terminal_secrets: dict[str, str] | None = None,
     proxy_env_names: tuple[str, ...] = (),
@@ -1163,13 +1164,6 @@ def render_web_terminals(
             (:func:`osprey.deployment.compose_generator.canopy_screen_set_mounts`).
             Resolved from disk and passed in for the same reason as
             ``dispatcher_renders``. ``None`` emits no mount.
-        phoebus_handle_renders: Render names whose project runs a Phoebus
-            MCP server and does not set ``phoebus.require_handle: false`` (see
-            :func:`osprey.deployment.web_terminals.roster.renders_needing_phoebus_handles`).
-            Every terminal of this stack reaches the same Phoebus product over
-            host networking, so the implicit ``"active"`` display resolves
-            another user's focus. Resolved from disk and passed in for the
-            same reason as ``dispatcher_renders``. ``None`` emits no line.
         stop_grace_renders: ``{render: seconds}`` for renders whose terminal
             needs more than compose's default to stop (see
             :func:`osprey.deployment.web_terminals.roster.render_stop_grace`).
@@ -1309,8 +1303,26 @@ def render_web_terminals(
         for entry in resolved_users
         if entry["render"] in (settings_admin_renders or set())
     )
+    # The roster's people as a shared login's container lists them, so the web
+    # terminal can tell the agent which of them opened the session. Each is
+    # keyed by the subject the sidecar forwards for them, which the method
+    # decides; a person it forwards nothing for cannot be recognised and is
+    # left out. Shared logins are not people and are never listed.
+    opener_auth = _auth_tls_context(web_terminals)
+    openers = openers_value(
+        (identity, entry)
+        for entry in resolved_users
+        if not is_app_entry(entry) and not entry_is_shared(entry)
+        if (
+            identity := forwarded_identity_for(
+                entry, method=opener_auth["auth_method"], claim=opener_auth["auth_oidc_claim"]
+            )
+        )
+        is not None
+    )
     services = []
     for entry in resolved_users:
+        not_a_person = is_app_entry(entry) or entry_is_shared(entry)
         user_ports = allocate_ports(base_ports, entry["index"])
         launch_token_env_vars = _launch_token_env_vars(
             entry, launch_token_renders, application_token_renders
@@ -1403,12 +1415,21 @@ def render_web_terminals(
                 # start. A run-time fact, because several logins of one tier
                 # share one image. The roster `display_name`, else the login
                 # name. None for a card that is not one person's — a shared
-                # app, or an entry whose `access` admits others — so its
-                # sessions are told of no user.
-                "person": (
-                    None
-                    if is_app_entry(entry) or entry_is_shared(entry)
-                    else entry.get("display_name") or entry["name"]
+                # app, or an entry whose `access` admits others. A shared
+                # login's sessions are told who started them from `openers`
+                # below instead.
+                "person": None if not_a_person else entry.get("display_name") or entry["name"],
+                # The roster `description`, one line on who that person is ->
+                # OSPREY_TERMINAL_DESCRIPTION, which the hook adds to the same
+                # line. None beside a None person, and when the roster sets none.
+                "description": (
+                    None if not_a_person else (entry.get("description") or "").strip() or None
+                ),
+                # A shared login's table of the people who may have opened it ->
+                # OSPREY_TERMINAL_OPENERS; None on a person's own card and on an
+                # app, which leaves the template's guard false.
+                "openers": (
+                    openers if entry_is_shared(entry) and not is_app_entry(entry) else None
                 ),
                 # Optional per-user default theme -> OSPREY_WEB_THEME. Same
                 # shape as display_name above: absent (the common case) leaves
@@ -1629,11 +1650,6 @@ def render_web_terminals(
                     if entry["render"] in (canopy_renders or set())
                     else []
                 ),
-                # Whether this user's container carries PHOEBUS_REQUIRE_HANDLE=1,
-                # which makes the Phoebus MCP server refuse the implicit
-                # "active" display. Not a credential: a switch the Phoebus MCP
-                # server reads from the environment it inherits.
-                "phoebus_require_handle": entry["render"] in (phoebus_handle_renders or set()),
                 # Seconds between the stop signal and the kill (compose
                 # `stop_grace_period`): the slowest sidecar its project shows
                 # plus the terminal's own stop, when that exceeds compose's

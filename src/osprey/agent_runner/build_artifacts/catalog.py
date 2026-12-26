@@ -6,7 +6,7 @@ metadata.  The catalog enables:
 
 * ``osprey scaffold list`` — show all artifacts and their override status
 * ``osprey scaffold claim <name>`` — create an editable override copy
-* Override resolution during ``_create_claude_code_integration()``
+* Override resolution in ``osprey build``'s render
 """
 
 from __future__ import annotations
@@ -17,6 +17,8 @@ from dataclasses import dataclass, replace
 from functools import cache
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
+
+from osprey_facility import PYAT_DECK, TEXTURE
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -41,9 +43,8 @@ class BuildArtifact:
             than a single rendered file.  Directory artifacts are never
             Jinja-rendered at build time — their ``.j2`` files are rendered
             later, by ``osprey up``.
-        requires: The canonical names of the sibling rows this file imports,
-            reads beside itself or points the reader at.  A build that ships
-            this row ships those rows with it.
+        requires: The canonical names of the rows that ship with this one: a
+            build that ships this row ships those rows too.
     """
 
     canonical_name: str
@@ -801,8 +802,8 @@ class BuildArtifactCatalog:
 
         catalog = BuildArtifactCatalog.default()
         artifact = catalog.get("agents/channel-finder")
-        for name in catalog.all_names():
-            print(name)
+        for a in catalog.all_artifacts():
+            print(a.canonical_name)
     """
 
     def __init__(
@@ -861,10 +862,7 @@ class BuildArtifactCatalog:
         return self._by_name.get(name)
 
     def get_by_output(self, output_path: str) -> BuildArtifact | None:
-        """Look up an artifact by its output path (relative to project root).
-
-        For ``CLAUDE.md`` the answer is the render this catalog was built for.
-        """
+        """Look up an artifact by its output path (relative to project root)."""
         return self._by_output.get(output_path)
 
     def closure(self, names: Iterable[str]) -> frozenset[str]:
@@ -931,10 +929,6 @@ class BuildArtifactCatalog:
     def all_artifacts(self) -> list[BuildArtifact]:
         """Return all artifacts in registration order."""
         return list(self._by_name.values())
-
-    def all_names(self) -> list[str]:
-        """Return all canonical names, sorted."""
-        return sorted(self._by_name.keys())
 
     @property
     def categories(self) -> set[str]:
@@ -1196,11 +1190,14 @@ def _listed(names: Any) -> str:
 
 
 def _unloadable_models(ctx: Mapping[str, Any]) -> list[Any]:
-    """The names of the served models whose engine pyAT cannot load."""
+    """The names of the simulated models pyAT cannot load: their engine states no pyAT deck.
+
+    The built-in ``texture`` model is no simulated model and is not counted.
+    """
     return [
         _value(model, "name")
         for model in _served_models(ctx)
-        if _value(model, "engine") not in ("pyat", "texture")
+        if _value(model, "engine") != TEXTURE and _value(model, "deck_format") != PYAT_DECK
     ]
 
 
@@ -1986,15 +1983,17 @@ _SEED_AUTHORED = frozenset(
 class _SeedPart:
     """A further piece of a seeded rule, placed straight after the rule's own piece.
 
-    It is read where and by whom the rule is, and is a safety piece when the
-    rule is one. ``condition`` replaces the rule's; ``continues`` makes its text
-    follow the rule's with nothing between, or, when it names a part, that part's.
+    It is read where the rule is, and is a safety piece when the rule is one.
+    ``audience`` replaces the rule's readers when set; ``condition`` replaces the
+    rule's; ``continues`` makes its text follow the rule's with nothing between,
+    or, when it names a part, that part's.
     """
 
     name: str
     source: str
     description: str
     kind: str = "authored"
+    audience: str | None = None
     condition: str | None = None
     settings: tuple[str, ...] = ()
     continues: bool | str = False
@@ -2011,12 +2010,29 @@ _SEED_PARTS: Mapping[str, tuple[_SeedPart, ...]] = MappingProxyType(
                 "facility-tools-structure",
                 f"{_PARTS_DIR}/facility-tools-structure.md",
                 "Sends questions about the machine's structure to the facility-knowledge-graph helper.",
+                audience="main",
                 condition="facility-knowledge-graph-helper",
             ),
             _SeedPart(
                 "facility-tools-as-built",
                 f"{_PARTS_DIR}/facility-tools-as-built.md",
                 "Retrieve facility knowledge on demand, and read the facts the build generated.",
+                audience="main",
+            ),
+        ),
+        "rules/control-system-safety": (
+            _SeedPart(
+                "control-system-safety-connections",
+                f"{_PARTS_DIR}/control-system-safety-connections.md",
+                "Each connection's detail and exception are in the control-system-connections skill.",
+                audience="main",
+                condition="controls-server",
+            ),
+            _SeedPart(
+                "control-system-safety-write-switch",
+                f"{_PARTS_DIR}/control-system-safety-write-switch.md",
+                "The login's write switch and the tier that caps it.",
+                condition="controls-server",
             ),
         ),
         "rules/helper-roster": (
@@ -2316,6 +2332,11 @@ def _seed_pieces(artifacts: Iterable[BuildArtifact]) -> list[InstructionPiece]:
                 head,
                 name=part.name,
                 kind=part.kind,
+                readers=(
+                    tuple(replace(r, reader=part.audience) for r in head.readers)
+                    if part.audience
+                    else head.readers
+                ),
                 condition=part.condition,
                 source=part.source,
                 description=part.description,
@@ -2979,7 +3000,7 @@ _HELPER_PIECES: tuple[InstructionPiece, ...] = (
         "helper-pyat-specialist-models-unloadable",
         ("pyat-specialist",),
         f"{_HELPER_DIR}/pyat-specialist/models-unloadable.md.j2",
-        "The served models pyAT cannot load, each read from its channels.",
+        "The simulated models pyAT cannot load, each read from its channels.",
         condition="pyat-unloadable-models",
         settings=("facility_facts",),
         continues="helper-pyat-specialist-models",
@@ -3849,7 +3870,7 @@ _SKILL_PIECES: tuple[InstructionPiece, ...] = (
         "setup-mode",
         f"{_SKILL_DIR}/setup-mode/config-reference-servers.md.j2",
         "Each MCP server, what it is for, and whether this login has it.",
-        settings=("enabled_servers", "channel_finder_pipeline", "phoebus_agent_access"),
+        settings=("enabled_servers", "channel_finder_pipeline"),
     ),
     _skill_piece(
         "skill-setup-mode-config-reference-environment",

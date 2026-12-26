@@ -259,7 +259,7 @@ def test_pty_child_gets_the_panel_token_and_never_the_operator_secret(announced)
     credentials = get_web_credentials(app)
 
     extra_env = _build_extra_env(
-        SimpleNamespace(app=app), claude_session_id=None, telemetry_session_id=None
+        SimpleNamespace(app=app, headers={}), claude_session_id=None, telemetry_session_id=None
     )
     env = build_pty_env(extra_env)
 

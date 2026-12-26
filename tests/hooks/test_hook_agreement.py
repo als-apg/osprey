@@ -54,7 +54,6 @@ FACILITY_EXTRA = "mcp__orbit__apply_correction"
 PREFIXES = [
     "mcp__controls__",
     "mcp__python__",
-    "mcp__phoebus__",
     "mcp__bluesky__",
     "mcp__magnets__",
     "mcp__orbit__",
@@ -65,12 +64,11 @@ PREFIXES = [
 #: tools a plan lane addresses.
 HOOK_CONFIG = {
     "server_prefixes": PREFIXES,
-    "framework_prefixes": PREFIXES[:4],
+    "framework_prefixes": PREFIXES[:3],
     "approval_prefixes": PREFIXES,
     "write_tools": [
         "mcp__controls__channel_write",
         "mcp__python__execute",
-        "mcp__phoebus__phoebus_drive",
         "mcp__bluesky__queue_add",
         "mcp__bluesky__queue_start",
         "mcp__magnets__.*",
@@ -81,7 +79,6 @@ HOOK_CONFIG = {
 }
 
 CHANNEL_WRITE_INPUT = {"operations": [{"channel": "RING:QF:SP", "value": 1.5}]}
-PHOEBUS_DRIVE_INPUT = {"widget": "QF_setpoint", "verb": "set", "value": "1.5"}
 
 #: Every write tool ``writes_check`` gates on the session or the real machine,
 #: as ``(tool name, tool input)``.
@@ -92,7 +89,6 @@ GATED_CALLS = [
         {"code": "write_channel('RING:QF:SP', 1.5)", "execution_mode": "readwrite"},
         id="execute",
     ),
-    pytest.param("mcp__phoebus__phoebus_drive", PHOEBUS_DRIVE_INPUT, id="phoebus_drive"),
     pytest.param(FACILITY_SERVER_TOOL, {"value": 1.5}, id="facility-server"),
     pytest.param(FACILITY_EXTRA, {"value": 1.5}, id="facility-extra"),
 ]
@@ -188,9 +184,6 @@ STAGE1_CALLS = [
     ),
     pytest.param("mcp__bluesky__queue_start", {}, "queue_start", id="queue_start"),
     pytest.param("mcp__bluesky__queue_add", {"draft_revision": 3}, "queue_add", id="queue_add"),
-    pytest.param(
-        "mcp__phoebus__phoebus_drive", PHOEBUS_DRIVE_INPUT, "phoebus_drive", id="phoebus_drive"
-    ),
 ]
 
 SESSION_ID = "4f1c2a7e-0000-4000-8000-0000000000aa"

@@ -1,6 +1,6 @@
 """``osprey facility export mml``: a Middle Layer configuration, from the model.
 
-Each case copies one initialised demo repo and writes a small made-up model into
+Each case copies one initialised hello-world repo and writes a small made-up model into
 its ``facility/``: a deck, the facts only the Middle Layer has, a form and the
 ownership table of one ring, mode and part. The generator itself is proved in
 ``packages/osprey-facility/tests/osprey_facility_tests/test_mml_generate.py``;
@@ -98,8 +98,8 @@ _INSTALL_D = {
 
 @pytest.fixture(scope="module")
 def initialised(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A demo repo, initialised once for this module and never edited."""
-    return init_project(tmp_path_factory.mktemp("export"), "demo", "demo")
+    """A hello-world repo, initialised once for this module and never edited."""
+    return init_project(tmp_path_factory.mktemp("export"), "hello-world", "demo")
 
 
 def _facility(repo: Path) -> Path:

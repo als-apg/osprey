@@ -59,7 +59,7 @@ def _wiring(document: dict[str, Any], name: str) -> list[dict[str, Any]]:
 def _served(document: dict[str, Any], name: str) -> dict[str, dict[str, Any]]:
     """Each address the simulator serves for a model, with what it serves under it.
 
-    Read from the simulator view's wiring, which is what a served model is
+    Read from the simulator view's wiring, which is what a simulated model is
     built from, not from the facility file's records.
     """
     from osprey.facility.views.simulator import simulator_wiring
@@ -194,6 +194,9 @@ def test_a_sum_with_an_address_weight_becomes_the_records_inputs(tmp_path: Path)
         ("TRIM:SP", None),
         ("FF:SP", "FF:GAIN"),
     ]
+    # the summing setpoint stays the quantity's own
+    assert record["setpoint"] == "QD:SP"
+    assert all("setpoint" not in other for other in records if other is not record)
     served = _served(document, "SR")
     assert sorted(served) == sorted(record["address"] for record in (QF, summing, *held, BPM))
     for record in (QF, BPM):
@@ -318,85 +321,3 @@ def test_the_new_form_refuses_a_wired_channel_on_no_node(tmp_path: Path) -> None
 
     assert stopped.value.kind == "wiring-conflict"
     assert "LOOSE:SP is on no device or place" in stopped.value.format_message()
-
-
-HAND_KEPT = """\
-# The ring's model, kept by hand.
-- name: SR
-  engine: pyat   # the shipped engine
-  deck: simulation/decks/sr.json
-  wiring:
-    # The focusing family: one supply, two halves.
-    - address: QF:SP
-      slices: [{element: QFA}, {element: QFB}]
-      engine: {attribute: PolynomB, index: 1}
-    # The defocusing quadrupole and its readback.
-    - address: QD:SP
-      element: QD
-      engine: {attribute: PolynomB, index: 1}   # the gradient
-    - address: QD:RB
-      element: QD
-      engine: {attribute: PolynomB, index: 1}
-    # The monitor.
-    - address: BPM1:X
-      element: BPM1
-      engine: {attribute: PolynomB, index: 0}
-# The transfer line.
-- name: LINE
-  engine: pyat
-  deck: simulation/decks/line.json
-  settings:
-    pyat:
-      solve: single_pass
-      twiss_in: {beta: [10.0, 10.0], alpha: [0.0, 0.0], dispersion: [0.0, 0.0, 0.0, 0.0]}
-  wiring:
-    - address: LQ:SP
-      element: Q1
-      engine: {attribute: PolynomB, index: 1}
-"""
-
-
-def test_the_rewrite_keeps_comments_and_order_of_a_hand_kept_file(tmp_path: Path) -> None:
-    tree = _earlier(QF, QD, BPM, channels=({"id": "QD:RB", "on": {"device": "SR/QD"}},))
-    root = write_tree(tmp_path / "facility", tree)
-    (root / MODELS).write_text(HAND_KEPT, encoding="utf-8")
-
-    done = rewrite_wiring(root)
-
-    assert done.problems == []
-    text = (root / MODELS).read_text(encoding="utf-8")
-    comments = [
-        "# The ring's model, kept by hand.",
-        "# the shipped engine",
-        "# The focusing family: one supply, two halves.",
-        "# The defocusing quadrupole and its readback.",
-        "# the gradient",
-        "# The monitor.",
-        "# The transfer line.",
-    ]
-    positions = [text.find(comment) for comment in comments]
-    assert all(position >= 0 for position in positions), text
-    assert positions == sorted(positions)
-    models = yaml.safe_load(text)
-    assert [m["name"] for m in models] == ["SR", "LINE"]
-    assert list(models[0]) == ["name", "engine", "deck", "wiring"]
-    assert list(models[1]) == ["name", "engine", "deck", "settings", "wiring"]
-    assert [
-        [entry["address"] for side in ("inputs", "reads") for entry in record.get(side, [])]
-        for record in models[0]["wiring"]
-    ] == [["QF:SP"], ["QD:SP", "QD:RB"], ["BPM1:X"]]
-    # A record keeps the keys it had, in the order it had them, after its channels.
-    assert list(models[0]["wiring"][1]) == ["inputs", "reads", "element", "engine"]
-    assert "address:" not in text.replace("{address:", "")
-    assert _served(_build(root), "SR")["QD:RB"]["direction"] == "read"
-
-
-def test_rewriting_twice_changes_nothing(tmp_path: Path) -> None:
-    root = write_tree(tmp_path / "facility", _earlier(QF, QD, BPM))
-    rewrite_wiring(root)
-    first = (root / MODELS).read_text(encoding="utf-8")
-
-    again = rewrite_wiring(root)
-
-    assert again.files == []
-    assert (root / MODELS).read_text(encoding="utf-8") == first

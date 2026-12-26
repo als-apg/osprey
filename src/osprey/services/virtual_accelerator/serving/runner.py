@@ -11,7 +11,7 @@ package (``lume_pva_apg``) it builds on. It is reached lazily
 (``serving.runner``, never an eager re-export) precisely so that importing
 the serving package stays cheap; see the package docstring.
 
-**Limit alarms.** A channel whose seed states ``alarm_limits`` is posted in
+**Limit alarms.** A channel whose behaviour states ``alarm_limits`` is posted in
 the alarm its value is in, on both transports, from the composite's one rule
 (``Composite.limit_alarm``) applied to the value posted: on PVAccess as each
 value is packed, on Channel Access as the driver is given it. An undefined
@@ -34,7 +34,7 @@ Every other pass posts the two classes changed-only, except the names it
 drained as emitted, so a step is published once, by whichever pass advanced
 over it.
 
-**Streams.** A waveform whose seed states ``stream`` is posted at its rate
+**Streams.** A waveform whose behaviour states ``stream`` is posted at its rate
 at an unchanged value: the composite emits it when a post is due, the pass
 that drains it posts it with a forced Channel Access event, and its next post
 is the composite's deadline, so such a view gets timed passes too. The

@@ -202,7 +202,7 @@ its hold.
 
 Until you answer, the agent's writes in that session are refused with
 ``session_held``. Clicks on that terminal's CANOPY screens
-(:doc:`web-terminal/canopy`) are refused too. The verdict and your answer are
+(:ref:`canopy-write-from-a-screen`) are refused too. The verdict and your answer are
 both in the audit trail, on the ``safety_watchdog`` surface.
 
 A line saying ``Watchdog guard-circumvention: unavailable`` means the watchdog
@@ -353,21 +353,14 @@ watchdog leaves no trace in the render. With none enabled, sessions behave as
 if the feature were not there.
 
 From a web terminal, any login can ask for that change instead of editing the
-file: under **Settings** › **Checks** › **Watchdogs**, each watchdog has a
-switch, including the ones the deployment ships switched off. Moving it
-proposes the change to ``profile.yml``, which goes to the admin as a change
-request and takes effect once the admin's pull request is merged and the
-deployment rebuilt (see :ref:`web-terminal-propose-change`).
+file, under **Settings** › **Checks** › **Watchdogs**; it takes effect once the
+admin's pull request is merged and the deployment rebuilt
+(:ref:`web-terminal-propose-change`).
 
-To pause the watchdogs of your own login without a rebuild:
-
-#. On the admin login, the one with ``web.config_panel.enabled``, open
-   **Settings** › **Checks**. Other logins have no switch.
-#. Under **Watchdogs**, on the line *Off for my login*, choose **Turn off**.
-   The switch goes by the watchdog's own name, or *Watchdogs* when several
-   run; it pauses them all. From then on, prompts in that terminal are not
-   judged and no new hold opens (:ref:`web-terminal-live-switches`). A
-   watchdog that is off in this build has no switch.
+To pause the watchdogs of your own login without a rebuild, use the admin
+login's switch on the line *Off for my login* under **Settings** › **Checks** ›
+**Watchdogs** (:ref:`web-terminal-live-switches`). From then on, prompts in
+that terminal are not judged and no new hold opens.
 
 The switch has these limits:
 

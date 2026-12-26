@@ -853,9 +853,7 @@ def test_asset_misnamed_text_file_is_refused(asset_bundle):
 def test_asset_pdf_is_refused(asset_bundle):
     data = b"%PDF-1.4\n%secret pdf body\n%%EOF\n"
     _put(asset_bundle / "devices" / "a.pdf", data)
-    resp = _asset(asset_bundle, "a.pdf")
-    _assert_refused(resp, resp.json()["error"], data)
-    assert resp.json()["error"] in {"not_an_image", "disallowed_type"}
+    _assert_refused(_asset(asset_bundle, "a.pdf"), "not_an_image", data)
 
 
 def test_asset_disallowed_image_type(asset_bundle):
@@ -967,4 +965,4 @@ def test_concept_with_a_v3_facility_file_marks_links_unresolved(monkeypatch, tmp
         record for record in caplog.records if "facility file cannot be read" in record.getMessage()
     ]
     assert warning.exc_info is not None
-    assert "this reader reads osprey.facility.facility/6" in str(warning.exc_info[1])
+    assert "this reader reads osprey.facility.facility/7" in str(warning.exc_info[1])

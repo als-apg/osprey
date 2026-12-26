@@ -1,8 +1,8 @@
 """The archiver seed's progress callback, reported as phase sub-steps.
 
-Seeding an archive base is the one deploy step that runs for minutes, so its
+Generating the archive history is the one deploy step that runs for minutes, so its
 progress callback is bridged to the open phase: each firing that survives the
-rate limit becomes a ``· seeding archive: …`` line. These tests drive the
+rate limit becomes a ``· generating history: …`` line. These tests drive the
 callback directly with synthetic progress events, as the archive job that runs
 the seed reports them — no store, no containers — and assert the three things
 the bridge owns: what a line says,
@@ -83,7 +83,7 @@ def test_progress_reports_documents_and_channels_as_a_step(phase, monkeypatch):
 
     report(a_report(1_234_567, channels=1_024))
 
-    assert steps(phase) == ["seeding archive: 1,234,567 documents written across 1,024 channels"]
+    assert steps(phase) == ["generating history: 1,234,567 documents written across 1,024 channels"]
 
 
 def test_every_firing_past_the_interval_reports_the_running_count(phase, monkeypatch):
@@ -94,9 +94,9 @@ def test_every_firing_past_the_interval_reports_the_running_count(phase, monkeyp
         report(a_report(documents))
 
     assert steps(phase) == [
-        "seeding archive: 500 documents written across 12 channels",
-        "seeding archive: 1,000 documents written across 12 channels",
-        "seeding archive: 1,500 documents written across 12 channels",
+        "generating history: 500 documents written across 12 channels",
+        "generating history: 1,000 documents written across 12 channels",
+        "generating history: 1,500 documents written across 12 channels",
     ]
 
 

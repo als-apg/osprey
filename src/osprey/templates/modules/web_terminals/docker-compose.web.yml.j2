@@ -85,12 +85,6 @@
                                         #   container_project_dir — the path this render's own
                                         #   exporter writes. Pairs with the file-level
                                         #   `ariel_mirror_source`.
-          "phoebus_require_handle": bool,
-                                        # true when this user's project runs a Phoebus MCP
-                                        #   server and does not set
-                                        #   `phoebus.require_handle: false`; emits
-                                        #   PHOEBUS_REQUIRE_HANDLE=1. Resolved by render.py
-                                        #   from the render set or the deploy config.
           "stop_grace_s": int,          # seconds this user's terminal needs to stop: the
                                         #   slowest SidecarPanel.stop_grace_s its project
                                         #   shows plus the terminal's own stop, when over
@@ -143,6 +137,10 @@
                                         #   None (the default) emits NO env line — see below
           "person": str | None,         # display_name, else the login name -> OSPREY_TERMINAL_PERSON;
                                         #   None on a shared card or app (no line)
+          "description": str | None,    # roster description, beside a person only
+                                        #   -> OSPREY_TERMINAL_DESCRIPTION
+          "openers": str | None,        # shared login only: roster people keyed by a
+                                        #   subject digest -> OSPREY_TERMINAL_OPENERS
           "web": int,       # web_base_port + index -> OSPREY_WEB_PORT / OSPREY_TERMINAL_WEB_PORT
           "panel_env": [     # ONE entry per FRAMEWORK_WEB_SERVERS companion family,
             {"name": str,    #   derived by render.py from the registry's port_env_var
@@ -1293,17 +1291,6 @@ services:
       - OSPREY_WEB_PERIMETER=open
       - OSPREY_WEB_PERIMETER_DENY_PORTS={{ perimeter_deny_ports }}
 {%- endif %}
-{%- if svc.phoebus_require_handle %}
-      {#- Every terminal on this host reaches the one Phoebus product through
-         the same loopback bridge, so the implicit "active" display is whichever
-         display another user focused last. The Phoebus MCP server this
-         container launches inherits this variable and refuses "active", so its
-         tools address a handle or a named display. Omitted when the project
-         sets `phoebus.require_handle: false`, because the variable would win
-         over that key. A plain `environment:` literal, not an `.env.users`
-         entry: it is not a secret. #}
-      - PHOEBUS_REQUIRE_HANDLE=1
-{%- endif %}
       {#- This user's operator secret, in the container-shape variable the app
          pops at construction (web_auth.OPERATOR_SECRET_ENV). The per-user
          variable it is interpolated FROM is the same one nginx exports and this
@@ -1355,6 +1342,21 @@ services:
          person's. The panels-context hook names it to the agent at session
          start. Quoted like OSPREY_WEB_APP_NAME above. #}
       - {{ ("OSPREY_TERMINAL_PERSON=" ~ svc.person) | tojson }}
+{%- endif %}
+{%- if svc.description %}
+      {#- One line on who that person is: the roster entry's `description`,
+         set beside OSPREY_TERMINAL_PERSON only. The panels-context hook adds
+         it to the same line. Quoted like OSPREY_WEB_APP_NAME above, and with
+         every `$` doubled so compose does not read one as a variable. #}
+      - {{ ("OSPREY_TERMINAL_DESCRIPTION=" ~ (svc.description | replace("$", "$$"))) | tojson }}
+{%- endif %}
+{%- if svc.openers is not none %}
+      {#- A shared login only: the roster's people, keyed by a digest of the
+         subject the auth sidecar forwards for each, so the web terminal can
+         tell the agent which person opened the session without the subjects
+         themselves sitting in this environment. Empty when the sign-in
+         forwards nobody; its presence alone marks the login as shared. #}
+      - {{ ("OSPREY_TERMINAL_OPENERS=" ~ (svc.openers | replace("$", "$$"))) | tojson }}
 {%- endif %}
 {%- if svc.theme %}
       {#- This user's default web UI theme: a theme family ("desy") or a

@@ -1,6 +1,6 @@
 """The orbit response matrix of a dt4acc model: its wired monitors per stepped corrector.
 
-:func:`response_matrix` builds a model of its own from the wiring, so no served
+:func:`response_matrix` builds a model of its own from the wiring, so no simulated
 model moves and the deck's shared lattice is never written to. Each corrector
 is stepped by central difference about the value the deck holds, in its
 hardware unit, and every wired orbit monitor read in its own hardware unit.

@@ -11,6 +11,8 @@
  * answers nothing, whatever the card asks for.
  */
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, test, expect, vi } from 'vitest';
 
 import { createApprovalCard } from '../../../src/osprey/interfaces/web_terminal/static/js/chat-approval.js';
@@ -75,6 +77,15 @@ test('an unknown kind reads as the real machine, words and all', () => {
   expect(line?.textContent).not.toContain('nothing moves');
 });
 
+test('markup in the approval text is shown as text, escaped or not', () => {
+  const reason = 'M1: 1.0 -> 2.0\n<img src=x onerror=alert(1)>\n&lt;b>bold&lt;/b>';
+  const card = createApprovalCard(ask({ reason }), hooks());
+  const text = card.el.querySelector('.op-card-reason');
+  expect(text?.textContent).toBe(reason);
+  expect(text?.childElementCount).toBe(0);
+  expect(card.el.querySelector('img, b')).toBeNull();
+});
+
 test('the target line sits after the reason, before the summary', () => {
   const card = createApprovalCard(
     ask({
@@ -91,6 +102,21 @@ test('the target line sits after the reason, before the summary', () => {
   const order = [...body.children].map((c) => c.className.split(' ')[0]);
   expect(order.indexOf('op-card-reason')).toBeLessThan(order.indexOf('op-card-target'));
   expect(order.indexOf('op-card-target')).toBeLessThan(order.indexOf('op-card-summary'));
+});
+
+test('the approval text keeps its lines, or a listed write reads as one paragraph', () => {
+  const reason = 'Put back:\ninput.values (2):\n  - name: M1\n  - name: M2';
+  const card = createApprovalCard(ask({ reason }), hooks());
+  expect(card.el.querySelector('.op-card-reason')?.textContent).toBe(reason);
+
+  const css = readFileSync(
+    join(
+      import.meta.dirname,
+      '../../../src/osprey/interfaces/web_terminal/static/css/operator.css'
+    ),
+    'utf8'
+  );
+  expect(css).toMatch(/\.op-card-reason \{[^}]*white-space: pre-wrap;/);
 });
 
 test('a plan card carries no target line', () => {

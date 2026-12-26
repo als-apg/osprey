@@ -192,14 +192,10 @@ from osprey_connectors import posture_store
 # the module docstring), and pinned equal to it by
 # `tests/services/test_single_lane_switch_refusal.py`.
 #
-# Deliberately NOT `target_banner.BASELINE_REFUSAL_ERROR_TYPE`, which is the
-# generic "you are switched away" category every baseline-pinned holder refuses
-# with. The queue surface has its own machine-readable vocabulary — the
-# capability reason codes — and panels, the JS queue client and the MCP tools
-# all branch on THAT. A queue refusal that arrived under a code outside the
-# vocabulary would fall through every consumer's capability branch. The wording
-# is shared with the phoebus refusal all the same, because a user meets the same
-# fact in both places.
+# The queue surface has its own machine-readable vocabulary — the capability
+# reason codes — and panels, the JS queue client and the MCP tools all branch
+# on THAT. A queue refusal that arrived under a code outside the vocabulary
+# would fall through every consumer's capability branch.
 REASON_CONTROL_TARGET_MISMATCH = "control_target_mismatch"
 
 logger = logging.getLogger("osprey.mcp_server.bluesky.tools.queue")
@@ -558,9 +554,7 @@ def _check_control_target(action: str, lanes: LaneSituation) -> None:
     routes instead of refusing (see :func:`_bind_lane`).
 
     The message and the first two suggestions come from the shared
-    baseline-pinned wording (``target_banner``), so this refusal and the
-    ``phoebus_drive`` one read as the same fact rather than as two unrelated
-    problems. What is added here is the part specific to the plan stack: a
+    baseline-pinned wording (``target_banner``). What is added here is the part specific to the plan stack: a
     second lane is a deployment change, so there is nothing to retry and nothing
     for the agent to fix.
 
@@ -822,8 +816,23 @@ def _refuse_no_active_lane(action: str, situation: LaneSituation) -> NoReturn:
     both targets by construction — this is the misrender (two lanes for one
     target, or a lane whose declared target is neither). It fails closed, under
     the control-target vocabulary every consumer already branches on, because
-    the alternative is choosing a machine on the agent's behalf.
+    the alternative is choosing a machine on the agent's behalf. A login with
+    no control target (its own targets leave out where its record sits) lands
+    here too, and is told so in the start's words.
     """
+    no_target = situation.target_situation.no_target
+    if no_target is not None:
+        message = f"{action} is refused. {no_target.sentence}"
+        make_error(
+            REASON_CONTROL_TARGET_MISMATCH,
+            message,
+            [
+                "Do not queue the plan on another lane: this login may not use the "
+                "target that lane serves.",
+                "Ask control_target for the start's state.",
+            ],
+            details=_lane_details(REASON_CONTROL_TARGET_MISMATCH, message, situation),
+        )
     rendered = ", ".join(f"{lane.key!r} ({lane.target})" for lane in situation.lanes)
     message = (
         f"{action} is refused: this login is on the '{situation.control_target}' "

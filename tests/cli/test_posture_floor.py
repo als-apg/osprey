@@ -11,8 +11,8 @@ The **CLI** half runs the real ``osprey init`` + ``osprey build``, because the
 floor is only worth anything if it is wired into the gate a build actually
 passes through. The builds pass ``--skip-deps``: the gate reads the rendered
 config, which the project venv does not change, and the venv install has its
-own tests. Each preset is built once and cached for the
-module; the refusals then take one built hello-world repo, delete a single
+own tests. Each preset is built once, demo as the run's shared build; the
+refusals then take one built hello-world repo, delete a single
 required line from its ``profile.yml``, and rebuild — so the assertion is on the
 message the CLI prints, not on a function called in isolation.
 
@@ -21,17 +21,12 @@ Running it::
     uv run --extra dev pytest tests/cli/test_posture_floor.py -q
 
 The CLI half is marked ``slow``. Each build is seconds, not minutes: the
-presets that carry a virtual accelerator do the most work, and every cell is
-built at most once per module.
+presets that carry a virtual accelerator do the most work.
 """
 
 from __future__ import annotations
 
-import os
 import shutil
-import subprocess
-import sys
-from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +49,8 @@ from osprey.cli.build_posture_check import (
     missing_posture_errors,
 )
 from osprey_facility.errors import FacilityBuildError
+from tests._builds import init_project, run_build
+from tests._text import flat
 from tests.cli._lifecycle_build import rendered_config
 
 #: The presets the feature converts, and the ones the floor has to leave alone.
@@ -278,7 +275,7 @@ class TestEffectivePolicy:
         assert GUARDED_TOOLS == ("execute", "execute_file", "pyaml_measure", "pyaml_apply")
 
     def test_the_stage1_tools(self) -> None:
-        assert STAGE1_TOOLS == ("channel_write", "queue_start", "queue_add", "phoebus_drive")
+        assert STAGE1_TOOLS == ("channel_write", "queue_start", "queue_add")
 
     def test_a_tool_entry_wins_over_the_default(self) -> None:
         rendered = _rendered(approval=_approval(execute="selective"))
@@ -293,8 +290,8 @@ class TestAskCapable:
     """Whether a policy-keeping tool's call is put to a human, read from the render alone.
 
     Governed tools ask whatever ``approval.*`` says; that half is in
-    ``test_governed_tools.py``. ``phoebus_drive`` stands in for the tools that
-    keep their policy.
+    ``test_governed_tools.py``. ``control_target_set`` stands in for the tools
+    that keep their policy.
     """
 
     @pytest.mark.parametrize(
@@ -304,31 +301,31 @@ class TestAskCapable:
             pytest.param({**_approval(), "enabled": False}, False, id="disabled"),
             # Fail-closed: a refused call the hook should have denied still finds no approval
             # record at run time, so the server refuses it too.
-            pytest.param(_approval(phoebus_drive="refuse"), True, id="refuse"),
-            pytest.param(_approval(phoebus_drive="skip"), False, id="skip"),
-            pytest.param(_approval(phoebus_drive="selective"), True, id="selective"),
+            pytest.param(_approval(control_target_set="refuse"), True, id="refuse"),
+            pytest.param(_approval(control_target_set="skip"), False, id="skip"),
+            pytest.param(_approval(control_target_set="selective"), True, id="selective"),
         ],
     )
     def test_the_switch_and_the_policy_decide(
         self, approval: dict[str, Any], expected: bool
     ) -> None:
-        assert ask_capable(_rendered(approval=approval), "phoebus_drive") is expected
+        assert ask_capable(_rendered(approval=approval), "control_target_set") is expected
 
     def test_an_absent_approval_block_asks(self) -> None:
         """The hook reads an unstated switch as on and an unstated policy as ``always``."""
         rendered = _rendered()
         del rendered["approval"]
-        assert ask_capable(rendered, "phoebus_drive")
+        assert ask_capable(rendered, "control_target_set")
 
     @pytest.mark.parametrize("enabled", [None, "", 0, "false", "no", 1])
     def test_a_non_bool_switch_is_not_ask_capable(self, enabled: Any) -> None:
         """A switch that is not true or false asks nobody; the hook and executor refuse it."""
         rendered = _rendered(approval={**_approval(), "enabled": enabled})
-        assert ask_capable(rendered, "phoebus_drive") is False
+        assert ask_capable(rendered, "control_target_set") is False
 
     @pytest.mark.parametrize("section", [None, "disabled"], ids=["bare", "string"])
     def test_a_section_that_is_not_a_mapping_is_not_ask_capable(self, section: Any) -> None:
-        assert ask_capable(_rendered(approval=section), "phoebus_drive") is False
+        assert ask_capable(_rendered(approval=section), "control_target_set") is False
 
 
 class TestApprovalEnabled:
@@ -470,29 +467,29 @@ class TestApprovalHookSelected:
         )
         check_approval_hook_selected(rendered, [APPROVAL_HOOK])
 
-    def test_an_asking_policy_tool_on_an_enabled_server_stops(self) -> None:
+    def test_an_ungoverned_guarded_tool_asking_by_its_policy_stops(self) -> None:
         skipped = dict.fromkeys((*GUARDED_TOOLS, *STAGE1_TOOLS), "skip")
         rendered = _rendered(
-            approval=_approval(**{**skipped, "phoebus_drive": "always"}),
-            claude_code={"servers": {**_NO_GOVERNED_SERVERS, "phoebus": {"enabled": True}}},
+            approval=_approval(**{**skipped, "execute": "always"}),
+            claude_code={"servers": _NO_GOVERNED_SERVERS},
         )
         with pytest.raises(FacilityBuildError) as stop:
             check_approval_hook_selected(rendered, ["error-guidance"])
         assert (
-            "guarded tool `phoebus_drive` is put to a human under `approval.tools.phoebus_drive`"
+            "guarded tool `execute` is put to a human under `approval.tools.execute`"
         ) in stop.value.format_message()
         check_approval_hook_selected(rendered, [APPROVAL_HOOK])
 
-    def test_a_refused_tool_on_an_enabled_server_stops_and_says_refused(self) -> None:
+    def test_a_refused_guarded_tool_stops_and_says_refused(self) -> None:
         skipped = dict.fromkeys((*GUARDED_TOOLS, *STAGE1_TOOLS), "skip")
         rendered = _rendered(
-            approval=_approval(**{**skipped, "phoebus_drive": "refuse"}),
-            claude_code={"servers": {**_NO_GOVERNED_SERVERS, "phoebus": {"enabled": True}}},
+            approval=_approval(**{**skipped, "execute": "refuse"}),
+            claude_code={"servers": _NO_GOVERNED_SERVERS},
         )
         with pytest.raises(FacilityBuildError) as stop:
             check_approval_hook_selected(rendered, ["error-guidance"])
         assert (
-            "guarded tool `phoebus_drive` is refused under `approval.tools.phoebus_drive`"
+            "guarded tool `execute` is refused under `approval.tools.execute`"
         ) in stop.value.format_message()
 
     @pytest.mark.parametrize(
@@ -501,7 +498,6 @@ class TestApprovalHookSelected:
             ("channel_write", "controls"),
             ("queue_start", "bluesky"),
             ("queue_add", "bluesky"),
-            ("phoebus_drive", "phoebus"),
         ],
     )
     def test_an_asking_stage1_tool_on_a_disabled_server_passes(
@@ -534,77 +530,26 @@ class TestApprovalHookSelected:
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-def _run_cli(
-    args: list[str], cwd: Path, env: Mapping[str, str] | None = None
-) -> subprocess.CompletedProcess[str]:
-    """Run one ``osprey`` command under the running interpreter.
-
-    Invoked as ``[sys.executable, "-m", "osprey", …]`` rather than a bare
-    ``osprey``: PATH may resolve to a different install whose presets diverge
-    from the tree under test.
-
-    Args:
-        args: Arguments after ``osprey``.
-        cwd: Working directory for the command.
-        env: Additions to the environment the command runs under.
-
-    The run is waited on until the command exits, with no wall-clock budget: a
-    whole ``init`` or ``build`` ends on its own however slowly a loaded host runs
-    it, and the per-test timeout is the hang breaker.
-
-    Returns:
-        The completed process, output captured, a non-zero exit not raised.
-    """
-    return subprocess.run(
-        [sys.executable, "-m", "osprey", *args],
-        cwd=cwd,
-        env={**os.environ, **(env or {})},
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-
-def _output(result: subprocess.CompletedProcess[str]) -> str:
-    """Everything a CLI run wrote, for an assertion or a failure message."""
-    return f"{result.stdout}\n{result.stderr}"
-
-
 @pytest.fixture(scope="module")
-def built_preset(tmp_path_factory: pytest.TempPathFactory) -> Any:
-    """Build a preset once per module and hand back its repo.
+def built_hello_world(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """hello-world, initialised and built once for the module; never edited itself."""
+    repo = init_project(tmp_path_factory.mktemp("posture"), "hello-world", PROJECT_NAME)
+    built = run_build(repo)
+    assert built.exit_code == 0, built.output
+    return repo
 
-    Args:
-        tmp_path_factory: Pytest's session-scoped directory factory.
 
-    Returns:
-        A callable taking a preset name and returning the built repo directory.
-        Each preset is initialised and built at most once; a failure of either
-        verb fails the calling test with the CLI's own output.
-    """
-    built: dict[str, Path] = {}
-    # Made now, not on the first build, so it goes when the module ends.
-    root = tmp_path_factory.mktemp("posture")
-
-    def _build(preset: str) -> Path:
-        if preset in built:
-            return built[preset]
-        workspace = root / preset
-        workspace.mkdir()
-        init = _run_cli(["init", PROJECT_NAME, "--preset", preset, "--no-git"], workspace)
-        assert init.returncode == 0, f"osprey init {preset} failed:\n{_output(init)}"
-        repo = workspace / PROJECT_NAME
-        build = _run_cli(["build", "--skip-deps"], repo)
-        assert build.returncode == 0, f"osprey build ({preset}) failed:\n{_output(build)}"
-        built[preset] = repo
-        return repo
-
-    return _build
+@pytest.fixture
+def built_preset(request: pytest.FixtureRequest) -> Path:
+    """The repo of the preset the test names, built with no ``--set`` and no edit."""
+    if request.param == "demo":
+        return request.getfixturevalue("built_demo").repo
+    return request.getfixturevalue("built_hello_world")
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("preset", PRESETS)
-def test_each_preset_builds_green(preset: str, built_preset: Any) -> None:
+@pytest.mark.parametrize("built_preset", PRESETS, indirect=True)
+def test_each_preset_builds_green(built_preset: Path) -> None:
     """Every shipped preset already states the posture its surfaces read.
 
     The floor is a gate over keys the presets carry, so this is the assertion
@@ -612,9 +557,8 @@ def test_each_preset_builds_green(preset: str, built_preset: Any) -> None:
     end to end, with no ``--set`` and no edit. The fixture fails with the CLI's
     own output if either verb refuses.
     """
-    repo = built_preset(preset)
-    rendered = rendered_config(repo)
-    assert missing_posture_errors(rendered, _selected_hooks(repo)) == []
+    rendered = rendered_config(built_preset)
+    assert missing_posture_errors(rendered, _selected_hooks(built_preset)) == []
 
 
 def _selected_hooks(repo: Path) -> list[str]:
@@ -637,7 +581,7 @@ def _selected_hooks(repo: Path) -> list[str]:
 @pytest.mark.slow
 @pytest.mark.parametrize("key", FLOOR_KEYS)
 def test_removing_a_required_key_is_refused_naming_it(
-    key: str, built_preset: Any, tmp_path: Path
+    key: str, built_hello_world: Path, tmp_path: Path
 ) -> None:
     """A built repo, one line deleted from its profile, refuses to rebuild.
 
@@ -648,9 +592,8 @@ def test_removing_a_required_key_is_refused_naming_it(
     and the file it belongs in. The refusal comes before any install, so the
     rebuild installs nothing.
     """
-    source = built_preset("hello-world")
     repo = tmp_path / PROJECT_NAME
-    shutil.copytree(source, repo)
+    shutil.copytree(built_hello_world, repo)
 
     profile = repo / PROFILE_FILENAME
     lines = profile.read_text().splitlines(keepends=True)
@@ -658,8 +601,8 @@ def test_removing_a_required_key_is_refused_naming_it(
     assert len(kept) == len(lines) - 1, f"expected exactly one `  {key}:` line in {profile}"
     profile.write_text("".join(kept))
 
-    result = _run_cli(["build", "--skip-deps"], repo)
-    output = _output(result)
-    assert result.returncode != 0, f"build should have refused a profile with no {key}:\n{output}"
+    result = run_build(repo)
+    output = flat(result.output)
+    assert result.exit_code != 0, f"build should have refused a profile with no {key}:\n{output}"
     assert f"{key} is not stated" in output
     assert PROFILE_FILENAME in output

@@ -452,17 +452,17 @@ for a login, and under ``config:`` any key of scope ``tier`` or ``login``.
 ``osprey build`` and ``osprey validate`` refuse a key of scope ``deployment``,
 naming its line and ``profile.yml`` as its home.
 
-**A person file** holds one person's own approval choices and extra skills,
-so they need no access level of their own. It carries two top-level keys and
-nothing else:
+**A person file** carries two top-level keys and nothing else:
 
-- ``config:`` — keys of scope ``login`` only, each set to ``always`` (ask
-  first) or ``skip`` (run without asking), for an action the person's access
-  level serves.
+- ``config:`` — keys of scope ``login`` only, each ``always`` (ask first),
+  ``skip`` (run without asking) or ``refuse`` (never run), for an action the
+  person's tier serves. ``approval.tools.setup_patch`` and the tools the write
+  switch decides are refused.
 - ``skills:`` — skills to turn **on**: a library skill by its bare name, or
   one of the deployment's own as ``skills/<name>``, kept at
-  ``agent/skills/<name>/SKILL.md``. A skill is turned off only for every login
-  of an access level, in its file under ``tiers/``.
+  ``agent/skills/<name>/SKILL.md``. A skill that grants tools of its own, or
+  edits the deployment's settings on a tier without the setup tool, is
+  refused. Turning a skill off is done in the tier file.
 
 Anything else is refused, naming the line. ``osprey validate
 users/<name>.yml`` checks one person file.
@@ -906,6 +906,14 @@ are overridable per facility from ``config:``, using dotted keys:
    hook of yours, because the build wires its own (see
    :ref:`profile-edit-guard`).
 
+   The build checks that a covering rule *exists*, not that the hook behind it
+   refuses anything: a ``PreToolUse`` hook that exits 0 without a
+   ``permissionDecision`` allows the call. A tool whose only cover is a matcher
+   your own profile declares therefore builds with a warning — check that hook
+   really denies. Matchers are read the way the agent runtime reads them: the
+   bare tool name, a ``|`` alternation, any regex that matches the name
+   (unanchored), or ``*``/``.*``/empty for every tool.
+
 .. _profile-memory-guard:
 
 The memory guard
@@ -944,14 +952,6 @@ Each ask and each refusal is recorded on the ``hook_memory_guard`` surface of
      projects tree, notebook included, even inside the agent-data root. That
      refusal is defence in depth, not a boundary: code built to evade the
      executor's guard can still write there.
-
-   The build checks that a covering rule *exists*, not that the hook behind it
-   refuses anything: a ``PreToolUse`` hook that exits 0 without a
-   ``permissionDecision`` allows the call. A tool whose only cover is a matcher
-   your own profile declares therefore builds with a warning — check that hook
-   really denies. Matchers are read the way the agent runtime reads them: the
-   bare tool name, a ``|`` alternation, any regex that matches the name
-   (unanchored), or ``*``/``.*``/empty for every tool.
 
 .. _profile-edit-guard:
 
@@ -1510,8 +1510,8 @@ block (see :ref:`va-two-venues`):
        request there takes a shot; see
        :ref:`Shots in process <va-in-process-evolve>`. Read in process only.
 
-The live stand-in
------------------
+The stand-in
+------------
 
 ``standin`` deploys a second simulator container on its own Channel Access
 port and gives the deployment a third control target, ``standin``, dialled
@@ -1591,7 +1591,7 @@ The ``va_archiver`` block
 A deployment that serves simulated channels still needs somewhere to keep what
 those channels did. Declaring ``va_archiver:`` is what gives it one: the build
 adds a MongoDB store and a recorder to the service stack, ``osprey up``
-seeds the store with history and then records the running simulator into it, and
+generates history into the store and then records the running simulator into it, and
 the ``mongodb_archiver`` connector reads it back.
 
 .. code-block:: yaml
@@ -1666,8 +1666,8 @@ presence is the decision, not its contents.
      - ``tail_cadence_sec``
      - Seconds between the archived traces of a waveform stored as block means.
        A whole multiple of ``tail_cadence_sec``. A waveform archived whole keeps
-       one trace every ``tail_cadence_sec``. The seed and the recorder both
-       follow it, every trace is kept for ``retention_days``, and the build
+       one trace every ``tail_cadence_sec``. The generated history and the recorder
+       both follow it, every trace is kept for ``retention_days``, and the build
        states what the archived waveforms cost (see
        :ref:`va-archive-waveform-cadence`).
    * - ``waveform_reduce_images``
@@ -1708,7 +1708,7 @@ presence is the decision, not its contents.
      - Memory limit of the store's container, as compose's ``mem_limit`` takes
        it (``2g``, ``512m`` or a byte count). The store sizes its cache from
        this limit; without one it would grow toward half the host's memory
-       during a base seed.
+       while the base history is written.
    * - ``username`` / ``auth_database``
      - ``osprey`` / ``admin``
      - The database user the deployment creates and the agent connects as, and
@@ -1733,7 +1733,7 @@ by name, rather than silently having one copy win:
   ``.auth.source``, ``.auth.username``, ``.auth.password_env``, ``.timeout_s`` —
   all derived from the keys above;
 - the shape knobs, written to ``va_archiver.*`` in the rendered ``config.yml``
-  for the seeder and the recorder to read;
+  for the archive job and the recorder to read;
 - ``health.categories.archiver``, from the channel the build derives from the
   facility file or a stated ``freshness_channel``, an override checked against it.
 
@@ -1758,7 +1758,7 @@ store and then reads something else beside it.
    block and select ``mongodb_archiver``, or point the archiver at a store you
    run yourself. A project meant to keep no history states it,
    ``config: {archiver.type: no_archiver}``: the build then renders no store,
-   recorder or seed job, every archive reader answers that there is none, and
+   recorder or archive job, every archive reader answers that there is none, and
    the build refuses this block beside that type. A project may also serve the
    simulator in process
    (``control_system.connector.virtual_accelerator.serving: in_process``), which
@@ -1992,7 +1992,7 @@ build** and prints the valid set:
        in the facility file applies on every lane whenever it is wider. A
        setpoint without one settles, on a lane that serves the simulator,
        within its readback's motion band, ``|drift.amplitude|`` + 6 × the
-       noise sigma (a ``relative`` sigma taken at the behaviour's ``start``), and
+       noise sigma (a ``relative`` sigma taken at the start value), and
        on a live or stand-in lane within this floor; the build warns once per
        such lane with the count. The default is a float-noise bound, right for
        a readback that a controller echoes back exactly.
@@ -2019,7 +2019,7 @@ Whether a deployment can execute plans at all is not set here: it follows from
 the control system the deployment runs. See :doc:`/how-to/bluesky/queue` for
 what the stack looks like when it is up.
 
-**The machine a plan lane runs on.** The build writes it as
+**The control target a plan lane runs on.** The build writes it as
 ``services.bluesky.target`` from the lane's wiring: ``va`` beside a deployed
 virtual accelerator, ``standin`` on a stand-in deployment. Two shapes are
 wired outside the build:
@@ -2200,14 +2200,13 @@ the valid set:
        the host's loopback address only.
 
 Without the block, people can still propose, send, accept and decline
-changes; only previewing and preparing the pull request are refused, with a sentence saying
-that pull requests are not set up.
+changes; only previewing and preparing the pull request are refused, with a
+sentence saying that pull requests are not set up.
 
-The service runs in a container of its own, and it is the one place the
-deployment's forge token for settings changes lives: no web terminal and no
-agent container is handed it. Only the admin access levels get its panel, so
-only an admin's terminal can reach it. It reads the deployment's change
-requests read-only and never writes them.
+The service runs in a container of its own and is the one place the forge
+token for settings changes lives: no web terminal and no agent container is
+handed it. Only an admin's terminal can reach it, and it reads the change
+requests without writing them.
 
 Name the forge in the deployment's ``.env``. The token is a secret and must
 not go into a committed file. These variables reach this service's container
@@ -2244,21 +2243,14 @@ changing them.
        the repository's root.
 
 With the block present and the forge left unset, the service still starts,
-and preparing a pull request is refused with the same sentence. When a pull
-request fails to open, the service deletes the branch it made and the changes
-go back to accepted; when the service does not answer in time, the changes
-stay being prepared until the next prepare settles them.
-
-Before it opens a pull request, the service checks each change against the
-repository as it is on the base branch and runs the build's checks on the
-files it would write. The admin's preview flags a change the deployment would
-refuse, with a sentence saying why. When the build's checks refuse the files,
-nothing is opened, the admin is told the pull request could not be prepared,
-and the changes are accepted again. Where the deployment's channel limits live
-in its machine repository, a limits change is made there: a preparation that
-holds one is refused, and no pull request is opened. The
-image is built locally on the first ``osprey up``; set
-``OSPREY_CHANGE_PROPOSALS_IMAGE`` to run a published one.
+and preparing a pull request is refused with the same sentence. Before it opens
+a pull request, the service checks each change against the base branch and runs
+the build's checks on the files it would write; a refusal opens nothing and
+returns the changes to accepted, as does a pull request that fails to open
+(the branch it made is deleted). A preparation holding a limits change for
+limits kept in a separate machine repository is refused. The image is built
+locally on the first ``osprey up``; set ``OSPREY_CHANGE_PROPOSALS_IMAGE`` to
+run a published one.
 
 .. _profile-live-switches:
 
@@ -2278,15 +2270,13 @@ deployment whose roster has an access level with the admin flag
 single-user terminal keeps its switches in its own process, so a switch-off
 there ends when the terminal restarts.
 
-It is the one container that binds the switch store read-write. An admin's
-terminal binds only its own login's directory, read-only, and moves a switch
-by relaying the move to the service; no other container binds the store at
-all. Only the admin access levels get its panel, so only an admin's terminal
-can reach it, and the service writes only the directory of the admin login the
-request was admitted for. A move made on the agent's panel credential is
-refused before it reaches the service. Every move and every expiry is recorded
-in :doc:`the agent record </reference/contracts/audit-trail>` under the
-service's own name.
+It is the one container that writes the switch store, and only an admin's
+terminal can reach it. An admin's terminal
+reads only its own login's directory and moves a switch by relaying the move to
+the service, which writes only that admin's directory; no other container sees
+the store. A move made on the agent's panel credential is refused before it
+reaches the service. Every move and every expiry is recorded in :doc:`the agent
+record </reference/contracts/audit-trail>` under the service's own name.
 
 Its port is the port layout's ``live_switches`` slot, ``10087`` at the default
 base (:ref:`reference-ports`), published on the host's loopback address only.

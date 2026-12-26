@@ -47,7 +47,6 @@ from osprey.interfaces.web_terminal.settings_page import payload
 from osprey.interfaces.web_terminal.settings_page.render_reader import RenderFacts, read_render
 from osprey.settings_registry import registry
 from tests.interfaces._hub import hub_server
-from tests.interfaces.conftest import _launched_browser
 from tests.interfaces.web_terminal.settings_page.conftest import (  # noqa: F401
     PERSON_CHOICE,
     PERSON_SKILL,
@@ -79,10 +78,9 @@ pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
 
 @pytest.fixture(scope="module")
-def chromium_browser() -> Iterator[Any]:
+def chromium_browser(_module_chromium: Any) -> Any:
     """One Chromium for the module; every walk opens its own page."""
-    with _launched_browser("chromium") as browser:
-        yield browser
+    return _module_chromium
 
 
 # ---------------------------------------------------------------------------

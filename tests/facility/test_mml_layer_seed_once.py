@@ -369,12 +369,6 @@ def test_the_planted_nominal_is_the_only_stop_of_the_synthetic_tree(synthetic: P
     ]
 
 
-def test_an_unseeded_setpoint_whose_band_holds_zero_is_no_stop(synthetic: Path) -> None:
-    row = _limits(synthetic)["QK:IDGAP:1:CUR:SP"]
-    assert row["min_value"] <= 0.0 <= row["max_value"]
-    assert "QK:IDGAP:1:CUR:SP" not in _load(synthetic / "simulation" / "behaviours.yaml")
-
-
 def test_a_later_import_reports_each_differing_range_and_applies_none(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], imports: Callable[[str], _Imported]
 ) -> None:
@@ -1084,7 +1078,6 @@ def test_the_classes_of_the_storage_tree_land(spear3: Path) -> None:
         "MachineStatus": "Instrumentation",
         "OrbitInterlock": "Instrumentation",
         "QuadrupoleShunt": "Instrumentation",
-        "SkewQuadrupole": "Quadrupole",
         "TuneMonitor": "Instrumentation",
     }
 
@@ -1189,8 +1182,9 @@ def test_a_facility_block_beside_an_identity_file_is_reported_and_left(
 
 # --- the build ----------------------------------------------------------------------
 
-#: The devices each tree's build stops on while ``classes.yaml`` is not seeded.
-UNKNOWN_CLASS_DEVICES = {"spear3": 130, "nsls2": 32}
+#: The devices each tree's build stops on while ``classes.yaml`` is not seeded;
+#: a skew quadrupole is none, its class being the vocabulary's.
+UNKNOWN_CLASS_DEVICES = {"spear3": 58, "nsls2": 2}
 
 #: The nsls2 transport quadrupoles the deck holds at the other sign from the
 #: export: the export states their currents positive and inside the band, the

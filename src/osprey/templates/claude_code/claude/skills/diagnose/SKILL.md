@@ -22,7 +22,7 @@ handoff.
 
 | Class | Examples | Your Response |
 |-------|----------|---------------|
-| **Connection** | A service OSPREY talks to did not answer or would not serve the request: the Bluesky or Phoebus bridge, the artifact gallery, the web terminal, the logbook search database, the graph store, the agent record, the `python_executor` sandbox, the control system | Name **which** service, from the error's `error_type`, message and `details` (`details.subsystem`, `details.active_target`). Say "control system" only when the envelope names it — `connection_error` / `timeout_error` from the controls server, or a `details.active_target`. A `channel_unreachable` names the channel (`details.channel`) and states, as measured when the channel failed, whether the active target answers (`details.target_reachability`): report both as the envelope states them. Suggest the operator check that service or device. |
+| **Connection** | A service OSPREY talks to did not answer or would not serve the request: the Bluesky bridge, the artifact gallery, the web terminal, the logbook search database, the graph store, the agent record, the `python_executor` sandbox, the control system | Name **which** service, from the error's `error_type`, message and `details` (`details.subsystem`, `details.active_target`). Say "control system" only when the envelope names it — `connection_error` / `timeout_error` from the controls server, or a `details.active_target`. A `channel_unreachable` names the channel (`details.channel`) and states, as measured when the channel failed, whether the active target answers (`details.target_reachability`): report both as the envelope states them. Suggest the operator check that service or device. |
 | **Permission** | Writes disabled, approval denied, channel not writable | Explain the restriction. Do NOT retry or suggest workarounds. |
 | **Validation** | Limits violation, invalid channel name, bad parameter | Show the specific violation. Explain what the valid range or format is, if the error says. |
 | **Data** | Channel not found, archiver has no data for range, empty results | Report what was searched and that no data was found. Suggest refining the query. |
@@ -156,11 +156,11 @@ resource count) — cite it when the user has run it.
 ### 2e. Simulator Models (when the login is on a simulator target)
 
 If the failure involves channels served by a simulator — the `va` target, the
-`standin` target (the live stand-in) or the in-process mock — and readings came
-back NaN or INVALID, check each served physics model:
+`standin` target (the stand-in) or the in-process mock — and readings came
+back NaN or INVALID, check each simulated model:
 
 1. **Status addresses** — `Read` `data/simulator/addresses.json`. Its `status`
-   list holds one address per served physics model, `<code>:SIM:<model>:STATUS`.
+   list holds one address per simulated model, `<code>:SIM:<model>:STATUS`.
 2. **Status values** — read those addresses with `channel_read` (the `controls`
    server's tool, `mcp__controls__channel_read`). A value of `ok` means the
    model's engine serves it; any other value is the engine's own error text.

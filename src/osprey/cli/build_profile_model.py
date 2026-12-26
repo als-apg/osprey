@@ -90,7 +90,7 @@ from .build_profile_schema import (
     optimizer_errors,
     osprey_declares_binding,
 )
-from .build_profile_va_faults import (
+from .build_profile_standin_checks import (
     pva_port_errors,
     standin_baseline_errors,
     standin_errors,
@@ -2503,10 +2503,10 @@ class BuildProfile:
             if not (1 <= va.port <= 65535):
                 errors.append(f"virtual_accelerator.port must be in 1..65535 (got {va.port})")
             errors.extend(pva_port_errors(va, claimed, self.config))
-            # A live stand-in is a SECOND container claiming a second port and
+            # A stand-in is a SECOND container claiming a second port and
             # a THIRD control target, so it can collide with any port the
             # profile already spends and with the simulation's own gateways.
-            # Its rules live beside the block (see build_profile_va_faults) and
+            # Its rules live beside the block (see build_profile_standin_checks) and
             # are reported from here, the way the archiver's are.
             if va.standin is not None:
                 errors.extend(

@@ -43,7 +43,6 @@ _ALL_ON_CTX = {
     "channel_finder_pipeline": "hierarchical",
     "graphdb_configured": True,
     "event_dispatcher_wired": True,
-    "phoebus_agent_access": "read_write",
     "pyaml_view_present": True,
     # Every panel-derived server renders too: its condition is the panel being declared.
     **panel_declared_context(lambda _panel_id: True),

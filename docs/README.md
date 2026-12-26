@@ -44,7 +44,9 @@ runs for you.
   the operator chat of a live agent session to produce a real beam-current plot, so it needs
   the provider's API key in the environment and spends its budget. The session
   runs on a Claude Code config directory of its own, so a login on the host does
-  not reach it; `OSPREY_DOCSHOTS_PROVIDER=<name>` picks the provider. Success is a structural check (non-blank
+  not reach it; `OSPREY_DOCSHOTS_PROVIDER=<name>` picks the provider, and
+  `OSPREY_DOCSHOTS_LOGIN_FILE` runs it on a Claude login instead (see *Docs
+  videos*). Success is a structural check (non-blank
   image, correct viewport, plot present), not a byte comparison.
 
 ```console
@@ -136,8 +138,20 @@ CLI; install the browser once with `uv run playwright install chromium`, and
 fetch the front-end libraries once with `uv run osprey vendor fetch`). The
 provider must serve an Opus model: the tutorial is pinned to it. Pick the
 provider with `OSPREY_DOCSHOTS_PROVIDER=<name>` (the preset's default
-otherwise). A missing prerequisite prints one `skipped video:` line on stderr
-and exits without recording. The landing and proposal videos also need CANOPY
+otherwise).
+
+To record on a personal Claude subscription instead of a provider key, set
+`OSPREY_DOCSHOTS_LOGIN_FILE=<path>` to a login file, the `.credentials.json`
+that a completed `/login` leaves in its Claude config directory, and leave
+`OSPREY_DOCSHOTS_PROVIDER` unset. Each take then allows the personal login in
+its deployment (`claude_code.allow_personal_login`), copies the file into the
+take's own config directory before the agent starts, and removes the copy with
+that directory afterwards. The file is copied, never read or printed. The main
+agent runs on the login's default model, whatever the tutorial is pinned to: the
+recorder prints the models that answered and warns when one is not Opus.
+
+A missing prerequisite prints one `skipped video:` line on stderr
+and exits without recording. The landing, proposal and canopy videos also need CANOPY
 on the host: install a CANOPY payload's wheels into this environment (so
 `canopy_mcp` imports) and point `OSPREY_CANOPY_PAYLOAD` at that payload.
 

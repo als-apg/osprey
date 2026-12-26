@@ -43,6 +43,7 @@ FROZEN = {
         "class Connector:\n    def write(self, channel, value, confirm=None):\n        pass\n"
     ),
     "_private.py": "def helper(a):\n    return a\n",
+    "limits.py": "LIMIT = 1.0\n",
 }
 
 
@@ -144,6 +145,11 @@ def test_a_private_change_passes(repo: Path) -> None:
             "osprey_connectors.control._impl.Connector.write",
             "Parameter was removed",
         ),
+        (
+            {"limits.py": "LIMIT = 2.0\n"},
+            "osprey_connectors.limits.LIMIT",
+            "Attribute value was changed: 1.0 -> 2.0",
+        ),
     ],
     ids=[
         "dropped-from-all",
@@ -152,6 +158,7 @@ def test_a_private_change_passes(repo: Path) -> None:
         "default",
         "required-added",
         "re-exported",
+        "value",
     ],
 )
 def test_a_breaking_change_fails(repo: Path, files: dict[str, str], path: str, what: str) -> None:
@@ -230,16 +237,17 @@ def test_every_accepted_change_is_a_change_of_the_tree(monkeypatch) -> None:
 
 def test_every_accepted_name_is_public_api_of_the_tree() -> None:
     """An exception that names nothing in the tree is stale and is taken out."""
-    tree = guard.public_paths(guard._load(guard.REPO_ROOT, None))
+    tree = guard.public_objects(guard._load(guard.REPO_ROOT, None)).keys()
     assert guard.ACCEPTED_NAMES <= tree, sorted(guard.ACCEPTED_NAMES - tree)
 
 
 def test_the_changes_the_guard_cannot_see_are_recorded() -> None:
     """The guard does not report a value changed inside a ``Literal`` annotation, nor a
     refusal added to a reader, so each is recorded by hand: the behaviours document's
-    file name and its refusal of the retired spellings; and the composite's start-state
-    reset and its refusal of an out-of-band client write. Each is named, and each is
-    public API of the tree."""
+    file name and its refusal of the retired spellings; the composite's start-state
+    reset and its refusal of an out-of-band client write; the refusal of the apply
+    time's retired spelling; and a control-context record's target widened to name no
+    target. Each is named, and each is public API of the tree."""
     behaviours = {
         "osprey_connectors.simulation.view.SimulatorView",
         "osprey_connectors.simulation.view.SimulatorView.document",
@@ -250,7 +258,11 @@ def test_the_changes_the_guard_cannot_see_are_recorded() -> None:
         "osprey_connectors.simulation.composite.Composite.set",
         "osprey_connectors.simulation.composite.Composite.write",
     }
-    assert set(guard.ACCEPTED_UNSEEN_CHANGES) == behaviours | composite
+    apply_time = {"osprey_connectors.simulation.state.parse_active_state"}
+    no_target = {"osprey_connectors.control_context.ControlContext.target"}
+    assert set(guard.ACCEPTED_UNSEEN_CHANGES) == behaviours | composite | apply_time | no_target
+    assert all("applied_at=" in guard.ACCEPTED_UNSEEN_CHANGES[path] for path in apply_time)
+    assert "str | None" in guard.ACCEPTED_UNSEEN_CHANGES[next(iter(no_target))]
     assert all("behaviours" in guard.ACCEPTED_UNSEEN_CHANGES[path] for path in behaviours)
     assert (
         "rebuilds"
@@ -260,7 +272,7 @@ def test_the_changes_the_guard_cannot_see_are_recorded() -> None:
         "value_range" in guard.ACCEPTED_UNSEEN_CHANGES[path]
         for path in composite - {"osprey_connectors.simulation.composite.Composite.reset"}
     )
-    tree = guard.public_paths(guard._load(guard.REPO_ROOT, None))
+    tree = guard.public_objects(guard._load(guard.REPO_ROOT, None)).keys()
     assert set(guard.ACCEPTED_UNSEEN_CHANGES) <= tree
 
 
@@ -275,7 +287,7 @@ def test_an_accepted_removal_passes_and_any_other_removal_fails(repo: Path, monk
 
 def test_every_accepted_removal_is_gone_from_the_tree() -> None:
     """A removal the tree still has public is stale and is taken out."""
-    tree = guard.public_paths(guard._load(guard.REPO_ROOT, None))
+    tree = guard.public_objects(guard._load(guard.REPO_ROOT, None)).keys()
     assert not guard.ACCEPTED_REMOVALS & tree, sorted(guard.ACCEPTED_REMOVALS & tree)
 
 

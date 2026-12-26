@@ -255,6 +255,7 @@ class TestHubFilesUnderAPanel:
         resp = client.get("/panel/my-dash/design-system/js/channel-combobox.js")
 
         assert resp.status_code == 200
+        assert "'/panel/my-dash/design-system/js/channel-matcher.js'" in resp.text
         assert "'/design-system/js/" not in resp.text
         assert '"/design-system/js/' not in resp.text
 

@@ -197,7 +197,10 @@ output. Retired write keys are rewritten to the tier key
 ``control_system.writes`` in every layer (:ref:`write-safety-upgrade`), and
 retired per-tool policies for switch-governed tools are removed. The retired
 scaffold gallery write switch is deleted from every file, and the output names
-each file. Prints a diff to review and commit.
+each file. So are the keys of the removed Phoebus bridge: the ``phoebus:``
+section, the bridge's server entry, a server declared with ``extends: phoebus``
+and an ``approval.tools`` policy for a ``phoebus_*`` tool. Prints a diff to
+review and commit.
 
 A repository at a retired layout is moved to the current one (``git mv`` where
 tracked), and the lines that name a moved path are rewritten. What stays with
@@ -210,13 +213,78 @@ A facility tree that states its wiring one record per address, which the
 build refuses, is rewritten to one record per quantity
 (:ref:`facility-models-and-decks`): ``simulation/models.yaml``, each
 ``imported/<layer>/models.yaml`` and the wiring fixes of
-``provenance/fixes.yaml``. Text outside the rewritten records is left as it
-was, and the comment of a record that joins another stays with the joined
-record. A calibration or an ``also`` that one file states for an address
-another file wires becomes a wiring fix. A wired channel on no device or
-place is given a device named ``<model>/<address>``; the output lists each
-with its channels, for you to rename. For a facility tree in another
-repository the output names the command to run there,
+``provenance/fixes.yaml``. Text outside the rewritten records and fixes is
+left as it was. A calibration or an ``also`` that one file states for an
+address another file wires becomes a wiring fix.
+
+A record of several inputs that states no ``setpoint``, which the build
+refuses too, is given the key on a line after its ``inputs``: the address of
+its first input where that input has weight 1 and no earlier record of the
+model had it, which is the setpoint the record had, and ``null`` otherwise.
+The key is written where the record's inputs are stated, a fix included, and
+the output lists each record with what it now states. Where a later record
+has that first input as its one input, the two now have one setpoint: the
+output names the pair, the build stops at it with ``wiring-conflict``, and
+you settle it by hand.
+
+Comments are kept where the line they belong to is kept:
+
+- The comment lines above an old record stand above the record it became. For
+  a readback that joined its setpoint, that is the setpoint's record.
+- A comment above a key that the new record or fix still states stays above
+  that key, and a comment behind an ``address`` stays behind the channel's
+  entry under ``inputs`` or ``reads``.
+- In a rewritten fix, a comment behind a one-line value (``op``, ``id``,
+  ``why``) stays behind it.
+
+Three kinds of comment are not kept: one inside a value the run changes, such
+as between the entries of a ``sum``; one on a key the new record or fix no
+longer states, such as the ``engine`` line of a readback that joined its
+setpoint; and one on a fix that joined another. The output lists each of them
+with its file and the line it stood on before the run, so that you can put it
+back.
+
+A YAML anchor and its aliases stay where the anchor's lines are kept; a value
+whose anchor went with a joined record is written out in full. If the copied
+text of a file does not read back, its rewritten records are written out anew
+and the output names the file.
+
+The run reads every new file back and compares it with the records it worked
+out, so a tree is rewritten whole or left as it was. It does not build the
+facility. The output therefore names ``osprey facility validate`` as your next
+step.
+
+A wiring fix named one address and now names one record, so the fixes of a
+setpoint, of its readback and of the channels its ``sum`` names become one fix
+of their record, with the ``why`` of each joined in the order they were
+stated. A ``set`` of ``sum`` becomes the record's ``inputs``: the setpoint
+first, then each address of the sum with its ``weight``. A ``set`` of
+``slices`` becomes the record's ``slices`` when it names the record's elements
+in their order, since a readback took the weights of its setpoint before.
+For the same reason a readback whose slices name its setpoint's elements and
+state no ``weight`` or ``factor`` joins the setpoint's record and takes its
+slices; one that states weights of its own that differ is a problem. A
+``set`` of ``calibration`` or ``also`` and a ``drop`` are carried over the same
+way. A sum that takes a setpoint of another device states its own device under
+``on``. A fix that the earlier build refused is refused here too, because it
+was never applied: a ``set`` whose ``was`` is missing or does not state what
+the layers hold, and two fixes of one record. For every other fix ``was`` is
+written again for each field the new fix sets. An ``add``
+fix whose record states no ``address`` takes it from the fix's id: the ``add``
+fixes of one quantity become one record, and an ``add`` with an empty record
+that only wires a channel a sum names is removed, because an input needs no
+record of its own; its ``why`` is joined onto the fix that states the sum.
+The run stops at a fix whose outcome the tree does not decide and says what to
+state instead: a ``sum`` set for a channel that is only read or with an entry
+that names no address, ``slices`` that name other elements than the record's,
+or the same elements in another order, or that are set for a readback alone, a
+``drop`` of a setpoint that still has further inputs, and a ``set`` of any
+other field.
+
+A wired channel on no device or place is given a device named
+``<model>/<address>``; the output lists each with its channels, for you to
+rename. For a facility tree in another repository the output names the command
+to run there,
 ``python -m osprey_facility.wiring_rewrite <facility directory>``. Records the
 run cannot rewrite stop it with the reason for each, and nothing is changed.
 
@@ -568,7 +636,7 @@ has moved on or the build lacks the protected-path list.
 
 ``--keep-archiver-base`` — Keep the existing archiver history even when the
 profile's retention/cadence knobs no longer match it. Without it, changed knobs
-rebuild the base series and discard recorded samples.
+generate the history again and discard recorded samples.
 
 ``--reuse-stores`` — Adopt the data volumes an earlier deployment of this name
 left behind, keeping their contents: each store's original credential is
@@ -769,8 +837,6 @@ record, in UTC, so a dash there means the record holds none, not that the person
 never signed in. The grid appears only under
 ``password`` and ``oidc``, the two methods that enforce ``access``; under
 ``none`` and ``token`` the command says what opens a card instead.
-
-``osprey users remove`` also deletes the person's file ``users/<name>.yml``.
 
 ``osprey users login-url`` builds the URL from that user's operator secret in
 the repository's ``.env``, which ``osprey up`` mints for every roster user in
@@ -1466,12 +1532,26 @@ The operator screens drawn from the built facility are written by
 ``osprey facility import pyaml CONFIGURATION [--allow-partial] [--repo DIRECTORY]``
    Write a pyAML configuration as the pyaml layer's sources under
    ``facility/imported/pyaml/`` and seed the limit, identity and measurement
-   files that do not exist yet. Each magnet is a device named as the configuration
-   names it, magnets on one setpoint share its wiring record, a setpoint and
-   its readback are one record, and every array
-   is a group. ``CONFIGURATION`` is the configuration's top
+   files that do not exist yet. ``CONFIGURATION`` is the configuration's top
    file (``.yaml``, ``.yml`` or ``.json``); pyAML reads the files it includes
-   and the lattice its simulator names relative to it. The import prints three
+   and the lattice its simulator names relative to it. What it writes:
+
+   - Each magnet is a device named as the configuration names it. Magnets on
+     one setpoint share its wiring record, and a setpoint and its readback
+     are one record.
+   - Every array is a group.
+   - A combined-function magnet whose channels hold its strengths
+     (``identity_cfm_model`` on ``physics``) is one device of class
+     ``CombinedFunctionMagnet`` and one device per strength, named as its
+     ``mapping`` names it and ``part_of`` the magnet.
+   - One whose strengths share its supplies (``linear_cfm_model``) is the
+     same devices, with the supplies as setpoints of the magnet and one
+     wiring record per strength that sums them, each weighted by the
+     strength's matrix row over its pseudo factor. It is listed under
+     ``could not express`` when it states pseudo offsets or when its supplies
+     at zero do not give the strength its lattice element holds.
+
+   The import prints three
    groups: ``mapped:``, ``left empty:`` (what the facility file holds that
    pyAML does not state) and ``could not express: <n>``, each element, key or
    value with its reason. A non-zero count prints ``import pyaml: not-expressed: ...``,
@@ -1479,8 +1559,8 @@ The operator screens drawn from the built facility are written by
    and the group stays printed. A configuration pyAML cannot read, or one
    that names no simulator, exits 1 with nothing written. Before it writes,
    the import runs the same step as the mml import under the prefix
-   ``import pyaml:``. The pyaml format writes channel, device, group, model,
-   deck, limit, identity and measurement records.
+   ``import pyaml:``. The pyaml format writes channel, device, relation, group,
+   model, deck, limit, identity and measurement records.
 
 ``osprey facility import list FILE [--repo DIRECTORY]``
    Write a CSV channel list as the list layer's sources,
@@ -1572,77 +1652,78 @@ the current directory is used.
    scenario in the active set and a space otherwise, and ``logbook`` says
    whether the scenario narrates logbook entries. The scenario's description
    follows on its own indented line when it has one. ``nominal`` is always in
-   the active set. Each simulator instance has an active set of its own:
-   ``--target`` names whose is marked, ``va`` or ``standin`` (the live
-   stand-in), and defaults to the default target when that is one of the two,
+   the active set. Each simulator target has an active set of its own:
+   ``--target`` names whose is marked, ``va`` or ``standin``,
+   and defaults to the default target when that is one of the two,
    else ``va``. When ``--target`` is given, or the deployment runs both
-   instances, a first line ``active set of <target>:`` names it. The stand-in
+   targets, a first line ``active set of <target>:`` names it. The stand-in
    on a deployment that runs none exits 1, whether named with ``--target`` or
-   reached as the default target. On a render made before instances had sets
+   reached as the default target. On a render made before the targets had sets
    of their own, both follow the ``va`` set until ``osprey build`` and ``osprey up`` are run: the first line
-   is ``active set of both simulator instances:``, and ``--target standin``
+   is ``active set of both simulator targets:``, and ``--target standin``
    exits 1 naming the two commands.
 
 ``osprey sim status [--target <live|va|standin>] [--repo DIRECTORY]``
-   Print one ``<model>: <status>`` line per served physics model, sorted by
+   Print one ``<model>: <status>`` line per simulated model, sorted by
    name, where the status is ``ok``, ``no_deck`` for a model that names no deck
    and wires no channel (it is not built, by design, and its channels are the
    behaviour model's), or ``FAILED:`` followed by the model's error text. The command
    exits 1 when any model failed, after printing every line. A line
-   ``not run here: <models> (their channels stay at their start values)``
+   ``not run here: <models> (the behaviour model answers their channels)``
    follows when the facility declares simulated models this deployment does
    not run. One ``log: <absolute path>`` line per model comes last, naming
    the log the simulator appends to under ``var/simulator/``, each followed by
-   any scenario-overlap records from that log. ``--target`` selects the control
+   any scenario-conflict records from that log. ``--target`` selects the control
    target to report on and defaults to the deployment's own; a target the
    deployment does not configure exits 1. With the simulator served in process
    the status comes from the composite this process holds; on any other target it
    is read from the model's status channel, ``<code>:SIM:<model>:STATUS``,
    through that target's connector. On a deployment that runs both simulator
-   instances, a line ``active scenarios on <target>: <names>`` comes first
-   when the target is one of them (``on both simulator instances`` while the
+   targets, a line ``active scenarios on <target>: <names>`` comes first
+   when the target is one of them (``on both simulator targets`` while the
    render still shares one set between them).
 
 ``osprey sim apply NAMES... [--target <va|standin>] [--no-seed] [--no-seed-logbook] [--no-seed-archiver] [--yes] [--now ISO8601] [--repo DIRECTORY]``
    Make ``NAMES`` the active scenario set, with ``nominal`` always included,
-   put the instance into its start state as ``osprey sim reset`` does, also
+   put the simulator into its start state as ``osprey sim reset`` does, also
    when the set is already active, and seed their stored data: the ARIEL logbook is purged and reseeded from
    the set's logbook entries, and the stored archive is rebuilt: its generated
    history is recomputed under the set up to the apply time, and its recorded
-   history is deleted. A store no deploy has seeded is left alone without a
+   history is deleted. A store no deploy has filled is left alone without a
    prompt, and the command says so. The past sessions earlier scenarios laid down in the Web
    Terminal are replaced with the set's, none when it states none; sessions
    the operators started are kept. The set is judged on the simulator view
-   before anything is written: two scenarios that write one
-   target are refused, naming that target, and the command exits 1. A step
+   before anything is written: two scenarios that conflict
+   are refused, naming what both change, and the command exits 1. A step
    that fails after the set is active exits 1 naming what changed and the
    command that finishes the apply.
    ``--no-seed-logbook`` leaves the logbook untouched, ``--no-seed-archiver``
    the stored archive, and ``--no-seed`` both and the past sessions.
    ``--yes`` (``-y``) skips the confirmation prompts before the purge and the
-   archive rebuild. ``--now`` freezes the apply-time anchor to an ISO-8601 instant so seeded logbook
+   archive rebuild. ``--now`` sets the apply time to an ISO-8601 instant, so the logbook
    dates are reproducible; a naive value takes the facility timezone, and the
    ``OSPREY_SIM_NOW`` environment variable is read when the option is absent.
    The archive rebuild runs as a one-shot job in the virtual accelerator's
    image and writes to the running store, so the deployment has to be up
    (``osprey up``).
-   ``--target`` names the simulator instance whose set is replaced, with the
-   default ``osprey sim list`` has; the other instance keeps its set. The
+   ``--target`` names the simulator target whose set is replaced, with the
+   default ``osprey sim list`` has; the other target keeps its set. The
    stored data follows the ``va`` set: on ``standin`` the command changes
    telemetry only, seeds nothing and replaces no session whatever the flags,
    and says so. That is also what the command does without ``--target`` on a
    deployment whose own target is the stand-in; ``--target va`` changes the
    set the stored data follows. While the render still shares one set between
-   both instances, the command changes that set, says both follow it, and refuses
+   both targets, the command changes that set, says both follow it, and refuses
    ``--target standin``.
 
 ``osprey sim reset [--target <va|standin>] [--repo DIRECTORY]``
-   Put a simulator instance into its start state: every model is rebuilt at
+   Put a simulator target into its start state: every model is rebuilt at
    the active scenarios and every client write is dropped, in the container
    and in process alike. The active set and its apply time stay, and nothing
    stored is touched. The command prints ``✓ Reset: <names>``, or
    ``✓ Reset on <target>: <names>`` when ``--target`` is given or the
-   deployment runs both instances, and a note saying so. ``--target`` resolves as for ``osprey sim apply``. An instance
+   deployment runs both targets, and a note saying so. ``--target`` resolves
+   as for ``osprey sim apply``. A target
    no set was ever applied to exits 1 naming the ``osprey sim apply`` command
    that gives it one.
 

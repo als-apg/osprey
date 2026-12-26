@@ -122,6 +122,20 @@ class MatchedIds:
     list_tier: str | None = None
 
 
+@dataclasses.dataclass(frozen=True)
+class _ListedChannel:
+    """A query that names a channel some screen record lists (Contract 4).
+
+    Attributes:
+        entry_filter: The request's filters, narrowed to the entries that list
+            the channel.
+        total: How many entries that is; at least one.
+    """
+
+    entry_filter: EntryFilter
+    total: int
+
+
 def _page_totals(
     total: int | None,
     total_exact: bool,
@@ -480,22 +494,13 @@ class ARIELSearchService:
             SearchTimeoutError: When the module's statement timed out.
             PatternError: When PostgreSQL refused a pattern of the query.
         """
-        import inspect
-
         from osprey.services.ariel_search.filters import TIME_KEY
 
         mode = mode or self.config.resolve_default_search_mode()
         hybrid = mode.strip().lower() == _HYBRID_MODE
         if hybrid:
             cap = min(cap, HYBRID_FACET_CAP)
-        params = dict(advanced_params or {})
-        descriptor = self._registered_descriptors().get(mode.strip().lower())
-        if descriptor is not None:
-            accepted = inspect.signature(descriptor.execute).parameters
-            if "include_highlights" in accepted:
-                params["include_highlights"] = False
-            if "rerank" in accepted:
-                params["rerank"] = False
+        params = self._counting_params(mode.strip().lower(), advanced_params or {})
         window = time if time is not None and any(b is not None for b in time) else None
 
         async def run(
@@ -510,11 +515,14 @@ class ARIELSearchService:
             )
             # The request clamps max_results to 100; the counting cap is ours.
             request.max_results = size
-            prepared_mode, parsed, expansion, diagnostics = await self._prepare_search(request)
+            prepared_mode, parsed, expansion, diagnostics, listed = await self._prepare_search(
+                request
+            )
             observed: dict[str, Any] = {}
-            result = await self._run_module(
+            result = await self._run_search(
                 prepared_mode,
                 request,
+                listed,
                 parsed=parsed,
                 expansion=expansion,
                 extra_diagnostics=diagnostics,
@@ -641,11 +649,18 @@ class ARIELSearchService:
         """
         expansion: QueryExpansion | None = None
         try:
-            mode, parsed, expansion, expansion_diagnostics = await self._prepare_search(request)
+            (
+                mode,
+                parsed,
+                expansion,
+                expansion_diagnostics,
+                listed,
+            ) = await self._prepare_search(request)
 
-            return await self._run_module(
+            return await self._run_search(
                 mode,
                 request,
+                listed,
                 parsed=parsed,
                 expansion=expansion,
                 extra_diagnostics=expansion_diagnostics,
@@ -694,7 +709,13 @@ class ARIELSearchService:
 
     async def _prepare_search(
         self, request: ARIELSearchRequest
-    ) -> tuple[str, ParsedKeywordQuery | None, QueryExpansion | None, tuple[SearchDiagnostic, ...]]:
+    ) -> tuple[
+        str,
+        ParsedKeywordQuery | None,
+        QueryExpansion | None,
+        tuple[SearchDiagnostic, ...],
+        _ListedChannel | None,
+    ]:
         """The steps every search takes before its module runs.
 
         Refuses a broken vocabulary, verifies the search model table, then
@@ -706,8 +727,13 @@ class ARIELSearchService:
         several ever merged, the rule is concatenation in mode order
         deduplicated by ``original``.
 
+        Whether the query is a channel name that screen records list is decided
+        here too, before the mode matters, so every mode treats it alike.
+
         Returns:
-            ``(mode, parsed, expansion, expansion_diagnostics)``.
+            ``(mode, parsed, expansion, expansion_diagnostics, listed)``;
+            ``listed`` is None unless an entry within the request's filters
+            lists the query as a channel.
 
         Raises:
             VocabularyError: If the configured vocabulary failed to load.
@@ -724,7 +750,110 @@ class ARIELSearchService:
             parsed = descriptor.query_parser(request.query)
 
         expansion, expansion_diagnostics = self._resolve_expansion(request, mode, parsed)
-        return mode, parsed, expansion, expansion_diagnostics
+        return mode, parsed, expansion, expansion_diagnostics, await self._listed_channel(request)
+
+    async def _listed_channel(self, request: ARIELSearchRequest) -> _ListedChannel | None:
+        """The entries whose screen records list the query as a channel, or None.
+
+        The whole query, stripped, is the name; it is compared exactly and
+        case-sensitively, so a partial name is an ordinary query.
+        """
+        from osprey.services.ariel_search.filters import EntryFilter
+
+        # The modules match the legacy author as a substring, and so must this:
+        # an entry that lists the channel is left out of the module's results.
+        entry_filter = (request.entry_filter or EntryFilter()).listing(
+            request.query.strip(), author_part=request.advanced_params.get("author")
+        )
+        start, end = request.time_range or (None, None)
+        total = await self.repository.count_entries(
+            start=start,
+            end=end,
+            source_system=request.advanced_params.get("source_system"),
+            entry_filter=entry_filter,
+        )
+        return _ListedChannel(entry_filter, total) if total else None
+
+    def _counting_params(self, mode: str, advanced_params: Mapping[str, Any]) -> dict[str, Any]:
+        """``advanced_params`` for a run whose rows are not shown.
+
+        Highlights and rerank are switched off for a module whose ``execute``
+        takes those keywords.
+        """
+        import inspect
+
+        params = dict(advanced_params)
+        descriptor = self._registered_descriptors().get(mode)
+        if descriptor is not None:
+            accepted = inspect.signature(descriptor.execute).parameters
+            params.update(
+                {name: False for name in ("include_highlights", "rerank") if name in accepted}
+            )
+        return params
+
+    async def _run_search(
+        self,
+        mode: str,
+        request: ARIELSearchRequest,
+        listed: _ListedChannel | None,
+        **run: Any,
+    ) -> ARIELSearchResult:
+        """One page of a search: the entries listing the queried channel, then the mode's.
+
+        Without ``listed`` this is :meth:`_run_module`. With it, the listing
+        entries come first, newest first, and the mode's own results follow
+        without them; the page is cut across both parts and the totals count
+        both. The mode runs even when the first part fills the page, because
+        its total is part of the answer.
+
+        Args:
+            mode: Search module name.
+            request: Search request.
+            listed: What :meth:`_prepare_search` found, or None.
+            **run: Passed to :meth:`_run_module`.
+        """
+        if listed is None:
+            return await self._run_module(mode, request, **run)
+        from osprey.services.ariel_search.filters import EntryFilter
+
+        size, offset = request.max_results, request.offset
+        first: list[EnhancedLogbookEntry] = []
+        if offset < listed.total:
+            start, end = request.time_range or (None, None)
+            first = await self.repository.search_by_time_range(
+                start=start,
+                end=end,
+                limit=size,
+                offset=offset,
+                source_system=request.advanced_params.get("source_system"),
+                entry_filter=listed.entry_filter,
+            )
+        room = size - len(first)
+
+        # A shallow copy: building a new request would clamp the page size again.
+        own_request = copy.copy(request)
+        own_request.entry_filter = (request.entry_filter or EntryFilter()).not_listing(
+            request.query.strip()
+        )
+        own_request.offset = max(0, offset - listed.total)
+        if room > 0:
+            own_request.max_results = room
+        else:
+            own_request.advanced_params = self._counting_params(mode, request.advanced_params)
+        own = await self._run_module(mode, own_request, **run)
+
+        rest = own.entries if room > 0 else ()
+        entries = (*({**dict(entry), "_score": None} for entry in first), *rest)
+        more_own = own.has_more if room > 0 else bool(own.entries)
+        return dataclasses.replace(
+            own,
+            entries=entries,
+            sources=tuple(entry["entry_id"] for entry in entries),
+            reasoning=f"{mode.capitalize()} search: {len(entries)} results",
+            total=listed.total + (own.total or 0),
+            total_exact=own.total_exact,
+            has_more=offset + len(first) < listed.total or bool(more_own),
+        )
 
     @staticmethod
     def _registered_descriptors() -> dict[str, SearchToolDescriptor]:
@@ -1146,7 +1275,8 @@ class ARIELSearchService:
         3. Optimistic local upsert into ARIEL database
         4. For non-local adapters, attempt re-ingestion to sync
         5. Store the files in ARIEL, unless the read-back already carried the
-           facility's own copies of them
+           facility's own copies of them. The list file of the entry's screen
+           records is always stored
 
         The optimistic local copy keeps ``local_metadata`` (declared values,
         ``session_metadata``, ``created_via``) so that provenance stays with the
@@ -1157,6 +1287,10 @@ class ARIELSearchService:
         ``published``, so the entry shows them at once; the first read-back that
         lists the facility's attachments replaces them and deletes ARIEL's
         copies. Files the adapter does not take are stored unmarked and stay.
+
+        Screen records among the files are put into one list file first, which
+        is also what the facility gets; ARIEL's copy of it is never marked. Their
+        digests go into the metadata once that copy has its id.
 
         Args:
             request: Entry creation request
@@ -1172,12 +1306,19 @@ class ARIELSearchService:
 
         Raises:
             NotImplementedError: If the adapter doesn't support writes
+            AttachmentValidationError: If the entry's screen records are too
+                many or too large together; nothing is written
             AttachmentPublishError: If a publish carrying files failed; the
                 entry may already exist in the facility logbook without them,
                 and nothing is stored in ARIEL
         """
         from datetime import UTC, datetime, timedelta
 
+        from osprey.services.ariel_search.attachments import (
+            ScreenRecordsFile,
+            collect_screen_records,
+            with_screen_records,
+        )
         from osprey.services.ariel_search.ingestion import get_adapter
 
         adapter = get_adapter(self.config)
@@ -1187,6 +1328,8 @@ class ARIELSearchService:
                 f"{adapter.source_system_name} adapter does not support creating entries"
             )
 
+        if attachments:
+            attachments = await collect_screen_records(attachments)
         publish_files = bool(attachments) and adapter.supports_attachments
         if publish_files:
             facility_entry_id = await _create_with_files(adapter, request, attachments)
@@ -1208,7 +1351,7 @@ class ARIELSearchService:
                 "tags": request.tags,
             }
         else:
-            metadata = copy.deepcopy(local_metadata)
+            metadata = with_screen_records(copy.deepcopy(local_metadata))
         metadata["sync_status"] = sync_status.value
         raw_text = f"{request.subject}\n\n{request.details}" if request.details else request.subject
         entry: EnhancedLogbookEntry = {
@@ -1245,11 +1388,17 @@ class ARIELSearchService:
                 )
 
         # The facility's own list, once read back, is the authority for the
-        # files it took; ARIEL then keeps no copy of them.
-        if attachments and not (publish_files and entry.get("attachments")):
-            entry["attachments"] = await self._store_attachments(
-                facility_entry_id, attachments, published=publish_files
-            )
+        # files it took; ARIEL then keeps no copy of them but the screen records.
+        facility_items = list(entry.get("attachments") or [])
+        kept = (
+            [file for file in attachments if isinstance(file, ScreenRecordsFile)]
+            if publish_files and facility_items
+            else attachments
+        )
+        if kept:
+            items = await self._store_attachments(facility_entry_id, kept, published=publish_files)
+            entry["attachments"] = [*facility_items, *items]
+            entry["metadata"] = with_screen_records(entry.get("metadata"), kept, items)
             await self.repository.upsert_entry(entry)
 
         # Best-effort inline mirror write, so the entry is hybrid-searchable
@@ -1281,28 +1430,30 @@ class ARIELSearchService:
 
         Args:
             entry_id: The entry the files belong to.
-            attachments: The files.
+            attachments: The files, as ``collect_screen_records`` returned them.
             published: Whether the facility logbook holds them too; the items
-                are then marked so its read-back replaces them.
+                are then marked so its read-back replaces them. The list file
+                of the screen records is never marked: ARIEL keeps its copy.
         """
-        from osprey.services.ariel_search.attachments import store_native_attachment
+        from osprey.services.ariel_search.attachments import (
+            ScreenRecordsFile,
+            process_attachments_for_entry,
+        )
 
-        items: list[AttachmentInfo] = []
-        for attachment in attachments:
-            item = await store_native_attachment(
-                self.repository,
-                entry_id,
-                filename=attachment.filename,
-                declared_mime=attachment.mime_type,
-                data=attachment.data,
-            )
-            if published:
+        items = await process_attachments_for_entry(entry_id, attachments, self.repository)
+        for file, item in zip(attachments, items, strict=True):
+            if published and not isinstance(file, ScreenRecordsFile):
                 item["published"] = True
-            items.append(item)
         return items
 
-    async def _native_attachments(self, entry: EnhancedLogbookEntry) -> list[EntryAttachment]:
+    async def _native_attachments(
+        self, entry: EnhancedLogbookEntry, *, only: set[str] | None = None
+    ) -> list[EntryAttachment]:
         """Read back the files ARIEL stores natively for an entry, in list order.
+
+        Args:
+            entry: The entry.
+            only: Read the files with these attachment ids; None reads all.
 
         Raises:
             IngestionError: If a listed file has no stored copy, so the entry
@@ -1316,6 +1467,8 @@ class ARIELSearchService:
             if not is_native_item(item):
                 continue
             attachment_id = attachment_id_for(entry["entry_id"], item)
+            if only is not None and attachment_id not in only:
+                continue
             original = (
                 await self.repository.get_attachment_original(attachment_id)
                 if attachment_id
@@ -1359,7 +1512,8 @@ class ARIELSearchService:
         into both the local and the adapter metadata.
         With no declared fields the request is the one built without them. An
         adapter that declares ``supports_attachments`` also receives the files
-        ARIEL stores natively for the entry.
+        ARIEL stores natively for the entry; with any other, only the list file
+        of the entry's screen records is copied to the new entry, in ARIEL.
 
         Args:
             entry_id: ID of the existing ARIEL entry to publish
@@ -1381,7 +1535,10 @@ class ARIELSearchService:
                 the choices
             IngestionError: If a native file of the entry has no stored copy
                 to publish; nothing is written
+            AttachmentValidationError: If the entry's screen records are too
+                many or too large together; nothing is written
         """
+        from osprey.services.ariel_search.attachments import screen_record_file_ids
         from osprey.services.ariel_search.entry_fields import (
             check_follows_up,
             entry_field_descriptors,
@@ -1444,7 +1601,9 @@ class ARIELSearchService:
             metadata=resolved.adapter_metadata,
         )
 
-        attachments = await self._native_attachments(entry) if adapter.supports_attachments else []
+        attachments = await self._native_attachments(
+            entry, only=None if adapter.supports_attachments else screen_record_file_ids(stored)
+        )
 
         return await self.create_entry(
             request, local_metadata=resolved.local_metadata, attachments=attachments

@@ -77,14 +77,6 @@ def test_each_shipped_facility_answers_the_e2e_lanes_channel_questions(
     assert low <= value <= high
 
 
-def test_facility_view_serves_the_trees_channels(tmp_path: Path) -> None:
-    view = facility_view(HELLO_WORLD, tmp_path)
-    document = build_facility(
-        HELLO_WORLD, project_name=HELLO_WORLD.name, extra_checks=FRAMEWORK_CHECKS
-    )
-    assert set(view.channels()) == {channel["id"] for channel in document["channels"]}
-
-
 def test_facility_view_creates_the_root_it_renders_into(tmp_path: Path) -> None:
     view = facility_view(HELLO_WORLD, tmp_path / "probe_view")
     document = build_facility(

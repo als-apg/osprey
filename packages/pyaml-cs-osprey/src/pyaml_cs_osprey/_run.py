@@ -58,7 +58,9 @@ APPLY_TOOL = "pyaml_apply"
 ADMITTED_TOOLS: frozenset[str] = frozenset({MEASURE_TOOL, APPLY_TOOL})
 
 #: How close a written value is to the value before the call to count as that
-#: value written back: the rounding of one unit conversion there and back.
+#: value written back: the rounding of one unit conversion there and back,
+#: relative to the value or to the furthest the run wrote the address from it,
+#: whichever is larger, so a setpoint that held zero has a band too.
 RESTORED_REL_TOL = 1e-9
 
 #: Stands for the last value of an address whose latest write has an unknown outcome.
@@ -80,6 +82,8 @@ class _PyamlRun:
             its write never went out.
         last: The value each listed address was last written, or
             :data:`_UNKNOWN` when that write raised or its outcome is unknown.
+        reach: The furthest each listed address was written from its value
+            before the call, over the writes that went out as numbers.
         abort: A Ctrl-C asked every tool of the run to stop.
         depth: How many ``run_tool`` calls are inside the run.
     """
@@ -87,6 +91,7 @@ class _PyamlRun:
     target: str
     moved: dict[str, Any] = field(default_factory=dict)
     last: dict[str, Any] = field(default_factory=dict)
+    reach: dict[str, float] = field(default_factory=dict)
     abort: threading.Event = field(default_factory=threading.Event)
     depth: int = 0
 
@@ -161,7 +166,8 @@ def restored() -> tuple[str, ...]:
 
     In the order of :func:`moved`. An address counts only when its last write
     went out without raising and wrote a number within
-    :data:`RESTORED_REL_TOL` of the value read before its first write. Every
+    :data:`RESTORED_REL_TOL` of the value read before its first write, taken
+    of that value or of the furthest the run wrote the address from it. Every
     other address of :func:`moved` is where the run left it, or unknown.
     """
     with _GUARD:
@@ -171,16 +177,28 @@ def restored() -> tuple[str, ...]:
         return tuple(
             address
             for address, before in run.moved.items()
-            if _same(run.last.get(address, _UNKNOWN), before)
+            if _same(run.last.get(address, _UNKNOWN), before, run.reach.get(address, 0.0))
         )
 
 
-def _same(written: Any, before: Any) -> bool:
-    """Whether ``written`` is the number ``before``, to within rounding."""
-    for value in (written, before):
-        if isinstance(value, bool) or not isinstance(value, numbers.Real):
-            return False
-    return math.isclose(float(written), float(before), rel_tol=RESTORED_REL_TOL, abs_tol=0.0)
+def _number(value: Any) -> bool:
+    return not isinstance(value, bool) and isinstance(value, numbers.Real)
+
+
+def _same(written: Any, before: Any, reach: float) -> bool:
+    """Whether ``written`` is the number ``before``, to within rounding.
+
+    ``reach`` is the furthest the run wrote the address from ``before``: the
+    rounding of a step and back is of the step's size, not of a value at zero.
+    """
+    if not (_number(written) and _number(before)):
+        return False
+    return math.isclose(
+        float(written),
+        float(before),
+        rel_tol=RESTORED_REL_TOL,
+        abs_tol=RESTORED_REL_TOL * reach,
+    )
 
 
 def write(
@@ -258,6 +276,11 @@ def write(
                             del run.moved[address]
                     elif raised is None and _went_out(address, records):
                         run.last[address] = values[address]
+                        before = run.moved[address]
+                        if _number(values[address]) and _number(before):
+                            away = abs(float(values[address]) - float(before))
+                            if math.isfinite(away):
+                                run.reach[address] = max(run.reach.get(address, 0.0), away)
                     else:
                         run.last[address] = _UNKNOWN
 

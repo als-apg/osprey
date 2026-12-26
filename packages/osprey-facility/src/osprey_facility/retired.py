@@ -3,8 +3,10 @@
 :func:`find_retired` looks at the filesystem only: it reports each retired path
 that still holds a source (:class:`Move`), each same-named file at a retired
 path and its successor (:class:`Clash`), each authored ``deck:`` value that
-still names the retired decks directory (:class:`LineEdit`), and each file that
-still writes a behaviour key under its retired name (:class:`KeyRename`). The retired paths
+still names the retired decks directory (:class:`LineEdit`), each file that
+still writes a behaviour key under its retired name (:class:`KeyRename`). A
+scenario of the earlier form is
+:mod:`osprey_facility.scenario_rewrite`'s to find. The retired paths
 come from :func:`osprey_facility.source_tree.retired_moves`; nothing here names
 a path of its own. It neither runs git nor prints, so a refusal and a migration
 can both act on one result.
@@ -42,6 +44,7 @@ from pathlib import Path
 
 import yaml
 
+from osprey_connectors import yaml_loader
 from osprey_facility import source_tree
 from osprey_facility.errors import RetiredLayoutRefused, RetiredWiringRefused
 
@@ -186,9 +189,9 @@ class RetiredLayout:
             under the successor decks directory, and *file* the authored
             models file at its successor path.
         clashes: What blocks a move.
-        key_edits: Each behaviour key an authored file still writes under its
-            retired name, once per file and key; *file* names the file at its
-            successor path.
+        key_edits: Each behaviour key an authored or imported file still
+            writes under its retired name, once per file and key; *file*
+            names the file at its successor path.
     """
 
     moves: tuple[Move, ...]
@@ -198,7 +201,7 @@ class RetiredLayout:
 
     @property
     def empty(self) -> bool:
-        """True when the tree holds nothing at a retired path or under a retired key."""
+        """True when the tree holds nothing at a retired path or under a retired behaviour key."""
         return not (self.moves or self.deck_edits or self.clashes or self.key_edits)
 
 
@@ -441,10 +444,7 @@ def _deck_edits(machine_dir: Path) -> tuple[LineEdit, ...]:
     authored = next((candidate for candidate in candidates if candidate.is_file()), None)
     if authored is None:
         return ()
-    try:
-        document = yaml.compose(authored.read_text(encoding="utf-8"), Loader=yaml.SafeLoader)
-    except (yaml.YAMLError, UnicodeDecodeError):
-        return ()
+    document = _compose(authored)
     if not isinstance(document, yaml.SequenceNode):
         return ()
     old_prefix, new_prefix = source_tree.retired_deck_prefix()
@@ -485,7 +485,7 @@ def _authored(machine_dir: Path, slot: str) -> tuple[Path, Path | None]:
 def _compose(path: Path) -> yaml.Node | None:
     try:
         node: yaml.Node | None = yaml.compose(
-            path.read_text(encoding="utf-8"), Loader=yaml.SafeLoader
+            path.read_text(encoding="utf-8"), Loader=yaml_loader.safe_loader()
         )
     except (yaml.YAMLError, UnicodeDecodeError):
         return None
@@ -493,15 +493,15 @@ def _compose(path: Path) -> yaml.Node | None:
 
 
 def _key_edits(machine_dir: Path) -> tuple[KeyRename, ...]:
-    """Each retired behaviour key the authored files still write, once per file and key.
+    """Each retired behaviour key the authored and imported files still write, once per file and key.
 
     The behaviours file is read at its successor path when that exists, else
-    at a retired path; the channel records file where it is authored, each
-    record's ``simulation`` mapping. Each rename names the file's successor
-    path. No other class of either file has a slot by a retired key's name, so
-    renaming the key throughout the file renames these and nothing else. A
-    file that does not parse yields nothing here; reading it reports what is
-    wrong.
+    at a retired path; the authored channel records file and each imported
+    layer's, each record's ``simulation`` mapping. Each rename names the
+    file's successor path. No other class of these files has a slot by a
+    retired key's name, so renaming the key throughout the file renames these
+    and nothing else. A file that does not parse yields nothing here; reading
+    it reports what is wrong.
     """
     found: dict[tuple[Path, str], None] = {}
 
@@ -516,14 +516,22 @@ def _key_edits(machine_dir: Path) -> tuple[KeyRename, ...]:
     if isinstance(document, yaml.MappingNode):
         for _address, value in document.value:
             behaviour(new_file, value)
-    records = machine_dir / source_tree.path("channels")
-    document = _compose(records) if records.is_file() else None
-    if isinstance(document, yaml.SequenceNode):
-        for row in document.value:
-            if isinstance(row, yaml.MappingNode):
-                for key, value in row.value:
-                    if isinstance(key, yaml.ScalarNode) and key.value == "simulation":
-                        behaviour(records, value)
+    records = [machine_dir / source_tree.path("channels")]
+    imported = machine_dir / source_tree.layer_root()
+    if imported.is_dir():
+        records += [
+            machine_dir / source_tree.layer_entry(layer.name, "channels")
+            for layer in sorted(imported.iterdir())
+            if layer.is_dir()
+        ]
+    for file in records:
+        document = _compose(file) if file.is_file() else None
+        if isinstance(document, yaml.SequenceNode):
+            for row in document.value:
+                if isinstance(row, yaml.MappingNode):
+                    for key, value in row.value:
+                        if isinstance(key, yaml.ScalarNode) and key.value == "simulation":
+                            behaviour(file, value)
     return tuple(
         KeyRename(file=file, old=old, new=_RETIRED_BEHAVIOUR_KEYS[old])
         for (file, old) in sorted(found, key=lambda pair: (str(pair[0]), pair[1]))
@@ -560,17 +568,24 @@ def refuse_retired(
 
 
 def refuse_retired_wiring(
-    facility_dir: Path, files: Sequence[str], *, repo: Path | None = None
+    facility_dir: Path,
+    files: Sequence[str],
+    *,
+    repo: Path | None = None,
+    setpoints: Sequence[str] = (),
 ) -> None:
-    """Stop when a facility directory still states wiring one record per address.
+    """Stop when a facility directory still states wiring in an earlier form.
 
     Args:
         facility_dir: The ``facility`` directory.
-        files: The files the reader found the retired form in, relative to
-            the directory: a models file with a wiring record keyed by
-            ``address``, the fixes file with such a wiring fix.
+        files: The files the earlier form was found in, relative to the
+            directory: a models file with a wiring record keyed by
+            ``address``, the fixes file with such a wiring fix, or a file
+            that states the inputs of a record named in ``setpoints``.
         repo: The deployment repo the refusal's closing command migrates;
             ``None`` means the one :func:`_deployment_of` finds.
+        setpoints: Each record of several inputs that states no ``setpoint``
+            as ``<file>: <record id>``.
 
     Raises:
         RetiredWiringRefused: ``files`` names a file.
@@ -580,6 +595,7 @@ def refuse_retired_wiring(
             facility_dir.resolve(),
             files,
             (repo if repo is not None else _deployment_of(facility_dir)).resolve(),
+            setpoints=setpoints,
         )
 
 
@@ -647,12 +663,16 @@ def deck_line_edits(layout: RetiredLayout) -> list[tuple[Path, LineEdit]]:
 def key_renames(layout: RetiredLayout) -> list[tuple[Path, KeyRename]]:
     """*layout*'s key renames as :func:`render_script` takes them, each with its facility root."""
     depth = {
-        source_tree.path(slot): len(Path(source_tree.path(slot)).parts)
-        for slot in ("behaviours", "channels")
+        rel: len(Path(rel).parts)
+        for rel in (
+            source_tree.path("behaviours"),
+            source_tree.path("channels"),
+            source_tree.layer_entry("*", "channels"),
+        )
     }
     paired: list[tuple[Path, KeyRename]] = []
     for rename in layout.key_edits:
-        parts = next(n for rel, n in depth.items() if rename.file.as_posix().endswith(rel))
+        parts = next(n for rel, n in depth.items() if rename.file.match(rel))
         paired.append((rename.file.parents[parts - 1], rename))
     return paired
 

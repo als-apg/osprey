@@ -1,4 +1,4 @@
-"""A served physics model's status text: only ``ok`` and ``no_deck`` are not an error."""
+"""A simulated model's status text: only ``ok`` and ``no_deck`` are not an error."""
 
 from __future__ import annotations
 

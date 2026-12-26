@@ -40,7 +40,8 @@ from osprey.settings_changes.line_words import assistant_words, opening_heading,
 from osprey.settings_changes.model import DecisionState, RequesterState
 from osprey.settings_changes.store import RequestStore
 from osprey.settings_registry import registry
-from tests._builds import init_project, run_build
+from tests.cli._lifecycle_build import invoke_build
+from tests.fixtures.lifecycle_repo import EXEMPLAR_DIRNAME, build_exemplar_repo, preserved_environ
 from tests.fixtures.settings_walk import ADMIN, LOGINS, REGULAR, Walk, _snapshot
 from tests.fixtures.settings_walk.harness import WalkTerminals, open_walk
 from tests.interfaces.web_terminal.settings_page.conftest import (  # noqa: F401
@@ -269,9 +270,9 @@ COPIED_WORDS = "At {facility_name}, the control room is staffed around the clock
 def landed(walk: Walk, tmp_path_factory: pytest.TempPathFactory) -> Landed:
     """The regular login's two text changes accepted, prepared and built.
 
-    The prepared files are written into a fresh ``demo`` deployment with the
-    service declared, as the walk's was, and built; its renders and its
-    repository are the deployment after the pull request merged.
+    The prepared files are written into the exemplar of the ``demo`` preset,
+    given the walk's project name, facility name and service, and built; its
+    renders and its repository are the deployment after the pull request merged.
     """
     root = tmp_path_factory.mktemp("text-landed")
     with open_walk(walk, root / "store") as terminals:
@@ -294,19 +295,21 @@ def landed(walk: Walk, tmp_path_factory: pytest.TempPathFactory) -> Landed:
         for handle in new:
             assert _state(terminals, request_id, handle) is DecisionState.IN_PULL_REQUEST
 
-    builds = root / "repo"
-    builds.mkdir()
-    repo = init_project(builds, "demo", "demo")
-    profile = repo / "profile.yml"
-    profile.write_text(
-        profile.read_text(encoding="utf-8") + "\nchange_proposals: {}\n", encoding="utf-8"
-    )
-    for path, text in commit["files"].items():
-        (repo / path).parent.mkdir(parents=True, exist_ok=True)
-        (repo / path).write_text(text, encoding="utf-8")
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("OSPREY_CANOPY_PAYLOAD_CHECK", "0")
-        result = run_build(repo)
+    with preserved_environ():
+        repo = build_exemplar_repo(root / "repo" / "demo")
+        profile = repo / "profile.yml"
+        text = profile.read_text(encoding="utf-8")
+        named = f"\nproject_name: {EXEMPLAR_DIRNAME}\n"
+        assert text.count(named) == 1
+        profile.write_text(
+            text.replace(named, "\nproject_name: demo\n") + "\nchange_proposals: {}\n",
+            encoding="utf-8",
+        )
+        identity = "facility/identity.yaml"
+        for path, text in {identity: walk.repository[identity], **commit["files"]}.items():
+            (repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (repo / path).write_text(text, encoding="utf-8")
+        result = invoke_build(repo)
     assert result.exit_code == 0, result.output
     rebuilt = Walk(
         root=root,

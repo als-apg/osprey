@@ -40,6 +40,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, NamedTuple
 from urllib.parse import parse_qs, parse_qsl, urlencode
 
+from starlette.exceptions import HTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse, Response
@@ -119,6 +120,7 @@ __all__ = [
     "HttpAuditMiddleware",
     "NoCacheStaticMiddleware",
     "WebAuthMiddleware",
+    "admin_owner",
     "apply_url_prefix",
     "compute_url_prefix",
     "explicit_url_prefix",
@@ -376,10 +378,17 @@ FORM_BODY_TYPES: frozenset[str] = frozenset(
 FORM_UPLOAD_HEADER: str = "X-Osprey-Upload"
 
 #: The ``(method, path)`` routes that take a form-type body by design, and only
-#: with :data:`FORM_UPLOAD_HEADER`. One today: ARIEL's multipart entry upload,
-#: which carries files beside the entry fields. Matched exactly on the path the
+#: with :data:`FORM_UPLOAD_HEADER`. All are ARIEL's: the multipart entry upload,
+#: which carries files beside the entry fields, and the two draft routes that
+#: take a logged screen's picture and record. Matched exactly on the path the
 #: gate sees, so the header unlocks nothing else.
-FORM_BODY_ROUTES: frozenset[tuple[str, str]] = frozenset({("POST", "/api/entries/upload")})
+FORM_BODY_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("POST", "/api/entries/upload"),
+        ("POST", "/api/drafts/screen"),
+        ("POST", "/api/drafts/files"),
+    }
+)
 
 #: A proxied panel path: relayed by the web terminal to the panel's own app,
 #: which keeps the body types it was built with. A first-party panel app runs
@@ -1569,6 +1578,41 @@ OWNER_STATE_KEY = "osprey_owner"
 #: for the same reason as :data:`OWNER_STATE_KEY`: reader and writer must share
 #: one spelling.
 PANEL_ADMISSION_STATE_KEY = "osprey_panel_token_admitted"
+
+
+def admin_owner(
+    request: Request, environ: Mapping[str, str], *, untouched: str, refused: str
+) -> str:
+    """The admin behind ``request``, or a 403 naming why there is none.
+
+    The owner is the one :data:`OWNER_STATE_KEY` holds, read through
+    :func:`~osprey.utils.owner_header.owner_from_header`. When
+    ``OSPREY_SETTINGS_ADMINS`` is set, only a login it lists is admitted; when it
+    is blank, every named owner is.
+
+    Args:
+        request: The admitted request.
+        environ: The service's environment.
+        untouched: What the request would have done, as in "nothing was read".
+        refused: The 403 detail for an owner the admin list leaves out.
+
+    Raises:
+        HTTPException: 403 when the request names no owner, or names one that
+            is not an admin.
+    """
+    # Deferred: the settings store pulls in the settings registry, which every
+    # service that only needs the middleware would otherwise load.
+    from osprey.settings_changes.store import ADMINS_ENV, admins_from
+    from osprey.utils.owner_header import owner_from_header
+
+    owner = owner_from_header(getattr(request.state, OWNER_STATE_KEY, None))
+    if owner is None:
+        raise HTTPException(
+            status_code=403, detail=f"the terminal named no admin; nothing was {untouched}"
+        )
+    if environ.get(ADMINS_ENV, "").strip() and owner not in admins_from(environ):
+        raise HTTPException(status_code=403, detail=refused)
+    return owner
 
 
 def _stamp_owner(scope: Scope, account: str | None) -> None:

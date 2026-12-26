@@ -1304,6 +1304,8 @@ html[data-agent-surface="terminal"] #operator-container {
   font-size: var(--text-md);
   line-height: var(--leading-normal);
   color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* The machine the write lands on. A prompt only exists at asked, so it is

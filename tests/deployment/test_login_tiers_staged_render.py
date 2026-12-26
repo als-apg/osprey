@@ -28,20 +28,28 @@ The rules restated (the C-LT contract):
 Each case is checked on the build and again after ``prepare_compose_files``
 alone, the redeploy path ``deploy up/down/restart`` takes. Every build pins
 ``OSPREY_AUDIT_IDENTITY``, so the build account does not depend on who runs it.
+
+Cases on one profile share its build. The account running a build reaches the
+render through the staged maps alone, so a case with another build account takes
+that build and writes the maps again as that account, with the two steps a build
+writes them with: ``_stage_tiered_dispatch_config`` for a tiered worker and
+``prepare_compose_files`` for every other container.
 """
 
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 import yaml
 
+from tests._builds import Restorable
 from tests.fixtures.lifecycle_repo import (
     EXEMPLAR_DIRNAME,
     build_exemplar_repo,
@@ -80,6 +88,11 @@ class Case:
     must_omit: tuple[str, ...] = ()
     #: ``must_map`` is the whole map: nothing beyond it may be keyed.
     exact: bool = False
+
+    @property
+    def profile(self) -> tuple[Any, ...]:
+        """What the case's build is made from, whoever runs it."""
+        return self.edits, self.readwrite_edits
 
 
 _DISPATCH_TIER_LINE = ("\n  tier: readonly\n", "\n")
@@ -127,12 +140,21 @@ _DAVE_ON_DEFAULT_TIER = (
     '        display_name: "Deployment Admin (Carol)"\n      - name: dave\n        index: 3\n',
 )
 
+#: The deployment whose worker runs at no tier; its readwrite tier also says
+#: ``allowed``, so one build serves both checks.
+_UNTIERED = {"edits": (_DISPATCH_TIER_LINE,), "readwrite_edits": (_READWRITE_ALLOWS,)}
+
+#: Single sign-on with a claim: only alice's role binds without a sign-in.
+_SIGN_IN_PICKS = (_OIDC_AUTH, _AUTHORIZATION_WITH_CLAIM, _ALICE_BY_ROLE, _DAVE_ON_DEFAULT_TIER)
+
 CASES = (
-    # A tier word of its own: the map carries all three, verbatim.
+    # A tier word of its own: the map carries all three, verbatim, and the
+    # untiered worker stages it as the Bluesky lanes do.
     Case(
-        id="allowed-readwrite-tier",
+        id="allowed-readwrite-tier-untiered-worker",
         build_account=BUILDER,
-        readwrite_edits=(_READWRITE_ALLOWS,),
+        worker_tier=None,
+        **_UNTIERED,
         must_map={"alice": "allowed", "bob": "never", "carol": "allowed", BUILDER: "asked"},
         exact=True,
     ),
@@ -142,19 +164,12 @@ CASES = (
         build_account=BUILDER,
         must_map={"alice": "asked", "bob": "never", "carol": "allowed", BUILDER: "asked"},
     ),
-    Case(
-        id="pinned-cards-untiered-worker",
-        build_account=BUILDER,
-        worker_tier=None,
-        edits=(_DISPATCH_TIER_LINE,),
-        must_map={"alice": "asked", "bob": "never", "carol": "allowed", BUILDER: "asked"},
-    ),
     # Single sign-on picks the tier: only alice's explicit role binds statically;
     # bob's and carol's pins and dave's default_tier do not.
     Case(
         id="oidc-claim-with-default-tier",
         build_account=BUILDER,
-        edits=(_OIDC_AUTH, _AUTHORIZATION_WITH_CLAIM, _ALICE_BY_ROLE, _DAVE_ON_DEFAULT_TIER),
+        edits=_SIGN_IN_PICKS,
         must_map={"alice": "asked", BUILDER: "asked"},
         must_omit=("bob", "carol", "dave"),
     ),
@@ -171,10 +186,18 @@ CASES = (
     Case(
         id="build-account-is-sign-in-decided-card",
         build_account="bob",
-        worker_tier=None,
-        edits=(_DISPATCH_TIER_LINE, _OIDC_AUTH, _AUTHORIZATION_WITH_CLAIM, _ALICE_BY_ROLE),
+        edits=_SIGN_IN_PICKS,
         must_map={"alice": "asked"},
-        must_omit=("bob", "carol"),
+        must_omit=("bob", "carol", "dave"),
+    ),
+    # The same under an untiered worker, whose map another staging step writes.
+    Case(
+        id="build-account-is-sign-in-decided-card-untiered-worker",
+        build_account="bob",
+        worker_tier=None,
+        edits=(_DISPATCH_TIER_LINE, *_SIGN_IN_PICKS),
+        must_map={"alice": "asked"},
+        must_omit=("bob", "carol", "dave"),
     ),
     # The build account names a shared app card, not a person: it is a roster
     # card, so it is not filled in at the root tier, and no person rule maps it.
@@ -189,8 +212,8 @@ CASES = (
         id="build-account-is-app-card-untiered-worker",
         build_account="logbook",
         worker_tier=None,
-        edits=(_DISPATCH_TIER_LINE,),
-        must_map={"alice": "asked", "bob": "never", "carol": "allowed"},
+        **_UNTIERED,
+        must_map={"alice": "allowed", "bob": "never", "carol": "allowed"},
         must_omit=("logbook",),
         exact=True,
     ),
@@ -271,6 +294,40 @@ def _build(base: Path, case: Case) -> Path:
             result = CliRunner().invoke(build_command, ["--skip-deps", "--skip-lifecycle"])
     assert result.exit_code == 0, result.output
     return repo
+
+
+@pytest.fixture(scope="module")
+def deployment(tmp_path_factory: pytest.TempPathFactory) -> Callable[[Case], Path]:
+    """A case's build, as its build account leaves it: one build per profile."""
+    made: dict[tuple[Any, ...], tuple[Restorable, str]] = {}
+
+    def restore(case: Case) -> Path:
+        if case.profile not in made:
+            home = tmp_path_factory.mktemp("deployment")
+            tree = Restorable(home, lambda live: (_build(live, case), None))
+            made[case.profile] = tree, case.build_account
+        tree, built_by = made[case.profile]
+        repo = tree.restore()
+        if case.build_account != built_by:
+            _restage(repo, case)
+        return repo
+
+    return restore
+
+
+def _restage(repo: Path, case: Case) -> None:
+    """Write every staged map again, as *case*'s account running the build would."""
+    from osprey.cli.build_cmd import _stage_tiered_dispatch_config
+
+    build = repo / "build"
+    for service in _tree_bound_services(build / "services"):
+        (build / "services" / service / "config.yml").unlink()
+    with _pinned_env(case.build_account), _cwd(repo):
+        staged = _stage_tiered_dispatch_config(
+            SimpleNamespace(stage=build), _load(build / "config.yml")
+        )
+    assert (staged is None) == (case.worker_tier is None)
+    _redeploy(repo, case, output_root=".")
 
 
 def _redeploy(repo: Path, case: Case, **kwargs: Any) -> None:
@@ -542,14 +599,16 @@ def _assert_no_other_render_carries_a_map(repo: Path, *output_trees: Path) -> No
 
 
 @pytest.mark.parametrize("case", CASES, ids=[case.id for case in CASES])
-def test_staged_maps_on_the_build_and_after_redeploy(case: Case, tmp_path: Path) -> None:
+def test_staged_maps_on_the_build_and_after_redeploy(
+    case: Case, deployment: Callable[[Case], Path]
+) -> None:
     """The build's staged maps, then ``prepare_compose_files`` alone over that same
     build, into its own output tree and in place.
 
     One build serves both halves: the build half only reads, so the redeploy
     half starts from the tree the build left, exactly as ``deploy`` would.
     """
-    repo = _build(tmp_path, case)
+    repo = deployment(case)
     build = repo / "build"
 
     # On the build.

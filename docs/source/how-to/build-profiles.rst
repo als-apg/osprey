@@ -158,7 +158,7 @@ the render, never back into ``facility/``:
      data/facility_facts.json             the facts view
      data/facility_facts.md               the facts view, as markdown
      data/simulator/                      the simulator view and its decks
-     data/pyaml/<model>/                  the pyAML view, per served model with a measurement file
+     data/pyaml/<model>/                  the pyAML view, per simulated model with a measurement file
      data/graph/facility.ttl              the graph view
      data/channel_databases/graph.duckdb  the channel search index, when the profile has a graph store
      data/channel_finder/<mode>.json      the channel-finder view, in every mode but graph
@@ -327,13 +327,10 @@ When an OSPREY upgrade changes a text a copy was taken from, every
 
    1 instruction piece copy is based on an older OSPREY text: agent/rules/safety.md — compare with the installed text, then update based_on
 
-Your copy keeps rendering as it is; the line is how you learn that OSPREY's
-wording moved under it.
-
-``rules:``, ``claude_md_template:`` and an ``exclude:`` entry ``rules:`` no
-longer exist. ``osprey build`` and ``osprey validate`` refuse each, in
-``profile.yml`` and in a login file; ``osprey init --revalidate`` deletes them.
-To take out a text of your own, delete its file.
+Your copy keeps rendering as it is. To take out a text of your own, delete its
+file. A ``rules:`` or ``claude_md_template:`` key, or an ``exclude:`` entry
+``rules:``, is refused in ``profile.yml`` and in a login file;
+``osprey init --revalidate`` deletes them.
 
 .. _profile-reserved-paths:
 
@@ -370,7 +367,7 @@ channel:
    * - ``data/channel_limits.json``
      - the build, from ``facility/limits.yaml``
    * - ``data/pyaml/<model>/``
-     - the build: the pyAML view, per served model with a measurement file
+     - the build: the pyAML view, per simulated model with a measurement file
        (``facility/simulation/measurement/<model>.yaml``)
 
 A profile that targets one of these is rejected at build time, with the owning
@@ -411,7 +408,7 @@ Three layers stack, in this order:
   person's terminal reads it after the shared text; other people's sessions
   and a plain CLI session do not. Other sessions can still open the file, so
   put nothing private in it. It need not say who the user is: the roster
-  tells the session (:ref:`multi-user-person-file`). Edit ``base.md`` or
+  tells the session (:ref:`multi-user-signed-in`). Edit ``base.md`` or
   ``extra.md`` to change what a terminal is told.
 
 Unlike the per-operator directories, the baseline is **not** roster-derived. It
@@ -619,10 +616,8 @@ out or by a ``--set`` edit. A declaration on any other event reaches a ``lists: 
 ``profile.yml``'s config, and a ``lists: own`` login only when its own
 ``config:`` declares it.
 
-That floor is what holds the assistant's notes to the person's approval: the
-``memory-guard`` asks before every note the assistant saves, in every login's
-render. It checks two tools and is not a sandbox; a render with a reachable
-shell writes notes without asking (:ref:`profile-memory-guard`).
+The ``memory-guard``, which asks before every note the assistant saves, is one
+of these guards, so every login has it (:ref:`profile-memory-guard`).
 
 Declared wiring is **added** to the framework's, never put in its place. Your
 declaration cannot remove, alter, or displace anything the generated settings
@@ -746,19 +741,11 @@ the ``writes-check`` hook, whatever its file says; no ``--set`` edit unseals
 it.
 
 A login starts on the deployment's default target unless its file names its
-own start, ``control_system.target_switch.start``, such as ``live`` for an
-write-capable login on a deployment that defaults to the simulator. It is
-reached by an ordinary switch, with the switch's gates, the first time the
-login opens (:ref:`switch-login-start`). The rest of the ``target_switch``
-block stays the deployment's.
+own start in ``control_system.target_switch.start``
+(:ref:`switch-login-start`).
 
-A login file carries no ``apps:``. Which logins show an application is the
-application's own ``shown`` line in ``profile.yml``
-(:ref:`Logins <how-to-apps-logins>`); with no line, it is shown under
-``lists: add`` and hidden under ``lists: own``. A shown application
-writes only where the login's tier arms it — ``asked`` or ``allowed``, never
-``never`` — and then only on a machine whose switch the operator has turned
-on; whether a write still asks for approval is decided per write at run time.
+A login file carries no ``apps:``: which logins show an application is the
+application's ``shown`` line in ``profile.yml`` (:ref:`how-to-apps-logins`).
 
 A login runs the deployment's model unless its file names its own with a
 top-level ``model:``, such as a cheaper model for a research card:
@@ -795,22 +782,11 @@ with ``osprey init --revalidate`` (:doc:`/reference/cli`).
 One person's own file
 ---------------------
 
-A person file lets one person be asked about an action differently from
-the rest of their tier, or carry a skill the tier does not, without a tier of
-their own. It is ``users/<name>.yml``, named after their roster entry, and
-holds only per-action approval choices and skills to turn on:
-
-.. code-block:: yaml
-
-   # users/alice.yml
-   config:
-     approval.tools.entry_create: always
-   skills:
-     - logbook-deep-research
-
-The build lays it over their tier file and renders that person into their own
-project, ``build/<project_name>-<name>``. The write ceiling stays the tier's.
-:ref:`multi-user-person-file` says what the file may set.
+A person file, ``users/<name>.yml``, gives one person their own approval
+choices and extra skills on top of their tier, without a tier of their own. The
+build renders that person into ``build/<project_name>-<name>``; the write
+ceiling stays the tier's. :ref:`multi-user-person-file` shows one and says what
+it may set.
 
 
 .. _profile-exclude:
@@ -1297,7 +1273,14 @@ entry is at its current one:
 ``data/`` itself is gone, and so is the profile's ``data:`` key: the render
 assembles ``build/data/`` from ``facility/`` and ``web/`` alone. A ``deck:``
 value that begins ``decks/`` is rewritten to begin ``simulation/decks/``, and a
-behaviour's ``nominal`` and ``nominal_file`` become ``start`` and ``start_file``.
+behaviour's ``nominal`` and ``nominal_file`` become ``start`` and ``start_file``,
+in the behaviours file and in the channel records of ``records/`` and of every
+imported layer. ``osprey init --revalidate`` also rewrites a scenario's
+``faults`` and ``stopped_servers``, a ``channel_faults`` keyed by address and a
+``still`` selection that names a model. A scenario marked ``start: true`` is
+listed under ``simulation.default_scenarios`` in ``profile.yml`` instead. A
+``start_on``, or an entry that the facility and the profile do not decide,
+leaves its scenario as it was and is listed as a step to do by hand.
 
 Every command that reads the sources, ``osprey build``, ``osprey up`` and
 ``osprey validate`` among them, stops before it reads or writes anything and

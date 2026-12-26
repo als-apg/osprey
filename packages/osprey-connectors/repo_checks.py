@@ -219,7 +219,7 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_connectors.simulation.servers.TEXTURE_SERVER": (
         "a facility validator names the server of the channels no model owns"
     ),
-    "osprey_connectors.simulation.state.Overlap": "a composition check answers in this type",
+    "osprey_connectors.simulation.state.Conflict": "a composition check answers in this type",
     "osprey_connectors.simulation.view.Binding": "a view lists its wiring records in this type",
     "osprey_connectors.simulation.view.COMMAND_MARK": "a word of the wiring vocabulary",
     "osprey_connectors.simulation.view.Channel": "a view answers a channel in this type",

@@ -94,8 +94,12 @@ def _read(path: str) -> dict:
 # ---- The consumers' read ----
 
 
-def test_the_switch_has_no_http_route_and_the_move_is_operator_tier():
+def test_the_switch_has_no_http_route_and_the_move_is_operator_tier(tmp_path):
     """An agent's panel token can neither move the switch nor stand in for its socket."""
+    app = create_app(config_path=_render(tmp_path, {"enabled": True}), shell_command=["echo"])
+    paths = app.openapi()["paths"]
+    assert "/api/code-review" in paths
+    assert "/api/code-review/switch" not in paths
     assert classify("POST", MOVE_URL, False) is Tier.OPERATOR
     assert classify("GET", "/api/code-review/switch", False) is Tier.OPERATOR
 

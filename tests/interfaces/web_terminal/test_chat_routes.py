@@ -1041,8 +1041,11 @@ class TestChatModelRoutes:
     def test_a_pick_for_a_deleted_chat_is_forgotten(self):
         client = TestClient(_model_app(_LazyRegistry(session=None)))
 
-        client.post("/api/chat/c1/model", json={"model": "claude-opus-5-5"})
-        client.delete("/api/chat/c1")
+        assert client.post("/api/chat/c1/model", json={"model": "claude-opus-5-5"}).is_success
+        picked = client.get("/api/chat/c1/events")
+        assert picked.headers[chat_module.CHAT_MODEL_HEADER] == "claude-opus-5-5"
+
+        assert client.delete("/api/chat/c1").status_code == 204
         polled = client.get("/api/chat/c1/events")
 
         assert polled.headers[chat_module.CHAT_MODEL_HEADER] == "claude-sonnet-5"
@@ -1215,7 +1218,7 @@ def _req(registry, *, cwd: str = "/tmp", turn_timeout_s: float = 5.0):
         project_cwd=cwd, operator_registry=registry, chat_turn_timeout_s=turn_timeout_s
     )
     _seed_handoff_state(state)
-    return SimpleNamespace(app=SimpleNamespace(state=state), is_disconnected=_connected)
+    return SimpleNamespace(app=SimpleNamespace(state=state), headers={}, is_disconnected=_connected)
 
 
 async def _collect_sse(resp) -> list[dict]:
@@ -1461,6 +1464,11 @@ class TestChatPostureSource:
     envelope the child files. These tests read it from the options the spawned
     child was built with, so they see what the conditional computes rather than
     how it is spelled.
+
+    ``live`` claims a store keeps answering for this key, so the only honest
+    condition is whether the posture surface can address the key at all.
+    Branching on anything else, the posture value above all, would put a
+    provenance in the ledger that means nothing.
     """
 
     async def test_an_addressable_key_is_stamped_live(self, monkeypatch):

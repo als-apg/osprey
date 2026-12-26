@@ -2,19 +2,40 @@
 
 A wiring record's ``engine`` block is exactly one of:
 
-* ``{property: x_kick | y_kick}`` on a corrector, ``{property: main_strength}``
-  on a quadrupole, sextupole or octupole, ``{property: frequency | voltage}`` on
-  an RF cavity. A ``write`` record is a ``setpoint``, any other a ``readback``.
+* ``{property: <name>}`` on an element whose pyAT type takes it
+  (:data:`TYPE_PROPERTIES`). A ``write`` record is a ``setpoint``, any other a
+  ``readback``:
+
+  - ``x_kick`` and ``y_kick`` on a corrector and on any magnet (dipole,
+    quadrupole, sextupole, octupole, multipole): a steerer coil, wherever it
+    sits;
+  - ``main_strength`` on a quadrupole, sextupole or octupole; on a dipole it
+    is read only (dt4acc-lib estimates the bending field and writes none);
+  - a multipole component on any magnet: ``B<n>`` normal, ``A<n>`` skew,
+    ``n`` from 2 (quadrupole) to 19 in the European convention dt4acc-lib
+    uses, so ``A2`` is a skew-quadrupole coil and ``B2`` on a dipole its
+    gradient. Order 1 is the kick, wired as ``x_kick`` or ``y_kick``, and the
+    component a type's ``main_strength`` sets (``B2`` on a quadrupole, ``B3``
+    on a sextupole, ``B4`` on an octupole) is wired as ``main_strength``:
+    one property per quantity;
+  - ``frequency`` and ``voltage`` on an RF cavity.
 * ``{result: orbit, axis: x | y}`` on any element: a ``monitor`` on that axis.
 * ``{result: twiss, parameter: beta | alpha | nu, axis: x | y}`` on any
   element, and ``{result: tune, axis: x | y}`` with no element: an ``output``
   on that axis.
 
+A kick is ``kind: kick`` on its plane, so a steerer inside a sextupole is
+stepped as a corrector; a ``main_strength`` or a multipole component is
+``kind: strength``, an RF property ``kind: rf``. dt4acc-lib's ``dx``, ``dy``
+and ``roll`` are not wired: a displacement is a scenario error
+(:mod:`osprey_dt4acc.errors`).
+
 Every record refreshes ``pass``. :func:`describe` checks what the record alone
 shows; :func:`check_record` checks it against the deck too: the element is
 there once, its type takes the property (by its pyAT class name, as dt4acc-lib
-picks an element's properties), and an RF setpoint is wired only on a deck
-solved in 6D.
+picks an element's properties), a read-only property is not written, a
+multipole component is within the element's polynomial and ``MaxOrder``, and
+an RF setpoint is wired only on a deck solved in 6D.
 
 Neither pyAT nor dt4acc-lib is imported here.
 """
@@ -22,6 +43,7 @@ Neither pyAT nor dt4acc-lib is imported here.
 from __future__ import annotations
 
 import dataclasses
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -32,22 +54,51 @@ from osprey_facility.wiring_records import described_channel
 
 __all__ = [
     "AXES",
+    "MAIN_COMPONENT",
+    "MULTIPOLE_ORDERS",
     "PROPERTIES",
+    "READ_ONLY",
     "RESULTS",
     "TWISS_PARAMETERS",
+    "TYPE_PROPERTIES",
     "WiredRecord",
     "check_record",
     "describe",
     "parse",
 ]
 
+#: The multipole orders a component may name: 2 (quadrupole) to 19, as dt4acc-lib takes.
+MULTIPOLE_ORDERS = range(2, 20)
+
+#: The normal component each magnet type's ``main_strength`` sets, not offered on that type.
+MAIN_COMPONENT: Mapping[str, str] = {"Quadrupole": "B2", "Sextupole": "B3", "Octupole": "B4"}
+
+_KICKS = ("x_kick", "y_kick")
+_COMPONENTS = tuple(f"{side}{order}" for side in "BA" for order in MULTIPOLE_ORDERS)
+_MAGNETS = ("Dipole", "Quadrupole", "Sextupole", "Octupole", "Multipole")
+_MAIN_STRENGTH = ("Dipole", "Quadrupole", "Sextupole", "Octupole")
+
+
+def _magnet_properties(type_name: str) -> tuple[str, ...]:
+    main = ("main_strength",) if type_name in _MAIN_STRENGTH else ()
+    own = MAIN_COMPONENT.get(type_name)
+    return (*_KICKS, *main, *(name for name in _COMPONENTS if name != own))
+
+
+#: Each pyAT element type and the properties a record may name on it.
+TYPE_PROPERTIES: Mapping[str, tuple[str, ...]] = {
+    "Corrector": _KICKS,
+    **{type_name: _magnet_properties(type_name) for type_name in _MAGNETS},
+    "RFCavity": ("frequency", "voltage"),
+}
+
+#: The (type, property) pairs a record may only read.
+READ_ONLY = frozenset({("Dipole", "main_strength")})
+
 #: The element properties a record may name, with the pyAT element types that take each.
 PROPERTIES: Mapping[str, tuple[str, ...]] = {
-    "x_kick": ("Corrector",),
-    "y_kick": ("Corrector",),
-    "main_strength": ("Quadrupole", "Sextupole", "Octupole"),
-    "frequency": ("RFCavity",),
-    "voltage": ("RFCavity",),
+    prop: tuple(type_name for type_name, takes in TYPE_PROPERTIES.items() if prop in takes)
+    for prop in dict.fromkeys(name for takes in TYPE_PROPERTIES.values() for name in takes)
 }
 #: The results a record may read.
 RESULTS = ("orbit", "twiss", "tune")
@@ -56,15 +107,16 @@ TWISS_PARAMETERS = ("beta", "alpha", "nu")
 #: The axes a result is read on.
 AXES = ("x", "y")
 
+#: The properties, as a refusal lists them.
+_PROPERTY_WORDS = (
+    "x_kick, y_kick, main_strength, frequency, voltage,"
+    f" B{MULTIPOLE_ORDERS[0]} to B{MULTIPOLE_ORDERS[-1]},"
+    f" A{MULTIPOLE_ORDERS[0]} to A{MULTIPOLE_ORDERS[-1]}"
+)
+_COMPONENT = re.compile(r"([AB])([0-9]+)")
 _RF = ("frequency", "voltage")
 _PLANES = {"x_kick": "x", "y_kick": "y"}
-_KINDS = {
-    "x_kick": "kick",
-    "y_kick": "kick",
-    "main_strength": "strength",
-    "frequency": "rf",
-    "voltage": "rf",
-}
+_KINDS = {"x_kick": "kick", "y_kick": "kick", "frequency": "rf", "voltage": "rf"}
 _BLOCK_KEYS = ("property", "result", "parameter", "axis")
 _REFRESH = "pass"
 
@@ -169,7 +221,7 @@ def parse(wiring_record: Any) -> WiredRecord:
     element = None if element is None else str(element)
     if prop is not None:
         if prop not in PROPERTIES:
-            raise refuse(f"unknown property {prop!r}; the dt4acc engine takes {_words(PROPERTIES)}")
+            raise refuse(f"unknown property {prop!r}; the dt4acc engine takes {_PROPERTY_WORDS}")
         if axis is not None or parameter is not None:
             raise refuse(f"a property record states no axis or parameter; {prop} is one value")
         if element is None:
@@ -180,7 +232,7 @@ def parse(wiring_record: Any) -> WiredRecord:
             element=element,
             engine_role="setpoint" if writes else "readback",
             plane=_PLANES.get(prop),
-            kind=_KINDS[prop],
+            kind=_KINDS.get(prop, "strength"),
             property=prop,
             result=None,
             axis=None,
@@ -252,17 +304,10 @@ def check_record(wiring_record: Any, deck: LoadedDeck) -> WiredRecord:
         return entry
     index = deck.index(entry.element, record_id=record_id, record_kind="wiring")
     if entry.property is not None:
-        type_name = type(deck.lattice[index]).__name__
-        takes = PROPERTIES[entry.property]
-        if type_name not in takes:
-            raise invalid(
-                deck.path,
-                record_id,
-                f"{entry.address} names property {entry.property} on {entry.element}, a"
-                f" {type_name}; the dt4acc engine serves {entry.property} on {_words(takes)}",
-                f"wire {entry.property} on an element of type {_words(takes)}",
-                record_kind="wiring",
-            )
+        element = deck.lattice[index]
+        type_name = type(element).__name__
+        _check_type(entry, type_name, deck, record_id)
+        _check_order(entry, element, type_name, deck, record_id)
         if entry.property in _RF and entry.engine_role == "setpoint" and not is_6d(deck.lattice):
             raise invalid(
                 deck.path,
@@ -274,6 +319,65 @@ def check_record(wiring_record: Any, deck: LoadedDeck) -> WiredRecord:
                 record_kind="wiring",
             )
     return dataclasses.replace(entry, index=index)
+
+
+def _check_type(entry: WiredRecord, type_name: str, deck: LoadedDeck, record_id: str) -> None:
+    """Stop a property the element's type does not take, or a write of a read-only one."""
+    prop = str(entry.property)
+    if prop == MAIN_COMPONENT.get(type_name):
+        raise invalid(
+            deck.path,
+            record_id,
+            f"{entry.address} names {prop} on {entry.element}, a {type_name}; that is the"
+            f" component a {type_name}'s main_strength sets",
+            f"wire {prop} of a {type_name} as main_strength",
+            record_kind="wiring",
+        )
+    takes = PROPERTIES[prop]
+    if type_name not in takes:
+        raise invalid(
+            deck.path,
+            record_id,
+            f"{entry.address} names property {prop} on {entry.element}, a"
+            f" {type_name}; the dt4acc engine serves {prop} on {_words(takes)}",
+            f"wire {prop} on an element of type {_words(takes)}",
+            record_kind="wiring",
+        )
+    if entry.engine_role == "setpoint" and (type_name, prop) in READ_ONLY:
+        raise invalid(
+            deck.path,
+            record_id,
+            f"{entry.address} writes the {prop} of {entry.element}, a {type_name}; dt4acc-lib"
+            f" reads a {type_name}'s {prop} and writes none, so it is read only",
+            f"wire it as a readback (direction read), or steer the {type_name} with x_kick"
+            " or y_kick",
+            record_kind="wiring",
+        )
+
+
+def _check_order(
+    entry: WiredRecord, element: Any, type_name: str, deck: LoadedDeck, record_id: str
+) -> None:
+    """Stop a multipole component beyond the element's polynomial or its ``MaxOrder``."""
+    match = _COMPONENT.fullmatch(str(entry.property))
+    if match is None:
+        return
+    side, order = match.group(1), int(match.group(2))
+    polynomial = "PolynomB" if side == "B" else "PolynomA"
+    terms = len(getattr(element, polynomial, ()))
+    max_order = int(getattr(element, "MaxOrder", -1))
+    if order <= terms and order - 1 <= max_order:
+        return
+    raise invalid(
+        deck.path,
+        record_id,
+        f"{entry.address} names {entry.property} on {entry.element}, a {type_name} whose"
+        f" {polynomial} holds {terms} terms and whose MaxOrder is {max_order}, so the"
+        " component would move nothing",
+        f"give {entry.element} a {polynomial} of at least {order} terms and a MaxOrder of at"
+        f" least {order - 1} in the deck",
+        record_kind="wiring",
+    )
 
 
 def _words(words: Any) -> str:

@@ -264,12 +264,6 @@ class TestTheRead:
         )
         assert _subjects(client.get(RECENT)) == ["only"]
 
-    @pytest.mark.usefixtures("record")
-    def test_no_entries_is_an_empty_list(self, client):
-        payload = client.get(RECENT).json()
-        assert payload["records"] == []
-        assert payload["ledgers"] == []
-
 
 class TestTheRecordUnavailable:
     """Nothing here takes the web terminal down, and nothing passes "the record
@@ -320,6 +314,7 @@ class TestTheRecordUnavailable:
         payload = client.get(RECENT).json()
 
         assert payload["records"] == []
+        assert payload["ledgers"] == []
         assert payload["record"] == "complete"
         assert "reason" not in payload
 

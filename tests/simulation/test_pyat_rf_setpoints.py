@@ -4,7 +4,7 @@ A record on a cavity's ``Voltage`` or ``TimeLag`` is an RF setpoint like one
 on ``Frequency``: written through its calibration onto every cavity it names,
 read back by a readback on the same element and attribute. The voltage and
 the RF switch share one cavity attribute, so the switch holds the commanded
-voltage while it is off. Each of the three carries the one supply fault that
+voltage while it is off. Each of the three carries the one supply error that
 names a real error of it: a voltage scale error, a phase offset, a frequency
 offset.
 """
@@ -19,7 +19,7 @@ import pytest
 
 from osprey.facility.views.simulator import simulator_wiring
 from osprey.simulation.engines import pyat as engine
-from osprey.simulation.engines.pyat_faults import error_variables
+from osprey.simulation.engines.pyat_errors import error_variables
 from osprey.simulation.engines.pyat_variables import RFVariable, RFVoltageVariable
 from osprey_facility.records import FacilityRecords
 
@@ -236,8 +236,8 @@ class TestTheVoltageAndTheSwitch:
         assert model.get([SWITCH])[SWITCH] == 1.0
 
 
-class TestTheFaults:
-    def test_each_rf_setpoint_declares_its_one_fault(self, demo: dict[str, Any]) -> None:
+class TestTheErrors:
+    def test_each_rf_setpoint_declares_its_one_error(self, demo: dict[str, Any]) -> None:
         slots = error_variables(_wiring(demo))
         for address in (VOLTAGE, PHASE, FREQUENCY):
             declared = sorted(slot.field for slot in slots.values() if slot.address == address)
@@ -262,6 +262,6 @@ class TestTheFaults:
     @pytest.mark.parametrize(
         "name", [f"{VOLTAGE}/cal_offset", f"{PHASE}/cal_factor", f"{FREQUENCY}/cal_factor"]
     )
-    def test_the_other_field_is_no_fault_of_it(self, demo: dict[str, Any], name: str) -> None:
+    def test_the_other_field_is_no_error_of_it(self, demo: dict[str, Any], name: str) -> None:
         with pytest.raises(ValueError, match="does not declare"):
             _build(demo, active={name: 1.0})

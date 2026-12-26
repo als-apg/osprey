@@ -10,6 +10,7 @@ the key, and keeps reading ``CLAUDE.md`` in an interactive session.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -405,3 +406,92 @@ def test_application_and_deployment_helpers_are_authored_pieces_with_owner_and_t
         assert row["target"].endswith(target), row["target"]
         _, prompt = _split(built / ".claude" / "agents" / f"{helper}.md")
         assert row["source"].strip() == prompt.split(EVERYONE_MARKER)[0].strip(), helper
+
+
+# ── What a helper's prompt may ask of it ────────────────────────────────
+
+
+@pytest.fixture(scope="module")
+def every_helper(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> tuple[dict[str, tuple[set[str], str]], Environment, dict]:
+    """Every bundled helper of a login with every server and helper on, as the build writes it.
+
+    Maps each helper to the tools its ``tools`` and ``disallowedTools`` lines
+    name and its assembled prompt.
+    """
+    from osprey.agent_runner.build_artifacts.catalog import WEB_TERMINAL_BASE_KEY
+    from osprey.cli.templates.claude_code import (
+        assemble_helper_text,
+        build_claude_code_context,
+        helper_everyone_text,
+    )
+    from osprey.cli.templates.manager import TemplateManager
+    from tests._preset_data import create_project_as_built
+
+    manager = TemplateManager()
+    project = create_project_as_built(
+        manager,
+        project_name="every-helper",
+        output_dir=tmp_path_factory.mktemp("every-helper"),
+        context={"channel_finder_mode": "hierarchical"},
+    )
+    config = yaml.safe_load((project / "config.yml").read_text(encoding="utf-8"))
+    env = manager.jinja_env
+    ctx = build_claude_code_context(manager.template_root, env, project, config)
+    ctx["agents"] = [dict(a, enabled=True) for a in ctx["agents"]]
+    ctx["enabled_agents"] = {a["name"] for a in ctx["agents"]}
+    ctx[WEB_TERMINAL_BASE_KEY] = True
+    tail = helper_everyone_text(env, ctx)
+    helpers: dict[str, tuple[set[str], str]] = {}
+    for name in sorted(instruction_pieces()._helpers):
+        row = env.get_template(f"claude_code/claude/agents/{name}.md.j2").render(**ctx)
+        text = assemble_helper_text(row, tail, helper_body_text(env, name, ctx))
+        assert text is not None, name
+        meta = _parse_frontmatter(text) or {}
+        tools = {
+            tool.strip()
+            for key in ("tools", "disallowedTools")
+            for tool in str(meta.get(key) or "").split(",")
+        }
+        helpers[name] = (tools, text.split("\n---\n", 1)[1])
+    return helpers, env, ctx
+
+
+def test_no_helper_prompt_asks_for_a_skill_an_agent_or_a_tool_the_helper_lacks(
+    every_helper,
+) -> None:
+    """A helper cannot open a skill or delegate, and calls only the tools its lines name.
+
+    A skill named as a skill, a sentence that has the reader delegate to a
+    helper, and a full MCP tool name outside the helper's own lines are refused
+    in every helper's prompt. A tool's bare name is not checked generally:
+    prose names tools a helper lacks in prohibitions (``channel_write``,
+    ``execute``) and in what the parent does (``artifact_read``), which no
+    pattern tells from an instruction. The one bare-name instruction the
+    shared text carries, to read what ``facility_description`` returns, is
+    checked against the helpers that lack that tool.
+    """
+    from osprey.cli.templates.claude_code import skill_sources
+
+    helpers, env, ctx = every_helper
+    assert set(helpers) == instruction_pieces()._helpers
+    skills = set(skill_sources())
+    as_built = instruction_pieces().get("facility-tools-as-built")
+    assert as_built is not None
+    read_the_facts = render_piece(env, as_built, ctx).strip()
+    for name, (tools, prompt) in helpers.items():
+        flat = " ".join(prompt.split())
+        for skill in skills:
+            assert not re.search(rf"`?{re.escape(skill)}`? skill", flat), (name, skill)
+        for sentence in re.findall(r"[^.]*\bdelegat\w*\b[^.]*", flat, re.IGNORECASE):
+            if "parent" in sentence:
+                continue
+            for other in helpers:
+                assert not re.search(rf"(?<![\w-]){re.escape(other)}(?![\w-])", sentence), (
+                    name,
+                    sentence,
+                )
+        assert set(re.findall(r"mcp__[\w-]+__\w+", prompt)) <= tools, name
+        if "mcp__osprey_workspace__facility_description" not in tools:
+            assert read_the_facts not in prompt, name

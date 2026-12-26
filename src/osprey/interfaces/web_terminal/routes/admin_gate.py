@@ -17,6 +17,8 @@ from osprey.interfaces.web_terminal.config_view import unreadable_config_refusal
 def _require_config_panel(request: Request) -> None:
     """Refuse with 403 unless this terminal is the admin login.
 
+    Named for the key that marks the admin login, ``web.config_panel.enabled``.
+
     The admin tier is a privilege boundary, not a cosmetic one: hiding a
     control in the page is undone by typing the URL, so every admin-only route
     calls this gate FIRST, ahead of any parameter check and ahead of anything

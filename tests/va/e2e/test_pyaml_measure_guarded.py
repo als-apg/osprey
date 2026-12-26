@@ -140,6 +140,24 @@ def _stepped(deployment: gm.Deployment, kind: str) -> list[str]:
     return [str(address) for role in roles for address in groups[role]]
 
 
+def _corrector(deployment: gm.Deployment, index: int) -> tuple[str, list[str]]:
+    """One corrector device of the model and every setpoint a step of it writes.
+
+    ``correctors`` names a corrector by its device; a device that steers both
+    planes is stepped in both.
+    """
+    devices = _measurement_block(deployment)["devices"]
+    wanted = _stepped(deployment, "orm")[index]
+    (device,) = {
+        str(device)
+        for role in ("hcor", "vcor")
+        for device, addresses in devices[role].items()
+        if wanted in addresses
+    }
+    written = [str(a) for role in ("hcor", "vcor") for a in devices[role].get(device, [])]
+    return device, written
+
+
 def _assert_still(deployment: gm.Deployment, addresses: Any) -> None:
     assert_readings_still(deployment.view(), addresses, deployment.active_scenarios())
 
@@ -168,7 +186,7 @@ NEXT = {"kind": "orm", "model": MODEL, "correctors": None}
 
 
 def _next_input(deployment: gm.Deployment) -> dict[str, Any]:
-    return {**NEXT, "correctors": [_stepped(deployment, "orm")[-1]]}
+    return {**NEXT, "correctors": [_corrector(deployment, -1)[0]]}
 
 
 # ---------------------------------------------------------------------------
@@ -195,10 +213,10 @@ async def test_a_killed_measurement_leaves_the_machine_where_it_stopped(
     asked = gm.ask(deployment, "pyaml_measure", arguments)
 
     assert asked.decision == "ask", asked.reason
-    assert f"Model: {MODEL}\nKind: {arguments['kind']}\n" in asked.reason
-    assert f"  sha256 {_view_digest(deployment)}\n" in asked.reason
-    listed = "".join(f'\n  "{address}"' for address in stepped)
-    assert f"Setpoints stepped: {len(stepped)}{listed}" in asked.reason
+    assert f"\n> Model: {MODEL}\n> Kind: {arguments['kind']}\n" in asked.reason
+    assert f"\n>   sha256 {_view_digest(deployment)}\n" in asked.reason
+    listed = "".join(f'\n>   "{address}"' for address in stepped)
+    assert f"\n> Setpoints written: {len(stepped)}{listed}\n" in asked.reason
     assert asked.updated_input["approved_view_sha256"] == _view_digest(deployment)
 
     answer, left = await gm.signalled_after_first_write(
@@ -219,14 +237,13 @@ async def test_a_killed_measurement_leaves_the_machine_where_it_stopped(
         _assert_still_displaced(deployment, left)
         following = gm.ask(deployment, "pyaml_measure", _next_input(deployment))
         assert following.decision == "ask", following.reason
-        assert "Setpoints stepped: 1\n" in following.reason, following.reason
+        _, restepped = _corrector(deployment, -1)
+        assert f"\n> Setpoints written: {len(restepped)}\n" in following.reason, following.reason
         assert "interrupted run" not in following.reason
         next_answer = await gm.call("pyaml_measure", following.updated_input, following.tool_use_id)
         assert next_answer.error is None, next_answer.text
         assert next_answer.result is not None and next_answer.result["completed"] is True
-        untouched = {
-            a: v for a, v in left.items() if a not in _next_input(deployment)["correctors"]
-        }
+        untouched = {a: v for a, v in left.items() if a not in restepped}
         _assert_still_displaced(deployment, untouched)
     finally:
         await _put_back(deployment, home)
@@ -321,8 +338,8 @@ async def test_a_tune_correction_brings_the_detuned_tune_back(
         assert {row["address"] for row in record["setpoints"]} <= set(quads)
 
         asked, applied = await gm.approved(deployment, "pyaml_apply", {"record": record["record"]})
-        assert f"Record: {record['record']}\n" in asked.reason
-        assert f"Setpoints written: {len(record['setpoints'])}\n" in asked.reason
+        assert f"\n> Record: {record['record']}\n" in asked.reason
+        assert f"\n> Setpoints written: {len(record['setpoints'])}\n" in asked.reason
         assert applied.error is None and applied.result is not None, applied.text
         assert applied.result["completed"] is True, applied.text
 
@@ -362,11 +379,10 @@ async def test_a_call_no_approval_prompt_stamped_is_refused_before_anything_runs
 ) -> None:
     del session
     address = _stepped(deployment, "orm")[0]
+    device, _ = _corrector(deployment, 0)
     home = gm.ca_read(deployment.port, [address])
 
-    answer = await gm.call(
-        "pyaml_measure", {"kind": "orm", "model": MODEL, "correctors": [address]}
-    )
+    answer = await gm.call("pyaml_measure", {"kind": "orm", "model": MODEL, "correctors": [device]})
 
     assert answer.error is not None
     assert answer.error["details"]["kind"] == "approval_missing", answer.text
@@ -436,12 +452,11 @@ async def test_with_writes_off_a_measurement_is_refused(
 ) -> None:
     del session
     address = _stepped(deployment, "orm")[0]
+    device, _ = _corrector(deployment, 0)
     home = gm.ca_read(deployment.port, [address])
     monkeypatch.setenv("OSPREY_EXECUTION_MODE", "readonly")
 
-    answer = await gm.call(
-        "pyaml_measure", {"kind": "orm", "model": MODEL, "correctors": [address]}
-    )
+    answer = await gm.call("pyaml_measure", {"kind": "orm", "model": MODEL, "correctors": [device]})
 
     assert answer.error is not None and answer.error["error_type"] == "safety_error", answer.text
     assert gm.ca_read(deployment.port, [address]) == home

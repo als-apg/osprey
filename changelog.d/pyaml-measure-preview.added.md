@@ -1,0 +1,1 @@
+New read-only tool `pyaml_measure_preview` computes what a measurement would write to the shared supplies of a magnet; `pyaml_measure` takes its `record`, shows each supply's setpoint before and after the first step in the approval prompt, and refuses such a measurement without one.

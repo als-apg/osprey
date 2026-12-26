@@ -20,6 +20,95 @@ and folded into the `[Unreleased]` section below when a release is cut:
 
 ## [Unreleased]
 
+## [2026.12.5] - 2026-12-24
+
+### Added
+
+- A control-context record can name no target, the state of a login that has no control target. A login opts in by stating `control_system.target_switch.targets`; for such a login whose targets leave it on none, `ControlContext.target` is `None` and `ControlContext.no_target` (a `NoTarget`) names its own targets and its start. A login without the key always has a target and writes its record exactly as before, at schema 1. A record on no target is written at schema 2, and `parse_record` accepts schema 1 on a target and schema 2 on no target only. `write_target` resolves a record on no target as unresolved, so its writes are refused. `ControlContext.no_target`, `ControlContext.__post_init__`, `NoTarget` and `opened` are additive exceptions to the V1 freeze. (#3451)
+- A behaviour's `frame` in the simulator view makes the texture compute the array of
+  a streamed waveform of two dimensions and an integer element type at each
+  post: a background under `arrays/`, a spot read from channels and keyed
+  noise. The view reader refuses a `frame` whose background names no array file
+  of the view. No public name is added.
+- An engine plug-in may state `deck_format = "pyat"` when its deck is a lattice
+  file `at.load_lattice` reads; the engine host carries it across a route.
+- `envelope.motion_envelope` takes `start` and `envelope.active_envelopes` takes `starts`, the engine's start values a relative noise on a wired reading is taken of. `SimulatorView.motion_envelope` takes it of the record's start value under each `also` address too.
+- `simulation.view.INACTIVE_NOT_SIMULATED` names the reason the simulator view gives
+  for scenario content on a model the deployment does not simulate.
+- The `no_archiver` archiver type (`types.NO_ARCHIVER`) is the archive of a
+  deployment that keeps no history: its connector dials nothing, every read is
+  the empty frame, no channel is archived, and `archive_targets` gives it no
+  control target, so `archive_withheld` is true for every target.
+- `osprey_connectors.simulation.passes` holds the pass rules both simulator
+  venues follow, and the in-process connector now fires a subscription at the
+  pass of its channel's `refresh`, posting streams when it evolves.
+- `simulation.state.signal_reset` asks every simulator reading an
+  `active_scenarios` file to rebuild at its set without writing into the file.
+
+### Changed
+
+- **Breaking change:** the active-scenario file records its apply time as
+  `applied_at=` and an `anchor=` line is refused, `write_active_state` and
+  `archive.build` take `applied_at` and `applied_at_s`, and
+  `series.anchored_instant` is `series.placed_instant`.
+- **Breaking change:** The archive manifest field `seeded_at` is now
+  `generated_until`, and `FingerprintComparison.seeded_at` is
+  `FingerprintComparison.generated_until`; a manifest that states only
+  `seeded_at` compares as a mismatch.
+- **Breaking change:** The simulator view's `SeedRecord`, `SeedsDocument` and `SimulatorView.seed` are now `BehaviourRecord`, `BehavioursDocument` and `SimulatorView.behaviour`.
+- **Breaking change:** The simulator view's `seeds.json` is now `behaviours.json`
+  (`BEHAVIOURS_FILE`, `BEHAVIOURS_SCHEMA`, document key `behaviours`), and a
+  record's `nominal` and `nominal_array` are `start` and `start_array`; a view that
+  still holds `seeds.json`, and a behaviours document that still states `seeds` or
+  `nominal`, are refused with a message naming the new key.
+- **Breaking change:** the simulator view's `scenarios.json` is schema
+  `osprey.facility.scenarios/5`. Each scenario carries its resolved `errors`
+  (`{<model>: {targets, stated}}`) in place of `faults`, and the engine hook
+  `scenario_stops(wiring, errors)` receives errors by target. A scenario's
+  channels that give no answer are `unreachable` under `channel_faults`,
+  `ScenarioRecord.stopped_servers` and `simulation.servers.server_addresses` are
+  gone, and `ChannelFault.answers` says whether a fault still answers. An older
+  view is not read; rebuild it with `osprey build`.
+- **Breaking change:** `simulation.status.STATUS_NO_DECK` is `"no_deck"` (was `"no deck"`), the spelling the framework already sorts the status by.
+- **Breaking change:** `simulation.state.Overlap`, `overlap_record`,
+  `format_overlap_record` and `OVERLAP_EVENT` are `Conflict`, `conflict_record`,
+  `format_conflict_record` and `CONFLICT_EVENT`, and the simulator log's event is
+  `scenario-conflict` (was `scenario-overlap`).
+- **Breaking change:** `IOC_HEALTH_SIGNALS`, `PERIODIC_IOC_HEALTH` and `SimulatorView.ioc_health_by_model` are removed; use `SERVER_HEALTH_SIGNALS`, `PERIODIC_SERVER_HEALTH` and `server_health_by_model`. A view whose `addresses.json` lists `ioc_health` is refused naming `server_health`, and `AddressesDocument` no longer has the `ioc_health` field.
+- **Breaking change:** `simulation.view.SIMULATED_MODELS_FILE`, `SIMULATED_MODELS_SCHEMA`, `records.SimulatedModelsDocument`, `Model.simulated`, `ModelEntry.simulated` and `SimulatorView.simulated()` replace the `served` names; a view holding `served_models.json` or a model stating `served` is refused with a message naming the new spelling.
+- **Breaking change:** The stand-in's connector type is `types.STANDIN`, `"standin"` (was `LIVE_STANDIN`, `"live_standin"`), and `osprey_connectors.standin` names `STANDIN_PORT_KEY`, `standin_active` and `standin_port` (were `LIVE_STANDIN_PORT_KEY`, `live_standin_active`, `live_standin_port`); the old type and a `control_system.connector.live_standin` block are refused with a message naming `standin`.
+- **Breaking change:** `SimulatorView.seed_array` is `SimulatorView.start_array_file`: it answers the array file a channel's behaviour names under `start_array`.
+- **Breaking change:** `types.machine_kind` and `types.published_machine_kind` are `types.target_kind_by_name` and `types.published_target_kind`, and the write-approval frame's target names its kind `target_kind` (was `machine_kind`).
+- **Breaking change:** The simulator view's `variables.json` is schema `osprey.facility.simulator/5`: a model's wiring records are one per quantity, with their channels under `inputs` and `reads`, `Model.wiring` holds them, a `Binding` is one channel of a record, and `simulation.engines.wired_channels` lists the channels for an engine that serves one variable per channel; a `/3` or `/4` view is refused with a message to rebuild it.
+- `load_project_config` no longer loads the working directory's env chain into
+  `os.environ`; it reads the config against the environment as it stands. A
+  process entry point loads the chain first with `load_project_dotenv`, which now
+  takes the directory to read it from (the working directory when none is named). (#3463)
+- A client write outside a channel's `value_range`, or a waveform with an element
+  outside it, is refused with `WriteRefusedError` and leaves the channel as it
+  was; a restore still puts any value back.
+- `Composite.reset` rebuilds every model at the active scenarios, as an apply
+  does, and the in-process connector drops its journalled writes when the active
+  set is written again, of the same set too. A reset of one in-process connector
+  rebuilds every simulator that reads the same active scenarios file.
+- Refusal texts and docstrings say control target where they said machine, and
+  the README calls the simulator a simulated facility rather than a simulated
+  machine.
+- osprey-connectors now depends on pydantic (`>=2.11.2,<3`). It is used only by `osprey_connectors.v2`, the V2 API that is being built beside V1 one module at a time; V2 is not supported until a release announces it, and nothing in V1 changes.
+
+### Fixed
+
+- Two scenarios of one active set that each define a driver of one name conflict,
+  where the later definition replaced the earlier one without a word.
+- Two scenarios of one active set conflict only when they write the same
+  quantity: the same error field on the same target of one model, or the same
+  address. Scenarios that state different fields on one target compose again,
+  such as a `polarity` and an `offset` on one reading, and the composite applies
+  both fields. An override, a `noise` or a `couple` beside an error on one
+  channel composes as well. A conflict between two errors names
+  `<target>/<field>`. A channel fault still conflicts with an error on its
+  channel.
+
 ## [2026.12.4] - 2026-12-18
 
 ### Added

@@ -2,11 +2,10 @@
 /* OSPREY Web Terminal — Command Palette Registry Builder
  *
  * Pure, dependency-injected builder that turns live app data into a flat,
- * grouped list of command-palette items (Settings / Panels / Layouts /
- * Actions, in that order). Everything it needs — the /api/config snapshot,
- * panel/preset getters, action closures, and the navigation callbacks
- * (revealSetting / showPanel / focusPanel / applyPreset) — is passed in via
- * `deps`, so this module imports only the design system's newest-request rule,
+ * grouped list of command-palette items (Panels / Layouts / Actions, in that
+ * order). Everything it needs — panel/preset getters, action closures, and
+ * the navigation callbacks (showPanel / focusPanel / applyPreset) — is passed
+ * in via `deps`, so this module imports only the design system's newest-request rule,
  * touches no DOM, and is unit-testable in isolation. The caller (palette.js)
  * rebuilds the registry each time the palette opens, then fuzzy-filters the
  * returned items by their `searchText`.
@@ -19,27 +18,16 @@
 import { createLatestRequest } from '/design-system/js/latest-request.js';
 
 /**
- * A navigable palette item, or a non-navigable Settings status decoration.
+ * A palette item: `run` is invoked on selection and `searchText` is scored by
+ * the fuzzy matcher.
  *
- * Navigable items carry `run` (invoked on selection) and `searchText` (scored
- * by the fuzzy matcher). Settings status rows are static decorations with
- * neither — the UI renders them and excludes them from keyboard navigation.
- *
- * @typedef {(
- *   {
- *     group: 'Settings' | 'Panels' | 'Layouts' | 'Actions',
- *     label: string,
- *     detail?: string,
- *     searchText: string,
- *     run: () => void,
- *   }
- *   |
- *   {
- *     group: 'Settings',
- *     status: 'loading' | 'error',
- *     label: string,
- *   }
- * )} Item
+ * @typedef {{
+ *   group: 'Panels' | 'Layouts' | 'Actions',
+ *   label: string,
+ *   detail?: string,
+ *   searchText: string,
+ *   run: () => void,
+ * }} Item
  */
 
 /**
@@ -48,11 +36,6 @@ import { createLatestRequest } from '/design-system/js/latest-request.js';
  * global or module import — that is what keeps this builder pure.
  *
  * @typedef {{
- *   config?: (
- *     { state: 'ok', sections: Record<string, unknown> }
- *     | { state: 'loading' }
- *     | { state: 'error' }
- *   ),
  *   getHiddenPanels?: () => Array<{ id: string, label: string }>,
  *   getVisiblePanels?: () => Array<{ id: string, label: string }>,
  *   getPopoutPanels?: () => Array<{ id: string, label: string }>,
@@ -66,7 +49,6 @@ import { createLatestRequest } from '/design-system/js/latest-request.js';
  *   openPanelBeside?: (id: string) => void,
  *   applyPreset?: (name: string) => void,
  *   resetLayout?: () => void,
- *   revealSetting?: (dotKey: string) => void,
  * }} PaletteDeps
  */
 
@@ -124,72 +106,6 @@ function safeList(getter) {
   }
   const out = getter();
   return Array.isArray(out) ? out : [];
-}
-
-/**
- * Recursively flatten a config `sections` tree into leaf dot-paths. Nested
- * plain-object keys are joined with '.'; arrays and scalars are treated as
- * leaves (never recursed into). Intermediate object nodes are not emitted —
- * only the paths that terminate at a non-object leaf. Already-dotted flat keys
- * (leaf values) fall through as-is.
- *
- * @param {Record<string, unknown>} sections
- * @returns {string[]} leaf dot-keys, in source (insertion) order
- */
-function flattenSections(sections) {
-  /** @type {string[]} */
-  const keys = [];
-
-  /**
-   * @param {string} prefix
-   * @param {unknown} value
-   */
-  const walk = (prefix, value) => {
-    if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-      for (const [k, v] of Object.entries(value)) {
-        walk(prefix ? `${prefix}.${k}` : k, v);
-      }
-      return;
-    }
-    // Leaf: scalar, null, or array.
-    keys.push(prefix);
-  };
-
-  for (const [k, v] of Object.entries(sections)) {
-    walk(k, v);
-  }
-  return keys;
-}
-
-/**
- * Build the Settings group from the config snapshot. Loading/error states each
- * emit a single non-navigable decoration; the ok state emits one navigable
- * Item per leaf dot-key, whose `run` calls the injected `revealSetting`.
- *
- * @param {PaletteDeps} deps
- * @returns {Item[]}
- */
-function buildSettings(deps) {
-  const config = deps.config;
-  if (!config || config.state === 'loading') {
-    return [{ group: 'Settings', status: 'loading', label: 'Loading settings…' }];
-  }
-  if (config.state === 'error') {
-    return [{ group: 'Settings', status: 'error', label: 'Settings unavailable' }];
-  }
-
-  const sections = config.sections && typeof config.sections === 'object' ? config.sections : {};
-  const revealSetting = deps.revealSetting;
-  return flattenSections(sections).map((dotKey) => ({
-    group: 'Settings',
-    label: dotKey,
-    searchText: dotKey,
-    run: () => {
-      if (typeof revealSetting === 'function') {
-        revealSetting(dotKey);
-      }
-    },
-  }));
 }
 
 /**
@@ -363,7 +279,7 @@ function buildActions(deps) {
 
 /**
  * Build the full command-palette registry from injected app data. Returns a
- * flat array grouped Settings → Panels → Layouts → Actions;
+ * flat array grouped Panels → Layouts → Actions;
  * within each group, source order is preserved. Deterministic for a given
  * input, and never throws on absent optional deps (missing getters default to
  * empty).
@@ -373,7 +289,7 @@ function buildActions(deps) {
  */
 export function buildRegistry(deps) {
   const d = deps || {};
-  return [...buildSettings(d), ...buildPanels(d), ...buildLayouts(d), ...buildActions(d)];
+  return [...buildPanels(d), ...buildLayouts(d), ...buildActions(d)];
 }
 
 // ---- Async providers: Sessions and Artifacts ----

@@ -57,6 +57,8 @@ from osprey_facility.errors import FacilityBuildError
 
 deckless_start_values = True
 
+deck_format = "pyat"
+
 
 class Refused(ValueError):
     """A refusal that is also a ValueError."""
@@ -196,6 +198,7 @@ def test_a_declared_engine_is_a_module_stating_exactly_the_inventory_names(
     assert {n for n in vars(engine) if not n.startswith("_")} == set(names)
     assert getattr(engine, "response_matrix", None) is None
     assert engine.deckless_start_values is True
+    assert engine.deck_format == "pyat"
     assert engine.REFUSAL_ERRORS == (_RemoteRefusal,)
     assert engine.SOLVE_ERRORS == (_RemoteSolveError,)
 

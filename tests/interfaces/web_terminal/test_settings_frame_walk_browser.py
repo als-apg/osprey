@@ -69,7 +69,6 @@ from tests.fixtures.settings_walk import (
 )
 from tests.fixtures.settings_walk.serve import serving
 from tests.interfaces._browser import wait_for_page_ready
-from tests.interfaces.conftest import _launched_browser
 from tests.interfaces.web_terminal.settings_page.conftest import walk  # noqa: F401
 from tests.interfaces.web_terminal.test_settings_page import _leaks
 
@@ -84,10 +83,9 @@ pytestmark = [pytest.mark.browser, pytest.mark.slow]
 
 
 @pytest.fixture(scope="module")
-def chromium_browser() -> Iterator[Browser]:
+def chromium_browser(_module_chromium: Browser) -> Browser:
     """One Chromium for the module; every test opens its own signed-in context."""
-    with _launched_browser("chromium") as browser:
-        yield browser
+    return _module_chromium
 
 
 # ---------------------------------------------------------------------------
@@ -510,7 +508,7 @@ def test_the_overview_and_every_way_in(served, chromium_browser, login):
         expect(rows.locator(".lbl")).to_have_count(rows.count())
         served_ids = [row["id"] for row in overview["rows"]]
         shown = [rows.nth(i).get_attribute("data-section") for i in range(rows.count())]
-        assert [s for s in shown if s in served_ids] == [s for s in served_ids if s in shown]
+        assert shown == served_ids
         for i in range(rows.count()):
             expect(rows.nth(i).locator(".val")).not_to_be_empty()
         expect(page.locator(SELECTED)).to_have_count(0)
@@ -565,8 +563,7 @@ def test_the_tree_rules_hold_on_every_screen(served, chromium_browser, login):
         _open(page)
         for row in overview["rows"]:
             node = f"s:{row['id']}"
-            if not _row(page, node).count():
-                continue
+            expect(_row(page, node)).to_have_count(1)
             _row(page, node).locator(".tt").click()
             expect(page.locator(SELECTED)).to_have_attribute("data-node", node)
             if _row(page, node).get_attribute("aria-expanded") == "false":

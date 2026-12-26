@@ -1,0 +1,1 @@
+**Breaking change:** The facility file is now `osprey.facility.facility/7` and a wiring record of several inputs states its own setpoint as `setpoint`, the address of one of its inputs or `null` for none; `osprey init --revalidate <repo>` writes the key into a facility written in the earlier form, where the first input was that setpoint unstated.

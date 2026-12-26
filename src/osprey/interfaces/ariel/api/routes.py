@@ -5,6 +5,7 @@ REST endpoints for search, entry management, and status.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import copy
 import json as _json
@@ -58,7 +59,6 @@ if TYPE_CHECKING:
         FilterValidationError,
     )
     from osprey.services.ariel_search.models import (
-        AttachmentInfo,
         EnhancedLogbookEntry,
         EntryAttachment,
         FacilityEntryCreateResult,
@@ -447,6 +447,7 @@ async def _row_responses(
     Returns:
         One row per entry, in the given order.
     """
+    from osprey.services.ariel_search.attachments import screen_record_counts
     from osprey.services.ariel_search.enhancement.status import (
         has_images,
         store_enhancement_context,
@@ -463,6 +464,7 @@ async def _row_responses(
         subject = entry_subject(e)
         highlights = list(e.get("_highlights") or ()) if with_scores else []
         attachments = e.get("attachments")
+        record_count, channel_count = screen_record_counts(e.get("metadata"))
         rows.append(
             RowResponse(
                 entry_id=e["entry_id"],
@@ -474,6 +476,8 @@ async def _row_responses(
                 facets=_row_facets(e, dimensions),
                 attachment_count=len(attachments) if isinstance(attachments, list) else 0,
                 has_images=has_images(e),
+                record_count=record_count,
+                channel_count=channel_count,
                 enhancements=_enhancement_states(e, enhancement),
                 entry_url=_entry_url(e),
                 score=e.get("_score") if with_scores else None,
@@ -1277,6 +1281,48 @@ async def get_entry_thread(request: Request, entry_id: str) -> ThreadResponse:
         raise HTTPException(status_code=500, detail=str(e)) from e
 
 
+@router.get("/entries/{entry_id}/screen-records/{n}")
+async def get_entry_screen_record(request: Request, entry_id: str, n: int) -> Response:
+    """Return one of an entry's screen records in full, as the viewer wrote it.
+
+    ``n`` is the record's number in the entry, from 1. An unknown entry, a number
+    the entry has no digest for, and a record without a stored copy answer 404.
+    """
+    from osprey.services.ariel_search.attachments import screen_record_digest
+    from osprey.services.ariel_search.screen_record import parse_record_list
+
+    service = _require_service(request)
+
+    try:
+        entry = await service.repository.get_entry(entry_id)
+        if not entry:
+            raise HTTPException(status_code=404, detail=f"Entry {entry_id} not found")
+
+        digest = screen_record_digest(entry.get("metadata"), n)
+        if digest is None:
+            raise HTTPException(
+                status_code=404, detail=f"Entry {entry_id} has no screen record {n}"
+            )
+
+        original = await service.repository.get_attachment_original(str(digest.get("attachment")))
+        # Checking a record near the size limit takes about a second.
+        records = (
+            await asyncio.to_thread(parse_record_list, bytes(original["data"]))
+            if original
+            else None
+        )
+        if not records or len(records) < n:
+            raise HTTPException(
+                status_code=404, detail=f"Screen record {n} of entry {entry_id} is not stored"
+            )
+        return Response(records[n - 1].text, media_type="application/json")
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e)) from e
+
+
 def _stored_text(value: Any) -> str | None:
     """A stored status field as text, None when absent."""
     return None if value is None else str(value)
@@ -1627,7 +1673,12 @@ async def _publish_or_local(
         local_metadata: Metadata of ARIEL's own copy, as resolved by
             ``resolve_entry_write``. Copied, never mutated.
         attachments: The entry's validated files.
+
+    Raises:
+        AttachmentValidationError: If the entry's screen records are too many or
+            too large together; nothing is written.
     """
+    from osprey.services.ariel_search.attachments import collect_screen_records
     from osprey.services.ariel_search.entry_url import LOGBOOK_WEB_SOURCE_SYSTEM
     from osprey.services.ariel_search.exceptions import AdapterNotFoundError
     from osprey.services.ariel_search.models import FacilityEntryCreateResult, SyncStatus
@@ -1642,6 +1693,9 @@ async def _publish_or_local(
             f"No facility logbook write path ({type(exc).__name__}), "
             "falling back to direct DB insert"
         )
+
+        # Before the entry is written, so that a refusal leaves nothing behind.
+        files = await collect_screen_records(files)
 
         entry_id = f"ariel-{uuid.uuid4().hex[:12]}"
         now = datetime.now(UTC)
@@ -1898,28 +1952,26 @@ async def _store_and_link_attachments(
 
     Files are stored in ARIEL's own attachment store and referenced on the entry
     record; no external logbook is involved. Each picture is stored with its
-    rendition, so it is viewable as soon as the request returns.
+    rendition, so it is viewable as soon as the request returns. Screen records
+    are stored as one list file, and their digests go into the entry's metadata.
 
     Returns:
         The number of attachments stored.
     """
-    from osprey.services.ariel_search.attachments import store_native_attachment
+    from osprey.services.ariel_search.attachments import (
+        collect_screen_records,
+        process_attachments_for_entry,
+        with_screen_records,
+    )
 
-    attachment_infos: list[AttachmentInfo] = [
-        await store_native_attachment(
-            service.repository,
-            entry_id,
-            filename=attachment.filename,
-            declared_mime=attachment.mime_type,
-            data=attachment.data,
-        )
-        for attachment in staged
-    ]
+    files = await collect_screen_records(staged)
+    attachment_infos = await process_attachments_for_entry(entry_id, files, service.repository)
 
     if attachment_infos:
         entry = await service.repository.get_entry(entry_id)
         if entry is not None:
             entry["attachments"] = attachment_infos
+            entry["metadata"] = with_screen_records(entry.get("metadata"), files, attachment_infos)
             await service.repository.upsert_entry(entry)
 
     return len(attachment_infos)
@@ -1941,7 +1993,8 @@ async def create_entry_with_attachments(
     any other adapter the files are stored in ARIEL only, and when the text
     publishes externally the response says so rather than silently dropping them.
     A field the form does not define, or an empty subject or details, is refused
-    with 422, as on ``POST /entries``.
+    with 422, as on ``POST /entries``. Screen records among the files are kept as
+    one list file; more than eight are refused with 400.
     """
     service = _require_service(request)
 
@@ -2006,6 +2059,8 @@ async def create_entry_with_attachments(
         )
     except AuthenticationRequiredError as e:
         return _auth_required_response(e)
+    except AttachmentValidationError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except IngestionError as e:
         raise HTTPException(status_code=502, detail=f"Publish failed: {e}") from e
     except Exception as e:

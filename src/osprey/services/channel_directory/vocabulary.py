@@ -121,7 +121,7 @@ _DOOCS_WORDS = Vocabulary(
 )
 
 #: The words of each built-in connector type. The virtual accelerator and the
-#: live stand-in are EPICS-shaped soft IOCs: they serve Channel Access, and the
+#: stand-in are EPICS-shaped soft IOCs: they serve Channel Access, and the
 #: simulator's directory lists its servers as IOCs carrying IOC health PVs.
 _BUILTIN_WORDS: dict[str, Vocabulary] = {
     EPICS: EPICS_WORDS,

@@ -251,6 +251,7 @@ class TestMapping:
     @pytest.mark.parametrize(
         ("places", "key", "message"),
         [
+            # A message ending in a space goes on in Python's own words.
             ({"sector": {}}, "models.BR.places.sector", "unknown key"),
             (
                 {"sectors": {"count": 0, "token": "BR{sector}"}},
@@ -265,12 +266,12 @@ class TestMapping:
             (
                 {"sectors": {"count": 4, "token": "BR{sector:z}"}},
                 "models.BR.places.sectors.token",
-                None,
+                "is no format of {sector}: ",
             ),
             (
                 {"sectors": {"count": 4, "token": "BR{sector:.0}"}},
                 "models.BR.places.sectors.token",
-                None,
+                "is no format of {sector}: ",
             ),
             ({"model_wide": ["RF"]}, "models.BR.places.model_wide", "needs the model's sectors"),
             (
@@ -284,7 +285,9 @@ class TestMapping:
         with pytest.raises(MappingError) as caught:
             parse_mapping(_document(places))
         assert caught.value.key == key
-        if message is not None:
+        if message.endswith(" "):
+            assert caught.value.message.startswith(message)
+        else:
             assert caught.value.message == message
 
     def test_answers_must_name_families_and_sectors_the_model_has(self):

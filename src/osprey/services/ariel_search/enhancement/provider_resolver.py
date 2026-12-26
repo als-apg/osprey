@@ -168,9 +168,12 @@ def resolve_provider_class(
         ModuleConfigError: If no provider is configured and there is no
             default, or the provider is unknown or does not serve ``serves``.
     """
-    from osprey.models.provider_registry import get_provider_registry
+    from osprey.models.provider_registry import get_provider_registry, retired_provider_notice
 
     name = provider_name(provider, provider_key=provider_key, default=default)
+    notice = retired_provider_notice(name)
+    if notice:
+        raise ModuleConfigError(f"{provider_key}: {notice}", key=provider_key)
     provider_cls = get_provider_registry().get_provider(name)
     supported = provider_cls is not None and (
         provider_cls.supports_image_embeddings()
