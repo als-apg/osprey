@@ -1,0 +1,1 @@
+- '`profile.yml` line 2 extends `hello-world`, and that preset now turns `web.terminal` on for the login `operator`, which others may open through the card `control-room`: state `web.terminal: false` under `config:` in `profile.yml`.'

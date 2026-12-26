@@ -1,0 +1,10 @@
+name: Demo Light Source
+extends: demo
+config:
+  web.terminal: true
+  modules.web_terminals:
+    authorization:
+      roles: {shift: {tier: operator}}
+    users:
+      - {name: control-room, index: 3, role: shift, access: ["user:erin@example.org"]}
+      - {name: dave, index: 4, tier: admin}

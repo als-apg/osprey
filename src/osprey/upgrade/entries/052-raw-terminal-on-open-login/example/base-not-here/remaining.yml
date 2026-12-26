@@ -1,0 +1,1 @@
+- '`profile.yml` line 2 extends a base that is not here, and it may state `web.terminal` or who opens a login: put the base in place first.'

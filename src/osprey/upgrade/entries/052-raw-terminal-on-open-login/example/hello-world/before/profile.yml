@@ -1,0 +1,9 @@
+name: Demo Light Source
+extends: hello-world
+config:
+  modules.web_terminals:
+    enabled: true
+    default_tier: operator
+    auth: {method: password}
+    users:
+      - {name: control-room, index: 0, access: any}
