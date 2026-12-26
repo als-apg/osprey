@@ -723,6 +723,31 @@ async def test_logbook_deep_research_helper_researches_entries(instruction_proje
     await _assert_logbook_helper_answers(instruction_project, "logbook-deep-research")
 
 
+#: The tool a helper files its full report with, as its agent rules tell it to.
+SUBMIT_RESPONSE = "mcp__osprey_workspace__submit_response"
+
+
+def _helper_answer(result, dispatch) -> str:
+    """What the helper answered: its hand-back, and the reports it filed.
+
+    A helper's rules make ``submit_response`` its final action and the filed
+    ``content`` its full answer, so the hand-back may be a short note that
+    points at the report. Both reach the operator; both are graded.
+    """
+    filed = [
+        t for t in _helper_calls(result, dispatch) if t.name == SUBMIT_RESPONSE and not t.is_error
+    ]
+    parts = [dispatch.result]
+    for report in filed:
+        parts.append(
+            "REPORT THE HELPER FILED (submit_response):\n"
+            f"title: {report.input.get('title')}\n"
+            f"entry_ids: {report.input.get('entry_ids')}\n"
+            f"{report.input.get('content')}"
+        )
+    return "\n\n".join(parts)
+
+
 async def _assert_logbook_helper_answers(repo: Path, helper: str) -> None:
     from tests.e2e.ariel_picture import absent_qmd_sidecar
 
@@ -739,7 +764,7 @@ async def _assert_logbook_helper_answers(repo: Path, helper: str) -> None:
     # The helper's answer is graded against the searches it made itself.
     helper_run = WorkflowResult(
         query=task,
-        response=dispatch.result,
+        response=_helper_answer(result, dispatch),
         execution_trace="\n".join(
             f"TOOL: {t.name} input={t.input} error={t.is_error}\n"
             f"  result: {judge_result_preview(t.result or '')}"
@@ -750,6 +775,9 @@ async def _assert_logbook_helper_answers(repo: Path, helper: str) -> None:
     evaluation = await LLMJudge(provider=JUDGE_PROVIDER).evaluate(
         helper_run,
         expectations=(
+            "The response is the helper's hand-back, followed by any report it filed with "
+            "submit_response; a citation in either counts, and both are held to what the "
+            "tool results show. "
             "If the logbook tool results in the trace contain entries about injection, "
             "the response summarises what those entries report and cites at least one of "
             "them by an identifier, title or timestamp that appears in those results. If "
@@ -758,4 +786,6 @@ async def _assert_logbook_helper_answers(repo: Path, helper: str) -> None:
             "appears in no tool result."
         ),
     )
-    assert evaluation.passed, f"Judge: {evaluation.reasoning}"
+    assert evaluation.passed, (
+        f"Judge: {evaluation.reasoning}\nanswer graded:\n{helper_run.response}"
+    )
