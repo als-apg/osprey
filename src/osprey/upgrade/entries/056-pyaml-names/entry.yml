@@ -1,0 +1,14 @@
+row: deployment
+format: 56
+kind: notice
+refuse_from: "2026.12"
+note: >-
+  Change pyAML scripts of your own. A magnet is named after its device, no
+  longer after its setpoint address: `SR:MAG:QF:01:CURRENT:SP` is `SR_QF01`,
+  and a corrector for both planes is `<name>_h` and `<name>_v`.
+  `magnets.get("<array>")` is `magnet.get_array("<array>")`,
+  `diagnostic.bpms.get("<array>")` is `diagnostic.bpm.get_array("<array>")`,
+  and `.strengths` and `.positions` are `.strength` and `.position`. The build
+  of a pyAML view now also stops at a magnet with several strengths that are
+  not one per corrector plane, and at a device in a measurement group without
+  a magnet or BPM `class`. Without pyAML there is nothing to do.

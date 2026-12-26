@@ -1,0 +1,12 @@
+row: deployment
+format: 55
+kind: notice
+refuse_from: "2026.12"
+note: >-
+  A login's container image is now built on top of the deployment's image. If
+  a pipeline of yours builds the login images, build the deployment's image
+  first, from `build/.image/<project>`, then each of the others from its own
+  folder in `build/.image/` with `--build-arg
+  OSPREY_DEPLOYMENT_IMAGE=<the deployment's image>`. The Dockerfile of each is
+  `build/Dockerfile` in its folder. `osprey profile renders` lists them. Where `osprey up` builds the images there
+  is nothing to do.
