@@ -14,9 +14,11 @@ with the last final framework release and reports:
   not after it. A guided entry's example shows no result, so it proves nothing.
 
 :data:`BULLET_ROWS` and :data:`KEY_ROWS` answer for what cannot carry its own
-answer. A row that answers for nothing is reported too. A row the last final
-release has settled is printed and does not fail, so that a tag alone never
-turns this check red.
+answer. A row that answers for nothing is reported too. A row whose bullet or
+key the last final release has settled is not judged, so that a tag alone never
+turns this check red. It is printed once it can be deleted: a key row at once, a
+bullet row when a release of an earlier month holds its section, because until
+then the "Upgrading to" page of the docs reads it.
 
 Exit codes: 0 nothing to report; 1 a problem, one per line on stderr; 2 the
 clone cannot answer (the tags are missing, or the clone is shallow).
@@ -42,14 +44,15 @@ from changelog_fragments import (
     FRAGMENT_DIR,
     RELEASE_HEADING_RE,
     TREES,
-    Tree,
     validate_dir,
 )
 from check_config_keys import walk_paths
 from release_history import (
     ENTRIES,
+    TAG_PREFIXES,
     HistoryUnavailable,
     entry_trees,
+    final_releases,
     last_final_release,
     text_at,
 )
@@ -140,21 +143,24 @@ BULLET_ROWS: dict[tuple[str, str, str], Row] = {
         )
     ),
     (_CONNECTORS, "2026.12.5", "`simulation.status.STATUS_NO_DECK`"): Row(
-        reason="runtime behaviour"
+        reason="the framework's changelog says the same"
     ),
     (_CONNECTORS, "2026.12.5", "`simulation.state.Overlap`"): Row(
-        reason="Python API, and the name of a log event"
+        ("deployment/047-renamed-package-names",)
     ),
     (_CONNECTORS, "2026.12.5", "`IOC_HEALTH_SIGNALS`"): _API_AND_VIEW,
     (_CONNECTORS, "2026.12.5", "`simulation.view.SIMULATED_MODELS_FILE`"): _API_AND_VIEW,
     (_CONNECTORS, "2026.12.5", "The stand-in's connector type"): _STANDIN,
     (_CONNECTORS, "2026.12.5", "`SimulatorView.seed_array`"): _API,
     (_CONNECTORS, "2026.12.5", "`types.machine_kind`"): Row(
-        reason="Python API, and a message between running programs"
+        ("deployment/047-renamed-package-names",)
     ),
     (_CONNECTORS, "2026.12.5", "The simulator view's `variables.json`"): _WIRING,
     (_FACILITY, "2026.11.1", "a facility tree is read from new paths"): Row(
         ("facility/002-regroup-facility-tree", "facility/003-regroup-facility-tree-by-hand")
+    ),
+    (_FACILITY, "2026.11.2", "A further address of a wiring record"): Row(
+        ("facility/024-further-address-facts", "facility/025-further-address-facts-by-hand")
     ),
     (_FACILITY, "2026.12.3", "every input of the configuration export"): Row(
         reason="no final framework release read the file names it replaces"
@@ -183,7 +189,9 @@ BULLET_ROWS: dict[tuple[str, str, str], Row] = {
     (_FACILITY, "2026.12.6", "the build refuses `linear`"): Row(
         ("facility/019-wired-channel-values",)
     ),
-    (_FACILITY, "2026.12.6", "the module `osprey_facility.served`"): _API,
+    (_FACILITY, "2026.12.6", "the module `osprey_facility.served`"): Row(
+        ("deployment/047-renamed-package-names",)
+    ),
 }
 
 #: The ``config:`` keys that are gone and that no automatic entry's example
@@ -227,7 +235,7 @@ def entry_line(text: str) -> EntryLine | None:
     return EntryLine(tuple(entries), tuple(reasons))
 
 
-class _Change(NamedTuple):
+class Change(NamedTuple):
     """One fragment, or one bullet of a changelog section."""
 
     tree: str
@@ -256,16 +264,15 @@ class _Report(NamedTuple):
 def check(
     repo: Path, bullet_rows: Mapping[tuple[str, str, str], Row], key_rows: Mapping[str, Row]
 ) -> tuple[list[str], list[str]]:
-    """Every problem, and every row the last final release has settled."""
+    """Every problem, and every row that can be deleted."""
     release = last_final_release(repo)
     entries = _entries(repo)
     held = {f"{row}/{folder}" for row in ENTRIES for folder in entry_trees(repo, release, row)}
     new = entries.keys() - held
-    sections = {tree.root: _sections_at(repo, release, tree) for tree in TREES}
-    changes, unreadable = _changes(repo, sections)
+    changes, unreadable = read_changes(repo, release)
     marked = [change for change in changes if change.marked]
     report = _Report(unreadable, [], set())
-    answered = _judge_bullet_rows(bullet_rows, marked, sections, release, entries, report)
+    answered = _judge_bullet_rows(repo, release, bullet_rows, marked, entries, report)
     for change in marked:
         line = entry_line(change.text)
         if line is not None:
@@ -284,33 +291,56 @@ def check(
 # --- the changes --------------------------------------------------------------------
 
 
-def _changes(repo: Path, held: Mapping[str, Collection[str]]) -> tuple[list[_Change], list[str]]:
-    """Every fragment and every bullet of a section not *held*, and what cannot be read."""
-    changes: list[_Change] = []
+def release_before(repo: Path, version: str) -> str | None:
+    """The tag of the newest final framework release of a month before that of *version*."""
+    prefix = TAG_PREFIXES["deployment"]
+    earlier = [
+        tag
+        for tag in final_releases(repo, "deployment")
+        if _month(tag.removeprefix(prefix)) < _month(version)
+    ]
+    return earlier[-1] if earlier else None
+
+
+def _month(version: str) -> tuple[int, int]:
+    year, month = version.split(".")[:2]
+    return int(year), int(month)
+
+
+def read_changes(repo: Path, since: str) -> tuple[list[Change], list[str]]:
+    """Every change the release tag *since* does not hold, and what cannot be read.
+
+    A change is a fragment, or a bullet of a changelog section that release lacks.
+    """
+    held = _sections_at(repo, since)
+    changes: list[Change] = []
     errors: list[str] = []
     for tree in TREES:
         directory = f"{tree.prefix}{FRAGMENT_DIR}"
         fragments, unread = validate_dir(repo / directory)
         errors += [f"{directory}/{error}" for error in unread]
         changes += [
-            _Change(tree.root, None, f"{directory}/{found.path.name}", "\n".join(found.lines))
+            Change(tree.root, None, f"{directory}/{found.path.name}", "\n".join(found.lines))
             for found in fragments
         ]
         path = f"{tree.prefix}{CHANGELOG}"
         text = (repo / path).read_text(encoding="utf-8")
         changes += [
-            _Change(tree.root, section, f"{path}:{number}", bullet)
+            Change(tree.root, section, f"{path}:{number}", bullet)
             for section, number, bullet in _bullets(text)
             if section not in held[tree.root]
         ]
     return changes, errors
 
 
-def _sections_at(repo: Path, release: str, tree: Tree) -> set[str]:
-    """The dated sections the changelog of *tree* held at *release*."""
-    text = text_at(repo, release, f"{tree.prefix}{CHANGELOG}") or ""
-    found = (RELEASE_HEADING_RE.match(line) for line in text.splitlines())
-    return {match["version"] for match in found if match} - {_UNRELEASED}
+def _sections_at(repo: Path, release: str) -> dict[str, set[str]]:
+    """The dated sections the changelog of each tree held at *release*, by the tree's root."""
+    sections = {}
+    for tree in TREES:
+        text = text_at(repo, release, f"{tree.prefix}{CHANGELOG}") or ""
+        found = (RELEASE_HEADING_RE.match(line) for line in text.splitlines())
+        sections[tree.root] = {match["version"] for match in found if match} - {_UNRELEASED}
+    return sections
 
 
 def _bullets(text: str) -> Iterator[tuple[str, int, str]]:
@@ -333,7 +363,7 @@ def _bullets(text: str) -> Iterator[tuple[str, int, str]]:
             start, bullet = number, [line.removeprefix("- ").strip()]
 
 
-def _without_line(change: _Change) -> str:
+def _without_line(change: Change) -> str:
     message = (
         f"{change.where}: this breaking change does not say how an existing repository gets past "
         f"it. Give it a last paragraph of one line, {_LINE_FORMS}"
@@ -402,7 +432,7 @@ def _no_entry(name: str, entries: Mapping[str, str]) -> str:
     return f"`{name}`, which is no entry" + (f" (is it `{near[0]}`?)" if near else "")
 
 
-def _unnamed(entry: str, unmarked: list[_Change]) -> str:
+def _unnamed(entry: str, unmarked: list[Change]) -> str:
     message = (
         f"{_folder(entry)}: no breaking change names this upgrade entry, so the release notes do "
         "not say that a repository must change. End the changelog fragment of the change it "
@@ -505,28 +535,38 @@ def _lost(key: str, release: str) -> str:
 # --- the rows -----------------------------------------------------------------------
 
 
+def row_for(change: Change, rows: Mapping[tuple[str, str, str], Row]) -> Row | None:
+    """The row that answers for the breaking *change*, if there is one."""
+    return next((row for key, row in rows.items() if _is_bullet(change, key)), None)
+
+
+def _is_bullet(change: Change, key: tuple[str, str, str]) -> bool:
+    tree, section, opening = key
+    return (change.tree, change.section) == (tree, section) and change.message.startswith(opening)
+
+
 def _judge_bullet_rows(
-    rows: Mapping[tuple[str, str, str], Row],
-    marked: list[_Change],
-    held: Mapping[str, Collection[str]],
+    repo: Path,
     release: str,
+    rows: Mapping[tuple[str, str, str], Row],
+    marked: list[Change],
     entries: Mapping[str, str],
     report: _Report,
-) -> set[_Change]:
+) -> set[Change]:
     """The breaking bullets the *rows* answer for."""
-    answered: set[_Change] = set()
-    for (tree, section, opening), row in rows.items():
+    held = _sections_at(repo, release)
+    earlier = release_before(repo, release.removeprefix(TAG_PREFIXES["deployment"]))
+    settled = _sections_at(repo, earlier) if earlier else {}
+    answered: set[Change] = set()
+    for key, row in rows.items():
+        tree, section, opening = key
         path = f"{tree}/{CHANGELOG}".removeprefix("/")
         label = f'BULLET_ROWS row "{opening}" ({path}, {section})'
         if section in held[tree]:
-            report.settled.append(_settled(label, release))
+            if earlier and section in settled[tree]:
+                report.settled.append(_settled(label, earlier))
             continue
-        found = [
-            change
-            for change in marked
-            if (change.tree, change.section) == (tree, section)
-            and change.message.startswith(opening)
-        ]
+        found = [change for change in marked if _is_bullet(change, key)]
         answered.update(found)
         report.named.update(row.entries)
         report.problems.extend(_row_problems(label, row, entries))

@@ -404,27 +404,53 @@ def test_a_row_that_names_no_entry_fails(repo: Path) -> None:
 # --- the next release --------------------------------------------------------------
 
 
-def test_the_tag_alone_keeps_a_green_repository_green(repo: Path) -> None:
+_KEY_SETTLED = (
+    "KEY_ROWS row `web.size`: {} settled it; delete the row in scripts/check_breaking_changes.py"
+)
+
+
+@pytest.mark.parametrize("tags", [["v2026.11.0"], ["v2026.11.0", "v2026.11.1"]])
+def test_the_releases_of_one_month_do_not_settle_a_bullet_row(repo: Path, tags: list[str]) -> None:
     assert _check(repo) == []
+    for tag in tags:
+        git(repo, "tag", tag)
+    problems, settled = breaking.check(repo, BULLET_ROWS, KEY_ROWS)
+    assert problems == []
+    assert settled == [_KEY_SETTLED.format(tags[-1])]
+
+
+def test_the_first_release_of_a_later_month_settles_a_bullet_row(repo: Path) -> None:
     git(repo, "tag", "v2026.11.0")
+    git(repo, "tag", "v2026.12.0")
     problems, settled = breaking.check(repo, BULLET_ROWS, KEY_ROWS)
     assert problems == []
     assert settled == [
         f'BULLET_ROWS row "{BULLET[2]}" ({CHANGES}, 2026.11.0): v2026.11.0 settled it; '
         "delete the row in scripts/check_breaking_changes.py",
-        "KEY_ROWS row `web.size`: v2026.11.0 settled it; "
-        "delete the row in scripts/check_breaking_changes.py",
+        _KEY_SETTLED.format("v2026.12.0"),
     ]
 
 
-def test_a_settled_row_passes_whatever_became_of_its_bullet_and_key(repo: Path) -> None:
+def test_without_a_release_of_an_earlier_month_no_bullet_row_is_settled(repo: Path) -> None:
     git(repo, "tag", "v2026.11.0")
+    git(repo, "tag", "-d", RELEASED)
+    problems, settled = breaking.check(repo, BULLET_ROWS, KEY_ROWS)
+    assert problems == []
+    assert settled == [_KEY_SETTLED.format("v2026.11.0")]
+
+
+@pytest.mark.parametrize("tag", ["v2026.11.0", "v2026.12.0"])
+def test_a_row_of_a_released_section_passes_whatever_became_of_its_bullet_and_key(
+    repo: Path, tag: str
+) -> None:
+    git(repo, "tag", "v2026.11.0")
+    if tag != "v2026.11.0":
+        git(repo, "tag", tag)
     text = (repo / CHANGES).read_text(encoding="utf-8")
     write_files(repo, {CHANGES: text.replace("a facility tree", "the facility tree")})
     write_files(repo, _manifest("web.port", "web.size"))
-    problems, settled = breaking.check(repo, BULLET_ROWS, KEY_ROWS)
+    problems, _settled = breaking.check(repo, BULLET_ROWS, KEY_ROWS)
     assert problems == []
-    assert len(settled) == 2
 
 
 # --- the command -------------------------------------------------------------------
@@ -454,7 +480,7 @@ def test_the_command_reports_a_settled_row_and_exits_0(
     git(repo, "tag", "v2026.11.0")
     assert _main(repo, monkeypatch) == 0
     out, err = capsys.readouterr()
-    assert out.count("settled it; delete the row") == 2
+    assert out.count("settled it; delete the row") == 1
     assert err == ""
 
 
