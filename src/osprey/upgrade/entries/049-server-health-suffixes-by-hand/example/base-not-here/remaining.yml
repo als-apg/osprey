@@ -1,0 +1,1 @@
+- '`profile.yml` line 4 sets `channel_directory.display.server_health_suffixes`, which leaves `heartbeat` or `uptime` out, and `profile.yml` extends a base that is not here. Put the base in place, or state both here, each as an ending or `null`.'
