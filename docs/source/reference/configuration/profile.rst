@@ -2078,7 +2078,8 @@ or the plugin is the one served.
 
 A knob's range is never narrowed to the channel limits. A range that goes
 beyond them is refused when an environment is saved in the panel, when a run is
-drafted and when it starts. A draft or a start is also refused when the limits
+drafted and when it starts, and so is a knob whose channel the limits list
+without a low or high limit. A draft or a start is also refused when the limits
 allow no write to a knob or cannot be read. The limits are those of the run's
 control target, and a read-only run is not held to them.
 
