@@ -4,8 +4,5 @@ kind: guided
 refuse_from: "2026.12"
 files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
 note: >-
-  What entry 020 leaves of the channel directory's old keys (`pv_directory`,
-  `display.ioc_health_suffixes`, `claude_code.servers.pv-directory`): a file
-  that states a key under both its old and its new name, and a profile file
-  that is a link or lies in another repository. The entry carries part of the
-  change "`osprey upgrade` renames the channel directory's keys".
+  What `channel-directory-keys` leaves to you: an old key that stands beside
+  the new one in the same file, or in a file the step cannot change.

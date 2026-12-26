@@ -2,13 +2,14 @@
 
 Only the key text changes, and the old names in the comment directly above a
 renamed key; every other byte stays. A key one file states under both names is
-left alone there, and so is a file that is a link or lies outside this
-repository.
+left alone there, and so is a file that is a link, lies outside this repository
+or is not valid YAML.
 """
 
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -30,6 +31,11 @@ _RENAMES = (
 
 _LAYER_DIRS = ("tiers", "profiles")
 _YAML_SUFFIXES = (".yml", ".yaml")
+#: The base a file names, also one that is not valid YAML.
+_EXTENDS = re.compile(
+    r"""(?<!\S)#.*|(?<![\w./-])extends["']?\s*:(?:\s*(?:\[|[-&!|>]\S*(?=\s)|#.*))*"""
+    r"""\s*["']?([^"'#\r\n,\]}]+)"""
+)
 
 
 def plan(root: Path) -> dict[str, bytes | None]:
@@ -141,9 +147,11 @@ def _profile_files(root: Path) -> list[Path]:
         if path in found or not path.is_file():
             continue
         found.append(path)
-        base = _extends(path)
-        if base is not None:
-            pending.extend(Path(os.path.normpath(at / base)) for at in _anchors(path, root))
+        pending.extend(
+            Path(os.path.normpath(at / base))
+            for base in _extends(path)
+            for at in _anchors(path, root)
+        )
     return found
 
 
@@ -156,13 +164,15 @@ def _anchors(path: Path, root: Path) -> list[Path]:
     return [path.parent, root] if path.parent == root / "profiles" else [path.parent]
 
 
-def _extends(path: Path) -> str | None:
+def _extends(path: Path) -> list[str]:
+    data = path.read_bytes()
     try:
-        document = yaml.safe_load(path.read_bytes().decode("utf-8"))
+        document = yaml.safe_load(data.decode("utf-8"))
     except _UNREADABLE:
-        return None
+        text = data.replace(b"\0", b"").decode("utf-8", errors="ignore")
+        return [base.strip() for base in _EXTENDS.findall(text) if base]
     base = document.get("extends") if isinstance(document, dict) else None
-    return base if isinstance(base, str) else None
+    return [base] if isinstance(base, str) else []
 
 
 def _is_own_file(path: Path, root: Path) -> bool:

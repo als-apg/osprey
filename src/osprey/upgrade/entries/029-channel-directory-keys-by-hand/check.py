@@ -2,9 +2,8 @@
 
 Reads what the build reads: the parsed ``config:`` and ``exclude: config:``
 blocks of ``profile.yml``, its ``extends`` chain, and every login and variant
-file, links and files outside this repository included. A file that is not
-valid YAML names nothing here but what it extends; the build refuses it by
-itself.
+file, links and files outside this repository included. A file that cannot be
+read is named when its text seems to hold an old key.
 """
 
 from __future__ import annotations
@@ -37,10 +36,19 @@ _RENAMED = (
     ),
 )
 
+#: Where a document states a retired key.
+_TARGETS = tuple(
+    (*block, *old) for block in (("config",), ("exclude", "config")) for old, _new in _RENAMED
+)
+
 _LAYER_DIRS = ("tiers", "profiles")
 _YAML_SUFFIXES = (".yml", ".yaml")
 #: The base a file names, also one that is not valid YAML.
-_EXTENDS = re.compile(r"""^\ufeff?(["']?)extends\1\s*:[ \t]*["']?([^"'#\r\n]+)""", re.MULTILINE)
+_EXTENDS = re.compile(
+    r"""(?<!\S)#.*|(?<![\w./-])extends["']?\s*:(?:\s*(?:\[|[-&!|>]\S*(?=\s)|#.*))*"""
+    r"""\s*["']?([^"'#\r\n,\]}]+)"""
+)
+_COMMENT = re.compile(r"""("[^"\n]*"|'[^'\n]*')|(?<!\S)#.*""")
 
 
 def remaining(root: Path) -> list[str]:
@@ -49,6 +57,14 @@ def remaining(root: Path) -> list[str]:
     left: list[str] = []
     for path, document in _profile_documents(root):
         where = Path(os.path.relpath(path, root)).as_posix()
+        if isinstance(document, str):
+            left.extend(
+                f"`{where}` cannot be read and seems to hold `{'.'.join(old)}`; repair the file "
+                f"and state the key as `{'.'.join(new)}`"
+                for old, new in _RENAMED
+                if _seems_to_hold(document, *old)
+            )
+            continue
         exclude = document.get("exclude")
         blocks = [("config", document.get("config"))]
         if isinstance(exclude, dict):
@@ -71,6 +87,16 @@ def _old_keys(config: object) -> list[tuple[str, str]]:
     return found
 
 
+def _seems_to_hold(text: str, *names: str) -> bool:
+    """Whether *text*, which no reader takes, spells each of the keys *names*.
+
+    Where they stand, and in which order, does not count, nor does a comment.
+    """
+    text = _COMMENT.sub(r"\1", text)
+    keys = (rf"(?<![\w/-]){re.escape(name)}[\"']?\s*[:.]" for name in names)
+    return all(re.search(key, text) for key in keys)
+
+
 def _spellings(node: object, target: tuple[str, ...]) -> Iterator[tuple[str, tuple[str, ...]]]:
     """Every key that spells *target*'s last segment, and the segments it spells below it."""
     if not isinstance(node, dict):
@@ -86,10 +112,13 @@ def _spellings(node: object, target: tuple[str, ...]) -> Iterator[tuple[str, tup
                 yield f"{key}: {inner}", below
 
 
-def _profile_documents(root: Path) -> list[tuple[Path, dict]]:
-    """``profile.yml``, its ``extends`` chain, and every login and variant file with its own."""
+def _profile_documents(root: Path) -> list[tuple[Path, dict | str]]:
+    """``profile.yml``, its ``extends`` chain, and every login and variant file with its own.
+
+    A file that cannot be read stands with its text.
+    """
     seen: list[Path] = []
-    documents: list[tuple[Path, dict]] = []
+    documents: list[tuple[Path, dict | str]] = []
     pending = [root / "profile.yml"]
     for dirname in _LAYER_DIRS:
         layer_dir = root / dirname
@@ -104,19 +133,35 @@ def _profile_documents(root: Path) -> list[tuple[Path, dict]]:
         if path in seen or not path.is_file():
             continue
         seen.append(path)
-        text = path.read_bytes().decode("utf-8", errors="replace")
+        data = path.read_bytes()
         try:
-            document = yaml.safe_load(text)
+            document = yaml.safe_load(data.decode("utf-8"))
         except _UNREADABLE:
-            named = _EXTENDS.search(text)
-            document = {"extends": named.group(2).strip()} if named else None
-        if not isinstance(document, dict):
-            continue
-        documents.append((path, document))
-        base = document.get("extends")
-        if isinstance(base, str):
+            text = data.replace(b"\0", b"").decode("utf-8", errors="ignore")
+            documents.append((path, text))
+            bases = [base.strip() for base in _EXTENDS.findall(text) if base]
+        else:
+            listed = any(_lists_a_block(document, target) for target in _TARGETS)
+            if listed or isinstance(document, dict):
+                documents.append((path, data.decode("utf-8") if listed else document))
+            base = document.get("extends") if isinstance(document, dict) else None
+            bases = [base] if isinstance(base, str) else []
+        for base in bases:
             pending.extend(Path(os.path.normpath(at / base)) for at in _anchors(path, root))
     return documents
+
+
+def _lists_a_block(node: object, target: tuple[str, ...]) -> bool:
+    """Whether a list stands in place of a block of *node* on the way to *target*."""
+    if isinstance(node, list):
+        return True
+    return isinstance(node, dict) and any(
+        _lists_a_block(value, target[len(parts) :])
+        for key, value in node.items()
+        if isinstance(key, str)
+        for parts in (key.split("."),)
+        if len(parts) < len(target) and tuple(parts) == target[: len(parts)]
+    )
 
 
 def _anchors(path: Path, root: Path) -> list[Path]:
