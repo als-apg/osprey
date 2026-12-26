@@ -24,7 +24,7 @@ ENTRIES = upgrade_page.ENTRIES
 MARKER = upgrade_page.MARKER
 
 FACILITY = "packages/osprey-facility"
-MARK = "a step may be left to you"
+MARK = "may need you"
 ROW = (FACILITY, "2026.11.5", "the module `parts`")
 
 GUIDE = """# Finish the move
@@ -227,7 +227,11 @@ def test_each_row_has_its_heading(repo: Path) -> None:
         "The facility files\n~",
     ]
     assert [done.index(one) for one in order] == sorted(done.index(one) for one in order)
-    assert "The facility files" not in _section(page_source(repo, None), "Know this")
+    # A section about one of the two has no heading for it.
+    alone = _section(page_source(repo, None), "Know this")
+    assert "The deployment repository" not in alone
+    title = "The ``renamed-host`` title"
+    assert f"{title}\n{'~' * len(title)}\n" in alone
 
 
 def test_a_slug_in_backticks_becomes_a_link(repo: Path) -> None:

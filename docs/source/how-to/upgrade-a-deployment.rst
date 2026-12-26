@@ -63,8 +63,8 @@ Commit your own work first, and run everything at the root of the repository.
       osprey validate
       osprey build
 
-#. **Commit.** This also moves a pipeline written by ``osprey scaffold ci`` to
-   the new release, which it reads from ``.osprey/format``.
+#. **Commit.** This also moves a pipeline that reads its release from
+   ``.osprey/format`` to the new one.
 
    .. code-block:: bash
 

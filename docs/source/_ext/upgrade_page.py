@@ -50,7 +50,7 @@ DOCNAME = "how-to/upgrading-to-this-release"
 PATHS_HEADING = "Where each path goes"
 
 _BY_HAND = "-by-hand"
-_MARK = " (a step may be left to you)"
+_MARK = " (may need you)"
 #: What the entries of a row change, as a heading.
 _ROWS = {"deployment": "The deployment repository", "facility": "The facility files"}
 
@@ -127,6 +127,7 @@ def page_source(repo: Path, release: str | None) -> str:
     page = [
         ".. _upgrading-to-this-release:",
         _heading(f"Upgrading to {_month(release)}", "="),
+        f"What changes for a deployment that moves from OSPREY {previous} to {_month(release)}. "
         f"Only the upgrade from OSPREY {previous} is guaranteed. The :ref:`upgrade how-to "
         "<upgrading-osprey>` has the steps, and ``osprey upgrade`` prints the guide of each step "
         "you make by hand.",
@@ -135,9 +136,9 @@ def page_source(repo: Path, release: str | None) -> str:
         (
             "Done for you",
             "automatic",
-            "``osprey upgrade`` makes these changes. Where the title says that a step may be left "
-            "to you, it can list something for you to finish. Any note can also name something to "
-            "change in your own scripts and settings.",
+            "``osprey upgrade`` makes these changes. One marked *may need you* can leave something "
+            "for you to finish. Any of them can also name something to change in your own scripts "
+            "and settings.",
         ),
         (
             "You do this",
@@ -154,10 +155,14 @@ def page_source(repo: Path, release: str | None) -> str:
         ]
         if shown:
             page += [_heading(heading, "-"), about]
-            for row in ENTRIES:
-                if of_row := [topic for topic in shown if topic.entry.row == row]:
+            rows = [row for row in ENTRIES if any(topic.entry.row == row for topic in shown)]
+            for row in rows:
+                if len(rows) > 1:
                     page += [_heading(_ROWS[row], "~")]
-                    page += [_render(topic, topics) for topic in of_row]
+                underline = "^" if len(rows) > 1 else "~"
+                page += [
+                    _render(topic, topics, underline) for topic in shown if topic.entry.row == row
+                ]
     if any(breaks.values()):
         page += [
             _heading("Other breaking changes", "-"),
@@ -237,7 +242,8 @@ def _answer(change: Change) -> EntryLine:
 # --- the text ---------------------------------------------------------------------------
 
 
-def _render(topic: _Topic, topics: _Topics) -> str:
+def _render(topic: _Topic, topics: _Topics, underline: str) -> str:
+    """One topic; *underline* is the heading level of a topic that is no dropdown."""
     parts = []
     for entry in topic.entries:
         note = entry.note
@@ -252,7 +258,7 @@ def _render(topic: _Topic, topics: _Topics) -> str:
     label = f".. _{topic.label}:"
     title = _rst(topic.title, topics, topic)
     if topic.entry.kind != "automatic":
-        return "\n\n".join([label, _heading(title, "^"), body])
+        return "\n\n".join([label, _heading(title, underline), body])
     mark = _MARK if _leaves_a_step(topic, topics) else ""
     return f"{label}\n\n.. dropdown:: {title}{mark}\n\n{indent(body, '   ')}"
 
