@@ -67,7 +67,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 25, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
   
     
     <script src="../_static/searchtools.js"></script>
@@ -703,6 +703,15 @@ build refuses, is rewritten to one record per quantity
 <code class="docutils literal notranslate"><span class="pre">provenance/fixes.yaml</span></code>. Text outside the rewritten records and fixes is
 left as it was. A calibration or an <code class="docutils literal notranslate"><span class="pre">also</span></code> that one file states for an
 address another file wires becomes a wiring fix.</p>
+<p>A record of several inputs that states no <code class="docutils literal notranslate"><span class="pre">setpoint</span></code>, which the build
+refuses too, is given the key on a line after its <code class="docutils literal notranslate"><span class="pre">inputs</span></code>: the address of
+its first input where that input has weight 1 and no earlier record of the
+model had it, which is the setpoint the record had, and <code class="docutils literal notranslate"><span class="pre">null</span></code> otherwise.
+The key is written where the record’s inputs are stated, a fix included, and
+the output lists each record with what it now states. Where a later record
+has that first input as its one input, the two now have one setpoint: the
+output names the pair, the build stops at it with <code class="docutils literal notranslate"><span class="pre">wiring-conflict</span></code>, and
+you settle it by hand.</p>
 <p>Comments are kept where the line they belong to is kept:</p>
 <ul class="simple">
 <li><p>The comment lines above an old record stand above the record it became. For
@@ -1723,7 +1732,7 @@ an export into it and write another program’s configuration from it. See <a cl
 The operator screens drawn from the built facility are written by
 <code class="docutils literal notranslate"><span class="pre">osprey-panels</span></code>, a command of its own that is installed from a checkout: see
 <a class="reference internal" href="osprey-panels.html#reference-osprey-panels"><span class="std std-ref">osprey-panels</span></a>.</p>
-<dl class="simple">
+<dl>
 <dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">facility</span> <span class="pre">validate</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span> <span class="pre">[--all-limits]</span></code></dt><dd><p>Run every check <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> makes of <code class="docutils literal notranslate"><span class="pre">facility/</span></code> and render the
 facility views against the repo’s main profile in a temporary directory.
 Nothing is written into the repo. A clean tree reports two limits findings
@@ -1869,12 +1878,26 @@ export.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">facility</span> <span class="pre">import</span> <span class="pre">pyaml</span> <span class="pre">CONFIGURATION</span> <span class="pre">[--allow-partial]</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span></code></dt><dd><p>Write a pyAML configuration as the pyaml layer’s sources under
 <code class="docutils literal notranslate"><span class="pre">facility/imported/pyaml/</span></code> and seed the limit, identity and measurement
-files that do not exist yet. Each magnet is a device named as the configuration
-names it, magnets on one setpoint share its wiring record, a setpoint and
-its readback are one record, and every array
-is a group. <code class="docutils literal notranslate"><span class="pre">CONFIGURATION</span></code> is the configuration’s top
+files that do not exist yet. <code class="docutils literal notranslate"><span class="pre">CONFIGURATION</span></code> is the configuration’s top
 file (<code class="docutils literal notranslate"><span class="pre">.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">.yml</span></code> or <code class="docutils literal notranslate"><span class="pre">.json</span></code>); pyAML reads the files it includes
-and the lattice its simulator names relative to it. The import prints three
+and the lattice its simulator names relative to it. What it writes:</p>
+<ul class="simple">
+<li><p>Each magnet is a device named as the configuration names it. Magnets on
+one setpoint share its wiring record, and a setpoint and its readback
+are one record.</p></li>
+<li><p>Every array is a group.</p></li>
+<li><p>A combined-function magnet whose channels hold its strengths
+(<code class="docutils literal notranslate"><span class="pre">identity_cfm_model</span></code> on <code class="docutils literal notranslate"><span class="pre">physics</span></code>) is one device of class
+<code class="docutils literal notranslate"><span class="pre">CombinedFunctionMagnet</span></code> and one device per strength, named as its
+<code class="docutils literal notranslate"><span class="pre">mapping</span></code> names it and <code class="docutils literal notranslate"><span class="pre">part_of</span></code> the magnet.</p></li>
+<li><p>One whose strengths share its supplies (<code class="docutils literal notranslate"><span class="pre">linear_cfm_model</span></code>) is the
+same devices, with the supplies as setpoints of the magnet and one
+wiring record per strength that sums them, each weighted by the
+strength’s matrix row over its pseudo factor. It is listed under
+<code class="docutils literal notranslate"><span class="pre">could</span> <span class="pre">not</span> <span class="pre">express</span></code> when it states pseudo offsets or when its supplies
+at zero do not give the strength its lattice element holds.</p></li>
+</ul>
+<p>The import prints three
 groups: <code class="docutils literal notranslate"><span class="pre">mapped:</span></code>, <code class="docutils literal notranslate"><span class="pre">left</span> <span class="pre">empty:</span></code> (what the facility file holds that
 pyAML does not state) and <code class="docutils literal notranslate"><span class="pre">could</span> <span class="pre">not</span> <span class="pre">express:</span> <span class="pre">&lt;n&gt;</span></code>, each element, key or
 value with its reason. A non-zero count prints <code class="docutils literal notranslate"><span class="pre">import</span> <span class="pre">pyaml:</span> <span class="pre">not-expressed:</span> <span class="pre">...</span></code>,
@@ -1882,8 +1905,8 @@ writes nothing and exits 1; with <code class="docutils literal notranslate"><spa
 and the group stays printed. A configuration pyAML cannot read, or one
 that names no simulator, exits 1 with nothing written. Before it writes,
 the import runs the same step as the mml import under the prefix
-<code class="docutils literal notranslate"><span class="pre">import</span> <span class="pre">pyaml:</span></code>. The pyaml format writes channel, device, group, model,
-deck, limit, identity and measurement records.</p>
+<code class="docutils literal notranslate"><span class="pre">import</span> <span class="pre">pyaml:</span></code>. The pyaml format writes channel, device, relation, group,
+model, deck, limit, identity and measurement records.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">facility</span> <span class="pre">import</span> <span class="pre">list</span> <span class="pre">FILE</span> <span class="pre">[--repo</span> <span class="pre">DIRECTORY]</span></code></dt><dd><p>Write a CSV channel list as the list layer’s sources,
 <code class="docutils literal notranslate"><span class="pre">facility/imported/list/channels.yaml</span></code>, one channel record per row.

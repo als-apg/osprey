@@ -67,7 +67,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 25, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
   
     
     <script src="../../_static/searchtools.js"></script>
@@ -601,11 +601,13 @@ agent measures through it.</p>
 on the control target through the agent, and what happens to the machine while
 it runs. It also says when the tools appear and what a measurement asks for. Every parameter and every result
 field is in <a class="reference internal" href="../../reference/contracts/python-executor.html#executor-measurement-tools"><span class="std std-ref">Measurement Tools</span></a>.</p>
-<p>A deployment whose build writes a pyAML view gives the agent four tools on the
+<p>A deployment whose build writes a pyAML view gives the agent five tools on the
 <code class="docutils literal notranslate"><span class="pre">python</span></code> server:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> measures a response matrix or the chromaticity on the
 control target.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">pyaml_measure_preview</span></code> computes what a measurement would write to the
+shared supplies of a magnet and writes nothing.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">pyaml_correct</span></code> computes a tune or chromaticity correction and writes
 nothing.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> writes a computed correction to the control target.</p></li>
@@ -616,7 +618,8 @@ nothing.</p></li>
 <p>The build writes <code class="docutils literal notranslate"><span class="pre">data/pyaml/&lt;model&gt;/configuration.yaml</span></code> for each simulated
 model that names a deck and has a measurement file under
 <code class="docutils literal notranslate"><span class="pre">facility/simulation/measurement/</span></code> (see <a class="reference internal" href="../describe-your-facility.html"><span class="doc">Describe your facility</span></a>). This file
-is the model’s <em>pyAML view</em>. The tools take and return channel addresses; a
+is the model’s <em>pyAML view</em>. The tools take and return device ids and channel
+addresses; a
 pyAML script of your own finds each magnet and BPM the view holds under its
 device’s name (<code class="docutils literal notranslate"><span class="pre">SR/QF1</span></code> is <code class="docutils literal notranslate"><span class="pre">SR_QF1</span></code>; a corrector steering both planes is
 <code class="docutils literal notranslate"><span class="pre">&lt;id&gt;_h</span></code> and <code class="docutils literal notranslate"><span class="pre">&lt;id&gt;_v</span></code>), and one array per group.</p>
@@ -717,14 +720,18 @@ finite number refuses the measurement.</p>
 to its value before the measurement when it stops part-way or fails. A
 measurement OSPREY steps itself (unipolar <code class="docutils literal notranslate"><span class="pre">orm</span></code> and <code class="docutils literal notranslate"><span class="pre">dispersion</span></code>, <code class="docutils literal notranslate"><span class="pre">trm</span></code>
 and <code class="docutils literal notranslate"><span class="pre">crm</span></code> by group) and every killed run leave each setpoint where it
-stopped.</p></li>
+stopped. The shared supplies of a magnet are written back however the
+measurement is stepped; see <a class="reference internal" href="#measure-a-magnet-set-from-shared-supplies">Measure a magnet set from shared supplies</a>.</p></li>
 <li><p>After such a stop, the result’s <code class="docutils literal notranslate"><span class="pre">moved</span></code> lists each setpoint whose write may
 have gone out, an unknown outcome included, with its value before the call,
-and <code class="docutils literal notranslate"><span class="pre">restored</span></code> names those written back to that value.
+<code class="docutils literal notranslate"><span class="pre">restored</span></code> names those written back to that value, and <code class="docutils literal notranslate"><span class="pre">not_restored</span></code>
+maps every other one to why it is not back.
 The <code class="docutils literal notranslate"><span class="pre">pyaml-tools</span></code> skill tells the agent to report these setpoints to the
 operator.</p></li>
-<li><p>A measurement that reaches the execution timeout is killed like any other
-run, with no early stop. Its failure lists only the channels it attempted.</p></li>
+<li><p>A measurement that reaches the execution timeout is stopped as a cancelled
+one is, and its result says <code class="docutils literal notranslate"><span class="pre">timed_out</span></code>. One still running 30 seconds
+later is killed; its failure lists only the channels it attempted and, for
+a run on a preview record, where each shared supply was before the run.</p></li>
 <li><p>A pyAML write from <code class="docutils literal notranslate"><span class="pre">execute</span></code> is refused; measurements go through
 <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> and corrections through <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code>.</p></li>
 </ul>
@@ -734,7 +741,7 @@ run, with no early stop. Its failure lists only the channels it attempted.</p></
 <h2>The result<a class="headerlink" href="#the-result" title="Link to this heading">#</a></h2>
 <p>A completed measurement answers with three things:</p>
 <ul class="simple">
-<li><p>its rows and columns, named by address and device id;</p></li>
+<li><p>its rows and columns, named by device id and address;</p></li>
 <li><p>the steps it used;</p></li>
 <li><p>the measurement, saved to the artifact store.</p></li>
 </ul>
@@ -747,10 +754,40 @@ writes <code class="docutils literal notranslate"><span class="pre">crm.json</sp
 modelled column. If a member has no modelled column, the view has no
 <code class="docutils literal notranslate"><span class="pre">crm.json</span></code> and refuses <code class="docutils literal notranslate"><span class="pre">crm</span></code> by group.</p>
 </section>
+<section id="measure-a-magnet-set-from-shared-supplies">
+<span id="how-to-pyaml-shared-supplies"></span><h2>Measure a magnet set from shared supplies<a class="headerlink" href="#measure-a-magnet-set-from-shared-supplies" title="Link to this heading">#</a></h2>
+<p>Some magnets have no setpoint per strength: a few supplies feed the windings
+together. pyAML sets one strength of such a magnet by writing every supply of
+it, with the smallest currents that give the magnet’s strengths, so the first
+step moves supplies that held another split of those strengths. Such a
+measurement is previewed first and run second, so the operator sees that move
+before a setpoint moves, and the approval covers those numbers:</p>
+<ol class="arabic simple">
+<li><p>Ask the agent for the measurement.</p></li>
+<li><p>The agent calls <code class="docutils literal notranslate"><span class="pre">pyaml_measure_preview</span></code> with the measurement’s
+arguments. It only reads and asks for nothing. It answers with every
+shared supply’s setpoint now and after the first step’s split, stored as a
+preview record.</p></li>
+<li><p>The agent calls <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> with the same arguments and the record.
+The approval prompt lists every setpoint the run writes, each shared supply
+with the same two numbers, and the pyAML view’s digest.</p></li>
+<li><p>Approve the call. The run steps under the control target’s run lock and
+writes every shared supply back to the setpoint it held before when it
+completes, stops or fails. A supply that cannot be written back is named in
+the result’s <code class="docutils literal notranslate"><span class="pre">not_restored</span></code>; the measurement is kept. A killed run leaves
+each supply where it stopped, and its failure names where each was.</p></li>
+</ol>
+<p><code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> refuses, before any write, a measurement of such a magnet
+with no record, a record of another measurement, stepping or view, and one
+whose two setpoints per supply are no longer what the supply holds and what
+the first step would write, within its settle bound; preview anew. Both calls
+refuse a shared supply with no <code class="docutils literal notranslate"><span class="pre">max_step</span></code>. A measurement that writes no
+shared supply is one call and takes no record.</p>
+</section>
 <section id="correct-the-tune-or-the-chromaticity">
 <h2>Correct the tune or the chromaticity<a class="headerlink" href="#correct-the-tune-or-the-chromaticity" title="Link to this heading">#</a></h2>
 <p>A correction is computed first and written second, so the operator sees every
-number before a setpoint moves, and the approval covers exactly those numbers:</p>
+number before a setpoint moves, and the approval covers those numbers:</p>
 <ol class="arabic simple">
 <li><p>Ask the agent for the correction, for example “Correct the tune to 0.25,
 0.20.” For the chromaticity, the agent first measures it with
@@ -765,7 +802,9 @@ target’s run lock, and each readback settles.</p></li>
 </ol>
 <p><code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> refuses a record computed on another view, one whose shown
 values are not what its magnet strengths write, or one whose starting
-setpoints the machine no longer holds within their settle bounds; compute anew.</p>
+setpoints the machine no longer holds within their settle bounds; compute anew.
+<code class="docutils literal notranslate"><span class="pre">pyaml_correct</span></code> refuses a correction that would set a strength of a
+combined-function magnet.</p>
 <p>A view has the tune correction when the measurement file lists <code class="docutils literal notranslate"><span class="pre">trm</span></code>, the
 chromaticity correction when it lists <code class="docutils literal notranslate"><span class="pre">crm</span></code>, and only when the design-optics
 response matrix has rank 2, to move both planes. Otherwise the build notes why.</p>
@@ -853,6 +892,7 @@ accelerator middle layer”, <em>Proc. IPAC’25</em>, Taipei, MOPB088 (2025) ·
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-a-measurement-asks">What a measurement asks</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-happens-to-the-machine">What happens to the machine</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-result">The result</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#measure-a-magnet-set-from-shared-supplies">Measure a magnet set from shared supplies</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#correct-the-tune-or-the-chromaticity">Correct the tune or the chromaticity</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-model-s-answer">The model’s answer</a></li>
 </ul>

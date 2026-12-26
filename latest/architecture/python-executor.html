@@ -67,7 +67,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 25, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
   
     
     <script src="../_static/searchtools.js"></script>
@@ -556,12 +556,15 @@ helper is injected into the subprocess namespace for saving objects to the
 artifact gallery. The <code class="docutils literal notranslate"><span class="pre">artifact_type</span></code> parameter overrides automatic type
 detection (for example <code class="docutils literal notranslate"><span class="pre">&quot;figure&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;dataframe&quot;</span></code>); <code class="docutils literal notranslate"><span class="pre">category</span></code> is a free-form
 grouping label used by the gallery UI.</p>
-<p>A render that carries a pyAML view adds four tools to the same server. A render
+<p>A render that carries a pyAML view adds five tools to the same server. A render
 without one registers none of them (see <a class="reference internal" href="../how-to/pyaml/index.html"><span class="doc">Python Accelerator Middle Layer (pyAML)</span></a>):</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> measures a response matrix or the chromaticity on the
 control target through a generated script. Every write of one measurement
 is made under the control target’s run lock.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">pyaml_measure_preview</span></code> computes, in a read-only run, what a measurement
+would write to the shared supplies of a magnet and stores it as a preview
+record.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">pyaml_correct</span></code> computes a tune or chromaticity correction in a read-only
 run and stores it as a correction record.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> writes a stored correction as one batch under the control
@@ -569,7 +572,8 @@ target’s run lock.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">model_response_matrix</span></code> solves a simulated model’s orbit response on its deck
 in a sandbox child.</p></li>
 </ul>
-<p>The <code class="docutils literal notranslate"><span class="pre">execute</span></code>, <code class="docutils literal notranslate"><span class="pre">execute_file</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml_correct</span></code>,
+<p>The <code class="docutils literal notranslate"><span class="pre">execute</span></code>, <code class="docutils literal notranslate"><span class="pre">execute_file</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code>,
+<code class="docutils literal notranslate"><span class="pre">pyaml_measure_preview</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml_correct</span></code>,
 <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> and <code class="docutils literal notranslate"><span class="pre">model_response_matrix</span></code> tool parameters and the JSON they
 return are documented in <a class="reference internal" href="../reference/contracts/python-executor.html"><span class="doc">Python Executor Contract</span></a>.</p>
 <p>A deployment can also turn on code review. A second AI agent then reads the code
@@ -694,8 +698,9 @@ leaves.</p>
 <li><p><strong>Process isolation</strong>—code always runs in a separate subprocess, never
 inside the MCP server process.</p></li>
 <li><p><strong>Execution timeout</strong>—configurable via
-<code class="docutils literal notranslate"><span class="pre">python_executor.execution_timeout_seconds</span></code> (default 600 s). The
-process is killed if it exceeds the limit.</p></li>
+<code class="docutils literal notranslate"><span class="pre">python_executor.execution_timeout_seconds</span></code> (default 600 s). A
+process that exceeds the limit is interrupted, and killed if it has not
+ended 30 seconds later.</p></li>
 </ol>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># profile.yml</span>
 <span class="nt">config</span><span class="p">:</span>
@@ -983,7 +988,8 @@ audit record:</p>
 <span id="python-executor-protected-paths"></span><h3>What executed code may not change<a class="headerlink" href="#what-executed-code-may-not-change" title="Link to this heading">#</a></h3>
 <p>Refusing control-system writes is one boundary; this is a different one. It
 applies to code run through the python-executor tools (<code class="docutils literal notranslate"><span class="pre">execute</span></code>,
-<code class="docutils literal notranslate"><span class="pre">execute_file</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml_correct</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> and
+<code class="docutils literal notranslate"><span class="pre">execute_file</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml_measure_preview</span></code>,
+<code class="docutils literal notranslate"><span class="pre">pyaml_correct</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> and
 <code class="docutils literal notranslate"><span class="pre">model_response_matrix</span></code>). Whatever
 mode a run is submitted in, it may not rewrite the deployment that runs it.</p>
 <p>Two lists make up what it may not change: a fixed list of names at the

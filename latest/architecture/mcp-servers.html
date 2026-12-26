@@ -67,7 +67,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 25, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
   
     
     <script src="../_static/searchtools.js"></script>
@@ -858,11 +858,13 @@ boundary with limits enforcement and timeout protection, not a sandbox; see
 <li><p><code class="docutils literal notranslate"><span class="pre">execute</span></code> – Execute Python code with safety checks, process isolation, and timeout.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">execute_file</span></code> – Execute a Python file from the workspace with the same safety envelope as <code class="docutils literal notranslate"><span class="pre">execute</span></code>.</p></li>
 </ul>
-<p>Four more tools are registered only when the render’s facility facts record a pyAML view
+<p>Five more tools are registered only when the render’s facility facts record a pyAML view
 (see <a class="reference internal" href="../how-to/pyaml/index.html"><span class="doc">Python Accelerator Middle Layer (pyAML)</span></a>):</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> – Measure a response matrix or the chromaticity with pyAML on the
 control target. It steps setpoints, so it is a write: see <a class="reference internal" href="safety-chain.html#architecture-safety-chain-pyaml-tool"><span class="std std-ref">A pyAML tool</span></a>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">pyaml_measure_preview</span></code> – Compute what a measurement would write to the shared
+supplies of a magnet and store it as a record <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> takes. Read-only.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">pyaml_correct</span></code> – Compute a tune or chromaticity correction and store it as a
 record. Read-only.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> – Write a stored correction to the control target. A write, gated

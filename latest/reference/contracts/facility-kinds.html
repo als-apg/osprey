@@ -67,7 +67,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 25, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
   
     
     <script src="../../_static/searchtools.js"></script>
@@ -617,7 +617,7 @@ each.</p></td>
 <td><p>Whether the measure tool takes <code class="docutils literal notranslate"><span class="pre">by</span></code>.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">corrector_roles</span></code></p></td>
-<td><p>The roles whose setpoints <code class="docutils literal notranslate"><span class="pre">correctors</span></code> may name; empty, no
+<td><p>The roles whose devices <code class="docutils literal notranslate"><span class="pre">correctors</span></code> may name; empty, no
 <code class="docutils literal notranslate"><span class="pre">correctors</span></code>.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">view_files</span></code></p></td>
@@ -766,7 +766,9 @@ RF plants step).</p></li>
 </ul>
 <p>Everything about a kind on a model is in that model’s kind block,
 <code class="docutils literal notranslate"><span class="pre">measurement_models.&lt;model&gt;.kinds.&lt;kind&gt;</span></code>: <code class="docutils literal notranslate"><span class="pre">members</span></code> (role to
-<code class="docutils literal notranslate"><span class="pre">{requirement,</span> <span class="pre">addresses}</span></code>), <code class="docutils literal notranslate"><span class="pre">stepped_roles</span></code>, <code class="docutils literal notranslate"><span class="pre">tool_keys</span></code>, <code class="docutils literal notranslate"><span class="pre">tool</span></code>,
+<code class="docutils literal notranslate"><span class="pre">{requirement,</span> <span class="pre">addresses}</span></code>, and for a group role with an array <code class="docutils literal notranslate"><span class="pre">devices</span></code>,
+each member device with the addresses a step of it writes), <code class="docutils literal notranslate"><span class="pre">stepped_roles</span></code>,
+<code class="docutils literal notranslate"><span class="pre">tool_keys</span></code>, <code class="docutils literal notranslate"><span class="pre">tool</span></code>,
 <code class="docutils literal notranslate"><span class="pre">single_pass</span></code>, <code class="docutils literal notranslate"><span class="pre">matrix</span></code>, <code class="docutils literal notranslate"><span class="pre">takes_by</span></code>, <code class="docutils literal notranslate"><span class="pre">corrector_roles</span></code>,
 <code class="docutils literal notranslate"><span class="pre">view_files</span></code>, <code class="docutils literal notranslate"><span class="pre">measure_plan</span></code> and <code class="docutils literal notranslate"><span class="pre">description</span></code>, plus:</p>
 <ul class="simple">

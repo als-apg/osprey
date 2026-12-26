@@ -67,7 +67,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 25, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
   
     
     <script src="../../_static/searchtools.js"></script>
@@ -1156,7 +1156,7 @@ in the order a view lists them.</p>
 
 <dl class="py data">
 <dt class="sig sig-object py" id="osprey_connectors.simulation.view.SCHEMAS">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.view.</span></span><span class="sig-name descname"><span class="pre">SCHEMAS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">mappingproxy({'simulated_models.json':</span> <span class="pre">'osprey.facility.simulated_models/1',</span> <span class="pre">'addresses.json':</span> <span class="pre">'osprey.facility.addresses/1',</span> <span class="pre">'variables.json':</span> <span class="pre">'osprey.facility.simulator/5',</span> <span class="pre">'behaviours.json':</span> <span class="pre">'osprey.facility.behaviours/1',</span> <span class="pre">'scenarios.json':</span> <span class="pre">'osprey.facility.scenarios/5'})</span></span><a class="headerlink" href="#osprey_connectors.simulation.view.SCHEMAS" title="Link to this definition">#</a></dt>
+<span class="sig-prename descclassname"><span class="pre">osprey_connectors.simulation.view.</span></span><span class="sig-name descname"><span class="pre">SCHEMAS</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Mapping</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">mappingproxy({'simulated_models.json':</span> <span class="pre">'osprey.facility.simulated_models/1',</span> <span class="pre">'addresses.json':</span> <span class="pre">'osprey.facility.addresses/1',</span> <span class="pre">'variables.json':</span> <span class="pre">'osprey.facility.simulator/6',</span> <span class="pre">'behaviours.json':</span> <span class="pre">'osprey.facility.behaviours/1',</span> <span class="pre">'scenarios.json':</span> <span class="pre">'osprey.facility.scenarios/5'})</span></span><a class="headerlink" href="#osprey_connectors.simulation.view.SCHEMAS" title="Link to this definition">#</a></dt>
 <dd><p>Each view file and the schema it carries.</p>
 </dd></dl>
 
@@ -2712,10 +2712,14 @@ under <code class="docutils literal notranslate"><span class="pre">inputs</span>
 <li><p>A record with inputs gives one entry of <code class="docutils literal notranslate"><span class="pre">direction:</span> <span class="pre">write</span></code> that
 carries <code class="docutils literal notranslate"><span class="pre">inputs</span></code>, each <code class="docutils literal notranslate"><span class="pre">{address,</span> <span class="pre">weight}</span></code> in stated order, the
 record’s <code class="docutils literal notranslate"><span class="pre">calibration</span></code> and, where the record has them,
-<code class="docutils literal notranslate"><span class="pre">value_range</span></code> and <code class="docutils literal notranslate"><span class="pre">marks</span></code>. Its <code class="docutils literal notranslate"><span class="pre">address</span></code> is the first input’s when
-that input has weight 1 and no earlier record of the list is named by
-it: a write to that channel is then the quantity’s own setpoint and the
-other inputs add to it. Otherwise the entry is <code class="docutils literal notranslate"><span class="pre">mixed</span></code>: its <code class="docutils literal notranslate"><span class="pre">address</span></code> is
+<code class="docutils literal notranslate"><span class="pre">value_range</span></code> and <code class="docutils literal notranslate"><span class="pre">marks</span></code>. Its <code class="docutils literal notranslate"><span class="pre">address</span></code> is that of the record’s
+own setpoint: its one input, or of several inputs the one its
+<code class="docutils literal notranslate"><span class="pre">setpoint</span></code> key names, when that input has weight 1 and no earlier
+record of the list is named by it. A write to that channel is then the
+quantity’s own setpoint and the other inputs add to it. A record of
+several inputs whose <code class="docutils literal notranslate"><span class="pre">setpoint</span></code> is null has none, whatever its
+inputs are: nothing is taken from their order, their weights or where
+their channels are. Otherwise the entry is <code class="docutils literal notranslate"><span class="pre">mixed</span></code>: its <code class="docutils literal notranslate"><span class="pre">address</span></code> is
 the record’s <code class="docutils literal notranslate"><span class="pre">id</span></code>, no channel is written under that name and it
 carries no <code class="docutils literal notranslate"><span class="pre">default</span></code>.</p></li>
 <li><p>Every other input, and every channel a weight names, gives one entry of

@@ -64,7 +64,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 25, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
   
     
     <script src="../../../_static/searchtools.js"></script>
@@ -578,7 +578,7 @@
 <span class="n">ADDRESSES_FILE</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;addresses.json&quot;</span>
 <span class="n">ADDRESSES_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.addresses/1&quot;</span>
 <span class="n">VARIABLES_FILE</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;variables.json&quot;</span>
-<span class="n">VARIABLES_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.simulator/5&quot;</span>
+<span class="n">VARIABLES_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.simulator/6&quot;</span>
 <span class="n">BEHAVIOURS_FILE</span><span class="p">:</span> <span class="n">Final</span> <span class="o">=</span> <span class="s2">&quot;behaviours.json&quot;</span>
 <span class="n">BEHAVIOURS_SCHEMA</span> <span class="o">=</span> <span class="s2">&quot;osprey.facility.behaviours/1&quot;</span>
 <span class="c1">#: The name ``behaviours.json`` had before; a view holding only it is refused.</span>
@@ -625,7 +625,8 @@
 
 <span class="c1">#: The schemas this OSPREY reads besides the one :data:`SCHEMAS` names, per</span>
 <span class="c1">#: file. A view from before ``simulator/5`` states wiring one record per</span>
-<span class="c1">#: address and is rebuilt, not read.</span>
+<span class="c1">#: address, and one from before ``simulator/6`` leaves the own setpoint of a</span>
+<span class="c1">#: record of several inputs unstated; either is rebuilt, not read.</span>
 <span class="n">_ALSO_READ</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">frozenset</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="n">MappingProxyType</span><span class="p">({})</span>
 
 <span class="c1">#: The engine of the model that serves every channel no physics model wires.</span>

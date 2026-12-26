@@ -67,7 +67,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 25, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
   
     
     <script src="../../_static/searchtools.js"></script>
@@ -870,6 +870,8 @@ to its value before the measurement when it stops or fails: <code class="docutil
 <code class="docutils literal notranslate"><span class="pre">orm</span></code> and <code class="docutils literal notranslate"><span class="pre">dispersion</span></code> stepped unipolar, <code class="docutils literal notranslate"><span class="pre">trm</span></code> and <code class="docutils literal notranslate"><span class="pre">crm</span></code> stepped by
 group. A <code class="docutils literal notranslate"><span class="pre">crm</span></code> by group still has its RF frequency written back, by the
 chromaticity monitor it reads.</p></li>
+<li><p>A measurement that writes the shared supplies of a magnet writes each back
+when it completes, stops or fails, however it is stepped.</p></li>
 <li><p>A killed run writes nothing back.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> and <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> list in their result every setpoint
 whose write may have gone out, a write whose outcome is unknown included,
@@ -877,11 +879,13 @@ with its value before the call (<code class="docutils literal notranslate"><span
 stopped or failed.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> also names the setpoints of <code class="docutils literal notranslate"><span class="pre">moved</span></code> whose last write put
 that value back (<code class="docutils literal notranslate"><span class="pre">restored</span></code>). A write back that raised, or whose outcome is
-unknown, is not named.</p></li>
+unknown, is not named there. Every other setpoint of <code class="docutils literal notranslate"><span class="pre">moved</span></code> is in
+<code class="docutils literal notranslate"><span class="pre">not_restored</span></code>, mapped to why; the key is absent when all are back.</p></li>
+<li><p>A run that reaches the execution timeout is interrupted as a cancelled run
+is, so it stops, writes back and reports as one. A run still alive 30
+seconds later is killed.</p></li>
 <li><p>A run killed outright cannot list values, and its failure names the channels
-it attempted. That includes a run that reaches the execution timeout:
-nothing stops a tool early to leave time for a report, so it is killed like
-any other run.</p></li>
+it attempted.</p></li>
 <li><p>The agent’s own Python lists nothing; its writes are in the run’s write
 ledger.</p></li>
 <li><p>The putting back of a stepped knob inside a measurement is pyAML’s own.</p></li>

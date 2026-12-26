@@ -67,7 +67,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 25, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
   
     
     <script src="../_static/searchtools.js"></script>
@@ -1061,13 +1061,24 @@ digest the facts record carries.</p></td>
 <p><strong>pyAML.</strong> One configuration per measured model: its arrays, magnets, BPMs,
 RF plant and tools, read from the facility file and the model’s measurement
 file, beside the deck its design simulator runs on; a model solved
-<code class="docutils literal notranslate"><span class="pre">single_pass</span></code> has none. Each corrector, quadrupole, sextupole, octupole and
-BPM the model wires is an element, named after its device id with each run of
+<code class="docutils literal notranslate"><span class="pre">single_pass</span></code> has none. Each corrector, quadrupole, sextupole, octupole,
+upright or skew, and BPM the model wires is an element, named after its device
+id with each run of
 characters pyAML does not take replaced by <code class="docutils literal notranslate"><span class="pre">_</span></code> (<code class="docutils literal notranslate"><span class="pre">SR/QF1</span></code> is <code class="docutils literal notranslate"><span class="pre">SR_QF1</span></code>),
 and typed by its class. A device with one steering setpoint per plane is two
 magnets, <code class="docutils literal notranslate"><span class="pre">&lt;id&gt;_h</span></code> and <code class="docutils literal notranslate"><span class="pre">&lt;id&gt;_v</span></code>; a setpoint several devices share is one
 magnet per device; any other device with several strength setpoints stops the
-build. Every group holding an element is one array, named after the group; the
+build. Magnets whose devices are <code class="docutils literal notranslate"><span class="pre">part_of</span></code> one <code class="docutils literal notranslate"><span class="pre">CombinedFunctionMagnet</span></code>, by
+the accepted claim, are written as one <code class="docutils literal notranslate"><span class="pre">cfm_magnet</span></code> named after that device,
+each strength under the name its own magnet would have, so arrays and tools
+name it as before; a contested claim stops the build. pyAML finds such a magnet
+by its name and holds one channel per strength only where the channel is the
+integrated strength, so the view writes it when every strength drives the one
+lattice element named as the magnet and each channel holds its strength as is.
+Otherwise each strength stays a magnet of its own on the shared element. A
+magnet whose strengths are set from shared supplies is written with pyAML’s
+matrix model where the calibration of each strength is a strictly monotone
+table and no other magnet is set from one of its supplies, and left out otherwise. The build notes either on stderr. Every group holding an element is one array, named after the group; the
 array of a group one role names holds the role’s members alone, a group both
 corrector roles name also gives <code class="docutils literal notranslate"><span class="pre">&lt;group&gt;_h</span></code> and <code class="docutils literal notranslate"><span class="pre">&lt;group&gt;_v</span></code>, and a role
 naming several groups is one array named after the role. A periodic model whose

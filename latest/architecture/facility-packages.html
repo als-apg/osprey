@@ -67,7 +67,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 25, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
   
     
     <script src="../_static/searchtools.js"></script>
@@ -637,7 +637,7 @@ and title) and the relation types.</p>
 <p><em>Why:</em> a fork of the engine tracks one versioned document, not the description’s
 Python API, and importing the engine no longer loads click, the build stack and
 <code class="docutils literal notranslate"><span class="pre">osprey.simulation</span></code>.</p>
-<p><em>Phase:</em> 2, done. <em>Today:</em> the engine reads <code class="docutils literal notranslate"><span class="pre">facility.json</span></code> at <code class="docutils literal notranslate"><span class="pre">/4</span></code> and
+<p><em>Phase:</em> 2, done. <em>Today:</em> the engine reads <code class="docutils literal notranslate"><span class="pre">facility.json</span></code> at <code class="docutils literal notranslate"><span class="pre">/7</span></code> and
 imports no description module; the build writes the <code class="docutils literal notranslate"><span class="pre">signals</span></code> and
 <code class="docutils literal notranslate"><span class="pre">relation_types</span></code> tables.</p>
 </section>
@@ -654,7 +654,7 @@ needs a contract it can check by machine, and one number is the only thing a
 reader has to compare.</p>
 <p><em>Phase:</em> the panel engine checks the version in phase 2, the framework readers
 in phase 3 with the write guard first, and the schema ships in the package in
-phase 4. <em>Today:</em> the build writes <code class="docutils literal notranslate"><span class="pre">/4</span></code>, a test pins the schema against the
+phase 4. <em>Today:</em> the build writes <code class="docutils literal notranslate"><span class="pre">/7</span></code>, a test pins the schema against the
 floor of each <code class="docutils literal notranslate"><span class="pre">N</span></code>, the schema ships in the <code class="docutils literal notranslate"><span class="pre">osprey-facility</span></code> wheel, and
 every reader refuses any other version. The exact rules and the reader table
 are in <a class="reference internal" href="../reference/contracts/facility-json.html#reference-facility-json"><span class="std std-ref">The facility.json Contract</span></a>.</p>

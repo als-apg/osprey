@@ -67,7 +67,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 25, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
   
     
     <script src="../_static/searchtools.js"></script>
@@ -650,7 +650,8 @@ filled and the fixes applied. Both are described in full under
 <a class="reference internal" href="../reference/cli.html#cli-osprey-facility"><span class="std std-ref">osprey facility</span></a>.</p>
 <p>A tree that still holds a file at a retired path is refused before anything is
 read, with the commands that move it (<a class="reference internal" href="build-profiles.html#profile-root-migration"><span class="std std-ref">A repository at a retired layout</span></a>).
-So is a tree that states one wiring record per address, as an earlier OSPREY
+So is a tree that states one wiring record per address, or a record of several
+inputs without <code class="docutils literal notranslate"><span class="pre">setpoint</span></code>, as an earlier OSPREY
 had it (<a class="reference internal" href="#facility-models-and-decks"><span class="std std-ref">Models and decks</span></a>). <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> makes
 the moves and rewrites the wiring
 (<a class="reference internal" href="../reference/cli.html#cli-osprey-init-revalidate"><span class="std std-ref">–revalidate</span></a>).</p>
@@ -954,21 +955,23 @@ add a channel to a record another layer states: the hand-kept
 setpoint, to a quantity an imported layer wires, and the build says nothing.
 Two layers that contradict each other still stop the build with
 <code class="docutils literal notranslate"><span class="pre">layer-conflict</span></code>: one address stated with a different <code class="docutils literal notranslate"><span class="pre">calibration</span></code>,
-<code class="docutils literal notranslate"><span class="pre">weight</span></code> or <code class="docutils literal notranslate"><span class="pre">also</span></code>, or <code class="docutils literal notranslate"><span class="pre">inputs</span></code> that start with different addresses,
-because the first input of a record is its setpoint. A layer that adds an
-input therefore restates the setpoint first and puts its own channel after it.
+<code class="docutils literal notranslate"><span class="pre">weight</span></code> or <code class="docutils literal notranslate"><span class="pre">also</span></code>, or <code class="docutils literal notranslate"><span class="pre">inputs</span></code> that start with different addresses.
+A layer that adds an input therefore restates the setpoint first, puts its own
+channel after it, and states which input is the record’s <code class="docutils literal notranslate"><span class="pre">setpoint</span></code>, as
+every record of several inputs does.
 Where an imported layer wires <code class="docutils literal notranslate"><span class="pre">inputs:</span> <span class="pre">[{address:</span> <span class="pre">QD:SP}]</span></code>, the hand-kept
 file adds a trim like this:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR</span>
 <span class="w">  </span><span class="nt">wiring</span><span class="p">:</span>
 <span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">element</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">QD</span>
+<span class="w">      </span><span class="nt">setpoint</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">QD:SP</span><span class="w">         </span><span class="c1"># stays the quantity&#39;s own setpoint</span>
 <span class="w">      </span><span class="nt">inputs</span><span class="p">:</span>
 <span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">QD:SP</span><span class="w">      </span><span class="c1"># the record&#39;s setpoint, as the import states it</span>
 <span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">TRIM:SP</span><span class="w">    </span><span class="c1"># the input this layer adds</span>
 </pre></div>
 </div>
 <p>With <code class="docutils literal notranslate"><span class="pre">TRIM:SP</span></code> alone under <code class="docutils literal notranslate"><span class="pre">inputs</span></code>, the build stops and names both
-addresses. The build does not notice a layer that still wires a channel another layer has
+addresses; without <code class="docutils literal notranslate"><span class="pre">setpoint</span></code> it stops and names <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code>. The build does not notice a layer that still wires a channel another layer has
 stopped wiring, as long as the channel record exists.
 A channel’s behaviour (<code class="docutils literal notranslate"><span class="pre">simulation</span></code>, which <code class="docutils literal notranslate"><span class="pre">simulation/behaviours.yaml</span></code> states too) is joined
 per key: one layer may state <code class="docutils literal notranslate"><span class="pre">follows</span></code> and another the behaviour’s values, and
@@ -2043,6 +2046,30 @@ unit. Each written value is served as written, and a channel under <code class="
 reads the sum. Only the <code class="docutils literal notranslate"><span class="pre">pyat</span></code> engine sums: on <code class="docutils literal notranslate"><span class="pre">injection</span></code>, <code class="docutils literal notranslate"><span class="pre">ladder</span></code>,
 <code class="docutils literal notranslate"><span class="pre">pyorbit</span></code> and <code class="docutils literal notranslate"><span class="pre">dt4acc</span></code> a record takes one input of weight 1, and the build
 stops with <code class="docutils literal notranslate"><span class="pre">engine-invalid</span></code> on any other.</p>
+<p>A record’s one input of weight 1 is its own setpoint: the channel the quantity
+is written by name. A record of several inputs says which of them is, with
+<code class="docutils literal notranslate"><span class="pre">setpoint</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">setpoint</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR:MAG:QF:01:CURRENT:SP</span>
+<span class="w">  </span><span class="nt">inputs</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">SR</span><span class="p p-Indicator">:</span><span class="nv">MAG</span><span class="p p-Indicator">:</span><span class="nv">QF</span><span class="p p-Indicator">:</span><span class="nv">01</span><span class="p p-Indicator">:</span><span class="nv">CURRENT</span><span class="p p-Indicator">:</span><span class="nv">SP</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">SR</span><span class="p p-Indicator">:</span><span class="nv">MAG</span><span class="p p-Indicator">:</span><span class="nv">QF</span><span class="p p-Indicator">:</span><span class="nv">01</span><span class="p p-Indicator">:</span><span class="nv">TRIM</span><span class="p p-Indicator">:</span><span class="nv">SP</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">address</span><span class="p">:</span><span class="w"> </span><span class="nv">SR</span><span class="p p-Indicator">:</span><span class="nv">MAG</span><span class="p p-Indicator">:</span><span class="nv">QF</span><span class="p p-Indicator">:</span><span class="nv">FF</span><span class="p p-Indicator">:</span><span class="nv">SP</span><span class="p p-Indicator">,</span><span class="nt"> weight</span><span class="p">:</span><span class="w"> </span><span class="nv">0.1</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="nt">element</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">QF01</span>
+<span class="w">  </span><span class="nt">engine</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">attribute</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">PolynomB</span>
+<span class="w">    </span><span class="nt">index</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span>
+</pre></div>
+</div>
+<p>The other inputs add to it. The build stops with <code class="docutils literal notranslate"><span class="pre">pair-invalid</span></code> unless
+<code class="docutils literal notranslate"><span class="pre">setpoint</span></code> names one of the record’s inputs, one of weight 1, and with
+<code class="docutils literal notranslate"><span class="pre">wiring-conflict</span></code> when it names the setpoint of another record of the model.
+A record of several inputs that has no setpoint of its own says so with
+<code class="docutils literal notranslate"><span class="pre">setpoint:</span> <span class="pre">null</span></code>: it is set from its inputs alone and named by its <code class="docutils literal notranslate"><span class="pre">id</span></code>,
+as a strength a few supplies share is. A record of one input cannot state
+null: its input is its setpoint. A record of several inputs without the
+key is the form of an earlier OSPREY, where the first input was the setpoint
+unstated; the build stops at it, and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> writes the
+key with what the record had (<a class="reference internal" href="../reference/cli.html#cli-osprey-init-revalidate"><span class="std std-ref">–revalidate</span></a>).</p>
 <p>Channels no simulated model wires are served by the behaviour model from
 their behaviours. Which models a deployment serves, and what a failed one looks like, is
 in <a class="reference internal" href="../architecture/facility-file.html#architecture-simulation-models"><span class="std std-ref">Simulation models</span></a>.</p>
@@ -2174,9 +2201,55 @@ unless its channel names the magnet in <code class="docutils literal notranslate
 The build stops on a magnet
 role naming a setpoint that supplies a device that is no corrector, quadrupole,
 sextupole or
-octupole (a device stating no class is a corrector when its setpoint steers a
-plane), and on the <code class="docutils literal notranslate"><span class="pre">bpm</span></code> role naming a device that is no BPM. The tools
-that run these measurements are in <a class="reference internal" href="pyaml/index.html"><span class="doc">Python Accelerator Middle Layer (pyAML)</span></a>.</p>
+octupole, upright or skew (a device stating no class is a corrector when its
+setpoint steers a plane), and on the <code class="docutils literal notranslate"><span class="pre">bpm</span></code> role naming a device that is no
+BPM. The tools that run these measurements are in <a class="reference internal" href="pyaml/index.html"><span class="doc">Python Accelerator Middle Layer (pyAML)</span></a>.</p>
+<p>A magnet with several strengths, such as a sextupole with corrector and skew
+quadrupole windings, is one device per strength, since a magnet is named and
+typed by its device. The magnet itself is a device of class
+<code class="docutils literal notranslate"><span class="pre">CombinedFunctionMagnet</span></code> in <code class="docutils literal notranslate"><span class="pre">records/devices.yaml</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR/SH1</span>
+<span class="w">  </span><span class="nt">class</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">CombinedFunctionMagnet</span>
+<span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR/SH1-S</span>
+<span class="w">  </span><span class="nt">class</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Sextupole</span>
+<span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR/SH1-H</span>
+<span class="w">  </span><span class="nt">class</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">HCorrector</span>
+</pre></div>
+</div>
+<p>and each strength device states a <code class="docutils literal notranslate"><span class="pre">part_of</span></code> relation to it in
+<code class="docutils literal notranslate"><span class="pre">records/relations.yaml</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SH1-S-part-of-SH1</span>
+<span class="w">  </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">part_of</span>
+<span class="w">  </span><span class="nt">subject</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">device</span><span class="p">:</span><span class="w"> </span><span class="nv">SR/SH1-S</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="nt">object</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">device</span><span class="p">:</span><span class="w"> </span><span class="nv">SR/SH1</span><span class="p p-Indicator">}</span>
+<span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">id</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SH1-H-part-of-SH1</span>
+<span class="w">  </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">part_of</span>
+<span class="w">  </span><span class="nt">subject</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">device</span><span class="p">:</span><span class="w"> </span><span class="nv">SR/SH1-H</span><span class="p p-Indicator">}</span>
+<span class="w">  </span><span class="nt">object</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">device</span><span class="p">:</span><span class="w"> </span><span class="nv">SR/SH1</span><span class="p p-Indicator">}</span>
+</pre></div>
+</div>
+<p>Each strength device carries its own setpoint, and the model wires each to the
+one lattice element, on its own engine quantity. pyAML sets one strength of
+such a magnet by writing the channel of every strength, the others at the
+strength they hold.</p>
+<p>Some magnets have no setpoint per strength: a few supplies feed the windings
+together, and each strength is a weighted sum of their currents. The supply
+setpoints are then channels of the magnet device, and a strength device holds
+no channel. Its wiring record names it with <code class="docutils literal notranslate"><span class="pre">on:</span> <span class="pre">{device:</span> <span class="pre">SR/SH1-S}</span></code>, takes
+the supplies as <code class="docutils literal notranslate"><span class="pre">inputs</span></code>, each with its <code class="docutils literal notranslate"><span class="pre">weight</span></code>, and converts their sum
+by its <code class="docutils literal notranslate"><span class="pre">calibration</span></code>. A measurement role holds such a strength by its
+device, which is why <code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> takes a corrector by its device id.
+The pyAML view holds the magnet when all its strengths drive the one lattice
+element that carries the magnet’s name in the view (<code class="docutils literal notranslate"><span class="pre">SR_SH1</span></code>) and the
+calibration of each is a strictly monotone <code class="docutils literal notranslate"><span class="pre">table</span></code>; any other magnet is left
+out of the view, with the reason in a build note.</p>
+<p>pyAML sets one strength of such a magnet by writing every supply of the
+magnet, with the smallest currents that give the magnet’s strengths, so the
+first step of a measurement moves supplies that hold another split of those
+strengths. State a <code class="docutils literal notranslate"><span class="pre">max_step</span></code> for each supply (<a class="reference internal" href="#limits">Limits</a>): the measurement
+holds each supply to half of it, that move included, and refuses a supply
+without one. The two calls such a measurement takes are in
+<a class="reference internal" href="pyaml/index.html#how-to-pyaml-shared-supplies"><span class="std std-ref">Measure a magnet set from shared supplies</span></a>.</p>
 </section>
 <section id="scenarios">
 <h2>Scenarios<a class="headerlink" href="#scenarios" title="Link to this heading">#</a></h2>

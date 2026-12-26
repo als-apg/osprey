@@ -67,7 +67,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 25, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
   
     
     <script src="../../_static/searchtools.js"></script>
@@ -1501,7 +1501,8 @@ up to 200, and a configured value above 200 is capped there.</p>
 <span id="config-python-executor"></span><h2><code class="docutils literal notranslate"><span class="pre">python_executor:</span></code> — how long one agent script may run, and what it inherits<a class="headerlink" href="#python-executor-how-long-one-agent-script-may-run-and-what-it-inherits" title="Link to this heading">#</a></h2>
 <p><code class="docutils literal notranslate"><span class="pre">python_executor.execution_timeout_seconds</span></code> is the wall-clock ceiling on a
 single agent Python run. It defaults to <code class="docutils literal notranslate"><span class="pre">600</span></code> — ten minutes — and a run that
-reaches it is killed and reported as a <strong>timeout</strong>, which the response
+reaches it is interrupted, killed if still alive 30 seconds later, and
+reported as a <strong>timeout</strong>, which the response
 deliberately classes as the sandbox’s decision rather than as a failure of the
 submitted script:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="c1"># profile.yml, under config:</span>

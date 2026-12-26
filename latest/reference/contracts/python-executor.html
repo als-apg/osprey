@@ -67,7 +67,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 25, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
   
     
     <script src="../../_static/searchtools.js"></script>
@@ -642,8 +642,9 @@ pyAML view.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">correctors</span></code></p></td>
 <td><p>every corrector</p></td>
-<td><p>Corrector setpoint addresses, for a kind that takes them; of the
-shipped ones, <code class="docutils literal notranslate"><span class="pre">orm</span></code> alone.</p></td>
+<td><p>Corrector device ids, for a kind that takes them; of the shipped
+ones, <code class="docutils literal notranslate"><span class="pre">orm</span></code> alone. A device that steers both planes is stepped in
+each plane whose corrector group it is a member of.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">modulation</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">&quot;bipolar&quot;</span></code>; <code class="docutils literal notranslate"><span class="pre">&quot;unipolar&quot;</span></code> with <code class="docutils literal notranslate"><span class="pre">by</span></code> <code class="docutils literal notranslate"><span class="pre">&quot;group&quot;</span></code></p></td>
@@ -658,12 +659,18 @@ role names) once, from its present
 setting, by the same integrated strength. Group stepping is unipolar:
 an omitted modulation is <code class="docutils literal notranslate"><span class="pre">&quot;unipolar&quot;</span></code> and <code class="docutils literal notranslate"><span class="pre">&quot;bipolar&quot;</span></code> is refused.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">approved_target</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">record</span></code></p></td>
+<td><p>none</p></td>
+<td><p>The name of a stored preview record, as <code class="docutils literal notranslate"><span class="pre">pyaml_measure_preview</span></code>
+returns it. Required when the measurement writes shared supplies of a
+magnet; refused otherwise.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">approved_target</span></code></p></td>
 <td><p>set by the hook</p></td>
 <td><p>The control target the approval hook admitted the call on. The hook
 fills it in; a value the agent passes is overwritten.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">approved_view_sha256</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">approved_view_sha256</span></code></p></td>
 <td><p>set by the hook</p></td>
 <td><p>The <code class="docutils literal notranslate"><span class="pre">sha256</span></code> of the pyAML view the approval names. The hook fills it
 in; a value the agent passes is overwritten.</p></td>
@@ -675,7 +682,31 @@ in; a value the agent passes is overwritten.</p></td>
 <code class="docutils literal notranslate"><span class="pre">frequency_delta</span></code>, <code class="docutils literal notranslate"><span class="pre">quad_delta</span></code>, <code class="docutils literal notranslate"><span class="pre">sextu_delta</span></code>) and is shrunk until no
 setpoint’s largest single write exceeds half its <code class="docutils literal notranslate"><span class="pre">max_step</span></code> in
 <code class="docutils literal notranslate"><span class="pre">facility/limits.yaml</span></code>; <code class="docutils literal notranslate"><span class="pre">delta_limited_by</span></code> and <code class="docutils literal notranslate"><span class="pre">rf_limited_by</span></code> name
-the setpoint that bounded it. A strength, <code class="docutils literal notranslate"><span class="pre">max_step</span></code> or write that is not a
+the setpoint that bounded it. A strength of a combined-function magnet is set
+by writing every setpoint of the magnet: those of its other strengths at the
+values they hold, or every shared supply at the smallest currents that give
+the strengths. The approval prompt lists each of them, and each is held to
+half its own <code class="docutils literal notranslate"><span class="pre">max_step</span></code>, the move from the value it holds now included. The
+first step moves supplies that hold another split of their strengths to
+pyAML’s; that move past a bound, or a shared supply with no <code class="docutils literal notranslate"><span class="pre">max_step</span></code>,
+refuses the measurement before any write. A run that completes, stops or
+fails writes every setpoint of such a magnet back to the value it held, each
+one tried whatever the others did and an interrupt held until all were;
+one that could not be written is in <code class="docutils literal notranslate"><span class="pre">not_restored</span></code> with what failed, and
+a completed measurement is kept. A killed run leaves each where it stopped.
+<code class="docutils literal notranslate"><span class="pre">resplit</span></code> lists each one the first step moved as
+<code class="docutils literal notranslate"><span class="pre">{address,</span> <span class="pre">device,</span> <span class="pre">before,</span> <span class="pre">after}</span></code>.</p>
+<p>A measurement that writes shared supplies runs on a preview record
+(<code class="docutils literal notranslate"><span class="pre">record</span></code>, from <code class="docutils literal notranslate"><span class="pre">pyaml_measure_preview</span></code> below). The approval prompt lists
+each shared supply as <code class="docutils literal notranslate"><span class="pre">before</span> <span class="pre">-&gt;</span> <span class="pre">after</span></code>, the setpoint it holds and the one
+the first step’s split gives it, with the channel’s unit where it states one.
+The call is refused, before any write, with a record of another kind, model,
+modulation, <code class="docutils literal notranslate"><span class="pre">by</span></code>, corrector list or view, one that does not list the shared
+supplies the run writes, and one whose <code class="docutils literal notranslate"><span class="pre">before</span></code> a supply no longer holds or
+whose <code class="docutils literal notranslate"><span class="pre">after</span></code> is not what the run itself computes for the first step, each
+within the supply’s settle bound (its <code class="docutils literal notranslate"><span class="pre">tolerance</span></code>, else on the simulator its
+readback’s motion band; with neither, the connector’s comparison rule).
+A strength, <code class="docutils literal notranslate"><span class="pre">max_step</span></code> or write that is not a
 finite number, or a <code class="docutils literal notranslate"><span class="pre">max_step</span></code> not above zero, refuses the measurement before
 any setpoint moves. A group step is first sized from the view’s
 <code class="docutils literal notranslate"><span class="pre">trm.json</span></code> or <code class="docutils literal notranslate"><span class="pre">crm.json</span></code> so the tune or chromaticity moves no more than
@@ -689,30 +720,89 @@ step is refused.</p>
 <p>The run starts only on the view the build recorded and the approval record
 names (<code class="docutils literal notranslate"><span class="pre">approved_view_sha256</span></code>), and every write runs under the target’s run
 lock. The result
-names every row, column and step by address and device id and carries the
+names every row and column by device id and address (a corrector set from
+shared supplies has no address of its own and answers <code class="docutils literal notranslate"><span class="pre">null</span></code>), keys each
+step by the corrector’s device id, by the magnet’s name for a device the view
+holds as one magnet per plane, and by the address for the RF, and carries the
 view’s <code class="docutils literal notranslate"><span class="pre">sha256</span></code>, the <code class="docutils literal notranslate"><span class="pre">shape</span></code>, <code class="docutils literal notranslate"><span class="pre">data_file</span></code> and <code class="docutils literal notranslate"><span class="pre">artifact_id</span></code>. The file
 saved is the one the run left in its own execution folder under the script’s
 fixed name; a run that names any other file saves nothing, answers
 <code class="docutils literal notranslate"><span class="pre">data_file</span></code> as <code class="docutils literal notranslate"><span class="pre">null</span></code> and says why in <code class="docutils literal notranslate"><span class="pre">data_file_refused</span></code>. Every result
 carries <code class="docutils literal notranslate"><span class="pre">moved</span></code>, each setpoint the call moved as <code class="docutils literal notranslate"><span class="pre">{address,</span> <span class="pre">device,</span> <span class="pre">before}</span></code>
 with its value before the call, <code class="docutils literal notranslate"><span class="pre">restored</span></code>, the addresses of <code class="docutils literal notranslate"><span class="pre">moved</span></code> whose
-last write put that value back (every other one is where the run left it), and
+last write put that value back, to the rounding of the step,
+<code class="docutils literal notranslate"><span class="pre">not_restored</span></code>, each other address of <code class="docutils literal notranslate"><span class="pre">moved</span></code> mapped to why it is not back
+(the run stopped before it was written back, the write back failed, or the run
+ended with it at another value; absent when every one is back), and
 <code class="docutils literal notranslate"><span class="pre">missing</span></code>: <code class="docutils literal notranslate"><span class="pre">{}</span></code> for a completed run;
-for a stopped run each setpoint address not measured, or the kind when none is
-left, mapped to the first line of what stopped the run, or <code class="docutils literal notranslate"><span class="pre">null</span></code> when
+for a stopped run each step not measured, keyed as the steps are, or the kind
+when none is left, mapped to the first line of what stopped the run, or <code class="docutils literal notranslate"><span class="pre">null</span></code> when
 nothing raised (see
-<a class="reference internal" href="partial-answers.html"><span class="doc">Partial Answers</span></a>); a killed run’s failure names <code class="docutils literal notranslate"><span class="pre">written_channels</span></code>. A
+<a class="reference internal" href="partial-answers.html"><span class="doc">Partial Answers</span></a>). A run that reaches the execution timeout is
+interrupted as a cancelled one is and answers as a stopped run with
+<code class="docutils literal notranslate"><span class="pre">timed_out:</span> <span class="pre">true</span></code>; one killed 30 seconds later, or killed otherwise, fails
+naming <code class="docutils literal notranslate"><span class="pre">written_channels</span></code> and, on a preview record,
+<code class="docutils literal notranslate"><span class="pre">shared_supplies</span></code>: each shared supply as the record has it (<code class="docutils literal notranslate"><span class="pre">address</span></code>,
+<code class="docutils literal notranslate"><span class="pre">before</span></code>, <code class="docutils literal notranslate"><span class="pre">after</span></code>, <code class="docutils literal notranslate"><span class="pre">unit</span></code>). A
 refusal means no setpoint moved; a completed run whose result cannot be read
 answers <code class="docutils literal notranslate"><span class="pre">execution_error</span></code> with the saved measurement named in
 <code class="docutils literal notranslate"><span class="pre">details.data_file</span></code>, never a refusal.</p>
+</section>
+<section id="pyaml-measure-preview">
+<h3><code class="docutils literal notranslate"><span class="pre">pyaml_measure_preview</span></code><a class="headerlink" href="#pyaml-measure-preview" title="Link to this heading">#</a></h3>
+<p>Computes what a measurement would write to the shared supplies of a magnet
+and stores it as a preview record, in the store correction records are in. It
+takes <code class="docutils literal notranslate"><span class="pre">kind</span></code>, <code class="docutils literal notranslate"><span class="pre">model</span></code>, <code class="docutils literal notranslate"><span class="pre">correctors</span></code>, <code class="docutils literal notranslate"><span class="pre">modulation</span></code> and <code class="docutils literal notranslate"><span class="pre">by</span></code> as
+<code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> does, runs the measurement’s script read-only up to its
+first write, so it holds no run lock and the sandbox’s connector refuses every
+write, and asks for no approval. It refuses what the measurement would refuse
+before any write, and a measurement that writes no shared supply, which needs
+no preview. The result is the record and its name, <code class="docutils literal notranslate"><span class="pre">record</span></code>:</p>
+<div class="pst-scrollable-table-container"><table class="table" id="id3">
+<caption><span class="caption-text">Preview record</span><a class="headerlink" href="#id3" title="Link to this table">#</a></caption>
+<colgroup>
+<col style="width: 25.0%" />
+<col style="width: 75.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tool</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&quot;measure&quot;</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">kind</span></code>, <code class="docutils literal notranslate"><span class="pre">model</span></code></p></td>
+<td><p>The measurement and the model.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">view_sha256</span></code></p></td>
+<td><p>The digest of the pyAML view the preview was computed on.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">modulation</span></code>, <code class="docutils literal notranslate"><span class="pre">by</span></code>, <code class="docutils literal notranslate"><span class="pre">correctors</span></code></p></td>
+<td><p>The stepping asked for, as resolved; <code class="docutils literal notranslate"><span class="pre">correctors</span></code> is <code class="docutils literal notranslate"><span class="pre">null</span></code> for
+every corrector.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">deltas</span></code></p></td>
+<td><p>The step of each magnet or group, by its name in the view.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">shared_supplies</span></code></p></td>
+<td><p>One entry per shared supply the measurement writes: <code class="docutils literal notranslate"><span class="pre">address</span></code>,
+<code class="docutils literal notranslate"><span class="pre">before</span></code> (the setpoint it holds) and <code class="docutils literal notranslate"><span class="pre">after</span></code> (the setpoint pyAML’s
+split of its magnet’s present strengths gives it), in the channel’s
+unit.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
 </section>
 <section id="pyaml-correct">
 <h3><code class="docutils literal notranslate"><span class="pre">pyaml_correct</span></code><a class="headerlink" href="#pyaml-correct" title="Link to this heading">#</a></h3>
 <p>Computes one pyAML correction and stores it as a correction record. It runs
 read-only, so it holds no run lock and the sandbox’s connector refuses every
 write, and asks for no approval.</p>
-<div class="pst-scrollable-table-container"><table class="table" id="id3">
-<caption><span class="caption-text"><code class="docutils literal notranslate"><span class="pre">pyaml_correct</span></code> parameters</span><a class="headerlink" href="#id3" title="Link to this table">#</a></caption>
+<div class="pst-scrollable-table-container"><table class="table" id="id4">
+<caption><span class="caption-text"><code class="docutils literal notranslate"><span class="pre">pyaml_correct</span></code> parameters</span><a class="headerlink" href="#id4" title="Link to this table">#</a></caption>
 <colgroup>
 <col style="width: 20.0%" />
 <col style="width: 15.0%" />
@@ -750,11 +840,14 @@ reads the chromaticity by stepping the RF; refused for <code class="docutils lit
 </div>
 <p>A view has a correction only when the model’s measurement file lists <code class="docutils literal notranslate"><span class="pre">trm</span></code>
 (tune) or <code class="docutils literal notranslate"><span class="pre">crm</span></code> (chromaticity) and the design-optics response matrix has rank
-2; without one, the build notes why and the call is refused. The result is the
+2; without one, the build notes why and the call is refused. A correction
+whose magnet array holds a strength of a combined-function magnet is refused
+too: pyAML sets such a strength by writing several setpoints together, and a
+correction record holds one setpoint per magnet. The result is the
 record and its name, <code class="docutils literal notranslate"><span class="pre">record</span></code>. <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> checks a record for what it
 would write, not for who wrote it:</p>
-<div class="pst-scrollable-table-container"><table class="table" id="id4">
-<caption><span class="caption-text">Correction record</span><a class="headerlink" href="#id4" title="Link to this table">#</a></caption>
+<div class="pst-scrollable-table-container"><table class="table" id="id5">
+<caption><span class="caption-text">Correction record</span><a class="headerlink" href="#id5" title="Link to this table">#</a></caption>
 <colgroup>
 <col style="width: 25.0%" />
 <col style="width: 75.0%" />
@@ -798,8 +891,8 @@ target’s run lock, then waits for each readback to settle. It is governed like
 position, and with writes off it is denied. The prompt shows the present,
 target and predicted values and every setpoint with its value before and after;
 a record writing more than 500 setpoints is refused without asking.</p>
-<div class="pst-scrollable-table-container"><table class="table" id="id5">
-<caption><span class="caption-text"><code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> parameters</span><a class="headerlink" href="#id5" title="Link to this table">#</a></caption>
+<div class="pst-scrollable-table-container"><table class="table" id="id6">
+<caption><span class="caption-text"><code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> parameters</span><a class="headerlink" href="#id6" title="Link to this table">#</a></caption>
 <colgroup>
 <col style="width: 20.0%" />
 <col style="width: 15.0%" />
@@ -845,8 +938,8 @@ wrote as <code class="docutils literal notranslate"><span class="pre">{address,<
 <p>Solves a simulated model’s response on the model’s own deck, in a sandbox
 child stopped at the executor’s timeout. It writes nothing and asks for no
 approval.</p>
-<div class="pst-scrollable-table-container"><table class="table" id="id6">
-<caption><span class="caption-text"><code class="docutils literal notranslate"><span class="pre">model_response_matrix</span></code> parameters</span><a class="headerlink" href="#id6" title="Link to this table">#</a></caption>
+<div class="pst-scrollable-table-container"><table class="table" id="id7">
+<caption><span class="caption-text"><code class="docutils literal notranslate"><span class="pre">model_response_matrix</span></code> parameters</span><a class="headerlink" href="#id7" title="Link to this table">#</a></caption>
 <colgroup>
 <col style="width: 20.0%" />
 <col style="width: 15.0%" />
@@ -957,6 +1050,7 @@ rebuild. When the whole request has no solve, the call fails as an
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#mcp-tool-interface">MCP Tool Interface</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#measurement-tools">Measurement Tools</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#pyaml-measure"><code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#pyaml-measure-preview"><code class="docutils literal notranslate"><span class="pre">pyaml_measure_preview</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#pyaml-correct"><code class="docutils literal notranslate"><span class="pre">pyaml_correct</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#pyaml-apply"><code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#model-response-matrix"><code class="docutils literal notranslate"><span class="pre">model_response_matrix</span></code></a></li>
