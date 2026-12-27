@@ -470,7 +470,8 @@ class TurnByTurnModel(PyATLatticeModel):
         defect, logged as an error with its traceback. Either leaves the
         monitors' arrays at their start values and the other read-outs at 0,
         and measured no charge: an element's charge keeps the value of the
-        shot before and is not emitted.
+        shot before and is not emitted. A shot no monitor reads is tracked for
+        its first turn alone, the one an element's charge is read on.
         """
         from osprey.simulation.engines.pyat_turns import ShotSetupError
 
@@ -480,8 +481,9 @@ class TurnByTurnModel(PyATLatticeModel):
         arrays = {name: (_zeros(samples), _zeros(samples), _zeros(samples)) for name in monitors}
         charge = float((state.inputs or {}).get("charge", 0.0))
         turns = survived = reached = 0
+        needed = settings.turns if monitors else 1
         try:
-            arrays, reading = self._track(monitors, shot, charge)
+            arrays, reading = self._track(monitors, shot, charge, needed)
         except ShotSetupError as error:
             status = ShotStatus.NOT_SET_UP
             logger.warning(f"{self.model_id}: shot {shot} could not be set up: {error}")
@@ -492,7 +494,7 @@ class TurnByTurnModel(PyATLatticeModel):
             )
         else:
             status = ShotStatus.TRACKED
-            turns = settings.turns
+            turns = needed
             survived, reached = reading.turns_survived, reading.monitors_reached
             for name, share in zip(state.charges, reading.passed, strict=True):
                 state.charges[name] = charge * float(share)
@@ -514,9 +516,9 @@ class TurnByTurnModel(PyATLatticeModel):
         state.shot_time = state.now
 
     def _track(
-        self, monitors: list[str], shot: int, charge: float
+        self, monitors: list[str], shot: int, charge: float, turns: int
     ) -> tuple[dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]], TurnReading]:
-        """Each monitor's ``(x, y, sum)`` arrays for one tracked shot, and the shot's reading."""
+        """Each monitor's ``(x, y, sum)`` arrays for a shot tracked ``turns`` turns, and its reading."""
         from osprey.simulation.engines import pyat_turn_readout, pyat_turns
         from osprey.simulation.engines.pyat_errors import button_gains, sum_gain
         from osprey.simulation.engines.pyat_variables import pilot_tone_on, rf_on
@@ -566,7 +568,7 @@ class TurnByTurnModel(PyATLatticeModel):
             settings.injection_index,
             [self.simulator.unique_element_index(name) for name in monitors],
             settings.launch,
-            settings.turns,
+            turns,
             shape=shape,
             key=self.model_id,
             shot=shot,

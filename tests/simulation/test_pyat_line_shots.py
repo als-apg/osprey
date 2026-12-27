@@ -539,6 +539,26 @@ class TestTheChargeAtAnElement:
         assert engine.next_deadline(shot.model) is None
         assert shot.step() == []
 
+    def test_a_shot_no_monitor_reads_is_tracked_for_its_first_turn_alone(self, line, monkeypatch):
+        shot = line([*wiring(), *charges()], solve=RING, turns=4, **WIDE)
+        turns: list[int] = []
+        track = pyat_turns.track_shot
+
+        def counting(*args: Any, **kwargs: Any) -> Any:
+            turns.append(args[4])
+            return track(*args, **kwargs)
+
+        monkeypatch.setattr(pyat_turns, "track_shot", counting)
+        shot.arm()
+        shot.shoot()
+        shot.step()
+        read = [shot.read(TORO1), shot.read(TORO2)]
+        assert (turns, shot.read(TURNS_TRACKED)) == ([4], 4.0)
+        shot.shoot()
+        assert (turns, shot.read(TURNS_TRACKED)) == ([4, 1], 1.0)
+        assert [shot.read(TORO1), shot.read(TORO2)] == read
+        assert 0.0 < read[1] < read[0]
+
     def test_a_monitor_armed_after_an_unarmed_shot_stays_armed(self, line):
         shot = line([*wiring(), *charges()])
         shot.count += 1.0

@@ -1676,16 +1676,17 @@ that could not be tracked, ``shot_status`` ``2`` or ``3``, measured nothing:
 the record keeps its value and is not posted. A shot no monitor is armed for
 posts the shot's read-outs too, ``turns_survived`` and ``monitors_reached`` at
 ``0``, and changes no array. The record holds the shot's charge without noise,
-and its element gets no error of its own from being read. On a ring each shot
-then costs its tracking, armed or not.
+and its element gets no error of its own from being read. A shot no monitor is
+armed for is tracked for its first turn alone, the turn the charge is read on.
 
 **The shot's outcome.** Four records of the ring, posted with the arrays, say
 what became of the last shot that was tracked. All are ``0`` at
 the start and after a reset.
 
 - ``turns_tracked``: the turns the shot was tracked for: the block's
-  ``turns`` for a tracked shot, whatever became of the beam, and ``0`` for a
-  shot that was not tracked. It does not say the beam survived.
+  ``turns`` for a tracked shot, whatever became of the beam, ``1`` for one
+  tracked for an element's charge alone, and ``0`` for a shot that was not
+  tracked. It does not say the beam survived.
 - ``turns_survived``: the last turn on which at least one particle was alive
   at the last monitor, counting turns from 1. The last monitor is, of the
   monitors that read the shot, the one the beam meets last on its way round
