@@ -574,13 +574,13 @@ def test_load_refuses_a_name_that_differs_from_the_directory(tmp_path: Path) -> 
     assert info.value.field == "name"
 
 
-def test_load_refuses_a_plain_app_file_and_points_at_revalidate(tmp_path: Path) -> None:
+def test_load_refuses_a_plain_app_file_and_says_where_it_goes(tmp_path: Path) -> None:
     (tmp_path / "apps").mkdir()
     (tmp_path / "apps" / "logbook.yml").write_text("name: logbook\n")
     with pytest.raises(AppManifestError) as info:
         load(tmp_path)
     assert info.value.app == "logbook"
-    assert "osprey init --revalidate" in info.value.message
+    assert "Move it to tiers/" in info.value.message
 
 
 def test_load_refuses_a_directory_without_app_yml(tmp_path: Path) -> None:

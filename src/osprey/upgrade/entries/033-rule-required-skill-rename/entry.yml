@@ -1,0 +1,10 @@
+row: deployment
+format: 33
+kind: guided
+refuse_from: "2026.12"
+files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml", "agent/skills/**"]
+note: >-
+  A skill of yours may no longer have the name of one of these OSPREY skills:
+  `reported-events`, `pyaml-tools`, `diagnose`, `artifacts`,
+  `control-system-connections` or `test-ioc-safety`. Give it a name of its
+  own, such as `<facility>-diagnose`.

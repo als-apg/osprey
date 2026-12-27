@@ -1,0 +1,10 @@
+row: facility
+format: 8
+kind: automatic
+title: Channel faults are listed by fault word
+refuse_from: "2026.12"
+files: ["simulation/scenarios/*.yaml"]
+note: >-
+  A scenario's `channel_faults` now lists the addresses under each fault word
+  (`stuck`, `frozen`, `disconnected` or `unreachable`), no longer a word for
+  each address.

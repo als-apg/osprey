@@ -80,9 +80,6 @@ QUOTED_MESSAGES = {
     "already exists, is not empty, and is not an OSPREY deployment repo": [
         "{target} already exists, is not empty, and is not an OSPREY deployment repo",
     ],
-    "OSPREY X does not satisfy requires_osprey_version": [
-        "OSPREY %s does not satisfy requires_osprey_version: %s",
-    ],
 }
 
 

@@ -297,8 +297,7 @@ def render_projection(
         in group order; empty when there is no group.
 
     Raises:
-        BuildProfileError: When two layer files share a stem — the same login
-            in ``tiers/`` and the retired layer directory — since both would
+        BuildProfileError: When two layer files share a stem, since both would
             render to one directory.
     """
     # Imported in-function: the deployment layer loads none of the CLI at

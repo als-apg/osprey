@@ -1,0 +1,2 @@
+scaffold:
+  user_owned: [rules/beam-operations]

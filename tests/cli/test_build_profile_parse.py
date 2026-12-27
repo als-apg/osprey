@@ -204,12 +204,11 @@ def test_no_services_block_parses_to_empty_dict() -> None:
             "virtual_accelerator.standin: false is not a way to switch",
             id="standin_false",
         ),
-        # The retired spelling is refused and names the key that replaced it.
         pytest.param(
             "virtual_accelerator",
             {"live_standin": True},
-            r"virtual_accelerator\.live_standin is now virtual_accelerator\.standin",
-            id="live_standin_is_refused_naming_standin",
+            r"live_standin",
+            id="live_standin_is_an_unknown_key",
         ),
     ],
 )

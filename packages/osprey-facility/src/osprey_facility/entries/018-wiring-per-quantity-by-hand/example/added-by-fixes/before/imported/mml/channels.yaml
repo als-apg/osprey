@@ -1,0 +1,4 @@
+- {id: QD:SP, role: setpoint, on: {device: SR/QD}}
+- {id: TRIM:SP, role: setpoint, on: {device: SR/QD}}
+- {id: HCM:SP, role: setpoint, on: {device: SR/HCM}}
+- {id: HCM2:SP, role: setpoint, on: {device: SR/HCM}}

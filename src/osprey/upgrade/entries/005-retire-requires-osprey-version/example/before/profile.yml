@@ -1,0 +1,5 @@
+name: demo
+# Minimum OSPREY release that understands this profile's keys. Builds below it abort.
+requires_osprey_version: '>=2026.10.0'
+extends: base.yml
+machine: demo-machine

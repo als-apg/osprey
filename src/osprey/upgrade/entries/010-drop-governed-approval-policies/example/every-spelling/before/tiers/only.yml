@@ -1,0 +1,3 @@
+name: Demo (only)
+config:
+  approval.tools.pyaml_apply: always

@@ -1,0 +1,7 @@
+name: Demo
+config:
+  control_system.type: virtual_accelerator
+  # Where the simulator runs.
+  control_system.connector.virtual_accelerator.serving: container   # own container
+  control_system.connector.standin.prefix: 'S:'
+  web.terminal: false

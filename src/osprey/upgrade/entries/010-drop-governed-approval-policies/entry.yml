@@ -1,0 +1,13 @@
+row: deployment
+format: 10
+kind: automatic
+title: The write switch alone decides which writes ask
+refuse_from: "2026.12"
+files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  The write switch alone now decides whether a tool that writes, such as
+  `channel_write` or `execute`, asks first. The step deletes the policies of
+  these tools under `approval.tools`; other tools keep theirs. A login that
+  must be asked before every write needs `control_system.writes: asked`,
+  because an `always` policy no longer does that. A `skip` policy or
+  `approval.enabled: false` no longer silences the question.

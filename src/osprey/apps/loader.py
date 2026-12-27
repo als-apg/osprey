@@ -123,7 +123,7 @@ def load(
                         "",
                         "plain_app_file",
                         f"{APPS_DIR}/{entry.name} is a login file; apps/ holds application "
-                        "directories only. Run `osprey init --revalidate` to move it to tiers/",
+                        "directories only. Move it to tiers/",
                     )
                 )
             continue

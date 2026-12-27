@@ -1,8 +1,8 @@
 # The migration fixture: a frozen snapshot of tests/apps/fixtures/six_logins as
 # it stood before app lines moved to the root, plus two more applications, tier
 # `apps:` entries and a variant overlay (profiles/lab.yml) carrying `apps:`.
-# Do not migrate this file; tests/cli/test_revalidate_app_lines.py runs the
-# revalidate step on a copy of it.
+# Do not migrate this file; tests/upgrade/test_app_lines_entries.py runs the
+# upgrade steps on a copy of it.
 #
 # A deployment with six logins under tiers/ and one image-container application.
 # It states the shape a site deployment takes once its logins carry no

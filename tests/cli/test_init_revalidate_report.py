@@ -14,7 +14,6 @@ from osprey.cli import init_revalidate
 from osprey.cli.init_cmd import init
 from osprey.cli.init_revalidate import RevalidateResult
 
-_POLICY_LINE = "profile.yml: `approval.tools.channel_write` dropped: the write switch decides"
 _RECORDED = "Recorded what the presets produce today"
 
 
@@ -24,16 +23,6 @@ def _report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, result: RevalidateR
     printed = CliRunner().invoke(init, [str(tmp_path), "--revalidate"], catch_exceptions=False)
     assert printed.exit_code == 0, printed.output
     return printed.output
-
-
-def test_a_dropped_approval_policy_is_reported(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    result = RevalidateResult(changed=["profile.yml"], retired_policies=[_POLICY_LINE])
-
-    printed = _report(tmp_path, monkeypatch, result)
-
-    assert _POLICY_LINE in printed
 
 
 def test_the_saved_copy_line_does_not_sit_under_the_left_for_you_header(

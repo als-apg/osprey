@@ -65,6 +65,7 @@ extensions = [
     "sphinx_reredirects",  # Old-URL redirects for moved pages
     "workflow_autodoc",  # Custom: Auto-document workflow files
     "port_table",  # Custom: Render the host-port layout as a table
+    "upgrade_page",  # Custom: Write the "Upgrading to <release>" page
 ]
 
 # Graphviz diagrams render as SVG (crisp at any zoom, transparent background)

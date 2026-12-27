@@ -1,0 +1,2 @@
+- '`tiers/night-watch.yml` line 2 turns `web.terminal` on for the login `night-watch`, which `dispatch.tier` names.'
+- '`tiers/operator.yml` line 2 turns `web.terminal` on for the login `operator`, which is the `default_tier`, in the build of `profile.yml` alone.'

@@ -1,0 +1,12 @@
+row: deployment
+format: 37
+kind: notice
+title: A generated archive is rebuilt once
+refuse_from: "2026.12"
+note: >-
+  A generated archive now names the end of its history `generated_until`,
+  formerly `seeded_at`. The next `osprey up` rebuilds an archive that still
+  has the old name and discards the samples the archiver recorded in it. To
+  put that off, pass `--keep-archiver-base` to `osprey up`; until the rebuild
+  you cannot change the archive's events for a scenario. Without a generated
+  archive there is nothing to do.

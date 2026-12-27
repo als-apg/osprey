@@ -1,0 +1,3 @@
+name: Admin
+config:
+  services.standin.port: 5099

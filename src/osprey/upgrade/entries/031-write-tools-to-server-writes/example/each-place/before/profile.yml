@@ -1,0 +1,11 @@
+name: beamline
+extends: base/site.yml
+mcp_servers:
+  site:
+    command: python
+    args: [-m, site_tools]
+config:
+  # Tools that move something.
+  control_system.write_tools:
+    - mcp__site__push
+    - mcp__site__reset

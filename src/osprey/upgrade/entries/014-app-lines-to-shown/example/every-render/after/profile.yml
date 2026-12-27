@@ -1,0 +1,73 @@
+extends: hello-world
+name: Six Logins
+project_name: six-logins
+
+skills:
+  - diagnose
+  - session-report
+
+agents:
+  - data-visualizer
+
+web_panels:
+  - system-health
+
+# The application's tool server is a hand entry, as any HTTP tool server is.
+mcp_servers:
+  controls_admin:
+    url: http://controls-admin.example/mcp
+    writes: []
+
+apps:
+  controls-admin-like:
+    services:
+      controls-admin:
+        network: host
+        env: [CONTROLS_ADMIN_EXTRA]
+    shown: [host, roster, controls]
+  # Shown everywhere, the `lists: own` tiers included; hidden panel; a root
+  # access list the shared logins inherit.
+  beta-like:
+    shown: [host, tier:admin, tier:readwrite, controls, knowledge, logbook]          # every render
+    panel_hidden:
+      host: true
+      tier:admin: true
+      controls: true
+      knowledge: true
+      logbook: true
+    access:
+      host: [tier:admin, user:bob]
+      roster: [tier:admin, user:bob]
+      controls: [tier:admin, user:bob]
+      knowledge: [tier:admin, user:bob]
+      logbook: [tier:admin, user:bob, user:carol]
+  # Hidden on the root; one tier and one shared login show it.
+  gamma-like:
+    shown: [tier:readwrite, logbook]
+    access:
+      logbook: [user:carol]
+  # No `shown` anywhere: every render keeps its `lists:` default.
+  delta-like:
+    panel_hidden:
+      host: true
+      roster: true
+
+config:
+  control_system.writes: allowed
+  control_system.connector.epics.gateways.read_only.address: gw.example
+  control_system.connector.epics.gateways.read_only.port: 5064
+  modules.web_terminals:
+    enabled: true
+    image_source: local
+    default_tier: readonly
+    auth:
+      method: password
+      allow_insecure_http: true
+    users:
+      - {name: alice, index: 0, tier: readwrite}
+      - {name: bob, index: 1, tier: readonly}
+      - {name: carol, index: 2, tier: admin}
+    shared:
+      - controls
+      - knowledge
+      - logbook

@@ -1,0 +1,3 @@
+channel_faults:
+  frozen: [ROOM:TEMPERATURE]
+stopped_servers: [sim-texture]

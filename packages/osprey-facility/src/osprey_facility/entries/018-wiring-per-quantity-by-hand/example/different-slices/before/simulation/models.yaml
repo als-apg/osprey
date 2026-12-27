@@ -1,0 +1,9 @@
+- name: SR
+  engine: pyat
+  wiring:
+  - address: QF:SP
+    slices: [{element: QFA, weight: 0.5}, {element: QFB, weight: 0.5}]
+    engine: {attribute: PolynomB, index: 1}
+  - address: QF:RB
+    slices: [{element: QFA, weight: 2.0}, {element: QFB}]
+    engine: {attribute: PolynomB, index: 1}

@@ -1,0 +1,3 @@
+- '`profile.yml` line 5 spells the retired `apps.trim.shown: false`; list the members that see the app, such as `[host, roster]`, or `[]` for nobody'
+- '`tiers/logbook.yml` line 4 still selects `apps.trim`; say who sees it on its line in `profile.yml`, and delete the entry here'
+- '`profile.yml` extends `../shared/base.yml`, which is not read here; look there for what it says of these apps'

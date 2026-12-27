@@ -1,0 +1,5 @@
+name: operator
+bluesky:
+  live_max_rows_per_run: 50000
+config:
+  control_system.writes: asked

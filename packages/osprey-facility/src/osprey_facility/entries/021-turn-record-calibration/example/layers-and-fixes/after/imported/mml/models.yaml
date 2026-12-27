@@ -1,0 +1,10 @@
+- name: SR
+  wiring:
+  - reads:
+    - address: BPM1:TBT:X
+    element: BPM1
+    engine: {signal: turn_x}
+  - reads:
+    - address: BPM2:TBT:X
+    element: BPM2
+    engine: {signal: turn_x}

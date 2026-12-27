@@ -1,0 +1,11 @@
+SR:DIAG:MCA:01:SPECTRUM:
+  nominal: [0.0, 1.0]
+  nominal_file: simulation/values/mca_01.csv
+SR:DIAG:MCA:02:SPECTRUM:
+  nominal_file: simulation/values/mca_02.csv
+  start: [0.0, 1.0]
+SR:DIAG:MCA:03:SPECTRUM:
+  &file nominal_file: simulation/values/mca_03.csv
+SR:DIAG:MCA:04:SPECTRUM:
+  start: [0.0, 1.0]
+  start_file: simulation/values/mca_04.csv

@@ -1,0 +1,9 @@
+row: deployment
+format: 6
+kind: automatic
+title: Login files move to `tiers/`
+refuse_from: "2026.12"
+files: ["personas/*", "tiers/*"]
+note: >-
+  Login files move from `personas/` to `tiers/`. Change the path in your own
+  scripts and in the pipeline too.

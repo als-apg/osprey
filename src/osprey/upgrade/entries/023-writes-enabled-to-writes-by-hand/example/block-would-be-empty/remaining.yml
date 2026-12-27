@@ -1,0 +1,2 @@
+- '`profile.yml` line 5 spells the retired `control_system.connector.epics.writes_enabled`; write `control_system.writes: allowed` once in this file and delete this key with the block it leaves empty'
+- '`profile.yml` line 7 spells the retired `control_system.connector.virtual_accelerator.writes_enabled`; write `control_system.writes: allowed` once in this file and delete this key'

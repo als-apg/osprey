@@ -1,0 +1,3 @@
+- id: BPM1:X
+  on: {device: SR/BPM1}
+  simulation: {linear: {HCM1:RB: 1.0}}

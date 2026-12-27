@@ -197,11 +197,11 @@ def _load_definitions(
     """The watchdogs to replay, each switched on: a replay comes before enabling.
 
     Raises:
-        RetiredRootRefused: A profile's directory holds anything at a retired
-            path; its watchdogs are not read.
+        UpgradeRefused: A profile's directory needs ``osprey upgrade`` first;
+            no watchdog is read and nothing is replayed.
     """
-    from osprey.repo_retired import refuse_retired_layout
     from osprey.services.watchdog.definitions import load_profile_watchdogs
+    from osprey.upgrade.gate import refuse_pending_upgrade
     from osprey_connectors.errors import BuildProfileError
 
     try:
@@ -210,7 +210,7 @@ def _load_definitions(
         raise _Refusal("No profile to replay", str(exc), "Name one with --profile DIR.") from exc
     loaded: dict[str, WatchdogDefinition] = {}
     for root in roots:
-        refuse_retired_layout(root)
+        refuse_pending_upgrade(root)
         try:
             definitions = load_profile_watchdogs(root)
         except BuildProfileError as exc:

@@ -1,0 +1,6 @@
+name: Shared
+config:
+  claude_code:
+    servers:
+      channel-directory:
+        enabled: true

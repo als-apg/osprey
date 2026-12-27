@@ -1,0 +1,6 @@
+name: Demo (readwrite)
+config:
+  # The tier boundary, pinned rather than left to the deployment's root, so
+  # a root that says `never` does not take this tier's writes away.
+  control_system.writes: allowed
+  web.control_target_picker: true

@@ -1,0 +1,5 @@
+name: Admin
+config:
+  control_system:
+    connector:
+      virtual_accelerator: {serving: "container", response_delay_ms: 10}

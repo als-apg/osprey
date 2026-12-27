@@ -52,7 +52,7 @@ from typing import TYPE_CHECKING, Any
 
 from osprey.health.core.claude_cli import _run_command
 from osprey.health.models import CheckResult, Status
-from osprey.repo_layout import child_display_path, entry, former_locations
+from osprey.repo_layout import FORMER_BOOT_HOOK, FORMER_BOOT_UNIT, child_display_path, entry
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -166,7 +166,7 @@ def _retired_paths(repo_root: Path) -> tuple[str, ...]:
     # The scaffold writes resolved paths; an operator may have typed the
     # unresolved spelling. Both name the same file.
     roots = dict.fromkeys((Path(repo_root).resolve(), Path(os.path.abspath(repo_root))))
-    olds = (*former_locations(_UNIT_PATH), *former_locations(_BOOT_HOOK_PATH))
+    olds = (FORMER_BOOT_UNIT, FORMER_BOOT_HOOK)
     return tuple(
         dict.fromkeys(str(root.joinpath(*old.split("/"))) for root in roots for old in olds)
     )

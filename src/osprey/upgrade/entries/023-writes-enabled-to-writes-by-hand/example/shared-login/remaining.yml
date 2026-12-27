@@ -1,0 +1,1 @@
+- '`tiers/logbook.yml` line 4 spells the retired `control_system.connector.epics.writes_enabled`; write `control_system.writes: never` once in this file and delete this key with the block it leaves empty'

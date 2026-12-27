@@ -1,0 +1,2 @@
+config:
+  control_system: {write_tools: [mcp__site__park]}

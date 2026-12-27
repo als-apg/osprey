@@ -1,0 +1,2 @@
+config:
+  approval.tools.set_output: always

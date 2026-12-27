@@ -20,9 +20,6 @@ the pattern of the other per-block modules:
 * :func:`agent_record_config_overrides` is the resolved block as dotted keys,
   written into the rendered ``config.yml`` under the top-level key
   ``agent_record`` so the service and the build read one config source.
-* :func:`refuse_retired_config_keys` refuses a ``config:`` block that still
-  spells a key the record replaced (:data:`RETIRED_CONFIG_KEYS`), naming what
-  to write instead.
 
 Beside the block live the names the record's deployment shares with the
 history page and the compose render: the history service's name, the two
@@ -532,130 +529,7 @@ def _check_reader_subject(
     return []
 
 
-# --- retired keys ------------------------------------------------------------
-
-#: Every retired config key — the ones the agent record replaced and the
-#: channel directory's EPICS-worded spellings — with what a profile writes
-#: instead. A key here is refused wherever a profile spells it — the key
-#: itself or anything below it, in a nested, dotted or mixed spelling — and
-#: the refusal names the replacement, so the operator edits the profile once
-#: and builds.
-RETIRED_CONFIG_KEYS: Mapping[str, str] = {
-    "claude_code.telemetry": (
-        "remove it: Claude Code's OTLP logs always go to the agent record, and no "
-        "key selects another destination, signal or capture level"
-    ),
-    "claude_code.transcripts": (
-        "set `agent_record.retention_days` instead: Claude Code keeps its "
-        "transcripts for the longer of that and 30 days"
-    ),
-    "audit.tool_call": (
-        "remove it: every tool call is an agent-record entry, kept for "
-        "`agent_record.retention_days`"
-    ),
-    "services.telemetry_store": (
-        "state the store in the top-level `agent_record:` block instead — "
-        "`backend: clickhouse`, with `retention_days`, `readers`, `memory`, "
-        "`clickhouse.image` and `clickhouse.memory`"
-    ),
-    "services.telemetry_gateway": (
-        "remove it: every sender logs in to the agent record with a credential the build mints"
-    ),
-    "web.feedback.max_store_bytes": (
-        "remove it: feedback is an agent-record entry, kept for `agent_record.retention_days`"
-    ),
-    f"{_WEB}.reader_port": f"rename it to `{_WEB}.history_port`, the history page's port",
-    f"{_WEB}.reader_origin": f"rename it to `{_WEB}.history_origin`, the history page's origin",
-    # Not the agent record's: the channel directory's EPICS-worded spellings,
-    # refused here so one table names every retired key and its replacement.
-    "pv_directory": (
-        "rename the section to `channel_directory`, and under it "
-        "`display.ioc_health_suffixes` to `display.server_health_suffixes`"
-    ),
-    "channel_directory.display.ioc_health_suffixes": (
-        "rename it to `channel_directory.display.server_health_suffixes`"
-    ),
-    "claude_code.servers.pv-directory": (
-        "rename it to `claude_code.servers.channel-directory`, the channel directory server's switch"
-    ),
-}
-
-#: The ``deployed_services`` entries the agent record replaced.
-RETIRED_DEPLOYED_SERVICES: frozenset[str] = frozenset({"telemetry_store", "telemetry_gateway"})
-
-_RETIRED_SERVICE_ENTRY = (
-    "remove it: the agent record is always deployed and is never a "
-    "`deployed_services` entry; state its settings in the top-level `agent_record:` block"
-)
-
-
-def refuse_retired_config_keys(config: Any) -> None:
-    """Refuse a ``config:`` block that spells a key the agent record replaced.
-
-    Every key of :data:`RETIRED_CONFIG_KEYS` and every key below one is
-    refused, and so is a :data:`RETIRED_DEPLOYED_SERVICES` entry in
-    ``deployed_services``. Nested, dotted and mixed spellings address the same
-    keys, so the refusal cannot be stepped around by spelling one differently.
-    Every offender is reported at once, each with what to write instead.
-
-    Args:
-        config: A profile's ``config:`` block, or a rendered config mapping.
-
-    Raises:
-        BuildProfileError: Naming every retired key the block spells and its
-            replacement.
-    """
-    if not isinstance(config, Mapping):
-        return
-    spelled: dict[str, set[str]] = {}
-    services: set[str] = set()
-    for path, value in _leaf_paths(config):
-        retired = next(
-            (key for key in RETIRED_CONFIG_KEYS if path == key or path.startswith(f"{key}.")),
-            None,
-        )
-        if retired is not None:
-            spelled.setdefault(retired, set()).add(path)
-        elif path == "deployed_services" and isinstance(value, list):
-            services.update(
-                entry
-                for entry in value
-                if isinstance(entry, str) and entry in RETIRED_DEPLOYED_SERVICES
-            )
-    problems = [
-        f"{', '.join(sorted(paths))} — {RETIRED_CONFIG_KEYS[key]}"
-        for key, paths in sorted(spelled.items())
-    ]
-    if services:
-        problems.append(
-            f"deployed_services: {', '.join(sorted(services))} — {_RETIRED_SERVICE_ENTRY}"
-        )
-    if problems:
-        raise BuildProfileError(
-            "The profile's config: block states retired key(s). "
-            "Edit the profile as directed and build again:\n  " + "\n  ".join(problems)
-        )
-
-
 # --- helpers -----------------------------------------------------------------
-
-
-def _leaf_paths(node: Mapping[Any, Any], prefix: str = "") -> list[tuple[str, Any]]:
-    """Every leaf of *node* as a dotted path and its value, whatever the spelling.
-
-    A key may itself carry dots, so ``{"a.b": {"c": 1}}`` and
-    ``{"a": {"b.c": 1}}`` both give ``a.b.c``. An empty mapping is a leaf.
-    """
-    leaves: list[tuple[str, Any]] = []
-    for key, value in node.items():
-        if not isinstance(key, str):
-            continue
-        path = f"{prefix}.{key}" if prefix else key
-        if isinstance(value, Mapping) and value:
-            leaves.extend(_leaf_paths(value, path))
-        else:
-            leaves.append((path, value))
-    return leaves
 
 
 def _duplicate_config_key_errors(config: Any) -> list[str]:

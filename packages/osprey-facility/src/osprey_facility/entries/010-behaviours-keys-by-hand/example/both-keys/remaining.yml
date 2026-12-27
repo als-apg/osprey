@@ -1,0 +1,2 @@
+- '`simulation/behaviours.yaml` line 2: `SR:DIAG:DCCT:01:CURRENT:RB` states `nominal` and `start`; keep one, as `start` or `start_file`'
+- '`records/channels.yaml` line 2: `SR:VAC:CCG:01:PRESSURE:RB` states `nominal` and `start`; keep one, as `start` or `start_file`'

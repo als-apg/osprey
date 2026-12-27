@@ -1,0 +1,5 @@
+extends: base.yml
+config:
+  approval:
+    enabled: true
+  web.terminal: true

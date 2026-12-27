@@ -1,0 +1,5 @@
+name: operator
+config:
+  # Operators work on the machine.
+  control_system.type: epics  # the ring
+  control_system.writes: asked

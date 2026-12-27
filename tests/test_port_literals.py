@@ -79,8 +79,7 @@ _NUMBER_RE = re.compile(r"(?<![\d.#])(\d{4,5})(?![\d.])")
 # plausible colour literal could land.)
 _HEX_COLOUR_RE = re.compile(r"#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b")
 
-# Content digests pinned in source (``sha256:<64 hex>``, as init_revalidate.py
-# spells them): a run inside one lands in the retired ranges by chance.
+# Content digests pinned in source (``sha256:<64 hex>``): a run inside one lands in the retired ranges by chance.
 _HEX_DIGEST_RE = re.compile(r"\b[0-9a-fA-F]{32,}\b")
 
 

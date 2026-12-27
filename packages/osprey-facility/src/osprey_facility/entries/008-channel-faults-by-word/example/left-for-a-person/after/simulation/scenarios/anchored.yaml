@@ -1,0 +1,4 @@
+summary: A word stated once and repeated by alias
+channel_faults:
+  SR:DIAG:BPM:01:POSITION:X: &word frozen
+  SR:DIAG:BPM:01:POSITION:Y: *word

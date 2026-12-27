@@ -96,7 +96,6 @@ INVARIANT_TESTS = (
     "tests/facility/test_retired_facility_spellings.py",
     "tests/deployment/test_ci_workflow_wiring.py",
     "tests/deployment/test_e2e_scenario_pin.py",
-    "tests/deployment/test_retired_spellings_at_parse_point.py",
     "tests/deployment/web_terminals/test_roster_entries.py",
     "tests/infrastructure/test_import_time_audit.py",
     "tests/infrastructure/test_no_wide_stdlib_patch.py",
@@ -147,6 +146,19 @@ GITHUB_FORMAT = ("--output-format=github",)
 
 #: The documentation's directory, where its build runs.
 DOCS_DIR = "docs"
+
+#: What docs/source/_ext/upgrade_page.py makes the "Upgrading to" page of, beside
+#: Markdown files: the upgrade entries, the planned release and the code it imports.
+UPGRADE_PAGE_INPUTS = (
+    "src/osprey/upgrade/entries/**",
+    "packages/osprey-facility/src/osprey_facility/entries/**",
+    "packages/osprey-facility/src/osprey_facility/ledger.py",
+    "packages/osprey-facility/pyproject.toml",
+    "scripts/changelog_fragments.py",
+    "scripts/check_breaking_changes.py",
+    "scripts/check_upgrade_release.py",
+    "scripts/release_history.py",
+)
 
 #: The quick tier's bound for the parallel sweep; the full tier's is the check's own.
 #: It stops a sweep that outlives its last test (a teardown hang), never a slow
@@ -1862,6 +1874,45 @@ CHECKS: tuple[Check, ...] = (
     # Implemented in Python: git lists what is both tracked and ignored.
     Check("tracked-ignored", "invariant", BOTH, (), builtin=_check_tracked_ignored),
     Check(
+        "ledger",
+        "invariant",
+        BOTH,
+        (*UV_RUN, "python", "scripts/check_ledger.py", "check"),
+        needs=("uv",),
+    ),
+    Check(
+        "retired-names",
+        "invariant",
+        BOTH,
+        (*UV_RUN, "python", "scripts/check_retired_names.py", "check"),
+        needs=("uv",),
+    ),
+    Check(
+        "breaking-changes",
+        "invariant",
+        BOTH,
+        (*UV_RUN, "python", "scripts/check_breaking_changes.py", "check"),
+        needs=("uv", "history"),
+    ),
+    Check(
+        "released-entries",
+        "invariant",
+        BOTH,
+        (*UV_RUN, "python", "scripts/check_upgrade_history.py", "entries"),
+        needs=("uv", "history"),
+    ),
+    Check(
+        "upgrade-snapshots",
+        "invariant",
+        BOTH,
+        ("python3", "scripts/check_upgrade_history.py", "snapshots", "--base", "{base}"),
+        needs=("base",),
+        # The script compares the working tree with the base in either form.
+        worktree=(
+            ("python3", "scripts/check_upgrade_history.py", "snapshots", "--base", "{base}"),
+        ),
+    ),
+    Check(
         "gitleaks",
         "invariant",
         BOTH,
@@ -2119,14 +2170,15 @@ CHECKS: tuple[Check, ...] = (
         prepare=_opt_in_js_check,
     ),
     # The build runs from a clean tree, and every redirect key must leave its
-    # stub page in it.
+    # stub page in it. The "Upgrading to" page is made of the upgrade entries,
+    # the changelogs and their fragments, compared with the last release's tag.
     Check(
         "docs",
         "build",
         FULL,
         (*UV_RUN, "make", "html", "SPHINXOPTS=-W --keep-going"),
-        scope=("docs/**", "*.rst", "*.md"),
-        needs=("free-space", "uv", "docs-extra", "graphviz"),
+        scope=("docs/**", "*.rst", "*.md", *UPGRADE_PAGE_INPUTS),
+        needs=("free-space", "uv", "history", "docs-extra", "graphviz"),
         workdir=DOCS_DIR,
         prepare=_clean_docs_build,
         builtin=_check_redirect_stubs,
@@ -2139,7 +2191,7 @@ CHECKS: tuple[Check, ...] = (
         FULL,
         (*UV_RUN, "make", "linkcheck"),
         scope=("docs/**",),
-        needs=("free-space", "uv", "docs-extra"),
+        needs=("free-space", "uv", "history", "docs-extra"),
         workdir=DOCS_DIR,
     ),
     # Implemented in Python: PACKAGE_STEPS, run in order.

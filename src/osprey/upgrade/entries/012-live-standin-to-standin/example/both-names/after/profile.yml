@@ -1,0 +1,7 @@
+name: Demo
+connector: live_standin
+virtual_accelerator:
+  standin: true
+  live_standin: false  # old
+config:
+  control_system.connector.live_standin.prefix: 'S:'

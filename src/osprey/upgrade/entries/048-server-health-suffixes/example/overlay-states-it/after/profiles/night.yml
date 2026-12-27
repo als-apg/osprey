@@ -1,0 +1,4 @@
+config:
+  channel_directory.display.server_health_suffixes.uptime: null
+  channel_directory.display.server_health_suffixes.engineer: ":ENG"  # who is on shift
+  channel_directory.display.server_health_suffixes.heartbeat: null

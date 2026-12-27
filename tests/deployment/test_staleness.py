@@ -4,8 +4,9 @@ A profile spelled with the retired roster keys hashes identically to its
 ``tier`` rewrite, so the fingerprint alone would call a render from an older
 release clean while its ``config.yml`` still says the old words. The stamped
 ``creation.osprey_version`` is what tells the two apart: a render from a
-release older than the vocabulary release (the profile-schema floor) is
-refused with a sentence naming that release and the remedy.
+release older than the vocabulary release
+(:data:`~osprey.deployment.staleness.LOGIN_VOCABULARY_RELEASE`) is refused
+with a sentence naming that release and the remedy.
 """
 
 from __future__ import annotations
@@ -17,9 +18,8 @@ import pytest
 from packaging.version import Version
 
 from osprey import repo_layout
-from osprey.cli.build_profile_load import _PROFILE_SCHEMA_MIN_OSPREY
 from osprey.deployment import staleness
-from osprey.deployment.staleness import DriftState
+from osprey.deployment.staleness import LOGIN_VOCABULARY_RELEASE, DriftState
 from osprey_facility import source_tree
 
 PROFILE_YAML = """\
@@ -68,8 +68,13 @@ def repo(tmp_path):
     return root
 
 
+def test_the_vocabulary_release_is_pinned():
+    """Raising it would refuse renders by releases that already speak the vocabulary."""
+    assert LOGIN_VOCABULARY_RELEASE == "2026.10.0"
+
+
 def test_fixture_stamps_bracket_the_vocabulary_release():
-    floor = Version(_PROFILE_SCHEMA_MIN_OSPREY)
+    floor = Version(LOGIN_VOCABULARY_RELEASE)
     assert Version(PRE_VOCABULARY) < floor <= Version(POST_VOCABULARY)
 
 
@@ -108,7 +113,7 @@ def test_refusal_also_covers_a_drifted_profile(repo):
 
 
 def test_the_floor_itself_is_not_refused(repo):
-    _write_manifest(repo, osprey_version=_PROFILE_SCHEMA_MIN_OSPREY)
+    _write_manifest(repo, osprey_version=LOGIN_VOCABULARY_RELEASE)
 
     report = staleness.check_drift(repo)
 

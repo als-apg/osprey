@@ -1,0 +1,14 @@
+row: deployment
+format: 51
+kind: guided
+refuse_from: "2026.12"
+files: ["**/*.py"]
+note: >-
+  A Bluesky plan that moves a channel must say `"writes": True` in its
+  `PLAN_METADATA`; one that says `False` is now refused before its first
+  write. The upgrade lists each plan file here that says `False` and takes a
+  channel to move. Check these yourself, which it cannot see: plans kept
+  outside this repository, plans of `bluesky.plan_module`, which need
+  `metadata=PlanMetadata(..., writes=True)` on their `PlanSpec`, plans that
+  move a channel they declare as readable, and plans that set a device object
+  of their own, which must also state its channels in `set_writes()`.

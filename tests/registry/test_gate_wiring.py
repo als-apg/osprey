@@ -809,7 +809,6 @@ def _render_hook_config(ctx: dict) -> dict:
 
     ctx = dict(ctx)
     ctx["servers"] = resolve_servers({}, ctx)
-    ctx.setdefault("control_system_write_tools", [])
     tm = TemplateManager()
     template = tm.jinja_env.get_template("claude_code/claude/hooks/hook_config.json.j2")
     return json.loads(template.render(**ctx))

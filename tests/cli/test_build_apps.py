@@ -17,6 +17,7 @@ import yaml
 
 from osprey.deployment.web_terminals.render_naming import render_project
 from osprey.profiles.web_panels import panel_spec_enabled
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from osprey_connectors.types import tier_writes
 from tests.apps._contract import with_contract
 from tests.cli._lifecycle_build import invoke_build, rendered_config, stub_build
@@ -615,6 +616,7 @@ def test_an_unlisted_directory_is_reported_and_nothing_of_it_is_built_or_install
     if listing:
         _with_knob(lifecycle_repo)
     unlisted(lifecycle_repo / "apps" / "helper")
+    write_deployment_stamp(lifecycle_repo, current_deployment_format(), release=None)
 
     result = invoke_build(lifecycle_repo)
 

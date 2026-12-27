@@ -1,0 +1,5 @@
+- '`simulation/scenarios/empty-block.yaml` line 1: `faults` is empty; delete it'
+- '`simulation/scenarios/empty.yaml` line 2: `faults.SR` is empty; delete it'
+- '`simulation/scenarios/empty.yaml` line 4: `QD3` under `faults.BR` states no error; delete it'
+- '`simulation/scenarios/no-mapping.yaml` line 1: `faults` is not a mapping of errors; state what it means under
+  `errors` or `overrides`, and delete it'

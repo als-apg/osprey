@@ -1,0 +1,11 @@
+row: deployment
+format: 40
+kind: automatic
+title: '`response_delay_ms` is only for the simulator that runs in process'
+refuse_from: "2026.12"
+files: ["profile.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  `response_delay_ms` is read only by the simulator that runs in process, and
+  the build refuses it anywhere else. The step deletes it for the stand-in,
+  which always runs in its container, and for the virtual accelerator where
+  every build runs it in its container.

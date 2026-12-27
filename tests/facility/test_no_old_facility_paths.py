@@ -145,6 +145,14 @@ LINE_ALLOWLIST: Mapping[tuple[str, str], str] = {
         "tests/facility/test_package_boundary_detects.py",
         "osprey.facility.build",
     ): "plants an old path to prove the boundary check rejects it",
+    (
+        "src/osprey/upgrade/entries/047-renamed-package-names/entry.yml",
+        "osprey.facility.panels",
+    ): "tells a facility which old name its own code has to replace",
+    (
+        "src/osprey/upgrade/entries/047-renamed-package-names/entry.yml",
+        "osprey.facility.kinds",
+    ): "tells a facility which old name its own code has to replace",
 }
 
 

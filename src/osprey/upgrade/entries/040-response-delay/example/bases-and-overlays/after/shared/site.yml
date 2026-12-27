@@ -1,0 +1,4 @@
+name: Site
+config:
+  control_system.connector.virtual_accelerator:
+    timeout_s: 5.0

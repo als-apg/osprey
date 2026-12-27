@@ -4,13 +4,13 @@
 Agent Skills
 ============
 
-Osprey ships twelve **agent skills** --- packaged, step-by-step instructions that a
+Osprey ships **agent skills** --- packaged, step-by-step instructions that a
 coding agent picks up automatically when a task matches their description.
 Instead of re-explaining the contribution workflow or the release process in
 every session, you install them once and the agent follows the project's own
 playbooks.
 
-All twelve travel together in one plugin, ``osprey``, published from the root of
+They travel together in one plugin, ``osprey``, published from the root of
 the ``als-apg/osprey`` repository. Claude Code and Codex install it from there
 with two commands each.
 
@@ -97,8 +97,8 @@ Command syntax: `learn.chatgpt.com/docs/developer-commands
 
 .. Retrieved 2026-09-01, and verified against codex-cli 0.149 on 2026-09-02.
 
-The twelve skills
------------------
+The skills
+----------
 
 .. list-table::
    :header-rows: 1
@@ -122,8 +122,14 @@ The twelve skills
        tag, and verifying the automated PyPI publish.
    * - ``/osprey:setup``
      - The guided setup, as a conversation: installs Osprey if it is missing,
-       inventories what exists, and sets up or migrates a deployment for an
-       accelerator, beamline, or detector one confirmed card at a time.
+       inventories what exists, and sets up a deployment for an accelerator,
+       beamline, or detector one confirmed card at a time. Also migrates a
+       project from before ``profile.yml``.
+   * - ``/osprey:upgrade``
+     - Takes a deployment or machine repository to the installed release with
+       its maintainer: runs ``osprey upgrade``, works through its guides, finds
+       names the release no longer has, validates, builds, and lists what is
+       left to do by hand. Never deploys, and commits only when asked.
    * - ``/osprey:facility-review``
      - Resolves what the facility build flags, with the maintainer of the
        facility repository: starts from ``osprey facility validate``, groups
@@ -157,8 +163,8 @@ The twelve skills
        production seams alive. A campaign mode prunes one subsystem's whole
        test surface.
 
-In Codex the same twelve are ``$design-philosophy``, ``$contribute``,
-``$pre-commit``, ``$release``, ``$setup``, ``$facility-review``,
+In Codex the same skills are ``$design-philosophy``, ``$contribute``,
+``$pre-commit``, ``$release``, ``$setup``, ``$upgrade``, ``$facility-review``,
 ``$upstream-scout``, ``$panel``, ``$build-app``, ``$housekeeping``,
 ``$doc-sync``, and ``$test-audit``.
 
@@ -167,7 +173,8 @@ validation run to ``/osprey:pre-commit`` and a release to ``/osprey:release``;
 ``/osprey:release`` runs ``/osprey:housekeeping`` and ``/osprey:doc-sync`` as
 advisory steps before the release-notes PR, ``/osprey:housekeeping`` hands
 doc-page items to ``/osprey:doc-sync``, ``/osprey:setup`` launches
-``/osprey:upstream-scout`` in the background, and the scout's branch path hands
+``/osprey:upstream-scout`` in the background and hands a repository that needs
+upgrading to ``/osprey:upgrade``, and the scout's branch path hands
 the implementation to ``/osprey:contribute``, as ``/osprey:test-audit`` does
 with a finished audit.
 
@@ -177,6 +184,7 @@ The workflow behind each one is documented on its own page:
 - :doc:`development-setup` --- the checks ``/osprey:pre-commit`` runs.
 - :doc:`/getting-started/osprey-install` --- the deployer-facing page,
   written for someone standing up a deployment.
+- :doc:`/how-to/upgrade-a-deployment` --- the steps ``/osprey:upgrade`` follows.
 - :doc:`/how-to/describe-your-facility` --- the facility tree, the fixes and
   the build ``/osprey:facility-review`` works from.
 - :doc:`/how-to/web-terminal/panels` --- the panel contract, with the

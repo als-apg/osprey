@@ -37,6 +37,7 @@ from osprey.cli.build_profile import (
 )
 from osprey.cli.build_profile_presets import resolve_service_template
 from osprey.cli.init_cmd import init
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from osprey.utils.workspace import TIERS_DIRNAME
 from osprey_connectors.errors import BuildProfileError
 from tests._builds import BuiltProject
@@ -756,6 +757,7 @@ def test_extends_missing_base_aborts(tmp_path: Path, caplog: pytest.LogCaptureFi
     not a stack trace, when the build resolves it."""
     profile = tmp_path / "profile.yml"
     profile.write_text("name: Orphan\nextends: ./does-not-exist.yml\n")
+    write_deployment_stamp(tmp_path, current_deployment_format())
     with caplog.at_level(logging.WARNING):
         result = _render_from(str(profile))
     assert result.exit_code != 0
@@ -769,6 +771,7 @@ def test_extends_cycle_detected(tmp_path: Path, caplog: pytest.LogCaptureFixture
     b = tmp_path / "b.yml"
     a.write_text("name: A\nextends: ./b.yml\n")
     b.write_text("name: B\nextends: ./profile.yml\n")
+    write_deployment_stamp(tmp_path, current_deployment_format())
     with caplog.at_level(logging.WARNING):
         result = _render_from(str(a))
     assert result.exit_code != 0

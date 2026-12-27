@@ -98,6 +98,24 @@ def test_a_start_refuses_a_state_file_of_an_older_osprey(tmp_path: Path) -> None
     assert str(state) in str(refused.value)
 
 
+def test_a_restart_refuses_a_state_file_of_an_older_osprey_before_it_stops_anything(
+    lifecycle_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from osprey.deployment import container_lifecycle
+
+    reached: list[str] = []
+    for step in ("down_deployment", "_start_as_built"):
+        monkeypatch.setattr(container_lifecycle, step, lambda *_a, **_k: reached.append("touched"))
+    config = _deployment(lifecycle_repo, ONE_INSTANCE)
+    state = _state(config, lifecycle_repo, "va")
+    state.parent.mkdir(parents=True, exist_ok=True)
+    state.write_text("anchor=2026-01-01T00:00:00+00:00\nwarm\n", encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="write `applied_at="):
+        container_lifecycle.restart_deployment(lifecycle_repo)
+    assert reached == []
+
+
 def test_reset_moves_the_mtime_and_writes_nothing_into_the_file(lifecycle_repo: Path) -> None:
     config = _deployment(lifecycle_repo, ONE_INSTANCE)
     state = _applied(config, lifecycle_repo, "va", "warm")

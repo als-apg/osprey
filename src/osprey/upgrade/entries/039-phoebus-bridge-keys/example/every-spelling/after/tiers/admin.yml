@@ -1,0 +1,4 @@
+name: Admin
+config:
+  web.config_panel.enabled: true
+

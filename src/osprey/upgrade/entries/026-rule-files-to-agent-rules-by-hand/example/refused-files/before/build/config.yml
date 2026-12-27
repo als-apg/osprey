@@ -1,0 +1,4 @@
+project_name: ring
+scaffold:
+  user_owned:
+    - rules/optics

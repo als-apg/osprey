@@ -1,0 +1,6 @@
+- '`records/channels.yaml` line 1: `RACK3:QD:SP` stands under `also` of `QD:SP` and states `role: setpoint`, as `QD:SP` does; delete it, or take `RACK3:QD:SP` out of `also` and state `{pair: ''RACK3:QD:SP''}` on it'
+- '`records/channels.yaml` line 1: `RACK3:QD:SP` stands under `also` of `QD:SP` and states `signal: current_setpoint`, as `QD:SP` does; delete it, or take `RACK3:QD:SP` out of `also` and state `{pair: ''RACK3:QD:SP''}` on it'
+- '`records/channels.yaml` line 1: `RACK3:QD:SP` stands under `also` of `QD:SP` and states `unit: A`, as `QD:SP` does; delete it, or take `RACK3:QD:SP` out of `also` and state `{pair: ''RACK3:QD:SP''}` on it'
+- '`records/channels.yaml` line 2: `RACK3:QD:SP` stands under `also` of `QD:SP` and states `tags: [rack]`, which `QD:SP` does not state; move it to `QD:SP`, delete it, or take `RACK3:QD:SP` out of `also` and state `{pair: ''RACK3:QD:SP''}` on it'
+- '`records/channels.yaml` line 4: `RACK3:QD:RB` stands under `also` of `QD:RB` and states `precision: 3`, which `QD:RB` does not state; move it to `QD:RB`, delete it, or take `RACK3:QD:RB` out of `also` and state `{unit: A}` on it'
+- '`simulation/behaviours.yaml` line 1: `RACK3:QD:RB` stands under `also` of `QD:RB` and states a behaviour (`simulation`); move it to `QD:RB`, delete it, or take `RACK3:QD:RB` out of `also` and state `{unit: A}` on it'

@@ -1,0 +1,4 @@
+# Not for the image.
+ops/scripts/private/
+/ops/services
+*.pyc

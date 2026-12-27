@@ -1,0 +1,21 @@
+name: Demo
+hooks:
+  - writes-check      # Kill switch: refuse every write while writes_enabled is false
+  - limits            # Enforce per-channel min/max limits before writes
+config:
+  control_system.type: virtual_accelerator
+  # Master write switch, the FIRST guard in the write-safety chain: while
+  # false, every hardware write is refused before the limits check or the
+  # approval prompt is consulted. On here because the baseline is the
+  # simulator, which cannot move a magnet; the read-only tier pins it off.
+  # Write posture is per connector type: a `control_system.connector.<type>.
+  # writes_enabled` overrides this for that type alone, and only a literal
+  # `true` arms writes at either level.
+  control_system.writes_enabled: true
+  # Channel limits.
+  control_system.limits_checking.enabled: true
+  # Write posture for the live machine. Stating it pins it: a type with its
+  # own posture never falls back to the master switch.
+  # control_system.connector.epics.writes_enabled: false
+  # Channel the target switch reads to prove the live machine is reachable.
+  # control_system.connector.epics.probe_channel: DEMO:PROBE

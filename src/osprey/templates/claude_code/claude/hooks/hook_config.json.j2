@@ -27,14 +27,9 @@
   same name is its own server's tool. Absent, no tool is the framework's, and
   every gate takes its stricter branch.
 
-  `control_system_write_tools` is the subset of the project's
-  `control_system.write_tools` that this render actually APPENDED to
-  `write_tools` — an extra naming a matcher a server already contributed is
-  left out, because that one does reach `permissions.deny` under the writes
-  kill switch. The appended ones never do: they are refused per call. Only
-  osprey_config_drift.py reads this key, to keep those names out of the set it
-  compares against a deployment's stale deny list; every other consumer reads
-  `write_tools`, which is unchanged.
+  `control_system_write_tools` is always empty: a server's own `writes:` is the
+  one place a tool is declared to write. The hooks still read the key, because
+  the render of an older release lists tools there.
 
   `measurement` is each pyAML view's block,
   `{kinds, groups, rf, by_kinds, corrector_roles, view_sha256}` per model, as
@@ -71,7 +66,6 @@
 {%- set server_pfx = [] -%}
 {%- set approval_pfx = [] -%}
 {%- set write_tools = [] -%}
-{%- set appended_extras = [] -%}
 {%- for s in servers if s.enabled -%}
   {%- set _ = server_pfx.append("mcp__" ~ s.name ~ "__") -%}
   {%- for rule in s.hooks_pre -%}
@@ -85,17 +79,11 @@
     {%- endfor -%}
   {%- endfor -%}
 {%- endfor -%}
-{%- for extra in control_system_write_tools -%}
-  {%- if extra not in write_tools -%}
-    {%- set _ = write_tools.append(extra) -%}
-    {%- set _ = appended_extras.append(extra) -%}
-  {%- endif -%}
-{%- endfor -%}
 {
   "server_prefixes": {{ server_pfx | tojson }},
   "approval_prefixes": {{ approval_pfx | tojson }},
   "write_tools": {{ write_tools | tojson }},
-  "control_system_write_tools": {{ appended_extras | tojson }},
+  "control_system_write_tools": [],
   "facility_write_tools": {{ facility_write_tools | default([], true) | tojson }},
   "governed_tools": {{ governed_tools | default([], true) | tojson }},
   "framework_prefixes": {{ framework_prefixes | default([], true) | tojson }},

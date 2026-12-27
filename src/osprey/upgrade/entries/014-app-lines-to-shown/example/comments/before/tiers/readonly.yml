@@ -1,0 +1,11 @@
+# Read-only.
+name: Read only
+apps:
+  trim:
+    shown: false
+  viewer:
+    shown: false
+
+# Nothing else changes here.
+config:
+  control_system.writes: never

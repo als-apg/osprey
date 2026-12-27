@@ -1,0 +1,2 @@
+- {id: OPS:MESSAGE, value_type: string, shape: [1024]}
+- {id: OPS:MODE, value_type: string}

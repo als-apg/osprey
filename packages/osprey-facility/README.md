@@ -58,10 +58,16 @@ readers. `osprey_facility.schema.published_schema()` returns the shipped JSON
 Schema: the current one, or `published_schema(4)` for a format version's floor.
 `osprey_facility.__version__` is the installed distribution's version, or
 `0.0.0+unbuilt` in a source tree with no install.
-`osprey_facility.retired` finds and refuses a facility tree still laid out at
-retired paths, and its move machinery assumes nothing about the facility tree:
-`place_moves` reports how `(old, new)` paths under any root move or clash, and
-`render_script` renders `Move`s, `LineEdit`s and deletions as a shell script.
+`osprey_facility.ledger` reads a directory of ledger entry folders and reports
+every way an entry breaks the entry format, so a package checks the entries it
+ships.
+`osprey_facility.format_stamp` reads and writes the format stamps:
+`read_stamp_file` reports what a stamp says without raising, and
+`write_stamp_file` (with `write_facility_stamp` for the facility tree) sets a
+row, never lowers one newer than the running release knows, keeps every other
+key and replaces the file atomically, raising `StampWriteError` with the repair
+sentence when it cannot. The deployment stamp also records the OSPREY release
+that last wrote it, read back as `StampRead.release`.
 
 | Module | Consumer |
 |---|---|
@@ -69,6 +75,7 @@ retired paths, and its move machinery assumes nothing about the facility tree:
 | `osprey_facility.build` | framework job: `osprey.cli.build_cmd`, `osprey.cli.facility_cmd`, `osprey.facility.views` |
 | `osprey_facility.engine_packages` | framework job: `osprey.cli`, `osprey.deployment` |
 | `osprey_facility.errors` | framework job: `osprey.cli`, `osprey.facility.settings`, `osprey.facility.views`, `osprey.integrations.canopy`, `osprey.mcp_server.python_executor`, `osprey.registry`, `osprey.runtime`, `osprey.services.ariel_search`, `osprey.simulation`, `osprey.utils.facility` |
+| `osprey_facility.format_stamp` | framework job: `osprey.apps.sdk`, `osprey.cli`, `osprey.upgrade` |
 | `osprey_facility.frontmatter` | framework job: `osprey.services.facility_knowledge` |
 | `osprey_facility.kinds` | kind plug-in |
 | `osprey_facility.layers` | framework job: `osprey.cli.facility_cmd`, `osprey.facility.bundled` |
@@ -86,6 +93,7 @@ retired paths, and its move machinery assumes nothing about the facility tree:
 | `osprey_facility.layers.pyaml.importer` | framework job: `osprey.cli.facility_cmd` |
 | `osprey_facility.layers.pyaml.kicks` | framework job: `osprey.simulation.engines` |
 | `osprey_facility.layers.relations` | framework job: `osprey.cli.facility_cmd` |
+| `osprey_facility.ledger` | framework job: `osprey.cli`, `osprey.upgrade` |
 | `osprey_facility.measurement_groups` | framework job: `osprey.facility.views` |
 | `osprey_facility.pairing` | framework job: `osprey.facility.views` |
 | `osprey_facility.plan_names` | framework job: `osprey.facility.views`, `osprey.services.bluesky_bridge` |
@@ -93,12 +101,10 @@ retired paths, and its move machinery assumes nothing about the facility tree:
 | `osprey_facility.records` | framework job: `osprey.apps.sdk`, `osprey.channel_roster`, `osprey.cli`, `osprey.facility.settings`, `osprey.facility.views`, `osprey.interfaces`, `osprey.mcp_server`, `osprey.runtime`, `osprey.services.ariel_search` |
 | `osprey_facility.references` | framework job: `osprey.interfaces.ariel`, `osprey.interfaces.okf_panel`, `osprey.mcp_server.ariel`, `osprey.services.ariel_search` |
 | `osprey_facility.relations` | framework job: `osprey.cli.facility_cmd`, `osprey.facility.views` |
-| `osprey_facility.retired` | framework job: `osprey.cli`, `osprey.repo_retired` |
 | `osprey_facility.render` | framework job: `osprey.apps.sdk`, `osprey.cli.build_cmd`, `osprey.cli.facility_cmd`, `osprey.facility.views` |
-| `osprey_facility.roots` | framework job: `osprey.cli`, `osprey.facility.bundled` |
+| `osprey_facility.roots` | framework job: `osprey.apps.sdk`, `osprey.cli`, `osprey.facility.bundled`, `osprey.upgrade` |
 | `osprey_facility.scenario_channels` | framework job: `osprey.facility.settings`, `osprey.facility.views` |
 | `osprey_facility.scenario_errors` | framework job: `osprey.facility.views` |
-| `osprey_facility.scenario_rewrite` | framework job: `osprey.cli.init_revalidate` |
 | `osprey_facility.scenarios` | framework job: `osprey.facility.views`, `osprey.simulation.apply` |
 | `osprey_facility.schema` | fork/tool |
 | `osprey_facility.behaviour_files` | framework job: `osprey.facility.views` |
@@ -110,4 +116,3 @@ retired paths, and its move machinery assumes nothing about the facility tree:
 | `osprey_facility.validate` | framework job: `osprey.cli`, `osprey.facility.views`, `osprey.mcp_server.channel_finder_graph`, `osprey.registry` |
 | `osprey_facility.wiring_join` | fork/tool |
 | `osprey_facility.wiring_records` | framework job: `osprey.simulation.engines` |
-| `osprey_facility.wiring_rewrite` | framework job: `osprey.cli.init_revalidate` |

@@ -52,7 +52,6 @@ _FACTS = frozenset(
         "slack_bridge",
         "va_archiver",
         "artifact_server",
-        "requires_osprey_version",
         "osprey_install",
         "python_env",
     }

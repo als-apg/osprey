@@ -91,9 +91,9 @@ def _build_zone(repo: Path | None) -> Path:
 
     Raises:
         RepoNotFoundError: If no deployment repo encloses the search path.
-        RetiredRootRefused: If the repo holds something at a retired path.
+        UpgradeRefused: If the repo needs ``osprey upgrade`` first.
     """
-    from osprey.repo_retired import deployment_root
+    from osprey.repo_roots import deployment_root
 
     return deployment_root(repo) / BUILD_OUTPUT_DIR
 
@@ -933,7 +933,7 @@ def ci(repo: Path | None, force: bool) -> None:
       $ osprey scaffold ci --repo ~/deployments/als-exemplar
       $ osprey scaffold ci --force
     """
-    from osprey.repo_retired import deployment_root
+    from osprey.repo_roots import deployment_root
 
     # Imported here rather than at module scope: it pulls the whole
     # build-profile chain in behind it, and every other verb in this group
@@ -966,7 +966,7 @@ def ci(repo: Path | None, force: bool) -> None:
 
 def _scaffold_layer_files(repo: Path | None, from_preset: str | None, force: bool) -> None:
     """The body of ``scaffold tiers``."""
-    from osprey.repo_retired import deployment_root
+    from osprey.repo_roots import deployment_root
 
     # Imported here rather than at module scope: these pull the whole
     # build-profile chain in behind them, and every other verb in this group
@@ -1136,6 +1136,7 @@ def pull(spec: str, repo: Path | None, list_only: bool, force: bool, with_conten
     # Imported here for the same reason `ci` and `tiers` do it: the
     # build-profile chain behind a preset is not loaded for any of the
     # ownership verbs in this group.
+    from .facility_cmd import facility_held_facts, stamp_new_facility
     from .profile_cmd import _preset_data, _resolve_preset_bundle
     from .scaffold_pull import (
         PullAction,
@@ -1189,7 +1190,12 @@ def pull(spec: str, repo: Path | None, list_only: bool, force: bool, with_conten
         # The reasons above name the flag that overrides each one.
         raise SystemExit(1)
 
+    # The facility stamp is judged before the copy, so an unreadable one stops
+    # the pull with nothing written; a tree the pull gives its first machine
+    # facts is stamped at the format this release writes.
+    held_facts = facility_held_facts(repo_root)
     applied = apply_pull(actions, repo_root=repo_root, with_content=with_content)
+    stamp_new_facility(repo_root, held_facts=held_facts)
 
     for action in applied:
         if action.action == "updated":
@@ -1243,7 +1249,7 @@ def systemd(repo: Path | None, force: bool) -> None:
       $ osprey scaffold systemd --repo ~/deployments/als-exemplar
       $ osprey scaffold systemd --force
     """
-    from osprey.repo_retired import deployment_root
+    from osprey.repo_roots import deployment_root
 
     # Imported here for the same reason `ci` does it: the build-profile chain
     # behind these two verbs is not loaded for any of the ownership ones.
@@ -1891,7 +1897,7 @@ def web_terminals_lint(repo, config_path):
       osprey scaffold web-terminals lint
       osprey scaffold web-terminals lint --repo ~/deployments/demo
     """
-    from osprey.repo_retired import deployment_root
+    from osprey.repo_roots import deployment_root
 
     _reject_retired_config_option(config_path)
 
@@ -1963,7 +1969,7 @@ def web_terminals_render(repo, config_path, output_dir, no_lint):
       osprey scaffold web-terminals render -o deploy/
       osprey scaffold web-terminals render --repo ~/deployments/demo -o deploy/
     """
-    from osprey.repo_retired import deployment_root
+    from osprey.repo_roots import deployment_root
 
     _reject_retired_config_option(config_path)
 

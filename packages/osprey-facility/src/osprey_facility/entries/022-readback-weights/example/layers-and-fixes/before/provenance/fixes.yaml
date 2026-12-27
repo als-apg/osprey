@@ -1,0 +1,7 @@
+fixes:
+  - op: set
+    kind: wiring
+    id: LTB/LTB/PS3/Q11+1.PolynomB[1]
+    fields: {slices: [{element: Q11, weight: 1.0}, {element: Q12, weight: 0.5}]}
+    was: {slices: {mml: [{element: Q11, weight: 2.0}, {element: Q12, weight: 2.0}]}}
+    why: The shunt takes half of the current.

@@ -151,9 +151,9 @@ git-ignores fetched panel files. Who sees it is the entry's `shown` line in
 `profile.yml` (members such as `host`, `roster`, `tier:<tier>`, a card name);
 with none, the host and every login under `lists: add` show it. A login file
 under `tiers/` holds no `apps:`. A name an installed package already gives an
-application is refused. A repo that still holds a path of the retired
-layout is refused by both commands with the script that moves it; run that
-script first. Read the copied files before changing them:
+application is refused. A repo in an older format is refused by both commands,
+which name `osprey upgrade`; run it first, and do any step it leaves to the
+user with them. Read the copied files before changing them:
 they are the reference implementation of every pattern below.
 
 `osprey app add <name>` is a different command: it copies an app that ships

@@ -1,0 +1,4 @@
+name: Read-only
+config:
+  control_system.writes: never
+  modules.web_terminals.authorization.roles.guest.persona: readonly

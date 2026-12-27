@@ -19,16 +19,12 @@ with its own parent as root and no further requirements.
 
 A file inside a layer directory whose root is missing is an error rather than a
 standalone build: it is a layer, so building it alone would silently produce a
-profile missing everything the root was meant to supply. ``apps/`` holds
-applications, never logins: a plain ``<name>.yml`` there is refused by name.
+profile missing everything the root was meant to supply.
 
 A **person file**, ``users/<name>.yml`` beside a ``profile.yml``, is neither kind:
 the build lays it over its person's login, and no caller reads it as a root or a
 layer. :func:`person_name` is the one predicate that says a path is one, and
 :func:`resolve_profile_root` refuses it with :class:`PersonFileError`.
-
-The retired layer directory is read as ``tiers/`` until the roster sunset, with a single
-warning naming the rewrite.
 """
 
 from __future__ import annotations
@@ -39,12 +35,9 @@ from enum import Enum, StrEnum
 from pathlib import Path
 
 from osprey.utils.workspace import (
-    APPS_DIRNAME,
     LAYER_DIR_KINDS,
     LAYER_DIRNAMES,
     PROFILE_FILENAME,
-    RETIRED_LAYER_DIRS,
-    TIERS_DIRNAME,
     USERS_DIRNAME,
 )
 from osprey_connectors.errors import BuildProfileError
@@ -72,10 +65,7 @@ class ProfileKind(StrEnum):
 #: Layer directory name -> the kind its files resolve as. Built from the
 #: layout names in ``osprey_connectors.workspace``; a kind word there that
 #: :class:`ProfileKind` does not know fails here, at import.
-_LAYER_KINDS: dict[str, ProfileKind] = {
-    **{d: ProfileKind(word) for d, word in LAYER_DIR_KINDS.items()},
-    **{d: ProfileKind(LAYER_DIR_KINDS[live]) for d, live in RETIRED_LAYER_DIRS.items()},
-}
+_LAYER_KINDS: dict[str, ProfileKind] = {d: ProfileKind(word) for d, word in LAYER_DIR_KINDS.items()}
 
 
 class PersonFileError(BuildProfileError):
@@ -153,9 +143,8 @@ def symlink_escapes(path: Path, root: Path) -> bool:
 def layer_files(root_dir: Path) -> list[tuple[ProfileKind, Path]]:
     """Every layer file a profile root carries, as ``(kind, path)``.
 
-    The direct children of ``tiers/`` and the retired layer directory (in that
-    order) that are files and are not dot-prefixed, sorted by name within each
-    directory. Exactly the files :func:`resolve_profile_root` reads as layers —
+    The direct children of ``tiers/`` that are files and are not dot-prefixed,
+    sorted by name. Exactly the files :func:`resolve_profile_root` reads as layers —
     a file is a layer only when its parent directory IS a layer directory — so
     a tree nested below one is not build input. No suffix filter: a layer
     directory holds layers and nothing else, so a file in one that will not
@@ -194,50 +183,6 @@ def _is_bundled_preset_dir(path: Path) -> bool:
     return is_bundled_preset_dir(path)
 
 
-def plain_app_file_refusal(name: str) -> str:
-    """The refusal of a login file left in ``apps/``, which holds applications only.
-
-    Args:
-        name: The file's name, e.g. ``logbook.yml``.
-    """
-    return (
-        f"{APPS_DIRNAME}/{name} is a login file; {APPS_DIRNAME}/ holds application "
-        f"directories only. Run `osprey init --revalidate` to move it to {TIERS_DIRNAME}/"
-    )
-
-
-def refuse_plain_app_files(root_dir: Path) -> None:
-    """Refuse a profile root whose ``apps/`` holds a plain ``<name>.yml`` login file.
-
-    Logins live in ``tiers/``; a file left in ``apps/`` from before the move is
-    never read as a login, so the build names it rather than walking past it.
-
-    Raises:
-        BuildProfileError: On the first such file, by name.
-    """
-    apps_dir = root_dir / APPS_DIRNAME
-    if not apps_dir.is_dir():
-        return
-    for entry in sorted(apps_dir.iterdir(), key=lambda entry: entry.name):
-        if entry.is_file() and entry.suffix in (".yml", ".yaml"):
-            raise BuildProfileError(plain_app_file_refusal(entry.name))
-
-
-def refuse_retired_layer_dirs(root_dir: Path) -> None:
-    """Refuse a profile root that still keeps login files in a retired layer directory.
-
-    Raises:
-        BuildProfileError: Naming the first such directory and its successor.
-    """
-    for retired, successor in RETIRED_LAYER_DIRS.items():
-        if (root_dir / retired).is_dir():
-            raise BuildProfileError(
-                f"{root_dir / retired}: the '{retired}/' directory is retired; login files "
-                f"live in '{successor}/'. Run `osprey init --revalidate` to move every "
-                f"file into '{successor}/'."
-            )
-
-
 def resolve_profile_root(profile_path: Path) -> tuple[Path, ProfileKind]:
     """Resolve the profile root a profile file's relative paths anchor at.
 
@@ -256,10 +201,8 @@ def resolve_profile_root(profile_path: Path) -> tuple[Path, ProfileKind]:
     Raises:
         PersonFileError: If the file is a person file (:func:`person_name`),
             which only the build of the deployment reads.
-        BuildProfileError: If the file sits in ``tiers/`` or a retired layer
-            directory with no ``profile.yml`` beside it, or is a plain login
-            file in ``apps/`` beside one, or the profile root keeps a retired
-            layer directory (:func:`refuse_retired_layer_dirs`).
+        BuildProfileError: If the file sits in ``tiers/`` with no
+            ``profile.yml`` beside it.
     """
     if (name := person_name(profile_path)) is not None:
         raise PersonFileError(person_file_refusal(profile_path, name))
@@ -268,10 +211,6 @@ def resolve_profile_root(profile_path: Path) -> tuple[Path, ProfileKind]:
     kind = _LAYER_KINDS.get(parent.name)
 
     if kind is None:
-        if parent.name == APPS_DIRNAME and (parent.parent / PROFILE_FILENAME).is_file():
-            raise BuildProfileError(plain_app_file_refusal(path.name))
-        if path.name == PROFILE_FILENAME:
-            refuse_retired_layer_dirs(parent)
         return parent, ProfileKind.ROOT
 
     root_dir = parent.parent
@@ -289,7 +228,6 @@ def resolve_profile_root(profile_path: Path) -> tuple[Path, ProfileKind]:
             "profile."
         )
 
-    refuse_retired_layer_dirs(root_dir)
     return root_dir, kind
 
 

@@ -1,0 +1,2 @@
+name: Demo Light Source
+extends: ../site/base.yml

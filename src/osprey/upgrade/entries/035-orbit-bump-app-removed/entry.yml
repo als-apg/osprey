@@ -1,0 +1,9 @@
+row: deployment
+format: 35
+kind: guided
+refuse_from: "2026.12"
+files: ["apps/orbit-bump/**", "profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  The orbit bump application is gone, and a copy of it in `apps/orbit-bump/`
+  no longer starts. Delete the copy and its `apps:` entry. The Bluesky plan
+  `orbit_bump_sweep` stays.

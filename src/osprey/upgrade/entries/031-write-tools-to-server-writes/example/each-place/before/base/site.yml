@@ -1,0 +1,3 @@
+config:
+  control_system:
+    write_tools: ["mcp__motors__.*"]

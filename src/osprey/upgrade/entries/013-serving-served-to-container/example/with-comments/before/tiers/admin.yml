@@ -1,0 +1,7 @@
+name: Admin
+config:
+  control_system:
+    connector:
+      virtual_accelerator: {serving: "served", response_delay_ms: 10}
+      standin:
+        serving: in_process

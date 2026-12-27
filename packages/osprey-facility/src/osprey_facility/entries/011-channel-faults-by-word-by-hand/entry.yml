@@ -1,0 +1,8 @@
+row: facility
+format: 11
+kind: guided
+refuse_from: "2026.12"
+files: ["simulation/scenarios/*.yaml"]
+note: >-
+  What `channel-faults-by-word` leaves to you: each entry of `channel_faults`
+  still keyed by an address, most often because its word is not a fault word.

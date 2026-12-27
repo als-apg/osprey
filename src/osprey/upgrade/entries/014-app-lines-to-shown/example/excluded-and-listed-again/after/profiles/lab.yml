@@ -1,0 +1,3 @@
+# The lab adds the operations login.
+config:
+  modules.web_terminals.shared: [logbook, operations]

@@ -122,19 +122,20 @@ Scope = Callable[[str], set[int]] | None
 # Closed allow-list: repo-relative path (file, or directory covering its tree)
 # -> (why, scope). A scope of None allows the whole file.
 ALLOWED: dict[str, tuple[str, Scope]] = {
-    # Migration code: the parse point that refuses the retired leaf, revalidate
-    # that rewrites it, and the lint that names it.
+    # Migration code: the parse point that refuses the retired leaf, the lint
+    # that names it, and the upgrade entries that rewrite it.
     "src/osprey/cli/build_profile_document.py": ("parse-point refusal", None),
-    "src/osprey/cli/init_revalidate.py": ("osprey init --revalidate rewrite", None),
     "src/osprey/deployment/web_terminals/lint.py": ("retired-leaf lint (PR-3)", None),
+    "src/osprey/upgrade/entries/009-writes-enabled-to-writes": ("upgrade entry", None),
+    "src/osprey/upgrade/entries/023-writes-enabled-to-writes-by-hand": ("upgrade entry", None),
     # Migration tests.
     "tests/cli/test_retired_write_keys.py": ("migration test", None),
     "tests/cli/test_retired_write_keys_cli_set.py": ("migration test", None),
-    "tests/cli/test_init_revalidate.py": ("migration test", None),
-    "tests/cli/test_init_revalidate_write_keys.py": ("migration test", None),
     "tests/deployment/web_terminals/test_lint.py": ("migration test", None),
+    "tests/upgrade/test_writes_and_approval_entries.py": ("migration test", None),
     # A repo as the previous release left it.
     "tests/fixtures/previous_release_repo": ("previous release fixture", None),
+    "tests/fixtures/previous_release.py": ("previous release fixture", None),
     # The manifest's retired rows, and nothing else in it.
     "src/osprey/profiles/config_key_manifest.yml": ("retired rows", _manifest_retired_rows),
     # The changelog names what it retired.

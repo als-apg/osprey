@@ -1,0 +1,2 @@
+records:
+- {address: SR:MAG:HCM:02:CURRENT:SP, min_value: -12.0, max_value: 12.0}

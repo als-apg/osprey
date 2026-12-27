@@ -25,6 +25,7 @@ from osprey.cli.build_profile_person import (
 )
 from osprey.cli.validate_cmd import person_rule_inputs, validate
 from osprey.settings_registry import registry
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from osprey_connectors.errors import BuildProfileError
 
 FIXTURE = Path(__file__).parent / "fixtures" / "person_layer"
@@ -83,6 +84,7 @@ def test_tier_setting_a_deployment_key_is_refused_as_the_build_refuses_it(
     tier.write_text("name: Read only\nconfig:\n  system.timezone: UTC\n", encoding="utf-8")
     with pytest.raises(BuildProfileError) as raised:
         resolve_build_document(tier, None)
+    write_deployment_stamp(root, current_deployment_format(), release=None)
     result = _validate(root)
     _refused_with(result, str(raised.value))
 
@@ -93,6 +95,7 @@ def test_tier_refusal_is_reported_once_with_a_person_on_it(tmp_path: Path) -> No
     tier.write_text("name: Read only\nconfig:\n  system.timezone: UTC\n", encoding="utf-8")
     with pytest.raises(BuildProfileError) as raised:
         resolve_build_document(tier, None)
+    write_deployment_stamp(root, current_deployment_format(), release=None)
     result = _validate(root)
     _refused_with(result, str(raised.value))
     assert _flat(result.output).count(_flat(str(raised.value))) == 1

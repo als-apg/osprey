@@ -76,11 +76,9 @@ hand: `osprey init --revalidate` rewrites it.
 """
 
 #: Top-level keys a repo writes for itself rather than copies from its preset:
-#: display and deployment names, a mounted machine repository, the schema floor
-#: and the provenance stamp.
-_MATERIALIZATION_KEYS: frozenset[str] = frozenset(
-    {"name", "project_name", "machine", "provenance", "requires_osprey_version"}
-)
+#: display and deployment names, a mounted machine repository and the
+#: provenance stamp.
+_MATERIALIZATION_KEYS: frozenset[str] = frozenset({"name", "project_name", "machine", "provenance"})
 
 #: Top-level blocks whose lists are ordered: the lifecycle step lists.
 _ORDERED_ROOTS: frozenset[str] = frozenset({"lifecycle"})
@@ -281,9 +279,7 @@ def _provenance(document: Any) -> Mapping[str, Any]:
     return block if isinstance(block, Mapping) else {}
 
 
-def _read(root: Path, rel: str, texts: Mapping[str, str]) -> Any:
-    if rel in texts:
-        return _parse_profile_document(texts[rel], rel)
+def _read(root: Path, rel: str) -> Any:
     if (root / rel).is_file():
         return _parse_profile_document((root / rel).read_text(encoding="utf-8"), rel)
     return None
@@ -304,22 +300,13 @@ def _triggers_source(preset: str) -> Path | None:
     return source.path if source is not None else None
 
 
-def covered_files(
-    root: Path,
-    *,
-    preset: str | None = None,
-    texts: Mapping[str, str] | None = None,
-    gone: Iterable[str] = (),
-) -> list[CoveredFile]:
+def covered_files(root: Path, *, preset: str | None = None) -> list[CoveredFile]:
     """Every file in *root* a bundled preset wrote, with today's output for it.
 
     Args:
         root: The repo root.
         preset: The preset ``profile.yml`` pairs with; default: the one its
             ``provenance:`` names.
-        texts: Repo-relative files to read from here rather than from disk:
-            the rewrite ``osprey init --revalidate`` has planned in memory.
-        gone: Repo-relative files that rewrite deletes.
 
     Returns:
         The covered files, ``profile.yml`` first. A file whose source this
@@ -331,8 +318,7 @@ def covered_files(
     from .build_profile_emit import emit_layer_delta_yaml, materialized_profile
     from .build_profile_presets import _normalize_preset_name, list_presets
 
-    texts = texts or {}
-    profile = _read(root, PROFILE_FILENAME, texts)
+    profile = _read(root, PROFILE_FILENAME)
     if not isinstance(profile, Mapping):
         return []
     stamp = _provenance(profile)
@@ -354,14 +340,9 @@ def covered_files(
                 compute_preset_hash(name) or "",
             )
         )
-    on_disk = (p.relative_to(root).as_posix() for p in sorted(root.glob(f"{TIERS_DIRNAME}/*.yml")))
-    tiers = {
-        rel
-        for rel in (*texts, *on_disk)
-        if rel.startswith(f"{TIERS_DIRNAME}/") and rel.endswith(".yml") and rel.count("/") == 1
-    }
-    for rel in sorted(tiers - set(gone)):
-        document = _read(root, rel, texts)
+    for path in sorted(root.glob(f"{TIERS_DIRNAME}/*.yml")):
+        rel = path.relative_to(root).as_posix()
+        document = _read(root, rel)
         source = _provenance(document).get("preset")
         if not source:
             continue
@@ -381,7 +362,7 @@ def covered_files(
                 installed,
             )
         )
-    if PROVIDERS_FILENAME in texts or (root / PROVIDERS_FILENAME).is_file():
+    if (root / PROVIDERS_FILENAME).is_file():
         packaged = packaged_catalog_path()
         catalog = _parse_profile_document(packaged.read_text(encoding="utf-8"), "packaged")
         covered.append(
@@ -394,12 +375,10 @@ def covered_files(
             )
         )
     triggers = _triggers_source(name) if bundled else None
-    if triggers is not None and (
-        PROFILE_TRIGGERS_FILENAME in texts or (root / PROFILE_TRIGGERS_FILENAME).is_file()
-    ):
+    if triggers is not None and (root / PROFILE_TRIGGERS_FILENAME).is_file():
         document = _parse_profile_document(triggers.read_text(encoding="utf-8"), triggers.name)
         today = dict(document) if isinstance(document, Mapping) else {}
-        held = _read(root, PROFILE_TRIGGERS_FILENAME, texts)
+        held = _read(root, PROFILE_TRIGGERS_FILENAME)
         # Copied verbatim and never stamped: only the file says what was copied.
         covered.append(
             CoveredFile(
@@ -796,7 +775,7 @@ def preset_update_status(profile_file: Path) -> PresetUpdateStatus:
     from .profile_root import resolve_profile_root
 
     root, _kind = resolve_profile_root(profile_file)
-    preset = _provenance(_read(root, PROFILE_FILENAME, {})).get("preset")
+    preset = _provenance(_read(root, PROFILE_FILENAME)).get("preset")
     if not preset:
         return PresetUpdateStatus(PresetUpdateState.NO_PRESET)
     preset = _normalize_preset_name(str(preset))

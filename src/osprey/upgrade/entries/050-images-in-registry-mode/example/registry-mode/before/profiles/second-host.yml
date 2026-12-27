@@ -1,0 +1,4 @@
+deploy:
+  host: {name: demo-second}
+config:
+  prebuilt_images: false

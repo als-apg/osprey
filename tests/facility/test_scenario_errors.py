@@ -135,14 +135,14 @@ def test_a_channel_under_also_is_keyed_by_its_record_address(tmp_path: Path) -> 
 # --- the shape -----------------------------------------------------------------------
 
 
-def test_the_retired_faults_key_is_refused_naming_errors(tmp_path: Path) -> None:
+def test_faults_is_a_key_no_scenario_has(tmp_path: Path) -> None:
     tree = _tree()
     tree["simulation/scenarios/warm.yaml"] = {"faults": {"SR": {"BPM1:X": {"polarity": -1}}}}
     stop = _stop(tmp_path, tree)
 
     assert stop.kind == "source-invalid"
-    assert "`errors`" in stop.remedy
-    assert "channels" in stop.remedy
+    assert stop.record_id == "simulation/scenarios/warm.yaml"
+    assert stop.detail == "unknown key `faults`"
 
 
 def test_a_scalar_under_errors_is_refused_as_an_override(tmp_path: Path) -> None:

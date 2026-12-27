@@ -1,0 +1,10 @@
+row: facility
+format: 14
+kind: guided
+refuse_from: "2026.12"
+files: ["simulation/scenarios/*.yaml"]
+note: >-
+  What `scenario-servers-and-selections` leaves under `stopped_servers`: each
+  server it could not replace by its channels, such as one of a model the
+  facility does not have. List the channels that give no answer under
+  `channel_faults.unreachable`.

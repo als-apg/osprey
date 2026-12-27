@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, NoReturn
 
 import pytest
@@ -25,8 +25,10 @@ import yaml
 
 from osprey.cli.build_profile_resolve import resolve_build_document
 from osprey.cli.build_protected_paths import emit_protected_paths, root_entry_names
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from osprey_connectors.workspace import BUILD_DIR_NAME
-from osprey_facility.roots import DEPLOYMENT_CONTENT_DIRS
+from osprey_facility.format_stamp import current_facility_format, write_facility_stamp
+from osprey_facility.roots import DEPLOYMENT_CONTENT_DIRS, is_tree_metadata
 from tests._builds import run_build
 from tests._preset_data import bundle_source_root
 from tests.fixtures.lifecycle_repo import EXEMPLAR_DIRNAME, build_exemplar_repo
@@ -75,6 +77,8 @@ def initialised(tmp_path_factory: pytest.TempPathFactory) -> Path:
     note.parent.mkdir(parents=True, exist_ok=True)
     note.write_text("# The machine repository's own note\n", encoding="utf-8")
     _edit_profile(repo, machine=MACHINE_DIR)
+    write_deployment_stamp(repo, current_deployment_format(), release=None)
+    write_facility_stamp(machine, current_facility_format())
     return repo
 
 
@@ -126,7 +130,8 @@ def test_the_render_holds_the_machine_files_and_the_deployment_knowledge(
     machine_facts = {
         rel
         for rel in _files(machine)
-        if not rel.startswith(".git/") and rel.split("/", 1)[0] not in DEPLOYMENT_CONTENT_DIRS
+        if not is_tree_metadata(PurePosixPath(rel))
+        and rel.split("/", 1)[0] not in DEPLOYMENT_CONTENT_DIRS
     }
     knowledge = {rel for rel in _files(repo / "facility") if rel.split("/", 1)[0] == "knowledge"}
 
@@ -178,15 +183,15 @@ def test_the_machine_root_is_a_known_root_entry(initialised: Path) -> None:
 # --- stops ----------------------------------------------------------------------------
 
 
-def test_a_machine_scenario_still_marked_start_stops_the_build(repo: Path) -> None:
+def test_a_machine_scenario_marked_start_stops_the_build(repo: Path) -> None:
     scenario = repo / MACHINE_DIR / "simulation" / "scenarios" / "rf-thermal.yaml"
     scenario.write_text("start: true\n", encoding="utf-8")
 
     result = run_build(repo)
 
     assert result.exit_code == 1, result.output
-    assert "`start` is no scenario key" in result.stderr
-    assert f"list `rf-thermal` under `{DEFAULT_SCENARIOS_KEY}`" in result.stderr
+    assert "unknown key `start`" in result.stderr
+    assert "simulation/scenarios/rf-thermal.yaml" in result.stderr
 
 
 def test_a_shipped_limits_file_stops_with_the_machine_limits_remedy(repo: Path) -> None:

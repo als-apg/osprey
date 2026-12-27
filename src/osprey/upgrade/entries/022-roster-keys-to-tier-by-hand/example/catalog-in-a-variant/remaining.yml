@@ -1,0 +1,1 @@
+- '`profiles/night.yml` line 4 states `personas.readwrite.image`: set `image` at the top of `tiers/readwrite.yml` and delete it here.'

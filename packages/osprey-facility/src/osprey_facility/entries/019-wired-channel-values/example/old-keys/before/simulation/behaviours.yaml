@@ -1,0 +1,11 @@
+# The corrector readings stand in for the orbit.
+BPM1:X:
+  linear: {HCM1:RB: 0.5, HCM2:RB: 0.5}
+  noise: {absolute: 0.01}
+QD:RACK:
+  gate:
+    inputs: {QD:PERMIT: "OFF"}
+    gated: 0.0
+# Wired by no model, so it keeps its key.
+SR:LIFETIME:
+  topoff_lifetime: {of: SR:DCCT}

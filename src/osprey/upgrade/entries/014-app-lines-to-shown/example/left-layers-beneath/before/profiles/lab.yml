@@ -1,0 +1,5 @@
+# The lab keeps the panel in the sidebar.
+apps:
+  trim:
+    panel_hidden: false
+    shown: false

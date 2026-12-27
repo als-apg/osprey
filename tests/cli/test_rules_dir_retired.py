@@ -1,11 +1,11 @@
-"""Nothing is written to or kept in a render's ``.claude/rules/``.
+"""OSPREY writes nothing to a render's ``.claude/rules/`` and keeps none of its own there.
 
 OSPREY's bundled rule texts are instruction pieces composed into ``CLAUDE.md``
 and the helpers' prompts; a deployment's rule text lives in the profile's
-``agent/rules/``. A render from an earlier release still holds rule files:
-the regen removes every one, refuses while one of them is the deployment's
-own, and ``osprey init --revalidate`` moves those into ``agent/rules/`` with
-``based_on`` so no text a person wrote is lost.
+``agent/rules/``. A render on disk may hold rule files all the same: the regen
+removes every one but the deployment's own, and leaves a claimed ``CLAUDE.md``
+as it stands, so no text a person wrote is lost before ``osprey upgrade`` has
+moved it.
 """
 
 from __future__ import annotations
@@ -15,29 +15,22 @@ from pathlib import Path
 
 import pytest
 import yaml
-from click.testing import CliRunner
 
 from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
 from osprey.cli.templates.claude_code import (
-    OwnedRuleFileError,
     base_fact,
     bundled_base_fact,
 )
 from osprey.cli.templates.manager import TemplateManager
 from tests._builds import Restorable, init_machineless, run_build
-from tests.cli._lifecycle_build import rendered_config
 
 #: The facility description template an earlier release seeded into the render.
 EARLIER_SEEDED_FACILITY = Path(__file__).parent / "fixtures" / "earlier_seeded_facility.md.j2"
 
 FACILITY_EDIT = "Our ring has twelve sectors, and the operator wrote this line."
 SAFETY_EDIT = "Never move the injection kicker without the shift lead, the claimed copy says."
+CLAIMED_CLAUDE_MD = "# Our assistant\n\nThe operator rewrote this file and claimed it.\n"
 CONTEXT_SEED = "Seeded context for the web terminal user."
-
-
-def _renders(repo: Path) -> list[Path]:
-    renders = rendered_config(repo).get("modules", {}).get("web_terminals", {}).get("renders")
-    return [repo / "build", *(repo / spec["project_path"] for spec in (renders or {}).values())]
 
 
 def _rule_files(render: Path) -> list[Path]:
@@ -85,7 +78,7 @@ def built_repo(_built_rules_agent: Restorable) -> Path:
 
 
 def _old_layout(repo: Path) -> Path:
-    """Give the root render the rule files an earlier release left in it.
+    """Give the root render rule files of the deployment's own, and OSPREY's.
 
     An edited facility description the render registered as its own, a copy
     claimed in place (owned, with the claim's hash in the manifest), and the
@@ -118,7 +111,7 @@ def _old_layout(repo: Path) -> Path:
     return render
 
 
-# ── The regen removes, and refuses while one is the deployment's ───────────
+# ── The regen removes every rule file but the deployment's own ─────────────
 
 
 def test_regen_removes_every_rule_file_nobody_owns(built_repo: Path) -> None:
@@ -137,85 +130,74 @@ def test_regen_removes_every_rule_file_nobody_owns(built_repo: Path) -> None:
     assert not rules.exists()
 
 
-def test_regen_refuses_while_an_owned_rule_file_remains_naming_the_fix(
+def test_regen_keeps_the_deployments_own_rule_files_and_removes_the_rest(
     built_repo: Path,
 ) -> None:
     render = _old_layout(built_repo)
-    before = {p.name: p.read_text(encoding="utf-8") for p in _rule_files(render)}
+    rules = render / ".claude" / "rules"
+    (rules / "nested").mkdir()
+    (rules / "nested" / "old.md").write_text("stale\n", encoding="utf-8")
+    (render / "CLAUDE.md").write_text(CLAIMED_CLAUDE_MD, encoding="utf-8")
+    own = {
+        name: (rules / name).read_text(encoding="utf-8") for name in ("facility.md", "safety.md")
+    }
 
-    for dry_run in (True, False):
-        with pytest.raises(OwnedRuleFileError) as refused:
-            TemplateManager().regenerate_claude_code(render, dry_run=dry_run)
-        message = str(refused.value)
-        assert ".claude/rules/facility.md" in message
-        assert ".claude/rules/safety.md" in message
-        assert "osprey init --revalidate" in message
-        assert "agent/rules/facility.md" in message
-    with pytest.raises(OwnedRuleFileError):
-        TemplateManager().regen_if_drift(render)
-
-    assert {p.name: p.read_text(encoding="utf-8") for p in _rule_files(render)} == before
-
-
-# ── --revalidate moves the deployment's text, then the regen clears ────────
-
-
-def test_old_layout_revalidates_and_regenerates_with_no_rule_file_and_no_text_lost(
-    built_repo: Path,
-) -> None:
-    from osprey.cli.init_cmd import init
-
-    render = _old_layout(built_repo)
-
-    result = CliRunner().invoke(init, [str(built_repo), "--revalidate"], catch_exceptions=False)
-    assert result.exit_code == 0, result.output
-
-    pieces = instruction_pieces()
-    for name, edit in (("facility", FACILITY_EDIT), ("safety", SAFETY_EDIT)):
-        moved = (built_repo / "agent" / "rules" / f"{name}.md").read_text(encoding="utf-8")
-        meta, body = _frontmatter(moved)
-        assert meta == {"based_on": bundled_base_fact(pieces.get(name))}, name
-        assert edit in body, name
-        assert "summary:" not in body
-    assert "agent/rules/facility.md" in result.output
-
-    assert not [n for n in _user_owned(render) if n.startswith(("rules/", "claude-md"))]
-    assert "skills/keep-me" in _user_owned(render)
-    manifest = json.loads((render / ".osprey-manifest.json").read_text(encoding="utf-8"))
-    assert not manifest.get("user_owned")
-    # The seeded context is seeding's, never moved into the profile.
-    assert not (built_repo / "agent" / "rules" / "web-terminal-context.md").exists()
-
+    preview = TemplateManager().regenerate_claude_code(render, dry_run=True)["changed"]
     changed = TemplateManager().regen_if_drift(render)
-    assert changed
-    assert _rule_files(render) == []
 
-    rebuilt = run_build(built_repo)
-    assert rebuilt.exit_code == 0, rebuilt.output
-    for each in _renders(built_repo):
-        assert _rule_files(each) == [], each
-    for name, edit in (("facility", FACILITY_EDIT), ("safety", SAFETY_EDIT)):
-        assert edit in (built_repo / "agent" / "rules" / f"{name}.md").read_text(encoding="utf-8")
+    for listed in (preview, changed):
+        assert sorted(rel for rel in listed if rel.startswith(".claude/rules/")) == [
+            ".claude/rules/nested/old.md",
+            ".claude/rules/web-terminal-context.md",
+            ".claude/rules/workflows.md",
+        ]
+    assert {p.name: p.read_text(encoding="utf-8") for p in rules.rglob("*")} == own
+    assert "CLAUDE.md" not in (*preview, *changed)
+    assert (render / "CLAUDE.md").read_text(encoding="utf-8") == CLAIMED_CLAUDE_MD
+    # What is kept is no drift: the next launch has nothing to do.
+    assert TemplateManager().regen_if_drift(render) == []
 
 
-def test_revalidate_keeps_a_differing_profile_copy_and_says_so(built_repo: Path) -> None:
-    from osprey.cli.init_cmd import init
+# ── A claimed CLAUDE.md ─────────────────────────────────────────────────────
 
-    render = _old_layout(built_repo)
-    profile_copy = built_repo / "agent" / "rules" / "safety.md"
-    profile_copy.write_text("The profile's own, different safety text.\n", encoding="utf-8")
 
-    result = CliRunner().invoke(init, [str(built_repo), "--revalidate"], catch_exceptions=False)
-    assert result.exit_code == 0, result.output
+@pytest.mark.parametrize("claim", ["claude-md", "claude-md-logbook"])
+@pytest.mark.parametrize("recorded_in", ["config", "manifest"])
+def test_regen_keeps_a_claimed_claude_md(built_repo: Path, claim: str, recorded_in: str) -> None:
+    """The claim holds wherever it is recorded, with no rule file beside it."""
+    render = built_repo / "build"
+    if recorded_in == "config":
+        _set_user_owned(render, [*_user_owned(render), claim])
+    else:
+        manifest_path = render / ".osprey-manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["user_owned"] = {claim: {"framework_hash": "sha256:old"}}
+        manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    TemplateManager().regen_if_drift(render)
+    (render / "CLAUDE.md").write_text(CLAIMED_CLAUDE_MD, encoding="utf-8")
 
-    assert profile_copy.read_text(encoding="utf-8").endswith(
-        "The profile's own, different safety text.\n"
-    )
-    assert SAFETY_EDIT in (render / ".claude" / "rules" / "safety.md").read_text(encoding="utf-8")
-    assert "rules/safety" in _user_owned(render)
-    assert ".claude/rules/safety.md" in result.output
-    with pytest.raises(OwnedRuleFileError):
-        TemplateManager().regenerate_claude_code(render, dry_run=True)
+    # A claimed file is no drift, and a regen for another reason leaves it.
+    assert TemplateManager().regen_if_drift(render) == []
+    (render / ".mcp.json").unlink()
+    assert TemplateManager().regen_if_drift(render) == [".mcp.json"]
+    assert (render / "CLAUDE.md").read_text(encoding="utf-8") == CLAIMED_CLAUDE_MD
+
+
+def test_regen_composes_a_claude_md_nobody_claimed_or_that_is_missing(built_repo: Path) -> None:
+    render = built_repo / "build"
+    composed = (render / "CLAUDE.md").read_text(encoding="utf-8")
+    (render / "CLAUDE.md").write_text(CLAIMED_CLAUDE_MD, encoding="utf-8")
+
+    assert TemplateManager().regen_if_drift(render) == ["CLAUDE.md"]
+    assert (render / "CLAUDE.md").read_text(encoding="utf-8") == composed
+
+    _set_user_owned(render, [*_user_owned(render), "claude-md"])
+    (render / "CLAUDE.md").unlink()
+    assert "CLAUDE.md" in TemplateManager().regen_if_drift(render)
+    assert (render / "CLAUDE.md").read_text(encoding="utf-8") == composed
+
+
+# ── An edited facility description nobody claimed ──────────────────────────
 
 
 def _unclaimed_facility_edit(repo: Path) -> Path:
@@ -237,33 +219,15 @@ def _unclaimed_facility_edit(repo: Path) -> Path:
     return render
 
 
-def test_regen_refuses_an_edited_facility_description_nobody_claimed(built_repo: Path) -> None:
+def test_regen_keeps_an_edited_facility_description_nobody_claimed(built_repo: Path) -> None:
     render = _unclaimed_facility_edit(built_repo)
 
-    with pytest.raises(OwnedRuleFileError) as refused:
-        TemplateManager().regen_if_drift(render)
+    TemplateManager().regenerate_claude_code(render)
 
-    assert ".claude/rules/facility.md" in str(refused.value)
     assert FACILITY_EDIT in (render / ".claude" / "rules" / "facility.md").read_text(
         encoding="utf-8"
     )
-
-
-def test_revalidate_moves_an_unclaimed_edited_facility_description(built_repo: Path) -> None:
-    from osprey.cli.init_cmd import init
-
-    render = _unclaimed_facility_edit(built_repo)
-
-    result = CliRunner().invoke(init, [str(built_repo), "--revalidate"], catch_exceptions=False)
-    assert result.exit_code == 0, result.output
-
-    meta, body = _frontmatter(
-        (built_repo / "agent" / "rules" / "facility.md").read_text(encoding="utf-8")
-    )
-    assert meta == {"based_on": bundled_base_fact(instruction_pieces().get("facility"))}
-    assert FACILITY_EDIT in body
-    TemplateManager().regen_if_drift(render)
-    assert _rule_files(render) == []
+    assert TemplateManager().regen_if_drift(render) == []
 
 
 def test_regen_removes_a_facility_description_holding_only_the_seeded_text(
@@ -283,49 +247,6 @@ def test_regen_removes_a_facility_description_holding_only_the_seeded_text(
     TemplateManager().regen_if_drift(render)
 
     assert _rule_files(render) == []
-
-
-def test_revalidate_keeps_the_text_of_a_claude_md_only_the_manifest_claims(
-    built_repo: Path,
-) -> None:
-    from osprey.cli.init_cmd import init
-
-    render = built_repo / "build"
-    own = "# Our own CLAUDE.md\n\nA line the operator wrote.\n"
-    (render / "CLAUDE.md").write_text(own, encoding="utf-8")
-    manifest_path = render / ".osprey-manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    manifest["user_owned"] = {"claude-md": {"framework_hash": "sha256:old"}}
-    manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-
-    result = CliRunner().invoke(init, [str(built_repo), "--revalidate"], catch_exceptions=False)
-    assert result.exit_code == 0, result.output
-
-    kept = built_repo / "var" / "agent_data" / "claude-md" / "build" / "CLAUDE.md"
-    assert kept.read_text(encoding="utf-8") == own
-    assert "var/agent_data/claude-md/build/CLAUDE.md" in result.output
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    assert not manifest.get("user_owned")
-
-
-def test_revalidate_keeps_a_deployment_rule_whose_frontmatter_differs(built_repo: Path) -> None:
-    from osprey.cli.init_cmd import init
-
-    render = built_repo / "build"
-    rules = render / ".claude" / "rules"
-    rules.mkdir(parents=True, exist_ok=True)
-    body = "# Beam ops\n\nOur own rule.\n"
-    (rules / "beam-ops.md").write_text(f"---\npaths: ['ops/**']\n---\n\n{body}", encoding="utf-8")
-    profile_copy = built_repo / "agent" / "rules" / "beam-ops.md"
-    profile_copy.write_text(f"---\npaths: ['other/**']\n---\n\n{body}", encoding="utf-8")
-    _set_user_owned(render, ["rules/beam-ops"])
-
-    result = CliRunner().invoke(init, [str(built_repo), "--revalidate"], catch_exceptions=False)
-    assert result.exit_code == 0, result.output
-
-    assert "ops/**" in (rules / "beam-ops.md").read_text(encoding="utf-8")
-    assert "rules/beam-ops" in _user_owned(render)
-    assert ".claude/rules/beam-ops.md" in result.output
 
 
 # ── The piece form ──────────────────────────────────────────────────────────

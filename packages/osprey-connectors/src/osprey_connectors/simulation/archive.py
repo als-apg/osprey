@@ -220,18 +220,6 @@ _GRID_KNOBS = ("retention_days", "hot_span_hours", "hot_cadence_sec", "tail_cade
 #: The knobs of a waveform stored as block means: its size and its cadence.
 _REDUCED_KNOBS = ("waveform_reduced_elements", "waveform_reduced_cadence_sec")
 
-#: The key that set one cadence for every archived waveform. Its successor
-#: sets the cadence of the reduced ones alone, so a config that still states
-#: it is refused: read as unstated, it would archive every image at the tail
-#: cadence; read as its successor, every small waveform too.
-_RETIRED_CADENCE_KNOB = "waveform_cadence_sec"
-_RETIRED_CADENCE_MESSAGE = (
-    "va_archiver.waveform_cadence_sec is now va_archiver.waveform_reduced_cadence_sec: "
-    "it is the cadence of a waveform stored as block means, and a waveform stored whole "
-    "is archived at tail_cadence_sec. Rename the key in the build profile and rebuild "
-    "the project with `osprey build`."
-)
-
 
 @dataclass(frozen=True)
 class StoredWaveform:
@@ -379,9 +367,6 @@ class SeedKnobs:
         block = config.get("va_archiver") or {}
         if not isinstance(block, Mapping):
             raise ValueError(f"config 'va_archiver' must be a mapping (got {type(block).__name__})")
-
-        if block.get(_RETIRED_CADENCE_KNOB) is not None:
-            raise ValueError(_RETIRED_CADENCE_MESSAGE)
 
         values: dict[str, int] = {}
         for name in (*_GRID_KNOBS, "waveform_max_elements", *_REDUCED_KNOBS):

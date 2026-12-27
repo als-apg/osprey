@@ -1,0 +1,5 @@
+- name: SR
+  wiring:
+  # Measured on the bench.
+  - address: QF:SP
+    calibration: {curve: {linear: {gain: 0.03, offset: 0.0}}}

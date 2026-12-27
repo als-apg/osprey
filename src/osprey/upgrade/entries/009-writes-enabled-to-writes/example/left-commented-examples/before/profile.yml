@@ -1,0 +1,6 @@
+config:
+  # Our simulator posture: arm writes on one machine or on both.
+  # control_system.connector.virtual_accelerator.writes_enabled: true
+  #
+  # control_system.connector.epics.writes_enabled: false
+  control_system.writes_enabled: false

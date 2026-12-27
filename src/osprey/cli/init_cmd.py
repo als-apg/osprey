@@ -44,6 +44,7 @@ import click
 
 from osprey import repo_layout
 from osprey.deployment.compose_merge import MERGED_COMPOSE_FILENAME
+from osprey.upgrade.stamp import DEPLOYMENT_STAMP
 from osprey.utils.workspace import (
     APPS_DIRNAME,
     LAYER_DIR_KINDS,
@@ -607,14 +608,32 @@ _PRESERVED_PROSE = ", ".join(PRESERVED_BY_FORCE)
 
 #: How init's texts word a replaced entry that is not plainly overwritten, by
 #: row key: the provider catalog is merged (OSPREY's entries reset, the
-#: operator's kept) and OSPREY's own record of the presets is rewritten. Every
-#: other replaced entry is worded as replaced, losing any edit to it.
+#: operator's kept) and OSPREY's own record of the presets is rewritten, less
+#: the files :data:`CARRIED_BY_FORCE` names. Every other replaced entry is
+#: worded as replaced, losing any edit to it.
 REPLACED_WORDING: Mapping[str, str] = {"providers.yml": "merged", ".osprey": "rewritten"}
 
 if not set(REPLACED_WORDING) <= {
     row.key for row in repo_layout.rows_with_init(repo_layout.InitRole.REPLACED)
 }:
     raise ValueError(f"{sorted(REPLACED_WORDING)} are not all entries init replaces")
+
+#: The files inside a rewritten entry that a re-materialization carries across
+#: byte for byte, by repo-relative POSIX path. The deployment stamp records the
+#: format the repository is at and the OSPREY release its CI installs, and only
+#: ``osprey upgrade`` moves either, so ``--force`` and ``--reset`` keep it as it
+#: was, absent included.
+CARRIED_BY_FORCE: tuple[str, ...] = (DEPLOYMENT_STAMP,)
+
+if not all(
+    any(
+        carried.startswith(f"{repo_layout.entry(key).path}/")
+        for key, wording in REPLACED_WORDING.items()
+        if wording == "rewritten"
+    )
+    for carried in CARRIED_BY_FORCE
+):
+    raise ValueError(f"{list(CARRIED_BY_FORCE)} do not all lie inside a rewritten entry")
 
 
 def _replaced_names(*wordings: str | None) -> list[str]:
@@ -718,7 +737,8 @@ _ALREADY_A_REPO = (
     "Re-run with --force to re-materialize its source zone from the preset — "
     f"which replaces {_and_list(_replaced_names(None), serial_comma=False)}, "
     "losing any edit to them, and rewrites "
-    f"{_and_list(_replaced_names('rewritten'), serial_comma=False)}. "
+    f"{_and_list(_replaced_names('rewritten'), serial_comma=False)} except "
+    f"{_and_list(list(CARRIED_BY_FORCE), serial_comma=False)}, which it keeps byte for byte. "
     f"In {_MERGED_ENTRY} the entries OSPREY ships are reset to the packaged values"
     " (your edits to them are lost) and the ones you added are kept. "
     "To start over on this name entirely, re-run with --reset: that re-materializes the "
@@ -730,7 +750,9 @@ _ALREADY_A_REPO = (
 _FORCE_HELP = (
     "Re-materialize the source zone of an existing deployment repo, discarding edits to "
     f"{_and_list(_replaced_names(None), serial_comma=True)}, and rewriting "
-    f"{_and_list(_replaced_names('rewritten'), serial_comma=True)}. In {_MERGED_ENTRY} "
+    f"{_and_list(_replaced_names('rewritten'), serial_comma=True)} except "
+    f"{_and_list(list(CARRIED_BY_FORCE), serial_comma=True)}, which it keeps byte for byte. "
+    f"In {_MERGED_ENTRY} "
     "the entries OSPREY ships are reset to the packaged values (your edits to them are "
     f"lost) and the ones you added are kept. Never touches: {_PRESERVED_PROSE}."
 )
@@ -1091,6 +1113,9 @@ def _replacing_source_zone(target: Path, *, active: bool) -> Iterator[None]:
             (target / name).rename(held)
             moved.append(name)
         yield
+        # Inside the guard: a carry that fails puts the whole zone back, so the
+        # stamp is never lost with the holding directory.
+        _carry_held_files(stash, target)
     except BaseException:
         for name in moved:
             # The materializer removes what it wrote before it raises, but it
@@ -1124,6 +1149,79 @@ def _replacing_source_zone(target: Path, *, active: bool) -> Iterator[None]:
             "is an older copy of what is now in the repo. Remove it before "
             "you commit.",
         )
+
+
+def _carry_held_files(stash: Path, target: Path) -> None:
+    """Put each :data:`CARRIED_BY_FORCE` file held in *stash* back into *target*, unchanged.
+
+    The bytes are copied as they are, never re-stamped or raised. A file the
+    held zone did not hold stays absent.
+    """
+    for rel in CARRIED_BY_FORCE:
+        held = stash.joinpath(*rel.split("/"))
+        if not held.is_file():
+            continue
+        kept = target.joinpath(*rel.split("/"))
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        kept.write_bytes(held.read_bytes())
+
+
+def _stamp_written_repo(target: Path, *, first_ever: bool) -> list[str]:
+    """Stamp the rows of the repository init just wrote; the lines to print about it.
+
+    A first init stamps the deployment row at the format this release reaches
+    and records the release CI installs. A re-materialization stamps no
+    deployment row: :func:`_replacing_source_zone` carried the old stamp across
+    unchanged, and only ``osprey upgrade`` raises it. Either way the facility
+    row is stamped for a single ``facility/`` tree holding machine facts,
+    because init just copied that tree from this release's bundle; a tree the
+    profile mounts from a machine repository is not init's to stamp.
+
+    The lines say what CI installs when that differs from the running build:
+    on a first init by a build that is not a release, and on a
+    re-materialization whose stamp records another release than this one.
+
+    Raises:
+        click.ClickException: When a stamp cannot be written; the message is
+            the stamp writer's repair sentence.
+    """
+    from osprey.repo_roots import profile_facility_roots
+    from osprey.upgrade import stamp
+    from osprey_facility.format_stamp import (
+        StampWriteError,
+        current_facility_format,
+        write_facility_stamp,
+    )
+    from osprey_facility.roots import FacilityRoots, holds_machine_facts
+
+    from .upgrade_cmd import ci_release_line
+
+    lines: list[str] = []
+    try:
+        if first_ever:
+            recorded = stamp.write_deployment_stamp(target, stamp.current_deployment_format())
+            if recorded.unreleased_reason is not None:
+                lines.append(ci_release_line(recorded))
+        else:
+            running = stamp.get_release_version() if stamp.is_release() else None
+            kept = stamp.read_deployment_stamp(target).release
+            if running is not None and kept != running:
+                lines.append(
+                    f"CI keeps installing {kept} until `osprey upgrade` records {running}."
+                    if kept is not None
+                    else f"{DEPLOYMENT_STAMP} records no OSPREY release, so CI fails "
+                    f"until `osprey upgrade` records {running}."
+                )
+        roots = profile_facility_roots(target)
+        if (
+            isinstance(roots, FacilityRoots)
+            and not roots.mounted
+            and holds_machine_facts(roots.content)
+        ):
+            write_facility_stamp(roots.content, current_facility_format())
+    except StampWriteError as exc:
+        raise click.ClickException(str(exc)) from exc
+    return lines
 
 
 def _prune_emptied_groups(root: Path, name: str) -> None:
@@ -1446,14 +1544,13 @@ def _reject_shorthand_flags(command: Callable) -> Callable:
 @click.option(
     "--revalidate",
     is_flag=True,
-    help="Bring an existing deployment repo to this OSPREY in place — the current "
-    "profile vocabulary, what its presets changed since the repo last took them "
-    "(applied only where you kept the preset's value; your edits are left alone), "
-    "the provider entries OSPREY added since (your values are kept), its "
-    "own skills/agents/rules/output styles/hooks "
-    "named where they render today — and print the diff. Only on a repo that holds "
-    "profile.yml; with --preset, switches to that preset and fills from it; not with "
-    "--force or --reset.",
+    help="Take what the bundled presets changed into an existing deployment repo, in "
+    "place, and print the diff: the preset changes since the repo last took them "
+    "(applied only where you kept the preset's value; your edits are left alone) "
+    "and the provider entries OSPREY added since (your values are kept). Only on a "
+    "repo that holds profile.yml; one in an older format is brought up with "
+    "`osprey upgrade` first. With --preset, switches to that preset and fills from "
+    "it; not with --force or --reset.",
 )
 @click.option("--up", "start", is_flag=True, help="Build the deployment and start it.")
 @click.option("-d", "--detach", "detached", is_flag=True, help="With --up: run in the background.")
@@ -1547,12 +1644,12 @@ def init(
     _reinstate_held_source_zone(target)
     # A run that replaces an existing deployment's source zone (`--force`, and
     # `--reset`, which implies its file half) judges that deployment first: one
-    # holding anything at a retired path stops before the zone is held aside,
-    # so its operator content is never replaced from an unmigrated layout.
+    # that needs `osprey upgrade` stops before the zone is held aside, so its
+    # operator content is never replaced from a layout this release does not read.
     if (force or reset) and (target / PROFILE_FILENAME).is_file():
-        from osprey.repo_retired import refuse_retired_layout
+        from osprey.upgrade.gate import refuse_pending_upgrade
 
-        refuse_retired_layout(target)
+        refuse_pending_upgrade(target)
     # Write-once is a promise about the REPO, not about one materialization, so
     # the question has to be asked here — before `_replacing_source_zone` moves
     # profile.yml aside. Inside the materializer a `--force` or `--reset` run
@@ -1640,12 +1737,18 @@ def init(
                     )
             phase.step("repo scaffolding")
 
+            # Before the initial commit, which has to carry the stamps: CI reads
+            # the release to install from the committed `.osprey/format`.
+            stamp_lines = _stamp_written_repo(target, first_ever=first_ever)
+
             # No step of its own: whatever git did or did not do, `_report`
             # below says so in a sentence, and saying it twice in two shapes is
             # exactly the duplication this feature is removing.
             git_note = _bootstrap_git(target, no_git=no_git)
 
         _report(target, materialized, deploy_files, git_note)
+        for line in stamp_lines:
+            output.warn(line)
 
         # After the report, and about the repo that was already here rather
         # than the one just written: a `--force` run restores the block that
@@ -1734,11 +1837,12 @@ def init(
 
 
 def _revalidate(directory: Path | None, *, preset: str | None, conflicts: dict[str, bool]) -> None:
-    """``osprey init --revalidate``: bring an existing repo up to date and print the diff.
+    """``osprey init --revalidate``: apply what the presets changed and print the diff.
 
     It edits a repo that exists, so every flag that makes or remakes one is
     refused with it rather than silently ignored. ``--preset`` is the one it
-    takes: the preset the profile is filled from.
+    takes: the preset the profile is filled from. A repo ``osprey build``
+    refuses as unfinished is refused here the same way, before it is read.
     """
     named = [flag for flag, given in conflicts.items() if given]
     if named:
@@ -1752,14 +1856,17 @@ def _revalidate(directory: Path | None, *, preset: str | None, conflicts: dict[s
             f"--revalidate rewrites an existing deployment repo, and {target} holds no "
             f"profile.yml. To create one, run `osprey init <dir> --preset <name>`."
         )
-    from .init_revalidate import revalidate_repo
+    from osprey.upgrade.gate import refuse_pending_upgrade
 
+    from .init_revalidate import NO_PRESET_STEP, revalidate_repo
+
+    refuse_pending_upgrade(target)
     try:
         result = revalidate_repo(target, preset=preset)
     except BuildProfileError as e:
         raise click.UsageError(str(e)) from e
-    if not result.changed and result.manual_steps:
-        output.report(f"{target}: nothing to rewrite here; the steps below are left to you.")
+    if not result.changed and result.preset is None:
+        output.report(f"{target}: nothing to rewrite here; the step below is left to you.")
     elif not result.changed:
         output.report(f"{target}: already current; nothing to rewrite.")
     else:
@@ -1785,10 +1892,6 @@ def _revalidate(directory: Path | None, *, preset: str | None, conflicts: dict[s
             "Recorded what the presets produce today in .osprey/preset-base/; commit it "
             "with the rest. A change you drop from the diff is not offered again."
         )
-    if result.retired_keys or result.retired_policies:
-        output.report("Deleted retired keys:")
-        for line in [*result.retired_policies, *result.retired_keys]:
-            output.note(line)
     if result.applied:
         output.report(f"Applied {len(result.applied)} change(s) the presets made:")
         for line in result.applied:
@@ -1799,10 +1902,9 @@ def _revalidate(directory: Path | None, *, preset: str | None, conflicts: dict[s
         output.report("Preset changes left for you (not applied; not shown again):")
         for line in result.left_for_you:
             output.note(line)
-    if result.manual_steps:
+    if result.preset is None:
         output.report("Left for you to do by hand:")
-        for step in result.manual_steps:
-            output.note(step)
+        output.note(NO_PRESET_STEP)
 
 
 def _reset_project_name(target: Path) -> str:

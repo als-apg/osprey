@@ -115,8 +115,7 @@ def _write_rights(
 
     The tier — ``control_system.writes`` — is the one posture a login has. The
     render's layer states it or inherits the host profile's (silence is
-    ``never``), each document read on its own (:func:`_document_tier`) so a
-    retired spelling in either answers as the build rewrites it. It is
+    ``never``), each document read on its own (:func:`_document_tier`). It is
     target-blind: a tier that arms writes does so for every machine the render
     reaches, and the person's switch picks which one at the moment of each
     write, so there is no per-target answer to print. The word is the ceiling

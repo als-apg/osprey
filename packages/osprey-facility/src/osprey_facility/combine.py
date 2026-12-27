@@ -31,7 +31,6 @@ each recorded as a default, and no other default: no ``pair``, no description.
 
 ``fixes.yaml``::
 
-    schema: osprey.facility.fixes/1
     fixes:
       - op: set                      # set | add | drop
         kind: channel                # place | device | channel | wiring | group | model | relation
@@ -100,7 +99,6 @@ from osprey_facility.wiring_records import (
 
 __all__ = [
     "FIXES_FILE",
-    "FIXES_HEADER",
     "SET_VALUED",
     "JOINED_MAPS",
     "UNIONED",
@@ -109,9 +107,6 @@ __all__ = [
 ]
 
 FIXES_FILE = source_tree.path("fixes")
-
-#: The header fixes.yaml carries.
-FIXES_HEADER = "osprey.facility.fixes/1"
 
 #: The slots whose lists are sets, per record kind: the rows of ``SET_VALUED_SLOTS``
 #: a layer may state for that kind.
@@ -400,14 +395,8 @@ class _Combiner:
         if not isinstance(data, dict):
             self._shape_error(FIXES_FILE, "is not a mapping", "write it as a mapping")
             return []
-        for key in sorted(set(data) - {"schema", "fixes"}, key=str):
+        for key in sorted(set(data) - {"fixes"}, key=str):
             self._shape_error(f"{FIXES_FILE}.{key}", "is an unknown key", f"remove `{key}`")
-        if data.get("schema") != FIXES_HEADER:
-            self._shape_error(
-                f"{FIXES_FILE}.schema",
-                f"header is {data.get('schema')!r}",
-                f"write `schema: {FIXES_HEADER}`",
-            )
         entries = data.get("fixes") or []
         if not isinstance(entries, list):
             self._shape_error(f"{FIXES_FILE}.fixes", "is not a list", "write it as a list")

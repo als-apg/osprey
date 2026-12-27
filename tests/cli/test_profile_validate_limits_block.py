@@ -17,6 +17,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from osprey.cli.build_profile_deploy import limits_block_errors
 
 CUSTOM_TYPE = "mypkg.SiteConnector"
@@ -173,3 +175,22 @@ def test_a_stray_block_for_a_type_the_deployment_does_not_run_is_still_checked()
     assert len(errors) == 1
     assert "standin" in errors[0]
     assert "mode" in errors[0]
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"control_system.connector.live_standin.gateways": {}},
+        {"control_system.connector": {"mock": {}}},
+        {"control_system": {"connector": {"mock": {"response_delay_ms": 1}}}},
+    ],
+    ids=["flat", "prefix", "nested"],
+)
+def test_a_connector_block_no_target_resolves_beside_is_refused(config: dict[str, Any]) -> None:
+    (error,) = limits_block_errors(config)
+    assert "no connector type is named" in error
+    assert "rename the block to the connector type it configures or remove it" in error
+
+
+def test_a_connector_block_of_a_custom_type_passes() -> None:
+    assert limits_block_errors({"control_system.connector": {CUSTOM_TYPE: {"host": "x"}}}) == []

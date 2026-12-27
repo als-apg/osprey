@@ -51,7 +51,6 @@ from osprey.repo_layout import (
     non_convention_source_rows,
     paths,
     render_path,
-    retired_paths,
     rows_in_zone,
     top_level_names,
     zoned_rows,
@@ -330,20 +329,16 @@ STATE_DIR = STATE_DIR_NAME
 REPO_DOCKERIGNORE_FILENAME = root_entry(".dockerignore").path
 
 # The zone tables below are views of the deployment-root rows
-# (:mod:`osprey.repo_layout`): a root entry is added, moved or retired there,
+# (:mod:`osprey.repo_layout`): a root entry is added, moved or removed there,
 # never here. Each names what an entry occupies at the root — the first segment
-# of its live path, and each retired path as declared — because the unknown-entry
-# warning judges top-level names.
+# of its path — because the unknown-entry warning judges top-level names.
 
 #: SOURCE zone, conventions aside: tracked, user-edited. ``profile.yml`` plus
 #: the material it names, and the files a deployment's scaffolding verbs emit
 #: into the root (the CI pair and the systemd boot unit). Those are OSPREY's own
 #: output, so a build that flagged them would be warning about a file OSPREY
-#: told the operator to create. A retired location of a source entry is still
-#: read as that entry, so it is listed too.
-_SOURCE_ZONE_ENTRIES: frozenset[str] = frozenset(
-    (*top_level_names(non_convention_source_rows()), *retired_paths(non_convention_source_rows()))
-)
+#: told the operator to create.
+_SOURCE_ZONE_ENTRIES: frozenset[str] = frozenset(top_level_names(non_convention_source_rows()))
 
 #: SECRETS zone: git-ignored, durable. Dot-prefixed, so already exempt from the
 #: warning — listed anyway so this table reads as the whole layout rather than
@@ -367,9 +362,7 @@ REPO_CLAUDE_CODE_ENTRIES: frozenset[str] = frozenset(paths(rows_in_zone(Zone.CLA
 #: convention source, by the name each occupies at the root. The repo root *is*
 #: the profile root, so a deployment's own generated zones and its developer
 #: files are entries this module has to recognize rather than warn about.
-KNOWN_ROOT_ENTRIES: frozenset[str] = frozenset(
-    (*top_level_names(zoned_rows()), *retired_paths(zoned_rows()))
-)
+KNOWN_ROOT_ENTRIES: frozenset[str] = frozenset(top_level_names(zoned_rows()))
 
 #: Name prefixes exempt from the unknown-root-entry warning. Dot-prefixed
 #: entries (``.git/``, ``.DS_Store``) and ``docs/`` are exempt too — a profile
@@ -1564,11 +1557,6 @@ def _validate_directory_dir(convention: ConventionDir, root: Path) -> list[str]:
             # The shared baseline, not a user: it has its own slot at the
             # convention root and is planned as a file copy.
             continue
-        if convention.per_user and _is_flat_person_text(root, entry):
-            # A person's text in the retired flat layout: refused with the move
-            # to `<user>/extra.md` by the person-file judge
-            # (:func:`~osprey.cli.build_profile_person.person_context_errors`).
-            continue
         if not entry.is_dir():
             errors.append(
                 _per_user_file_error(convention, entry)
@@ -1582,17 +1570,6 @@ def _validate_directory_dir(convention: ConventionDir, root: Path) -> list[str]:
                 )
             )
     return errors
-
-
-def _is_flat_person_text(context_root: Path, entry: Path) -> bool:
-    """Whether *entry* is ``agent/context/<user>.md`` for a person with a person file."""
-    from .profile_root import USERS_DIRNAME
-
-    return (
-        entry.is_file()
-        and entry.suffix == ".md"
-        and (context_root.parent.parent / USERS_DIRNAME / f"{entry.stem}.yml").is_file()
-    )
 
 
 def _per_user_file_error(convention: ConventionDir, entry: Path) -> str:
@@ -1622,7 +1599,7 @@ def _per_user_file_error(convention: ConventionDir, entry: Path) -> str:
     return (
         f"{header}\n"
         f"  Move it into the directory of the user it belongs to "
-        f"({shown}/<user>/{entry.name}), naming a user the build resolves.\n"
+        f"({shown}/<user>/{PERSON_TEXT_FILENAME}), naming a user the build resolves.\n"
         f"  Or, if it is the text every user starts from, rename it to "
         f"{shown}/{CONTEXT_BASELINE_FILENAME} — the shared baseline slot, "
         f"the one loose file {shown}/ accepts."
@@ -1896,18 +1873,10 @@ def _scan_deployment_pieces(
                 continue
             extra_keys = sorted(set(frontmatter) - {PIECE_BASED_ON_KEY})
             if extra_keys:
-                # A copy with no ``based_on`` is the form releases before pieces
-                # wrote, and the one form ``osprey init --revalidate`` rewrites.
-                rewrite = (
-                    ""
-                    if PIECE_BASED_ON_KEY in frontmatter
-                    else ", or run `osprey init --revalidate`, which rewrites the file with "
-                    f"only {PIECE_BASED_ON_KEY}"
-                )
                 errors.append(
                     f"{shown} replaces the body of OSPREY's {name!r} piece, whose frontmatter "
                     f"carries only {PIECE_BASED_ON_KEY}; it sets {', '.join(extra_keys)}.\n"
-                    f"  Remove those keys{rewrite}: the copy keeps who reads the piece, when "
+                    f"  Remove those keys: the copy keeps who reads the piece, when "
                     f"and where. Rename the file to add a piece of your own instead."
                 )
                 continue

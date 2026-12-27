@@ -41,7 +41,6 @@ from osprey.cli.build_profile_emit import (
     emit_standalone_profile_yaml,
 )
 from osprey.cli.build_profile_load import (
-    _PROFILE_SCHEMA_MIN_OSPREY,
     CONNECTOR_PROFILE_KEY,
     PORT_BASE_PROFILE_KEY,
 )
@@ -210,13 +209,12 @@ def test_every_template_splits_at_its_own_key(field: str) -> None:
 
 def test_explicit_defaults_cover_every_synthesizable_member() -> None:
     """Only the keys the emitter always writes may lack a default: the
-    display `name`, the deployment's `project_name`, the version stamp, and the
-    `provenance` record. A default for any of them would be a value the emitter
+    display `name`, the deployment's `project_name`, and the `provenance`
+    record. A default for any of them would be a value the emitter
     never falls back to."""
     assert set(_EXPLICIT_DEFAULTS) == _EXPLICIT_KEYS - {
         "name",
         "project_name",
-        "requires_osprey_version",
         "provenance",
     }
 
@@ -447,11 +445,12 @@ def test_emitted_profile_carries_the_provenance_header() -> None:
     assert "emitted by OSPREY" in header
 
 
-def test_version_stamp_comes_from_the_pinned_constant() -> None:
-    """Never the running __version__ — that would satisfy its own gate."""
-    parsed = yaml.safe_load(_emit("hello-world"))
+def test_emitted_profile_states_no_osprey_version() -> None:
+    """The deployment stamp records the release; the profile names none."""
+    text = _emit("hello-world")
 
-    assert parsed["requires_osprey_version"] == f">={_PROFILE_SCHEMA_MIN_OSPREY}"
+    assert "requires_osprey_version" not in text
+    assert "requires_osprey_version" not in yaml.safe_load(text)
 
 
 @pytest.mark.parametrize("preset", list_presets())

@@ -1,0 +1,10 @@
+row: facility
+format: 16
+kind: guided
+refuse_from: "2026.12"
+files: ["simulation/scenarios/*.yaml"]
+note: >-
+  A scenario no longer marks itself with `start: true` or `start_on`. List it
+  under `simulation.default_scenarios` in the profile of each deployment that
+  should start with it, and only then delete the mark: once the mark is gone,
+  nothing says that the scenario is not started.

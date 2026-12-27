@@ -1,5 +1,6 @@
-A `calibration` on a Virtual Accelerator turn-by-turn wiring record now stops
-`osprey facility validate` and `osprey build`. The engine never read it, so
-the record was served unconverted while the facility file said otherwise.
-Remove it; a monitor's own sum scale is the `gain` fault of its `turn_sum`
-record.
+**Breaking change:** A `calibration` on a turn-by-turn wiring record of the
+virtual accelerator stops `osprey facility validate` and `osprey build`; the
+simulator never used it. `osprey upgrade` deletes it. To scale a monitor's sum,
+state `sum` under `turn_by_turn.levels` in the model's settings.
+
+Upgrade entry: facility/021-turn-record-calibration

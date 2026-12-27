@@ -1,0 +1,9 @@
+name: Demo Light Source
+config:
+  pv_directory:
+    type: channelfinder
+    display:
+      ioc_health_suffixes: {heartbeat: HEARTBEAT}
+  channel_directory:
+    type: channelfinder
+  claude_code.servers.pv-directory.enabled: true

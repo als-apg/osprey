@@ -1,0 +1,3 @@
+# The operators' profile.
+extends: ../profile.yml
+data: ./data

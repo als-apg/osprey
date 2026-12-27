@@ -1,0 +1,10 @@
+- id: SR:DIAG:BPM:17:POSITION:X
+  on: {device: SR/BPM17}
+- id: SR:DIAG:BPM:17:POSITION:Y
+  on: {device: SR/BPM17}
+- id: SR:MAG:HCM:01:CURRENT:SP
+  role: setpoint
+  on: {device: SR/HCM01}
+- id: SR:MAG:HCM:02:CURRENT:SP
+  role: setpoint
+  on: {device: SR/HCM02}

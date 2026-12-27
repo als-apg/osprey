@@ -1,0 +1,5 @@
+name: Demo Light Source
+extends: demo
+config:
+  images.tag: "2026.11"
+  registry.url: registry.example.org/accelerator/demo

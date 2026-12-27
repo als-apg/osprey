@@ -144,9 +144,7 @@ def test_the_rendered_hook_block_lists_kinds_groups_and_the_same_digest(tmp_path
 
     manager = TemplateManager()
     hook_config = json.loads(
-        manager.jinja_env.get_template(_HOOK_CONFIG_TEMPLATE).render(
-            {**ctx, "servers": [], "control_system_write_tools": []}
-        )
+        manager.jinja_env.get_template(_HOOK_CONFIG_TEMPLATE).render({**ctx, "servers": []})
     )
 
     line = measurement_groups(FacilityRecords(document), "LINE")

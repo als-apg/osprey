@@ -1,0 +1,7 @@
+name: Read only
+apps:
+  scope:
+    shown: true
+  viewer:
+    config:
+      theme: dark

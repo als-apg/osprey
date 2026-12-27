@@ -1105,12 +1105,11 @@ def test_a_waveform_cadence_that_is_no_positive_integer_is_refused() -> None:
     )
 
 
-def test_the_key_that_slowed_every_waveform_is_refused_by_its_new_name() -> None:
+def test_a_cadence_for_every_waveform_is_an_unknown_key_naming_the_closest_one() -> None:
     refusal = _parse_refusal({"waveform_cadence_sec": 3600})
 
-    assert "'waveform_cadence_sec' is now 'waveform_reduced_cadence_sec'" in refusal
-    assert "a waveform stored whole is archived at tail_cadence_sec" in refusal
-    assert "unknown key" not in refusal
+    assert "unknown key 'waveform_cadence_sec'" in refusal
+    assert "did you mean 'waveform_reduced_cadence_sec'?" in refusal
 
 
 # ---------------------------------------------------------------------------

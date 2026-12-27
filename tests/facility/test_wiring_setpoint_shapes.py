@@ -1,11 +1,10 @@
-"""Five shapes of wiring a tree written before facility file ``/7`` holds, brought to ``/7``.
+"""Five shapes of wiring of several inputs that state no ``setpoint``, brought to state it.
 
-Before ``/7`` a record of several inputs did not say which input was its own
-setpoint: it was served under its first input when that input had weight 1
-and no earlier record of the model was served under it, and mixed otherwise.
-One tree holds each shape; ``BEFORE`` is what it served under that rule. The
-rewrite writes ``setpoint`` on every record of several inputs, the build
-takes the tree, and it serves what it served before.
+Such a record was served under its first input when that input had weight 1 and no
+earlier record of the model was served under it, and mixed otherwise. One tree holds
+each shape; ``BEFORE`` is what it served under that rule. The upgrade entry
+``record-setpoint`` writes the key on every record of several inputs, the build takes
+the tree, and it serves what it served before.
 """
 
 from __future__ import annotations
@@ -19,9 +18,15 @@ import pytest
 from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility import source_tree
 from osprey_facility.build import build_facility_with_warnings
-from osprey_facility.errors import RetiredWiringRefused
-from osprey_facility.wiring_rewrite import old_form_files, rewrite_wiring
+from osprey_facility.errors import FacilityBuildError
+from osprey_facility.format_stamp import FACILITY_ENTRIES
+from osprey_facility.ledger import apply_plan, check_plan, load_entry_function
 from tests.facility._synthetic_trees import SETTING, deck_tree, model, write_tree
+
+plan = load_entry_function(FACILITY_ENTRIES / "026-record-setpoint" / "step.py", "plan")
+remaining = load_entry_function(
+    FACILITY_ENTRIES / "027-record-setpoint-by-hand" / "check.py", "remaining"
+)
 
 MODELS = source_tree.path("models")
 LAYER = source_tree.layer_entry("mml", "models")
@@ -57,17 +62,17 @@ BEFORE = {
     # 3: two weighted inputs.
     "LINE": ({"LQ:SP", "C1:SP", "C2:SP"}, {"LINE/LINE/Q1/Q1.PolynomA[1]"}),
 }
-#: What the rewrite reports, in the order it works the files.
-STATED = [
-    f"{LAYER}: SR/SR/QD/QD.PolynomB[1] states setpoint QD:SP",
-    f"{LAYER}: SR/SR/QF/QFA.PolynomA[1] states setpoint S:SP",
-    f"{LAYER}: SR/SR/QF/QFB.PolynomA[1] states no setpoint",
-    f"{LAYER}: SR/SR/QF/QFA.PolynomB[0] states no setpoint",
-    f"{FIXES}: SR/SR/QD/QD.PolynomB[0] states setpoint OCT:SP",
-    f"{FIXES}: SR/SR/QF/QFA+1.PolynomB[1] states setpoint QF:SP",
-    f"{MODELS}: SR/SR/QD/QD.PolynomA[1] states setpoint SQ:SP",
-    f"{MODELS}: LINE/LINE/Q1/Q1.PolynomA[1] states no setpoint",
-]
+#: The key of each record that lacked it.
+STATED = {
+    "SR/SR/QD/QD.PolynomB[1]": "QD:SP",
+    "SR/SR/QF/QFA.PolynomA[1]": "S:SP",
+    "SR/SR/QF/QFB.PolynomA[1]": None,
+    "SR/SR/QF/QFA.PolynomB[0]": None,
+    "SR/SR/QD/QD.PolynomB[0]": "OCT:SP",
+    "SR/SR/QF/QFA+1.PolynomB[1]": "QF:SP",
+    "SR/SR/QD/QD.PolynomA[1]": "SQ:SP",
+    "LINE/LINE/Q1/Q1.PolynomA[1]": None,
+}
 
 
 def _inputs(*addresses: str) -> list[dict[str, Any]]:
@@ -128,7 +133,6 @@ def _tree() -> dict[str, Any]:
         {"id": "C:RB", "on": {"device": "LINE/Q1"}},
     ]
     tree[FIXES] = {
-        "schema": "osprey.facility.fixes/1",
         "fixes": [
             {
                 "op": "set",
@@ -173,25 +177,29 @@ def _served(root: Path) -> tuple[dict[str, tuple[set[str], set[str]]], dict[str,
 
 
 @pytest.fixture(scope="module")
-def rewritten(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Any, dict[str, str]]:
-    """The tree after the rewrite, what the rewrite reported, and each file's text before."""
+def rewritten(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, str]]:
+    """The tree after the step, and each file's text before."""
     root = write_tree(tmp_path_factory.mktemp("shapes") / "facility", _tree())
     before = {rel: (root / rel).read_text(encoding="utf-8") for rel in (LAYER, MODELS, FIXES)}
-    with pytest.raises(RetiredWiringRefused):
+    with pytest.raises(FacilityBuildError, match="states no `setpoint`"):
         _served(root)
-    assert old_form_files(root) == sorted(before)
-    return root, rewrite_wiring(root), before
+    changes = plan(root)
+    assert sorted(changes) == sorted(before)
+    apply_plan(check_plan(changes, root))
+    return root, before
 
 
 def test_every_record_of_several_inputs_is_given_the_key(rewritten) -> None:
-    _, done, _ = rewritten
+    root, _ = rewritten
 
-    assert done.problems == []
-    assert done.setpoints == STATED
+    _, records = _served(root)
+
+    several = {name for name, record in records.items() if len(record.get("inputs") or []) > 1}
+    assert {name: records[name]["setpoint"] for name in several} == STATED
 
 
 def test_the_rewritten_tree_serves_what_the_tree_served(rewritten) -> None:
-    root, _, _ = rewritten
+    root, _ = rewritten
 
     served, _ = _served(root)
 
@@ -201,7 +209,7 @@ def test_the_rewritten_tree_serves_what_the_tree_served(rewritten) -> None:
 def test_an_import_that_states_the_inputs_gets_the_key_and_the_hand_file_adds_to_it(
     rewritten,
 ) -> None:
-    root, _, _ = rewritten
+    root, _ = rewritten
 
     _, records = _served(root)
 
@@ -212,7 +220,7 @@ def test_an_import_that_states_the_inputs_gets_the_key_and_the_hand_file_adds_to
 
 
 def test_a_record_a_fix_makes_gets_the_key_in_the_fix(rewritten) -> None:
-    root, _, before = rewritten
+    root, before = rewritten
 
     text = (root / FIXES).read_text(encoding="utf-8")
     _, records = _served(root)
@@ -224,7 +232,7 @@ def test_a_record_a_fix_makes_gets_the_key_in_the_fix(rewritten) -> None:
 
 
 def test_two_weighted_inputs_state_null_and_stay_mixed(rewritten) -> None:
-    root, _, _ = rewritten
+    root, _ = rewritten
 
     _, records = _served(root)
 
@@ -234,7 +242,7 @@ def test_two_weighted_inputs_state_null_and_stay_mixed(rewritten) -> None:
 
 
 def test_a_supply_two_records_start_with_is_the_setpoint_of_the_first_alone(rewritten) -> None:
-    root, _, _ = rewritten
+    root, _ = rewritten
 
     _, records = _served(root)
 
@@ -246,11 +254,11 @@ def test_a_supply_two_records_start_with_is_the_setpoint_of_the_first_alone(rewr
 
 
 def test_records_of_one_input_and_records_that_only_read_are_left_alone(rewritten) -> None:
-    root, done, before = rewritten
+    root, before = rewritten
 
     _, records = _served(root)
 
-    assert not [line for line in done.setpoints if "BPM1" in line or "PolynomA[0]" in line]
+    assert "setpoint" not in records["SR/SR/QD/QD.PolynomA[0]"]
     reading = [record for record in records.values() if "inputs" not in record]
     assert reading and all("setpoint" not in record for record in reading)
     for rel, text in before.items():
@@ -259,11 +267,7 @@ def test_records_of_one_input_and_records_that_only_read_are_left_alone(rewritte
 
 
 def test_a_second_run_finds_nothing(rewritten) -> None:
-    root, _, _ = rewritten
-    texts = {rel: (root / rel).read_text(encoding="utf-8") for rel in (LAYER, MODELS, FIXES)}
+    root, _ = rewritten
 
-    again = rewrite_wiring(root)
-
-    assert (again.files, again.setpoints, again.problems) == ([], [], [])
-    assert old_form_files(root) == []
-    assert {rel: (root / rel).read_text(encoding="utf-8") for rel in texts} == texts
+    assert plan(root) == {}
+    assert remaining(root) == []

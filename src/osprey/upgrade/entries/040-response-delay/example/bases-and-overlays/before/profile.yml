@@ -1,0 +1,9 @@
+name: Light Source
+extends: shared/site.yml
+virtual_accelerator:
+  standin: 5094
+config:
+  control_system.type: epics
+  control_system.connector.standin:
+    response_delay_ms: 50   # as slow as the machine
+    timeout_s: 2.0

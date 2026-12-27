@@ -1,0 +1,10 @@
+extends: site/base.yml
+name: Layers
+config:
+  modules.web_terminals:
+    enabled: true
+    shared:
+      - logbook
+    users:
+      - {name: alice, index: 0, tier: readwrite}
+      - {name: bob, index: 1, tier: readonly}

@@ -1,0 +1,6 @@
+row: facility
+format: 3
+kind: guided
+refuse_from: "2026.12"
+files: ["agent/**"]
+note: Agent prompts move under `agent/`; the guide says which prompt goes where.

@@ -123,6 +123,13 @@ EVIDENCE_ROOTS = (
     "packages/osprey-facility/src/osprey_facility",
     "packages/osprey-panels/src/osprey_panels",
 )
+#: The upgrade entries, excluded from every source scan below. An entry spells
+#: the keys of the releases it upgrades from, so a key it names is not one the
+#: framework reads.
+UPGRADE_ENTRY_DIRS = (
+    "src/osprey/upgrade/entries",
+    "packages/osprey-facility/src/osprey_facility/entries",
+)
 PRESET_DIR = "src/osprey/profiles/presets"
 
 #: The files whose prose describes the presets; ``preset-count`` reads them
@@ -527,8 +534,11 @@ class ConfigKeyGuard:
         out: list[tuple[str, str]] = []
         if base.is_dir():
             excluded = self.exclude_dirs
+            entries = [self.root / rel for rel in UPGRADE_ENTRY_DIRS]
             for path in sorted(base.rglob("*")):
                 if not path.is_file() or any(part in excluded for part in path.parts):
+                    continue
+                if any(path.is_relative_to(directory) for directory in entries):
                     continue
                 if path.name == MANIFEST_FILENAME:
                     continue  # the ledger is not source; see MANIFEST_FILENAME

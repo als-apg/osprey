@@ -1,0 +1,12 @@
+name: Demo (readwrite)
+config:
+  # The tier boundary, and it takes three keys. Armed on the simulator alone.
+  # The flat key is what every connector type inherits when its own block says
+  # nothing, so its false is what the stand-in reads. The epics block is pinned
+  # by name so a per-type `true` in the deployment's profile cannot lift the
+  # live machine's ceiling. Only a literal `true` arms a type, and a per-type
+  # value never falls back to the flat key.
+  control_system.writes_enabled: false
+  control_system.connector.epics.writes_enabled: false
+  control_system.connector.virtual_accelerator.writes_enabled: true
+  web.control_target_picker: true

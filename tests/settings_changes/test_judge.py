@@ -192,7 +192,20 @@ def test_forbidden_values_are_refused(reg, line: Line, fault: str) -> None:
             _raw_line("control_system.writes_enabled", None, True, FileKind.PROFILE),
             "retired_spelling",
         ),
+        (
+            _raw_line("control_system.write_tools", None, ["mcp__site__push"], FileKind.PROFILE),
+            "retired_spelling",
+        ),
         (_raw_line("approval.tools.execute", None, "skip", FileKind.PROFILE), "retired_spelling"),
+        (
+            _raw_line(
+                "modules.web_terminals.users",
+                None,
+                [{"name": "bob", "persona": "readonly"}],  # retired-spelling
+                FileKind.PROFILE,
+            ),
+            "retired_spelling",
+        ),
         # Values outside the domain.
         (_line("code_review.level", "block", "warn"), "not_in_domain"),
         (_line("code_review.time_limit", 60.0, "soon"), "not_in_domain"),

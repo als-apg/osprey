@@ -1,0 +1,11 @@
+row: deployment
+format: 57
+kind: notice
+title: A blank bind address no longer opens the services to the network
+refuse_from: "2026.12"
+note: >-
+  An empty `deployment.bind_address` published the services on every network
+  interface. It now means `127.0.0.1`, as leaving the key out does, so only
+  the host itself reaches them. If other computers use the services, write the
+  address to publish on, or `0.0.0.0` for every interface, and build again. If
+  you never set the key there is nothing to do.

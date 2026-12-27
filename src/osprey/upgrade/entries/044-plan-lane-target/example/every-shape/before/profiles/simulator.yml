@@ -1,0 +1,4 @@
+virtual_accelerator:
+  port: 5064
+config:
+  services.bluesky.target: live

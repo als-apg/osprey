@@ -1,0 +1,10 @@
+row: deployment
+format: 15
+kind: automatic
+title: Instruction texts are placed without being listed
+refuse_from: "2026.12"
+files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  The keys `rules:`, `claude_md_template:` and `rules:` under `exclude:` are
+  deleted. OSPREY places its own instruction texts by what a login enables,
+  and every file in `agent/rules/` is placed without being listed.

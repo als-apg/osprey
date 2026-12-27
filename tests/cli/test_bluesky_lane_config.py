@@ -1109,6 +1109,11 @@ _LANE_REGISTRY_MODULE = "bluesky_bridge_connection.py"
 #: what keeps them in step. Excluded here rather than exempted quietly.
 _STANDALONE_TEMPLATES = "templates"
 
+#: An upgrade entry reads the keys an older release wrote, so it states them
+#: itself: the registry's keys are those of this release, and an entry whose
+#: words moved with them would stop finding the older ones.
+_UPGRADE_ENTRIES = ("upgrade", "entries")
+
 #: The panel module that addresses lane 1. JavaScript cannot import the Python
 #: registry, so its copy of the key is pinned by test instead.
 _LANE_CLIENT_JS = (
@@ -1143,6 +1148,8 @@ def test_the_lane_service_keys_are_spelled_in_exactly_one_module() -> None:
     for path in sorted(package_root.rglob("*.py")):
         relative = path.relative_to(package_root)
         if path.name == _LANE_REGISTRY_MODULE or relative.parts[0] == _STANDALONE_TEMPLATES:
+            continue
+        if relative.parts[:2] == _UPGRADE_ENTRIES:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):

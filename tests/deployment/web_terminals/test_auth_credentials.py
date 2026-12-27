@@ -1152,7 +1152,8 @@ def test_a_login_password_under_env_defaults_is_refused_by_name() -> None:
     assert len(errors) == 1
     assert f"{PW_PLAINTEXT_VAR_PREFIX}ALICE, {PW_PLAINTEXT_VAR_PREFIX}BOB" in errors[0]
     assert "`password:`" in errors[0]
-    assert "osprey init . --revalidate" in errors[0]
+    assert "Delete each from env.defaults" in errors[0]
+    assert "revalidate" not in errors[0]
     # Names only: every refused build prints this.
     assert "alice-published" not in errors[0]
     assert "bob-published" not in errors[0]

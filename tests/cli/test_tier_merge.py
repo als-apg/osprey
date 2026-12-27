@@ -5,8 +5,7 @@ and it never subtracts. An app is attached to its deployment by what it is, not
 by what it spells: the resolver sets the attachment facts (no services of its
 own, no web-terminal tier of its own) and refuses a file that spells them. Root
 profiles and host-variant overlays keep ``exclude:`` — it is the only way an
-overlay subtracts — and a the retired layer directory file is read with its old meaning for
-the one release it is still accepted.
+overlay subtracts.
 """
 
 from __future__ import annotations
@@ -24,7 +23,6 @@ from osprey.cli.build_profile_merge import (
 from osprey.cli.build_profile_resolve import resolve_build_profile
 from osprey.cli.profile_root import ProfileKind
 from osprey_connectors.errors import BuildProfileError
-from tests._retired_layout import RETIRED_LAYER_DIRNAME
 
 _ROOT = {
     "name": "Facility",
@@ -321,15 +319,7 @@ def test_golden_variant_overlay_subtracts_a_service(tmp_path: Path) -> None:
     assert profile_dir == repo.resolve()
 
 
-# ── the retired layer directory ──────────────────────────────────────────────
-
-
-def test_a_file_in_the_retired_layer_directory_is_refused_naming_revalidate(
-    tmp_path: Path,
-) -> None:
-    path = _repo(tmp_path, f"{RETIRED_LAYER_DIRNAME}/reader.yml", {"name": "Reader"})
-    with pytest.raises(BuildProfileError, match="osprey init --revalidate"):
-        _resolve(path)
+# ── kind by location ─────────────────────────────────────────────────────────
 
 
 def test_kind_is_location_not_content(tmp_path: Path) -> None:

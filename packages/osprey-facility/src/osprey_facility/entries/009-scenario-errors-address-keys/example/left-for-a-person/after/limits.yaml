@@ -1,0 +1,2 @@
+records:
+- {address: SR:VAC:PUMP:01:VOLTAGE:SP, writable: false}

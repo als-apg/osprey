@@ -1037,8 +1037,7 @@ def _render(built_project, tmp_path, *, writes: str):
     """Render a demo project's hook_config and deny at ``writes``.
 
     The project is a copy of ``built_project``. The servers are two declaring
-    facility servers (one with approval beside its list) and Bluesky; the project also appends a ``control_system.write_tools``
-    entry. Returns the paths of config.yml and of the rendered hook_config.json
+    facility servers (one with approval beside its list) and Bluesky. Returns the paths of config.yml and of the rendered hook_config.json
     and settings.json.
     """
     from osprey.cli.templates import claude_code
@@ -1049,7 +1048,6 @@ def _render(built_project, tmp_path, *, writes: str):
         copy_build(built_project, tmp_path),
         writes=writes,
         servers=_FACILITY,
-        write_tools=["mcp__plc__get_value"],
     )
     ctx = claude_code.build_claude_code_context(
         manager.template_root, manager.jinja_env, project_dir, _config
@@ -1098,7 +1096,7 @@ def test_the_compared_set_matches_the_rendered_kill_switch(
     assert "mcp__controls__channel_write" in tools
     assert "mcp__plc__set_value" in tools
     assert "mcp__sitectl__set_point" in tools
-    # Mixed tools and the project's write_tools entry never count.
+    # A facility server's read and the mixed tools never count.
     assert "mcp__plc__get_value" not in tools
     assert not set(tools) & set(ctx["mixed_read_write_tools"])
     assert hook._write_tools_denied(settings_path, tools) is (writes == "never")

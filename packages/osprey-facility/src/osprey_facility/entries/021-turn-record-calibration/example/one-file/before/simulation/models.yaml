@@ -1,0 +1,24 @@
+- name: SR
+  engine: pyat
+  wiring:
+    # The monitor's arrays of one shot.
+    - reads: [{address: 'BPM1:TBT:X'}]
+      element: BPM1
+      engine: {signal: turn_x}
+      calibration: {curve: {linear: {gain: 1000.0, offset: 0.0}}}  # m to mm
+    - reads:
+        - address: 'BPM1:TBT:SUM'
+          calibration: &volts {curve: {linear: {gain: 2.0, offset: 0.0}}}
+          also: ['BPM1:TBT:SUM:RACK']
+      element: BPM1
+      engine: {signal: turn_sum}
+    - reads: [{address: 'BPM1:X'}]
+      element: BPM1
+      engine: {axis: x}
+      calibration: *volts
+- name: LINE
+  engine: ladder
+  wiring:
+    - inputs: [{address: 'LINE:SP'}]
+      engine: {signal: setpoint}
+      calibration: {curve: {linear: {gain: 2.0, offset: 0.0}}}

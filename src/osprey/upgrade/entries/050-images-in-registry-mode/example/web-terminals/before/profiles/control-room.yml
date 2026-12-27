@@ -1,0 +1,2 @@
+config:
+  modules.web_terminals.image_source: registry

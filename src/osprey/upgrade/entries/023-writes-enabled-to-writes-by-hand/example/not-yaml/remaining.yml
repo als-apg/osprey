@@ -1,0 +1,1 @@
+- '`tiers/broken.yml` is not valid YAML and names the retired `writes_enabled` on line 3; fix the file, then state `control_system.writes` in its place'

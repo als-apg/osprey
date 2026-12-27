@@ -1,0 +1,17 @@
+providers:
+  amsc-mag:
+    api_key: ${AMSC_MAG_API_KEY}
+    base_url: https://mag.genesis.americansciencecloud.org/v1
+    default_model: claude-sonnet-5-5
+    health_model: claude-haiku-5-5
+    models:
+      - claude-opus-5-5
+      - claude-sonnet-5-5
+      - claude-haiku-5-5
+  cborg:
+    api_key: ${CBORG_API_KEY}
+    base_url: https://llm.example.org/v1
+    default_model: claude-haiku-4-5
+    models:
+      - claude-sonnet-5
+      - claude-haiku-4-5

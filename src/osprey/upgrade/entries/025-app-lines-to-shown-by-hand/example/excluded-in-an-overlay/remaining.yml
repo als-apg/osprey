@@ -1,0 +1,2 @@
+- '`tiers/logbook.yml` line 4 still selects `apps.trim`; say who sees it on its line in `profile.yml`, and delete the entry here'
+- '`profiles/lab.yml` line 4 takes `logbook` out of `modules.web_terminals.shared` where `profiles/lab.yml` is built; an app''s line says `tier:logbook` there and `logbook` in `profile.yml`; to give a `panel_hidden` or `access` value, exclude the login in every build or in none'

@@ -1,0 +1,4 @@
+name: Demo Light Source
+extends: ../site/base.yml
+config:
+  modules.web_terminals: {enabled: true, users: [console]}

@@ -279,8 +279,7 @@ deployment's. Which applications a card shows is each application's
 (:ref:`how-to-apps-logins`); a shown application writes only where the
 login's tier is ``asked`` or ``allowed`` and the operator's write switch for that
 target is not at off. :doc:`Build Profiles <../../build-profiles>` lists every key a
-login file may carry, and ``osprey init --revalidate`` moves a login an older
-repository keeps under ``apps/`` into ``tiers/``.
+login file may carry.
 
 A roster entry can also name a **role** instead of a tier, and let the role
 carry the mapping — ``operator: {tier: readwrite}`` written once, rather than

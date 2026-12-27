@@ -1,0 +1,1 @@
+config: {control_system.type: standin, control_system.writes: allowed}

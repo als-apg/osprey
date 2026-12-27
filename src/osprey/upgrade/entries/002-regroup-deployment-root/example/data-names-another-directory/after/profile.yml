@@ -1,0 +1,3 @@
+name: Example
+config:
+  facility_knowledge.bundle_path: ./facility/knowledge
