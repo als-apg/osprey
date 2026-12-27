@@ -1088,10 +1088,11 @@ tells.
      - required
      - The deck element a shot starts at; the deck holds it exactly once.
    * - ``turns``
-     - ``250``
-     - Turns tracked per shot, a whole number of at least 1. A line
-       (``solve: single_pass``) states ``1``: the bunch passes it once, and
-       every further turn would send it through again from the line's end.
+     - ``250``; ``1`` on a line
+     - Turns tracked per shot, a whole number of at least 1. On a line
+       (``solve: single_pass``) the build stops on any other number than
+       ``1``: the bunch passes it once, and a second turn would send it in
+       again from the line's end. ``samples`` states a longer record.
    * - ``trigger_sample``
      - ``10``
      - Samples before injected turn 1, a whole number of at least 0.
@@ -1731,8 +1732,9 @@ refused. A client timeout shorter than the tracking is the client's.
 
 **Refusals.** ``osprey build`` stops the ring when the block or a record is
 malformed: a missing or repeated ``injection_element``, a value out of range,
-an unknown key, a turn record on a ring without the block, a monitor record
-without a monitor ``element``, a ring record naming one, a setting not wired
+an unknown key, more than one turn on a line, a turn record on a ring without
+the block, a monitor record without a monitor ``element``, a ring record
+naming one, a setting not wired
 for write, an array that is not a waveform of the block's samples, any other
 turn record of a type its signal does not take, a status word with no ``bit``
 or with a ``background`` that sets it, and an input whose

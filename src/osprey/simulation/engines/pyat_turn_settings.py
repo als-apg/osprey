@@ -8,7 +8,9 @@ but ``injection_element`` defaulted:
 * ``injection_element`` -- the deck element a shot is launched at;
 * ``turns`` and ``trigger_sample`` -- a shot tracks ``turns`` turns, and every
   turn array holds ``trigger_sample + turns`` samples, injected turn 1 at index
-  ``trigger_sample``;
+  ``trigger_sample``. A line, which is a model stating ``solve: single_pass``,
+  tracks one turn and takes no other number: a second one would send the bunch
+  through again from the line's end;
 * ``samples`` -- the samples of every turn array where the record is longer
   than that, a whole number of ``trigger_sample + turns`` or more. The samples
   after the last tracked turn read the beam as that turn left it, or no beam
@@ -179,6 +181,8 @@ APERTURE_SELECTORS: tuple[str, ...] = ("class", "element", "s")
 _APERTURE_KEYS: tuple[str, ...] = ("x", "y", "shape")
 
 DEFAULT_TURNS = 250
+#: The turns of a line, a ``single_pass`` model: the bunch passes it once.
+LINE_TURNS = 1
 DEFAULT_TRIGGER_SAMPLE = 10
 DEFAULT_PARTICLES = 16
 #: The centroid jitter's sigma per launch coordinate, in :data:`LAUNCH_KEYS`' order.
@@ -570,6 +574,7 @@ def normalise(
         FacilityBuildError: ``engine-invalid`` naming the model for a block
             that is not a map, carries an unknown key, lacks or misstates
             ``injection_element``, states a value of the wrong type or range,
+            states more than one turn on a ``single_pass`` model,
             states an ``apertures`` item that selects no element, or states a
             pickup that
             :func:`~osprey.simulation.engines.pyat_pickup.parse` refuses or
@@ -628,7 +633,14 @@ def normalise(
         _known(value, frozenset(keys), f"{where}.{key}", stop)
         return value
 
-    turns = whole("turns", DEFAULT_TURNS, 1)
+    line = field(field(settings, "pyat"), "solve") == "single_pass"
+    turns = whole("turns", LINE_TURNS if line else DEFAULT_TURNS, 1)
+    if line and turns > LINE_TURNS:
+        raise stop(
+            f"{where}.turns is {turns} on a single_pass model; the bunch passes a line once, "
+            "and a second turn would send it in again from the line's end",
+            f"set turns to {LINE_TURNS} or leave it out; samples states a longer record",
+        )
     trigger_sample = whole("trigger_sample", DEFAULT_TRIGGER_SAMPLE, 0)
     samples = whole("samples", trigger_sample + turns, trigger_sample + turns)
     particles = whole("particles", DEFAULT_PARTICLES, 1)

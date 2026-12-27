@@ -21,6 +21,7 @@ from osprey.simulation.engines import pyat_turns
 from osprey.simulation.engines.pyat_errors import error_variables
 from osprey.simulation.engines.pyat_turn_settings import SHOT_SIGNALS
 from osprey.simulation.engines.pyat_turn_state import ShotStatus
+from osprey_facility.errors import FacilityBuildError
 
 MODEL = "LINE"
 TRIGGER = 40
@@ -155,12 +156,19 @@ def switched(channel: dict[str, Any] = SWITCH) -> list[dict[str, Any]]:
     return [arm, *wiring()[1:]]
 
 
-def settings(**block: Any) -> dict[str, Any]:
+#: How the deck is solved as a line, and as one cell of a ring.
+LINE: dict[str, Any] = {
+    "solve": "single_pass",
+    "twiss_in": {"beta": [10.0, 10.0], "alpha": [0.0, 0.0]},
+}
+RING: dict[str, Any] = {"solve": "periodic"}
+
+
+def settings(solve: dict[str, Any] = LINE, **block: Any) -> dict[str, Any]:
     """The line's settings: one turn into a longer record, no noise; ``block`` wins."""
     return {
         "pyat": {
-            "solve": "single_pass",
-            "twiss_in": {"beta": [10.0, 10.0], "alpha": [0.0, 0.0]},
+            **solve,
             "turn_by_turn": {
                 "injection_element": "START",
                 "turns": 1,
@@ -243,6 +251,40 @@ def line(deck: Path) -> Callable[..., Line]:
     return build
 
 
+class TestTheTurnsOfALine:
+    """A line tracks one turn and takes no other number; a ring takes any."""
+
+    @staticmethod
+    def _settings(solve: dict[str, Any], **block: Any) -> dict[str, Any]:
+        return {"pyat": {**solve, "turn_by_turn": {"injection_element": "START", **block}}}
+
+    @pytest.mark.parametrize(
+        ("solve", "turns"), [(LINE, 1), (RING, 250), ({}, 250)], ids=["line", "ring", "unstated"]
+    )
+    def test_the_default(self, deck, solve, turns):
+        block = engine.prepare(deck, self._settings(solve), model=MODEL).turn_by_turn
+        assert (block.turns, block.samples) == (turns, block.trigger_sample + turns)
+
+    @pytest.mark.parametrize("turns", [2, 250])
+    def test_a_line_refuses_more_than_one(self, deck, turns):
+        with pytest.raises(FacilityBuildError) as caught:
+            engine.prepare(deck, self._settings(LINE, turns=turns), model=MODEL)
+        assert caught.value.record_id == MODEL
+        assert f"turn_by_turn.turns is {turns} on a single_pass model" in caught.value.detail
+        assert "passes a line once" in caught.value.detail
+        assert "set turns to 1 or leave it out" in caught.value.remedy
+
+    def test_a_line_takes_the_one_it_states(self, deck):
+        assert (
+            engine.prepare(deck, self._settings(LINE, turns=1), model=MODEL).turn_by_turn.turns == 1
+        )
+
+    @pytest.mark.parametrize("turns", [1, 2, 500])
+    def test_a_ring_takes_any(self, deck, turns):
+        block = engine.prepare(deck, self._settings(RING, turns=turns), model=MODEL).turn_by_turn
+        assert block.turns == turns
+
+
 class TestTheRecordAfterTheBunch:
     """A line's record shows the bunch on the turns tracked and nowhere else."""
 
@@ -266,13 +308,6 @@ class TestTheRecordAfterTheBunch:
         after = x[TRIGGER + 1 :]
         assert np.all(np.isfinite(after)) and len(set(after)) == len(after)
         assert not np.any(np.isclose(after, LAUNCH_X))
-
-    def test_every_tracked_turn_shows_the_beam(self, line):
-        shot = line(turns=2)
-        shot.arm("BPM1")
-        shot.shoot()
-        total = shot.read(SUM["BPM1"])
-        assert np.flatnonzero(total > FLOOR).tolist() == [TRIGGER, TRIGGER + 1]
 
     def test_a_record_of_the_tracked_turns_alone_reads_the_same(self, line):
         short, long = line(samples=TRIGGER + 1), line()
@@ -379,14 +414,11 @@ class TestTheChargeAtAnElement:
         assert (shot.read(TORO1), shot.read(TORO2)) == (CHARGE, 0.0)
 
     def test_it_reads_the_first_turn(self, line):
-        shot = line([*wiring(), *charges()], turns=2, launch={"x": LAUNCH_X, "px": 1.0e-3})
+        # A line has one turn; the same deck as a ring's one cell has a second.
+        ring = {"solve": RING, "turns": 2, "launch": {"x": LAUNCH_X, "px": 1.0e-3}}
+        shot = line([*wiring(), *charges()], **ring)
         cut = [{"element": "D1", "x": 5.0e-3, "y": 0.05}]
-        lossy = line(
-            [*wiring(), *charges()],
-            turns=2,
-            launch={"x": LAUNCH_X, "px": 1.0e-3},
-            apertures=cut,
-        )
+        lossy = line([*wiring(), *charges()], apertures=cut, **ring)
         for each in (shot, lossy):
             each.arm("BPM1")
             each.shoot()
