@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from osprey_optimizer.environments.connector_env import travels
 from osprey_optimizer.events import (
     EventBus,
     EventType,
@@ -33,9 +34,11 @@ __all__ = [
     "OptimizationResult",
     "RunnerServices",
     "apply_best_point",
+    "hold_to_plan",
     "read_current_setpoints",
     "require_objective",
     "resolve_environment",
+    "set_run_variables",
 ]
 
 
@@ -88,7 +91,40 @@ def require_objective(
     return objective_name
 
 
-def apply_best_point(env: EnvironmentProtocol, result: OptimizationResult) -> BestPoint:
+def hold_to_plan(env: EnvironmentProtocol, plan: WritePlan) -> None:
+    """Hold an environment that travels to the ranges *plan* was granted for its knobs."""
+    if travels(env):
+        env.hold_to(
+            {
+                name: plan.channels[knob.setpoint_pv]
+                for name, knob in env.variables.items()
+                if knob.setpoint_pv in plan.channels
+            }
+        )
+
+
+def set_run_variables(
+    env: EnvironmentProtocol,
+    values: dict[str, float],
+    check_cancellation: Callable[[], None] | None,
+) -> None:
+    """Make a run's last move, stopped by *check_cancellation* only where it takes several writes.
+
+    An environment that does not travel makes one write, and the run has asked for a
+    cancel just before it.
+    """
+    if travels(env):
+        env.set_variables(values, check_cancellation=check_cancellation)
+    else:
+        env.set_variables(values)
+
+
+def apply_best_point(
+    env: EnvironmentProtocol,
+    result: OptimizationResult,
+    *,
+    check_cancellation: Callable[[], None] | None = None,
+) -> BestPoint:
     """Set the environment's variables to the best point's values.
 
     Only variables the environment knows about are written; the env is driven
@@ -99,7 +135,7 @@ def apply_best_point(env: EnvironmentProtocol, result: OptimizationResult) -> Be
         variable_values = {
             name: result.best_point[name] for name in env.variables if name in result.best_point
         }
-        env.set_variables(variable_values)
+        set_run_variables(env, variable_values, check_cancellation)
     return result.best_point
 
 
@@ -227,20 +263,20 @@ class OptimizationEngine:
                 # The first write comes next: the run holds its authorization
                 # first, for exactly the channels, windows and evaluations
                 # resolved above (a readonly run writes nothing to authorize).
-                self.authorize(
-                    write_plan(
-                        env,
-                        {name: (g.min, g.max) for name, g in grid.items()},
-                        target=self.config.control_target or "",
-                        evaluations=n_initial + self.config.n_iterations,
-                        on_complete=self.config.on_complete,
-                        fixed=optimizer.fixed_features,
-                        # What the run is, for the approver; the job id is how
-                        # an operator finds the job it belongs to.
-                        label=f"{environment_name} optimization"
-                        + (f" ({self.job_id})" if self.job_id else ""),
-                    )
+                plan = write_plan(
+                    env,
+                    {name: (g.min, g.max) for name, g in grid.items()},
+                    target=self.config.control_target or "",
+                    evaluations=n_initial + self.config.n_iterations,
+                    on_complete=self.config.on_complete,
+                    fixed=optimizer.fixed_features,
+                    # What the run is, for the approver; the job id is how
+                    # an operator finds the job it belongs to.
+                    label=f"{environment_name} optimization"
+                    + (f" ({self.job_id})" if self.job_id else ""),
                 )
+                self.authorize(plan)
+                hold_to_plan(env, plan)
 
             control_context = ControlContext(
                 event_bus=self.event_bus,

@@ -8,7 +8,9 @@ environment store but the service.
 
 * a roster (two admins and one login without admin rights) behind nginx, with
   neither a limits file nor an environment file: an admin makes an environment,
-  another login runs it and approves the writes, and no container restarts;
+  another login runs it and approves the writes, and no container restarts. Two
+  more environments hold a knob to a largest change per write: one run crosses
+  its range in many writes, and one is cancelled on the way;
 * one user and no roster: that user makes an environment and runs it;
 * the same published on the network: nobody can make one, and the panel is told why.
 
@@ -21,6 +23,7 @@ images and volumes these projects made.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import shutil
@@ -91,6 +94,8 @@ FOCUSING = "SR:MAG:QF:01:CURRENT:SP"
 FOCUSING_READBACK = "SR:MAG:QF:01:CURRENT:RB"
 DEFOCUSING = "SR:MAG:QD:01:CURRENT:SP"
 SETPOINTS = {FOCUSING, DEFOCUSING}
+#: The width of each knob's range in an environment made here.
+RANGE = 2.0
 
 NOT_AN_ADMIN = "only an admin can create, change, copy or delete an environment"
 ADMIN_ACCESS = {"web_panels": ["optimizer"], "config": {"web.config_panel.enabled": True}}
@@ -154,8 +159,8 @@ def _until(what: str, probe: Callable[[], Any], timeout: float) -> Any:
 # -- what a person does in the panel ------------------------------------------------
 
 
-def _new_environment(login: Login, name: str) -> dict[str, Any]:
-    """An environment as the form fills it: two knobs, a window up from their present values."""
+def _setpoints(login: Login) -> dict[str, float]:
+    """Where the two knobs stand on the simulator."""
     answer = _ok(
         login.panel(
             "GET",
@@ -164,17 +169,33 @@ def _new_environment(login: Login, name: str) -> dict[str, Any]:
         )
     )
     assert not answer["unanswered"], answer
+    return {
+        "focusing": answer["readings"][FOCUSING]["value"],
+        "defocusing": answer["readings"][DEFOCUSING]["value"],
+    }
 
-    def knob(setpoint: str) -> dict[str, Any]:
-        present = answer["readings"][setpoint]["value"]
-        return {"setpoint": setpoint, "min": present, "max": present + 2.0, "step_size": 0.1}
+
+def _new_environment(login: Login, name: str, **focusing: Any) -> dict[str, Any]:
+    """An environment as the form fills it: two knobs, a window up from their present values.
+
+    ``focusing`` adds fields to the first knob.
+    """
+    present = _setpoints(login)
+
+    def knob(entry: str, setpoint: str) -> dict[str, Any]:
+        low = present[entry]
+        return {"setpoint": setpoint, "min": low, "max": low + RANGE, "step_size": 0.1}
 
     return {
         "name": name,
         "description": "Beam current against two quadrupole currents",
         "variables": {
-            "focusing": {**knob(FOCUSING), "readback": FOCUSING_READBACK},
-            "defocusing": knob(DEFOCUSING),
+            "focusing": {
+                **knob("focusing", FOCUSING),
+                "readback": FOCUSING_READBACK,
+                **focusing,
+            },
+            "defocusing": knob("defocusing", DEFOCUSING),
         },
         "observables": {"beam_current": {"channel": BEAM_CURRENT, "units": "mA"}},
         "default_objective": "beam_current",
@@ -193,9 +214,12 @@ def _listed(login: Login) -> dict[str, dict[str, Any]]:
     return {entry["name"]: entry for entry in _ok(login.panel("GET", "/environments"))}
 
 
-def _run_to_completion(login: Login, environment: dict[str, Any]) -> dict[str, Any]:
-    """Draft, review, start and approve a short run as ``login``; the approval card."""
-    draft = _ok(
+def _start(login: Login, environment: dict[str, Any], **draft: Any) -> tuple[str, dict[str, Any]]:
+    """Draft, review, start and approve a short run as ``login``; its job and the approval card.
+
+    ``draft`` changes the drafted fields.
+    """
+    job = _ok(
         login.panel(
             "POST",
             "/relay/optimizations",
@@ -205,10 +229,10 @@ def _run_to_completion(login: Login, environment: dict[str, Any]) -> dict[str, A
                 "objective_name": "beam_current",
                 "n_initial_samples": 2,
                 "n_iterations": 2,
+                **draft,
             },
         )
-    )
-    job = draft["job_id"]
+    )["job_id"]
     shown = login.panel("GET", f"/jobs/{job}/config")
     assert _ok(shown)["environment_revision"] == environment["revision"]
     revision = shown.headers["x-config-revision"]
@@ -222,14 +246,27 @@ def _run_to_completion(login: Login, environment: dict[str, Any]) -> dict[str, A
     route = "/api/terminal/write-authorizations"
     card = _ok(login.terminal("GET", f"{route}/requests/{request['id']}"))
     _ok(login.terminal("POST", route, json={"request_id": request["id"]}))
+    return job, card
 
-    _until(f"the end of run {job}", lambda: not _still_going(login, job), RUN_TIMEOUT_SEC)
+
+def _result(login: Login, environment: dict[str, Any], job: str) -> dict[str, Any]:
+    """The record of an ended run of ``environment``."""
     (result,) = [entry for entry in _ok(login.panel("GET", "/results")) if entry["job_id"] == job]
     assert result["environment_id"] == environment["id"]
     details = _ok(login.panel("GET", f"/results/{result['run_id']}"))
     assert set(details["channels"].values()) == SETPOINTS
+    return details
+
+
+def _run_to_completion(
+    login: Login, environment: dict[str, Any], **draft: Any
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """A run of ``environment`` from draft to end; its approval card and its record."""
+    job, card = _start(login, environment, **draft)
+    _until(f"the end of run {job}", lambda: not _still_going(login, job), RUN_TIMEOUT_SEC)
+    details = _result(login, environment, job)
     assert len(details["data_records"]) >= 4, details["data_records"]
-    return card
+    return card, details
 
 
 def _still_going(login: Login, job: str) -> bool:
@@ -339,6 +376,14 @@ def _record(repo: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
+def _writes(repo: Path, card: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every write the run approved on ``card`` has made, from its ledger on the host."""
+    path = repo / "var" / "write_ledger" / f"{card['id']}.ledger.json"
+    if not path.exists():
+        return []
+    return json.loads(path.read_text(encoding="utf-8"))["steps"]
+
+
 @pytest.fixture(scope="module", autouse=True)
 def _one_run_per_host() -> Iterator[None]:
     with host_stack_lock(STACK_LOCK):
@@ -421,7 +466,7 @@ class TestRoster:
         environment = _create(roster.alice, content)
         assert _listed(roster.bob)["quadrupoles"]["revision"] == environment["revision"]
 
-        card = _run_to_completion(roster.bob, environment)
+        card, _ = _run_to_completion(roster.bob, environment)
         # The person who approves is told that nothing limits these channels.
         assert {row["address"] for row in card["channels"]} == SETPOINTS
         assert {row["limits_state"] for row in card["channels"]} == {"none"}
@@ -460,6 +505,67 @@ class TestRoster:
         assert EnvironmentFile(**yaml.safe_load(lines[0]["content"])) == EnvironmentFile(**content)
         assert yaml.safe_load(lines[1]["content"])["description"] == "Changed by carol"
         assert [line["time"] for line in lines] == sorted(line["time"] for line in lines)
+
+    def test_a_run_travels_across_a_range_wider_than_one_write(self, roster: Roster) -> None:
+        max_step = RANGE / 10
+        environment = _create(
+            roster.alice, _new_environment(roster.alice, "stepped", max_step=max_step)
+        )
+        # Held at the last point: a run that did not travel would write once per evaluation.
+        # Enough points that they cannot all lie within one write of each other.
+        card, details = _run_to_completion(
+            roster.bob, environment, n_iterations=4, on_complete="hold"
+        )
+
+        config = details["config"]
+        assert config["max_steps"] == {"focusing": max_step, "defocusing": None}
+        assert config["writes"] == card["steps"]
+        assert details["interrupted_move"] is None
+
+        writes = _writes(roster.repo, card)
+        assert len(details["data_records"]) == 6
+        assert 6 < len(writes) <= card["steps"]
+        points = [row["focusing"] for row in details["data_records"]]
+        travelled = sum(abs(there - here) for here, there in itertools.pairwise(points))
+        assert len(writes) >= travelled / max_step
+        assert all(set(write["channels"]) == SETPOINTS for write in writes)
+
+    def test_a_run_cancelled_during_a_move_answers_with_the_interrupted_move(
+        self, roster: Roster
+    ) -> None:
+        # Points lie on the knob's grid of 0.1, so even the shortest move that travels takes
+        # over 250 writes: longer than the poll below and the cancel after it need.
+        content = _new_environment(roster.alice, "slow", max_step=RANGE / 5000)
+        environment = _create(roster.alice, content)
+        job, card = _start(roster.bob, environment)
+
+        def moving() -> bool:
+            # The first point is where the knobs stand, one write; the next one is a move.
+            return _still_going(roster.bob, job) and len(_writes(roster.repo, card)) >= 3
+
+        _until(f"a move of run {job}", moving, RUN_TIMEOUT_SEC)
+        _ok(roster.bob.panel("POST", f"/relay/jobs/{job}/cancel"))
+
+        def ended() -> dict[str, Any] | None:
+            state = _ok(roster.bob.panel("GET", f"/jobs/{job}"))
+            return state if state["status"] in ("completed", "error", "cancelled") else None
+
+        state = _until(f"the end of run {job}", ended, RUN_TIMEOUT_SEC)
+        assert state["status"] == "cancelled", state
+
+        report = state["interrupted_move"]
+        assert report is not None, state["logs"]
+        assert (report["cause"], report["known"]) == ("cancelled", True)
+        assert report["between_points"] is True
+        assert [knob["uncertain"] for knob in report["knobs"]] == [False, False]
+        assert _result(roster.bob, environment, job)["interrupted_move"] == report
+
+        # The knobs stand where the report says, on the way across the range.
+        left = {knob["name"]: knob["last_written"] for knob in report["knobs"]}
+        assert _setpoints(roster.bob) == pytest.approx(left)
+        focusing = content["variables"]["focusing"]
+        assert focusing["min"] < left["focusing"] < focusing["max"]
+        assert len(_writes(roster.repo, card)) < card["steps"]
 
 
 # -- one user, no roster ------------------------------------------------------------
