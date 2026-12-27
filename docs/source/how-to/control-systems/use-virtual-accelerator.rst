@@ -1058,10 +1058,13 @@ that does stops the build. Each wiring record's ``signal``:
   when it states none; see *Pulsed magnets* below.
 - ``shot_fault``: a setting no machine has, which makes its ``element`` miss
   the next shots. It starts at ``0``; see *Rehearsing a missed shot* below.
+- ``delivery_delay``: a setting no machine has, the seconds from a shot to its
+  arrays, ``0`` to ``60``. It starts at ``0`` and names no element; see
+  *Rehearsing a late delivery* below.
 
 Declare ``arm``, ``rf_switch``, ``pilot_tone``, ``stored``, ``offset_*``,
-``mismatch_*``, ``pulsed_kick`` and ``shot_fault`` channels ``role: setpoint``,
-and each array
+``mismatch_*``, ``pulsed_kick``, ``shot_fault`` and ``delivery_delay`` channels
+``role: setpoint``, and each array
 ``value_type: waveform`` with ``shape: [<samples>]``, here
 ``[260]``. Every other record is a float, and some may have the type of the
 machine's own channel instead:
@@ -1656,7 +1659,9 @@ same in every run.
   its value alone: the client also checks the channel's alarm, and takes no
   arrays at severity ``3``, for a failed model may read ``0`` as well (*A
   failed model* above). A shot that arrives before the drop finds those
-  monitors unarmed.
+  monitors unarmed. With a ``delivery_delay`` above ``0`` this does not
+  hold, on purpose: ``armed`` at ``0`` then says the shot was captured, and the
+  count alone that the arrays are served; see *Rehearsing a late delivery* below.
 - A reset or a scenario change returns every monitor to unarmed, every array
   to zeros and every read-out of the shot to ``0``, and is not mistaken for a
   shot.
@@ -1716,6 +1721,31 @@ A write of any other value is refused. On a monitor whose charge is read too
 the fault holds for both. Other elements read the shot as without it, and a
 shot that triggers no monitor is tracked only if the model wires an
 ``element_charge``.
+
+**Rehearsing a late delivery.** The ``delivery_delay`` record exists in the
+simulator only; say so in the channel's description. Every shot reads the value
+it holds then. Above ``0``, a shot goes in three steps, each posted before the
+next one:
+
+1. At the shot, ``armed`` and ``armed_word`` clear, and the shot's read-outs
+   and every ``element_charge`` are posted. The arrays still hold the shot
+   before.
+2. After the delay, the arrays are posted, with the time of their delivery and
+   not of the shot.
+3. ``record_count`` rises.
+
+The delay runs from the shot, and the first step is posted when the tracking
+is done, so a client sees the delay less the tracking time (*Cost* below).
+Choose it longer than that time; if it is shorter, the arrays follow at once,
+still in this order.
+
+A monitor may be armed again from the first step on, and stays armed. Until
+its count was posted it takes no new shot: one that arrives leaves it armed,
+passes it by and does not count it. A shot that could not be tracked delivers its
+zeros late too. A reset or a scenario change drops what waits, and a write
+outside ``0`` to ``60`` is refused. With a ``shot_fault`` of ``2`` nothing is
+ever delivered. At ``0`` a shot is served as *Arming* above says, and an
+``arm`` written between the shot and the post of its arrays is lost.
 
 **The shot's outcome.** Four records of the ring, posted with the arrays, say
 what became of the last shot that was tracked. All are ``0`` at
@@ -1779,8 +1809,9 @@ first element, a turn record on a ring without the block, a monitor record
 without a monitor ``element``, a ring record naming one, a setting not wired
 for write, an array that is not a waveform of the block's samples, any other
 turn record of a type its signal does not take, a status word with no ``bit``
-or with a ``background`` that sets it, a second ``shot_fault`` on an element or
-one on an element no shot is read at, and an input whose
+or with a ``background`` that sets it, a second ``delivery_delay``, a second
+``shot_fault`` on an element or one on an element no shot is read at, and an
+input whose
 ``engine`` is not one ``{signal: ...}`` the ring reads. The model fails to
 build, with the text in its status channel, when an ``rf_switch`` is wired
 over a deck with no RF cavity. The container refuses to start when an array

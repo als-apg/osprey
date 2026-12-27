@@ -247,6 +247,12 @@ class Line:
         engine.advance(self.model, self.t_s)
         return engine.emitted(self.model)
 
+    def pass_at(self, t_s: float) -> list[str]:
+        """Advance to ``t_s`` with nothing delivered; the names that changed."""
+        self.t_s = t_s
+        engine.advance(self.model, t_s)
+        return engine.emitted(self.model)
+
     def read(self, address: str) -> Any:
         return self.model.get([address])[address]
 
@@ -933,4 +939,231 @@ class TestTheShotFault:
     def test_it_gives_its_element_no_error(self):
         assert error_variables([*wiring(), *charges(), *faults()], settings()) == error_variables(
             wiring(), settings()
+        )
+
+
+DELAY = "SIM:DELAY"
+
+
+class TestTheDeliveryDelay:
+    """``delivery_delay`` parts a shot in three: the flag, later the arrays, then the count."""
+
+    def _line(self, line: Callable[..., Line], delay: float = 5.0) -> Line:
+        delays = record("delivery_delay", DELAY, write=True)
+        shot = line([*wiring(), *charges(), *faults(), word(bit=5), count(), delays])
+        shot.write(DELAY, delay)
+        return shot
+
+    def test_at_zero_the_order_is_as_without_it(self, line):
+        plain, held = line([*wiring(), count()]), self._line(line, 0.0)
+        for shot in (plain, held):
+            shot.arm("BPM1")
+        assert set(held.shoot()) - set(plain.shoot()) == {TORO1, TORO2}
+        assert held.read(ARMED["BPM1"]) == 1.0
+        np.testing.assert_array_equal(plain.read(X["BPM1"]), held.read(X["BPM1"]))
+        assert set(held.step()) - set(plain.step()) == {WORD}
+        assert held.read(COMPLETED) == 1
+        assert engine.next_deadline(held.model) is None
+
+    def test_the_flag_the_arrays_and_the_count_come_one_after_another(self, line):
+        shot = self._line(line)
+        shot.arm()
+        names = set(shot.shoot())
+        taken = shot.t_s
+        assert names == {*ARMED.values(), WORD, TORO1, TORO2, *READ_OUTS}
+        assert (shot.read(ARMED["BPM1"]), shot.read(WORD), shot.read(COMPLETED)) == (0.0, 0, 0)
+        assert (shot.read(MONITORS_REACHED), shot.read(TORO1)) == (3.0, CHARGE)
+        assert not np.any(shot.read(SUM["BPM1"]))
+        assert engine.next_deadline(shot.model) == pytest.approx(taken + 5.0)
+        assert shot.pass_at(taken + 4.9) == []
+        assert set(shot.pass_at(taken + 5.0)) == {*X.values(), *Y.values(), *SUM.values()}
+        assert shot.read(SUM["BPM1"])[TRIGGER] == pytest.approx(CHARGE)
+        assert shot.read(COMPLETED) == 0
+        assert engine.next_deadline(shot.model) == pytest.approx(taken + 5.0)
+        assert shot.step() == [STARTED, COMPLETED]
+        assert shot.read(COMPLETED) == 1
+        assert engine.next_deadline(shot.model) is None
+        assert shot.step() == []
+
+    def test_no_step_comes_before_the_names_of_the_one_before_were_taken(self, line):
+        shot = self._line(line, 1.0)
+        shot.arm("BPM1")
+        shot.count += 1.0
+        shot._deliver(CHARGE)
+        for t_s in (10.0, 20.0):
+            engine.advance(shot.model, t_s)
+            assert not np.any(shot.read(SUM["BPM1"]))
+            assert engine.next_deadline(shot.model) == t_s
+        assert ARMED["BPM1"] in engine.emitted(shot.model)
+        assert engine.next_deadline(shot.model) == 20.0
+        for t_s in (30.0, 40.0):
+            engine.advance(shot.model, t_s)
+            assert (shot.read(SUM["BPM1"])[TRIGGER], shot.read(COMPLETED)) == (
+                pytest.approx(CHARGE),
+                0,
+            )
+            assert engine.next_deadline(shot.model) == t_s
+        assert engine.emitted(shot.model) == [X["BPM1"], Y["BPM1"], SUM["BPM1"]]
+        assert engine.next_deadline(shot.model) == 40.0
+        engine.advance(shot.model, 40.0)
+        assert engine.next_deadline(shot.model) == 40.0
+        assert engine.emitted(shot.model) == [STARTED, COMPLETED]
+        assert engine.next_deadline(shot.model) is None
+
+    def test_a_monitor_armed_while_it_waits_stays_armed(self, line):
+        shot = self._line(line)
+        shot.arm("BPM1")
+        shot.shoot()
+        taken = shot.t_s
+        assert shot.write(ARM["BPM1"], 1.0) == [ARMED["BPM1"], WORD]
+        assert set(shot.pass_at(taken + 5.0)) == {X["BPM1"], Y["BPM1"], SUM["BPM1"]}
+        shot.step()
+        assert (shot.read(ARMED["BPM1"]), shot.read(COMPLETED)) == (1.0, 1)
+        assert ARMED["BPM1"] in shot.shoot()
+
+    @pytest.mark.parametrize(("delay", "armed"), [(0.0, 0.0), (5.0, 1.0)])
+    def test_arming_before_the_shots_names_are_taken_is_kept_with_a_delay_alone(
+        self, line, delay, armed
+    ):
+        shot = self._line(line, delay)
+        shot.arm("BPM1")
+        shot.count += 1.0
+        shot._deliver(CHARGE)
+        shot.write(ARM["BPM1"], 1.0)
+        shot.step()
+        assert shot.read(ARMED["BPM1"]) == armed
+
+    def test_a_shot_while_a_monitor_waits_passes_it_by(self, line):
+        shot = self._line(line)
+        shot.arm("BPM1")
+        shot.shoot(1.5)
+        first = shot.t_s
+        shot.arm("BPM1", "BPM2")
+        shot.shoot(1.0)
+        second = shot.t_s
+        assert [shot.read(ARMED[name]) for name in MONITORS] == [1.0, 0.0, 0.0]
+        assert (shot.read(MONITORS_REACHED), shot.read(TORO1)) == (1.0, 1.0)
+        assert engine.next_deadline(shot.model) == pytest.approx(first + 5.0)
+        assert set(shot.pass_at(first + 5.0)) == {X["BPM1"], Y["BPM1"], SUM["BPM1"]}
+        assert shot.read(SUM["BPM1"])[TRIGGER] == pytest.approx(1.5)
+        assert shot.step() == [STARTED, COMPLETED]
+        assert engine.next_deadline(shot.model) == pytest.approx(second + 5.0)
+        assert set(shot.pass_at(second + 5.0)) == {X["BPM2"], Y["BPM2"], SUM["BPM2"]}
+        assert shot.read(SUM["BPM2"])[TRIGGER] == pytest.approx(1.0)
+        shot.step()
+        assert shot.read(COMPLETED) == 1
+        assert X["BPM1"] not in shot.shoot()
+        assert shot.read(ARMED["BPM1"]) == 0.0
+
+    def test_a_shot_between_the_arrays_and_the_count_passes_the_monitor_by(self, line):
+        shot = self._line(line, 1.0)
+        shot.arm("BPM1")
+        shot.shoot()
+        shot.write(ARM["BPM1"], 1.0)
+        engine.advance(shot.model, shot.t_s + 1.0)
+        shot.t_s += 1.0
+        assert ARMED["BPM1"] not in shot.shoot(1.0)
+        assert shot.read(SUM["BPM1"])[TRIGGER] == pytest.approx(CHARGE)
+        shot.step()
+        assert (shot.read(ARMED["BPM1"]), shot.read(COMPLETED)) == (1.0, 1)
+
+    def test_a_delay_set_back_to_zero_holds_for_the_next_shot(self, line):
+        shot = self._line(line)
+        shot.arm("BPM1")
+        shot.shoot()
+        taken = shot.t_s
+        shot.write(DELAY, 0.0)
+        shot.arm("BPM1", "BPM2")
+        names = shot.shoot(1.0)
+        assert X["BPM2"] in names and X["BPM1"] not in names
+        assert shot.step() == [ARMED["BPM2"]]
+        assert X["BPM1"] in shot.pass_at(taken + 5.0)
+        assert shot.read(ARMED["BPM1"]) == 1.0
+
+    def test_an_undelayed_shot_waits_until_the_count_of_a_late_one_was_taken(self, line):
+        """Reading the arrays a pass took the names of advances the model once more."""
+        shot = self._line(line)
+        shot.arm("BPM1")
+        shot.shoot(1.5)
+        taken = shot.t_s
+        shot.write(DELAY, 0.0)
+        shot.arm("BPM1")
+        assert X["BPM1"] in shot.pass_at(taken + 5.0)
+        shot.count += 1.0
+        shot._deliver(1.0)
+        assert shot.read(SUM["BPM1"])[TRIGGER] == pytest.approx(1.5)
+        assert (shot.read(COMPLETED), shot.read(ARMED["BPM1"])) == (1, 1.0)
+        assert {STARTED, COMPLETED} <= set(engine.emitted(shot.model))
+        assert X["BPM1"] in shot.shoot(1.0)
+        assert shot.read(SUM["BPM1"])[TRIGGER] == pytest.approx(1.0)
+
+    def test_a_monitor_that_delivers_nothing_never_does(self, line):
+        shot = self._line(line)
+        shot.write(FAULT["BPM1"], 2.0)
+        shot.write(FAULT["BPM3"], 1.0)
+        shot.arm()
+        shot.shoot()
+        taken = shot.t_s
+        assert [shot.read(ARMED[name]) for name in MONITORS] == [0.0, 0.0, 1.0]
+        assert shot.read(MONITORS_REACHED) == 2.0
+        assert set(shot.pass_at(taken + 5.0)) == {X["BPM2"], Y["BPM2"], SUM["BPM2"]}
+        assert shot.step() == []
+        assert shot.read(COMPLETED) == 0
+        assert engine.next_deadline(shot.model) is None
+
+    def test_a_shot_that_failed_delivers_its_zeros_late_and_counts(self, line, monkeypatch):
+        shot = self._line(line, 0.0)
+        shot.arm("BPM1")
+        shot.shoot()
+        shot.step()
+        shot.write(DELAY, 5.0)
+        shot.arm("BPM1")
+
+        def failing(*args: Any, **kwargs: Any) -> Any:
+            raise RuntimeError("the tracking broke")
+
+        monkeypatch.setattr(pyat_turns, "track_shot", failing)
+        assert not {TORO1, X["BPM1"]} & set(shot.shoot())
+        assert shot.read(SHOT_STATUS) == ShotStatus.ERROR
+        assert np.any(shot.read(SUM["BPM1"]))
+        assert X["BPM1"] in shot.pass_at(shot.t_s + 5.0)
+        assert not np.any(shot.read(SUM["BPM1"]))
+        shot.step()
+        assert shot.read(COMPLETED) == 2
+
+    def test_reset_drops_what_waits(self, line):
+        shot = self._line(line)
+        shot.arm("BPM1")
+        shot.shoot()
+        shot.model.reset()
+        assert shot.read(DELAY) == 0.0
+        assert engine.next_deadline(shot.model) is None
+        assert shot.pass_at(shot.t_s + 100.0) == []
+        assert not np.any(shot.read(SUM["BPM1"]))
+        assert shot.read(COMPLETED) == 0
+
+    def test_reset_drops_a_count_to_come(self, line):
+        shot = self._line(line)
+        shot.arm("BPM1")
+        shot.shoot()
+        shot.pass_at(shot.t_s + 5.0)
+        shot.model.reset()
+        assert shot.step() == []
+        assert shot.read(COMPLETED) == 0
+
+    @pytest.mark.parametrize("value", [-0.1, 60.1, float("inf"), float("nan")])
+    def test_a_value_out_of_range_is_refused_and_the_old_one_kept(self, line, value):
+        shot = self._line(line, 60.0)
+        with pytest.raises(ValueError, match="state 0 to 60 seconds"):
+            shot.model.set({DELAY: value})
+        assert shot.read(DELAY) == 60.0
+        with pytest.raises(ValueError, match="state 0 to 60 seconds"):
+            line([*wiring(), record("delivery_delay", DELAY, write=True)], {DELAY: value})
+
+    def test_a_second_one_is_refused(self, deck):
+        delays = [record("delivery_delay", name, write=True) for name in (DELAY, "SIM:AGAIN")]
+        with pytest.raises(FacilityBuildError) as caught:
+            engine.start_values(deck, delays, settings())
+        assert caught.value.detail.endswith(
+            f"{DELAY} and SIM:AGAIN both carry signal delivery_delay"
         )

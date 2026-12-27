@@ -1410,9 +1410,9 @@ class TurnSetpointVariable(PyATLatticeScalarVariable):
 
     ``arm``, ``pilot_tone``, ``stored``, and what every shot reads: the
     injected beam's ``offset_<coordinate>`` and ``mismatch_<plane>``, and a
-    pulsed magnet's ``pulsed_kick``. An element's ``shot_fault`` is one no
-    machine has, and takes no other value than those of
-    :class:`~osprey.simulation.engines.pyat_turn_settings.ShotFault`.
+    pulsed magnet's ``pulsed_kick``. An element's ``shot_fault`` and the
+    ``delivery_delay`` are ones no machine has; each refuses a value
+    :func:`~osprey.simulation.engines.pyat_turn_settings.check_held` does.
 
     An ``arm`` on a bool channel has the channel's labels. It takes a label, a
     boolean, 0 or 1, and reads a label; the model holds the number

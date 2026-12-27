@@ -599,6 +599,7 @@ def test_where_the_sum_is_at_the_floor_x_and_y_read_as_noise(
 WORD = "SR:DIAG:BPM:01:WORD"
 STARTED, COMPLETED = "SR:DIAG:BPM:01:STARTED", "SR:DIAG:BPM:01:COMPLETED"
 TORO = "SR:DIAG:BPM:02:CHARGE"
+DELAY = "SIM:DELIVERY:DELAY"
 
 #: The scenarios that set the labelled arm, and how each states it.
 SWITCHED_ON: dict[str, Any] = {"by-label": "Arm", "by-boolean": True}
@@ -616,6 +617,7 @@ def _with_real_channels(facility_dir: Path) -> None:
     channels += [
         *({"id": name, "value_type": "int", "on": device} for name in (WORD, STARTED, COMPLETED)),
         {"id": TORO, "on": by_id[ARMED["BPM02"]]["on"]},
+        {"id": DELAY, "role": "setpoint", "on": device},
     ]
     channels_file.write_text(yaml.safe_dump(channels, sort_keys=False))
     models_file = facility_dir / "simulation" / "models.yaml"
@@ -637,11 +639,15 @@ def _with_real_channels(facility_dir: Path) -> None:
             "element": "BPM02",
             "engine": {"signal": "element_charge"},
         },
+        {"inputs": [{"address": DELAY}], "engine": {"signal": "delivery_delay"}},
     ]
     models_file.write_text(yaml.safe_dump(models, sort_keys=False))
     limits_file = facility_dir / "limits.yaml"
     limits = yaml.safe_load(limits_file.read_text())
-    limits["records"].append({"address": ARMS["BPM01"], "writable": True})
+    limits["records"] += [
+        {"address": ARMS["BPM01"], "writable": True},
+        {"address": DELAY, "writable": True, "min_value": 0.0, "max_value": 60.0},
+    ]
     limits_file.write_text(yaml.safe_dump(limits, sort_keys=False))
     scenarios = facility_dir / "simulation" / "scenarios"
     scenarios.mkdir()
@@ -692,6 +698,40 @@ def test_an_unarmed_shot_posts_a_wired_charge_by_itself(real_view: Path) -> None
         assert {TORO, SHOT_STATUS} <= landed
         assert not ARRAYS & landed
     assert ring.settle() == frozenset()
+
+
+def test_a_delayed_delivery_is_a_deadline_of_the_simulator(real_view: Path) -> None:
+    """No chain step and no write falls on the delivery: the deadline alone brings it."""
+    ring = _Ring(real_view)
+    ring.write({DELAY: 30.0})
+    ring.write({ARMS["BPM01"]: "Arm"})
+    landed = ring.shoot()
+    assert {ARMED["BPM01"], WORD, SHOT_STATUS} <= landed
+    assert not landed & {*ARRAYS, STARTED}
+    due = ring.clock.t_s + 30.0
+    steps = []
+    while (deadline := ring.composite.next_deadline()) is not None and deadline <= due:
+        ring.clock.t_s = max(ring.clock.t_s, deadline)
+        if names := ring.settle() & {*ARRAYS, STARTED, COMPLETED, ARMED["BPM01"]}:
+            steps.append((ring.clock.t_s, names))
+    arrays = {each["BPM01"] for each in (TURN_X, TURN_Y, TURN_SUM)}
+    assert steps == [(pytest.approx(due), arrays), (pytest.approx(due), {STARTED, COMPLETED})]
+
+
+def test_a_scenario_change_drops_a_delivery_to_come(real_view: Path, tmp_path: Path) -> None:
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    ring = _Ring(real_view, state_dir=state_dir)
+    ring.write({DELAY: 5.0})
+    ring.write({ARMS["BPM01"]: "Arm"})
+    ring.shoot()
+    _activate(state_dir, "by-label")
+    ring.later(10.0)
+    assert ring.read(COMPLETED) == 0
+    ring.settle()
+    ring.later(10.0)
+    assert not ring.settle() & {*ARRAYS, STARTED, COMPLETED}
+    assert not np.any(ring.read(TURN_SUM["BPM01"]))
 
 
 def test_a_failed_model_shows_in_the_alarm_alone_where_a_channel_is_no_float(

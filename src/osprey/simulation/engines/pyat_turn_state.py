@@ -36,6 +36,7 @@ from osprey.simulation.engines.pyat_model import SINGLE_PASS, PyATLatticeModel
 from osprey.simulation.engines.pyat_turn_settings import (
     ARMED_WORD,
     BEAM_SIGNALS,
+    DELIVERY_DELAY,
     ELEMENT_CHARGE,
     MISMATCH_SIGNALS,
     MONITOR_SIGNALS,
@@ -123,6 +124,23 @@ class MonitorTurns:
         return {"turn_x": self.x, "turn_y": self.y, "turn_sum": self.sum}[signal]
 
 
+@dataclass(frozen=True)
+class Delivery:
+    """What a monitor read of a shot and has not delivered yet.
+
+    Attributes:
+        due: The epoch second it is delivered from.
+        x: Horizontal position per sample.
+        y: Vertical position per sample.
+        sum: Sum signal per sample.
+    """
+
+    due: float
+    x: np.ndarray
+    y: np.ndarray
+    sum: np.ndarray
+
+
 @dataclass
 class TurnState:
     """The turn state of one turn-by-turn ring model.
@@ -161,6 +179,15 @@ class TurnState:
             not dropped yet; a new shot does not reach them.
         silent: Those of them that delivered nothing: their flags drop and
             their counts stay.
+        waiting: Each monitor whose arrays of a delayed shot are still to
+            come -> those arrays; a new shot does not reach it.
+        delivered: The monitors whose arrays came late and whose count has not
+            risen yet; a new shot does not reach them either.
+        counted: The monitors whose count of a delayed shot rose and whose
+            names were not drained yet. A new shot does not reach them: it
+            could replace the arrays while a client still reads them.
+        untaken: The last step of a delayed shot emitted names not drained
+            yet, so its next step waits.
         shot_time: The epoch second of the advance that tracked the last
             shot; ``None`` before one.
         now: The latest epoch second an advance saw; ``None`` before one.
@@ -183,6 +210,10 @@ class TurnState:
     baseline: bool = False
     spent: set[str] = field(default_factory=set)
     silent: set[str] = field(default_factory=set)
+    waiting: dict[str, Delivery] = field(default_factory=dict)
+    delivered: set[str] = field(default_factory=set)
+    counted: set[str] = field(default_factory=set)
+    untaken: bool = False
     shot_time: float | None = None
     now: float | None = None
     emitted: dict[str, None] = field(default_factory=dict)
@@ -261,6 +292,50 @@ class TurnState:
         self.spent = set()
         self.silent = set()
 
+    def capture(
+        self,
+        monitors: Iterable[str],
+        arrays: Mapping[str, tuple[np.ndarray, np.ndarray, np.ndarray]],
+        delay: float,
+        armed_names: Mapping[str, Iterable[str]],
+    ) -> None:
+        """Unarm the ``monitors`` of a delayed shot at once and hold their ``arrays`` back.
+
+        A monitor without arrays delivers nothing, so nothing waits for it.
+        """
+        assert self.now is not None
+        for name in monitors:
+            self.monitors[name].armed = False
+            self.emit(armed_names.get(name, ()))
+        for name, (x, y, total) in arrays.items():
+            self.waiting[name] = Delivery(self.now + delay, x, y, total)
+        self.untaken = True
+
+    def deliver(
+        self,
+        array_names: Mapping[str, Mapping[str, str]],
+        count_names: Mapping[str, Iterable[str]],
+    ) -> None:
+        """Take the next step of the delayed shots: count what was delivered, deliver what is due.
+
+        Nothing while the names of the step before were not drained, so a
+        client sees the flag drop, then the arrays, then the count. The armed
+        flag is not touched: a client may have armed the monitor again.
+        """
+        if self.untaken or self.now is None:
+            return
+        for name in sorted(self.delivered):
+            self.monitors[name].records += 1
+            self.emit(count_names.get(name, ()))
+        due = sorted(name for name, delivery in self.waiting.items() if delivery.due <= self.now)
+        for name in due:
+            monitor, delivery = self.monitors[name], self.waiting.pop(name)
+            monitor.x, monitor.y, monitor.sum = delivery.x, delivery.y, delivery.sum
+            self.emit(array_names.get(name, {}).values())
+        self.untaken = bool(self.delivered or due)
+        self.counted = self.delivered
+        self.delivered = set(due)
+
     def emit(self, names: Iterable[str]) -> None:
         """Mark ``names`` changed, keeping the order they first changed in."""
         for name in names:
@@ -269,20 +344,34 @@ class TurnState:
     def drain(self) -> list[str]:
         """The names changed since the last drain, cleared.
 
-        The drop of a drained shot is now pending, where a monitor recorded it.
+        The drop of a drained shot is now pending, where a monitor recorded
+        it, and a delayed one may take its next step.
         """
         names = list(self.emitted)
         self.emitted = {}
+        self.untaken = False
         if self.emitted_pending:
             self.emitted_pending = False
             self.drop_pending = bool(self.spent)
         return names
 
     def deadline(self) -> float | None:
-        """The shot's time while its names or its drop are pending, else ``None``."""
-        if self.emitted_pending or self.drop_pending:
-            return self.shot_time
-        return None
+        """The epoch second the earliest pending step is due from, or ``None``.
+
+        The shot's time while its names or its drop are pending. A step of a
+        delayed shot is due at the latest advance while the names of the step
+        before, or a count, are pending; the next delivery is due at its time,
+        never before the latest advance.
+        """
+        due = []
+        if (self.emitted_pending or self.drop_pending) and self.shot_time is not None:
+            due.append(self.shot_time)
+        if self.now is not None:
+            if self.untaken or self.delivered:
+                due.append(self.now)
+            elif self.waiting:
+                due.append(max(self.now, min(each.due for each in self.waiting.values())))
+        return min(due, default=None)
 
 
 def _monitor_of(variable: Any) -> str | None:
@@ -370,6 +459,11 @@ class TurnByTurnModel(PyATLatticeModel):
             for variable in channels
             if isinstance(variable, TurnSetpointVariable) and variable.signal == SHOT_FAULT
         }
+        self._delay_names: list[str] = [
+            variable.name
+            for variable in channels
+            if isinstance(variable, TurnSetpointVariable) and variable.signal == DELIVERY_DELAY
+        ]
         for variable in channels:
             if isinstance(variable, (TurnStateVariable, TurnArrayVariable)):
                 variable.bind(self.turn_state)
@@ -425,11 +519,12 @@ class TurnByTurnModel(PyATLatticeModel):
         self.turn_state.take(inputs, baseline=baseline)
 
     def advance(self, t_s: float) -> None:
-        """Apply a pending drop, then track the pending delivery's shot, if any.
+        """Apply a pending drop and what is due of delayed shots, then track the pending shot, if any.
 
         The drop of a drained shot comes first, so a shot in the same advance
         finds those monitors unarmed. A shot reaches only the monitors armed
-        and not still holding an undrained shot, but for those whose shot
+        and not still holding an undrained shot or waiting for a delayed one's
+        arrays and count, but for those whose shot
         fault keeps the trigger from them. With none it is tracked for
         the elements whose charge is read, and consumed where there is none.
         One advance sees one delivery and tracks at most once.
@@ -438,16 +533,16 @@ class TurnByTurnModel(PyATLatticeModel):
         if state.now is None or t_s > state.now:
             state.now = t_s
         state.drop(self._armed_names, self._count_names)
+        state.deliver(self._array_names, self._count_names)
         shot = state.shot()
         if shot is None:
             return
         faults = self._shot_faults()
+        busy = state.spent | state.waiting.keys() | state.delivered | state.counted
         monitors = [
             name
             for name, turns in state.monitors.items()
-            if turns.armed
-            and name not in state.spent
-            and faults.get(name) is not ShotFault.NO_TRIGGER
+            if turns.armed and name not in busy and faults.get(name) is not ShotFault.NO_TRIGGER
         ]
         if not monitors and not state.charges:
             return
@@ -481,7 +576,7 @@ class TurnByTurnModel(PyATLatticeModel):
                 state.emit(self._armed_names.get(monitor, ()))
 
     def next_deadline(self) -> float | None:
-        """The shot's time while its names await a drain or its drop is pending, else ``None``."""
+        """When the earliest pending step of a shot is due (:meth:`TurnState.deadline`)."""
         return self.turn_state.deadline()
 
     def emitted(self) -> list[str]:
@@ -502,6 +597,9 @@ class TurnByTurnModel(PyATLatticeModel):
         monitor that delivers nothing, which the shot's read-outs count all
         the same. A shot no monitor reads is tracked for its first turn alone,
         the one an element's charge is read on.
+
+        With a delivery delay the arrays wait, those of a shot that failed
+        too; the read-outs and the charges are the shot's own and do not.
         """
         from osprey.simulation.engines.pyat_turns import ShotSetupError
 
@@ -533,8 +631,11 @@ class TurnByTurnModel(PyATLatticeModel):
                 name for name, element in self._charge_names.items() if element not in faults
             )
         silent = [name for name in monitors if name in faults]
+        delay = (
+            float(self.get(self._delay_names)[self._delay_names[0]]) if self._delay_names else 0.0
+        )
         for name in monitors:
-            if name in silent:
+            if name in silent or delay > 0.0:
                 continue
             turns_of = state.monitors[name]
             turns_of.x, turns_of.y, turns_of.sum = arrays[name]
@@ -547,6 +648,10 @@ class TurnByTurnModel(PyATLatticeModel):
         state.monitors_reached = reached
         state.shot_status = status
         state.emit(self._shot_names)
+        if delay > 0.0:
+            read = {name: arrays[name] for name in monitors if name not in silent}
+            state.capture(monitors, read, delay, self._armed_names)
+            return
         state.spent.update(monitors)
         state.silent.update(silent)
         state.emitted_pending = True
