@@ -17,10 +17,10 @@ import yaml
 from osprey_connectors_tests._write_fakes import arm_switch
 from osprey_optimizer.environments import interface as iface_module
 from osprey_optimizer.environments.connector_env import ConnectorEnvironment
-from osprey_optimizer.environments.interface import ConnectorInterface
+from osprey_optimizer.environments.interface import ConnectorInterface, put_outcomes
 from osprey_optimizer.environments.spec import EnvironmentFile
+from osprey_optimizer.models.exceptions import MoveInterrupted, WriteRefusedError
 from osprey_optimizer.models.exceptions import TimeoutError as OptimizerTimeoutError
-from osprey_optimizer.models.exceptions import WriteRefusedError
 from tests._child_stubs import CHILD_STUBS
 from tests.facility.served_tree import in_process_config, served_tree
 
@@ -155,8 +155,12 @@ def test_an_environment_evaluates_through_the_pool(project):
     assert out["knob_abs"].value == pytest.approx(0.25)
 
 
-def test_an_environment_wider_than_the_limits_is_not_narrowed_and_the_write_is_refused(project):
-    """The environment's own range lets 6 through; the child that owns the channel does not."""
+def test_an_environment_wider_than_the_limits_is_not_narrowed_and_stops_at_the_limit(project):
+    """The environment's own range lets 6 through; the child that owns the channel does not.
+
+    The knob travels there by the limits' largest change per write, and the write
+    that would pass 5 is refused.
+    """
     project()
     spec = EnvironmentFile.model_validate(
         {
@@ -168,10 +172,31 @@ def test_an_environment_wider_than_the_limits_is_not_narrowed_and_the_write_is_r
     env = ConnectorEnvironment({"spec": spec, "control_target": "live"})
     meta = env.variables["KNOB:POS:SP"]
     assert (meta.min_value, meta.max_value) == (-50.0, 50.0)
-    before = env.get_setpoints(["KNOB:POS:SP"])["KNOB:POS:SP"].value
-    with pytest.raises(WriteRefusedError):
+    with pytest.raises(MoveInterrupted) as caught:
         env.set_variables({"KNOB:POS:SP": 6.0})
-    assert env.get_setpoints(["KNOB:POS:SP"])["KNOB:POS:SP"].value == before
+    assert isinstance(caught.value.__cause__, WriteRefusedError)
+    report = caught.value.report
+    assert (report.cause, report.between_points) == ("write_refused", True)
+    [knob] = report.knobs
+    left_at = env.get_setpoints(["KNOB:POS:SP"])["KNOB:POS:SP"].value
+    assert 4.0 < left_at <= 5.0
+    assert knob.last_written == pytest.approx(left_at)
+    assert knob.uncertain is False
+
+
+def test_an_environment_reaches_a_value_several_largest_changes_away(project):
+    project()
+    spec = EnvironmentFile.model_validate(
+        {
+            "name": "knob",
+            "variables": {"KNOB:POS:SP": {"min": -5, "max": 5, "step_size": 0.001}},
+            "observables": {"knob": {"channel": "KNOB:POS:SP"}},
+        }
+    )
+    env = ConnectorEnvironment({"spec": spec, "control_target": "live"})
+    for value in (4.5, -4.5):
+        out = env.evaluate({"KNOB:POS:SP": value}, ["knob"])
+        assert out["knob"].value == pytest.approx(value)
 
 
 def test_the_pool_kills_a_child_whose_write_timed_out(project, monkeypatch):
@@ -446,3 +471,79 @@ def test_a_limits_refusal_out_of_the_batch_is_a_refusal():
     with pytest.raises(WriteRefusedError) as caught:
         ConnectorInterface("live", bridge=_KeyedBridge(exc=exc)).set_values({"A:SP": 9.0})
     assert caught.value.reason == "LIMITS"
+
+
+# -- what became of each put -----------------------------------------------------
+
+
+def _batch(**outcomes):
+    """Results by channel name; the channel answers under the connector's own spelling."""
+    from osprey_connectors.control_system._base import ChannelWriteResult, WriteOutcome
+    from osprey_connectors.errors import RefusalReason
+
+    def results(operations):
+        made = []
+        for channel, value in operations:
+            outcome = WriteOutcome(outcomes[channel])
+            told = outcome in (WriteOutcome.REFUSED, WriteOutcome.FAILED, WriteOutcome.UNCONFIRMED)
+            made.append(
+                ChannelWriteResult(
+                    channel_address=f"ca://{channel}",
+                    value_written=value,
+                    outcome=outcome,
+                    refusal_reason=RefusalReason.LIMITS
+                    if outcome is WriteOutcome.REFUSED
+                    else None,
+                    error_message="no" if told else None,
+                )
+            )
+        return made
+
+    return results
+
+
+def _error_of(bridge, values, error=Exception):
+    with pytest.raises(error) as caught:
+        ConnectorInterface("live", bridge=bridge).set_values(values)
+    return caught.value
+
+
+@pytest.mark.parametrize(
+    ("outcome", "says"),
+    [
+        ("refused", "not_written"),
+        ("failed", "unknown"),
+        ("mismatch", "unknown"),
+        ("unconfirmed", "unknown"),
+    ],
+)
+def test_a_write_error_says_what_became_of_each_put(outcome, says):
+    bridge = _KeyedBridge(results=_batch(A="confirmed", B=outcome, C="unrequested"))
+    exc = _error_of(bridge, {"A": 1.0, "B": 2.0, "C": 3.0})
+    assert put_outcomes(exc) == {"A": "confirmed", "B": says, "C": "confirmed"}
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(TimeoutError("late"), id="timeout"),
+        pytest.param(ConnectionError("gone"), id="connection"),
+        pytest.param(OptimizerTimeoutError("backstop"), id="the_bridges_own_backstop"),
+        pytest.param(RuntimeError("bug"), id="anything_else"),
+    ],
+)
+def test_after_a_call_that_gave_no_results_every_put_is_unknown(error):
+    exc = _error_of(_KeyedBridge(exc=error), {"A": 1.0, "B": 2.0})
+    assert put_outcomes(exc) == {"A": "unknown", "B": "unknown"}
+
+
+def test_a_refusal_before_any_connector_is_asked_wrote_nothing():
+    from osprey_optimizer.environments.write_authority import WriteAuthority, use_write_authority
+
+    with use_write_authority(WriteAuthority(owner="alice")):
+        exc = _error_of(_KeyedBridge(), {"A": 1.0, "B": 2.0}, WriteRefusedError)
+    assert put_outcomes(exc) == {"A": "not_written", "B": "not_written"}
+
+
+def test_an_error_of_anything_else_says_nothing_about_a_put():
+    assert put_outcomes(WriteRefusedError("no", reason="LIMITS")) == {}

@@ -19,17 +19,20 @@ import asyncio
 import logging
 import math
 import time
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Callable, Iterable, Mapping
+from typing import Any, Literal, TypeGuard
 
 from osprey_optimizer.models.enums import EnvironmentType
-from osprey_optimizer.models.exceptions import ConnectionError as OptimizerConnectionError
 from osprey_optimizer.models.exceptions import (
+    CancellationError,
     EvaluationError,
     InterfaceError,
+    MoveInterrupted,
     ObservableNotFoundError,
     VariableOutOfBoundsError,
+    WriteRefusedError,
 )
+from osprey_optimizer.models.exceptions import ConnectionError as OptimizerConnectionError
 from osprey_optimizer.models.exceptions import TimeoutError as OptimizerTimeoutError
 from osprey_optimizer.models.protocols import (
     InterfaceProtocol,
@@ -39,23 +42,37 @@ from osprey_optimizer.models.protocols import (
     ReducedObservable,
     VariableMetadata,
 )
+from osprey_optimizer.models.state import KnobLeft, MoveReport
 
 from .spec import EnvironmentFile
+from .travel import TRAVEL_FRACTION, OutsideRange, next_values, writes_needed
 
 logger = logging.getLogger(__name__)
 
 _SETTLE_POLL_S = 0.2
 
 
-def _with_largest_steps(
-    variables: dict[str, VariableMetadata], target: str
-) -> dict[str, VariableMetadata]:
-    """*variables* with the largest step the limits on *target* name for each setpoint."""
+def travels(env: object) -> TypeGuard[ConnectorEnvironment]:
+    """Whether *env* reaches a value farther away than ``max_step`` in several writes.
+
+    True only for the core's own environments. A plugin moves its knobs itself, so
+    it does not travel, one that subclasses :class:`ConnectorEnvironment` included.
+    """
+    from osprey_optimizer.services.plugin_registry import _FileEnvironment
+
+    return type(env) in (ConnectorEnvironment, _FileEnvironment)
+
+
+def _smaller_steps(variables: dict[str, VariableMetadata], target: str) -> dict[str, float | None]:
+    """Per knob the smaller of its own ``max_step`` and the one the limits on *target* name."""
     from .limits_state import channel_limits
 
     limits = channel_limits([v.setpoint_pv for v in variables.values()], target=target)
     return {
-        name: v.model_copy(update={"max_step": limits[v.setpoint_pv].largest_step})
+        name: min(
+            (s for s in (v.max_step, limits[v.setpoint_pv].largest_step) if s is not None),
+            default=None,
+        )
         for name, v in variables.items()
     }
 
@@ -80,6 +97,101 @@ def _numeric(reading: PVReading | None) -> float | None:
     return float(v)
 
 
+class _Move:
+    """One move with a travelling knob: what it asks for, and what it has written so far.
+
+    Args:
+        target: Knob name to its requested value.
+        max_steps: Knob name to its largest change per write, ``None`` for a knob that
+            does not travel.
+        margins: Knob name to its readback tolerance.
+    """
+
+    def __init__(
+        self,
+        target: dict[str, float],
+        max_steps: dict[str, float | None],
+        margins: dict[str, float],
+    ) -> None:
+        self.target = target
+        self.max_steps = max_steps
+        self.margins = margins
+        self.start: dict[str, float] = {}
+        self.writes = 0
+        self.most_writes = 0
+        self.written: dict[str, float] = {}
+        self.unsure: dict[str, float] = {}
+        """The value of each put that may or may not have landed."""
+        self.stop: Literal[
+            "write_failed",
+            "write_refused",
+            "readback_missing",
+            "setpoint_unreadable",
+            "moved_by_others",
+            "setpoint_not_following",
+        ] = "write_failed"
+        """Why the move stops if what it does now fails."""
+
+    def begin(self, start: dict[str, float]) -> None:
+        """Take the setpoints read first, which set the most writes the move may make."""
+        self.start = start
+        spans = {n: abs(v - start[n]) for n, v in self.target.items()}
+        self.most_writes = writes_needed(spans, self.max_steps)
+
+    def _same_place(self, knob: str, one: float, other: float) -> bool:
+        """Whether two setpoints of *knob* count as one place."""
+        margin = self.margins[knob]
+        if (step := self.max_steps[knob]) is not None:
+            # Under half a write's change, so that a value on the way is never an end.
+            margin = min(margin, TRAVEL_FRACTION * step / 4)
+        return abs(one - other) <= margin
+
+    def _places(self) -> tuple[set[str], int]:
+        """Where the knobs that had a way to go may stand now, and how many those are."""
+        moving = [n for n, v in self.start.items() if not self._same_place(n, v, self.target[n])]
+        places: set[str] = set()
+        for knob in moving:
+            may_hold = [self.written.get(knob, self.start[knob])]
+            if knob in self.unsure:
+                may_hold.append(self.unsure[knob])
+            for value in may_hold:
+                if self._same_place(knob, value, self.start[knob]):
+                    places.add("start")
+                elif self._same_place(knob, value, self.target[knob]):
+                    places.add("target")
+                else:
+                    places.add("between")
+        return places, len(moving)
+
+    def report(self, error: Exception) -> MoveReport:
+        """The report of this move, stopped by *error*."""
+        places, moving = self._places()
+        # One knob that may be at its start or at its target is at one of the two points.
+        # Several, some of them here and some there, are at neither.
+        between = "between" in places or (moving > 1 and len(places) > 1)
+        if between and self.unsure:
+            where = ", and may have left the knobs between the two points"
+        elif between:
+            where = " with the knobs between the two points"
+        elif self.unsure:
+            where = ", and its last write may or may not have landed"
+        elif not self.written or places == {"start"}:
+            where = " before it changed a knob"
+        else:
+            where = " with the knobs at the requested point"
+        reason = " ".join(str(error).split()).rstrip(".")
+        return MoveReport(
+            known=True,
+            between_points=between,
+            cause="cancelled" if isinstance(error, CancellationError) else self.stop,
+            knobs=[
+                KnobLeft(name=n, last_written=self.written.get(n), uncertain=n in self.unsure)
+                for n in self.target
+            ],
+            detail=f"The move stopped{where}: {reason}.",
+        )
+
+
 class _ReadOne:
     """The awaitable ``read_channel`` the settle step reads through, over the sync interface.
 
@@ -102,12 +214,22 @@ class _ReadOne:
 
 
 class ConnectorEnvironment:
-    """``EnvironmentProtocol`` over one environment file."""
+    """``EnvironmentProtocol`` over one environment file.
+
+    Args:
+        config: ``spec``, the environment file; optionally ``control_target``,
+            ``execution_mode``, ``variables`` and ``objective_name``.
+        max_steps: Knob name to its largest change per write, used as given: the
+            channel limits are not asked for theirs. A knob it leaves out has none, and
+            neither has any knob of a readonly environment.
+        interface_factory: Makes the interface from the target and the mode.
+    """
 
     def __init__(
         self,
         config: dict[str, Any],
         *,
+        max_steps: Mapping[str, float | None] | None = None,
         interface_factory: Callable[[str, str | None], InterfaceProtocol] | None = None,
     ) -> None:
         spec = config.get("spec")
@@ -117,18 +239,27 @@ class ConnectorEnvironment:
         self._target: str | None = config.get("control_target")
         self._mode: str | None = config.get("execution_mode")
         # The ranges are the file's own: limits are told by `limits_state`, never by a
-        # changed range or a failed load. The largest step bounds one write, so a
-        # readonly environment, which writes nothing, has none.
+        # changed range or a failed load.
         self._all_variables = spec.variable_metadata()
-        if self._target is not None and self._mode != "readonly":
-            self._all_variables = _with_largest_steps(self._all_variables, self._target)
+        if max_steps is not None:
+            self._require_known(max_steps)
+        # The largest step bounds one write, so a readonly environment, which writes
+        # nothing, has none.
+        if self._mode == "readonly":
+            max_steps = {}
+        elif max_steps is None and self._target is not None:
+            max_steps = _smaller_steps(self._all_variables, self._target)
+        if max_steps is not None:
+            self._all_variables = {
+                name: v.model_copy(update={"max_step": max_steps.get(name)})
+                for name, v in self._all_variables.items()
+            }
+        self._held_ranges: dict[str, tuple[float, float]] = {}
         self._observables = spec.observable_metadata()
 
         active = config.get("variables")
         if active is not None:
-            unknown = [n for n in active if n not in self._all_variables]
-            if unknown:
-                raise ValueError(f"Unknown variable(s): {unknown}")
+            self._require_known(active)
         self._active = tuple(active) if active is not None else None
 
         objective = config.get("objective_name") or spec.default_objective
@@ -138,6 +269,11 @@ class ConnectorEnvironment:
 
         self._interface_factory = interface_factory
         self._interface: InterfaceProtocol | None = None
+
+    def _require_known(self, names: Iterable[str]) -> None:
+        unknown = [n for n in names if n not in self._all_variables]
+        if unknown:
+            raise ValueError(f"Unknown variable(s): {unknown}")
 
     # -- metadata ---------------------------------------------------------
 
@@ -162,6 +298,19 @@ class ConnectorEnvironment:
     @property
     def default_objective(self) -> str:
         return self._default_objective
+
+    # -- granted ranges ---------------------------------------------------
+
+    def hold_to(self, ranges: Mapping[str, tuple[float, float]]) -> None:
+        """Keep the lowest and highest value a run was granted for each knob.
+
+        A run calls it once it holds its write authorization.
+
+        Raises:
+            ValueError: A name in *ranges* is no knob of this environment.
+        """
+        self._require_known(ranges)
+        self._held_ranges = dict(ranges)
 
     # -- channel access ---------------------------------------------------
 
@@ -209,6 +358,15 @@ class ConnectorEnvironment:
 
         The environment's bounds are checked here; the channel limits (and
         ``max_step``) are checked again by the connector on every put.
+
+        A move travels when the environment does (:func:`travels`) and one of its
+        knobs has a ``max_step``: it then takes as many writes as it needs, each
+        measured from the setpoints read just before it. Any other move is one write.
+
+        Raises:
+            VariableOutOfBoundsError: A value is not allowed; nothing was written.
+            MoveInterrupted: A move that travels stopped before it was finished. Its
+                cause is the error that stopped it.
         """
         for name, value in variable_inputs.items():
             meta = self._all_variables.get(name)
@@ -220,10 +378,120 @@ class ConnectorEnvironment:
                 raise VariableOutOfBoundsError(
                     f"Variable {name} value {value} is outside [{meta.min_value}, {meta.max_value}]"
                 )
-        writes = {self._all_variables[n].setpoint_pv: v for n, v in variable_inputs.items()}
-        self.interface.set_values(writes)
+        max_steps = {n: self._all_variables[n].max_step for n in variable_inputs}
+        if travels(self) and any(step is not None for step in max_steps.values()):
+            self._travel(variable_inputs, max_steps, check_cancellation)
+            return
+        self.interface.set_values(self._by_setpoint(variable_inputs))
         self._verify_readbacks(variable_inputs, check_cancellation)
         self._settle(check_cancellation)
+
+    def _by_setpoint(self, values: dict[str, float]) -> dict[str, float]:
+        return {self._all_variables[n].setpoint_pv: v for n, v in values.items()}
+
+    def _travel(
+        self,
+        target: dict[str, float],
+        max_steps: dict[str, float | None],
+        check_cancellation: Callable[[], None] | None,
+    ) -> None:
+        """Move to *target* in as many writes as the largest changes per write ask for."""
+        for name, step in max_steps.items():
+            # A limits file may state one, and no number of writes gets anywhere with it.
+            if step is not None and step <= 0:
+                raise WriteRefusedError(
+                    f"Write to {self._all_variables[name].setpoint_pv} refused [LIMITS]: "
+                    f"its largest change per write is {step}, which allows no change",
+                    reason="LIMITS",
+                )
+            low, high = self._held_ranges.get(name, (-math.inf, math.inf))
+            if not low <= target[name] <= high:
+                raise VariableOutOfBoundsError(
+                    f"Variable {name} value {target[name]} is outside [{low}, {high}], "
+                    "the range this run may write"
+                )
+        interface = self.interface
+        move = _Move(target, max_steps, {n: self._spec.readback_tolerance(n) for n in target})
+        try:
+            arrived = False
+            while not arrived:
+                arrived = self._make_one_write(interface, move, check_cancellation)
+            self._settle(check_cancellation)
+        except Exception as exc:
+            raise MoveInterrupted(move.report(exc)) from exc
+
+    def _make_one_write(
+        self,
+        interface: InterfaceProtocol,
+        move: _Move,
+        check_cancellation: Callable[[], None] | None,
+    ) -> bool:
+        """Read the setpoints, make the next write of *move*; whether it reached the target."""
+        move.stop = "write_failed"
+        if check_cancellation is not None:
+            check_cancellation()
+
+        move.stop = "setpoint_unreadable"
+        read = self._read_setpoints(list(move.target))
+        if not move.start:
+            move.begin(read)
+
+        try:
+            values, arrived = next_values(
+                read, move.target, move.max_steps, self._held_ranges, move.margins
+            )
+        except OutsideRange as exc:
+            move.stop = "moved_by_others"
+            raise EvaluationError(str(exc)) from exc
+        if move.writes == move.most_writes:
+            move.stop = "setpoint_not_following"
+            ways = {
+                n: abs(move.target[n] - read[n]) / step
+                for n, step in move.max_steps.items()
+                if step is not None
+            }
+            knob = max(ways, key=lambda n: ways[n])
+            raise EvaluationError(
+                f"after {move.writes} writes the setpoint of {knob} was read at "
+                f"{read[knob]}, not at the requested {move.target[knob]}"
+            )
+
+        self._write_and_note(interface, move, values)
+        move.stop = "readback_missing"
+        self._verify_readbacks(values, check_cancellation)
+        return arrived
+
+    def _read_setpoints(self, names: list[str]) -> dict[str, float]:
+        """The setpoint of every named knob; raises when one gives no number."""
+        setpoints: dict[str, float] = {}
+        for name, reading in self.get_setpoints(names).items():
+            value = _numeric(reading)
+            if value is None:
+                channel = self._all_variables[name].setpoint_pv
+                raise EvaluationError(f"the setpoint of {name} ({channel}) could not be read")
+            setpoints[name] = value
+        return setpoints
+
+    def _write_and_note(
+        self, interface: InterfaceProtocol, move: _Move, values: dict[str, float]
+    ) -> None:
+        """Write *values*, and note in *move* which of the puts landed."""
+        from .interface import put_outcomes
+
+        move.writes += 1
+        try:
+            interface.set_values(self._by_setpoint(values))
+        except Exception as exc:
+            move.stop = "write_refused" if isinstance(exc, WriteRefusedError) else "write_failed"
+            outcomes = put_outcomes(exc)
+            for name, value in values.items():
+                outcome = outcomes.get(self._all_variables[name].setpoint_pv, "unknown")
+                if outcome == "confirmed":
+                    move.written[name] = value
+                elif outcome == "unknown":
+                    move.unsure[name] = value
+            raise
+        move.written.update(values)
 
     def _verify_readbacks(
         self, variable_inputs: dict[str, float], check_cancellation: Callable[[], None] | None
@@ -323,7 +591,7 @@ class ConnectorEnvironment:
         """Read the observables again after the settle dwell, writing nothing.
 
         An evaluation's retry: waiting ``settle_seconds`` (as :meth:`evaluate`
-        does after its write, honouring cancellation) gives the machine time
+        does after its last write, honouring cancellation) gives the machine time
         for a fresh measurement instead of re-reading the same dropout.
         """
         self._settle(check_cancellation)

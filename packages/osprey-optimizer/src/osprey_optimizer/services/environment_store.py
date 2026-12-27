@@ -209,8 +209,8 @@ class EnvironmentStore:
         """Store a copy of environment ``name``, of any origin, as ``new_name``.
 
         A file or a stored environment is copied whole. A plugin is code, so its
-        copy has the channels and ranges of its knobs, its measurements and its
-        presets; ``left_out`` names what it does not have.
+        copy has the channels, ranges and step limits of its knobs, its measurements
+        and its presets; ``left_out`` names what it does not have.
 
         Raises:
             KeyError: ``name`` is not an environment.
@@ -399,7 +399,7 @@ def _spec_of_plugin(
             "description": v.description,
         }
         if v.max_step is not None:
-            left_out.append(f"the largest step of knob {key!r} ({v.max_step})")
+            variables[key]["max_step"] = v.max_step
     observables: dict[str, Any] = {}
     for key, o in env.observables.items():
         observables[key] = _measurement(name, key, o)

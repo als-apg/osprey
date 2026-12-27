@@ -11,9 +11,10 @@ A plugin (opt-in through ``$OPTIMIZER_PLUGINS``) must reach the machine through
 this interface too, but nothing yet enforces that for plugin code.
 
 **One write call per set.** :meth:`ConnectorInterface.set_values` sends its
-whole set of channels as one ``write_multiple_channels`` call, so one
-evaluation is one call, and under a program's write authorization one step
-(:mod:`osprey_connectors.write_authorization`). The connector child is the one
+whole set of channels as one ``write_multiple_channels`` call, and under a
+program's write authorization that call is one step
+(:mod:`osprey_connectors.write_authorization`). An evaluation makes one such
+call, or several when a knob travels to its value. The connector child is the one
 for the owner and the authorization the current :class:`~osprey_optimizer.environments.write_authority.WriteAuthority`
 names; reads go to the owner's child that names none. A refusal whose verdict
 reason is an ``auth_*`` word ends the authority and raises
@@ -34,6 +35,9 @@ mapping is unchanged:
   or ``ConnectionError`` when the channel cannot be reached at all.
 - A read that never connects becomes ``ConnectionError``, and a read with no
   value becomes ``TimeoutError``.
+
+Whatever :meth:`ConnectorInterface.set_values` raises says what became of each
+channel's put: :func:`put_outcomes`.
 """
 
 from __future__ import annotations
@@ -43,8 +47,8 @@ import copy
 import logging
 import math
 import threading
-from collections.abc import Coroutine, Iterable
-from typing import Any
+from collections.abc import Coroutine, Iterable, Mapping
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel
 
@@ -65,6 +69,9 @@ from osprey_optimizer.models.exceptions import TimeoutError as OptimizerTimeoutE
 from osprey_optimizer.models.protocols import PVReading
 from osprey_optimizer.models.types import PVValues, VariableInputs
 
+if TYPE_CHECKING:
+    from osprey_connectors.control_system import ChannelWriteResult
+
 logger = logging.getLogger(__name__)
 
 # Backstop on one bridged call (read, or write plus its confirming re-read).
@@ -75,6 +82,32 @@ logger = logging.getLogger(__name__)
 OP_TIMEOUT: float = 75.0
 
 CONTROL_TARGETS = ("va", "standin", "live")
+
+
+PutOutcome = Literal["confirmed", "not_written", "unknown"]
+"""What became of one channel's put: it landed, nothing was written, or nobody can say."""
+
+_PUT_OUTCOMES = "put_outcomes"
+
+
+def put_outcomes(error: BaseException) -> Mapping[str, PutOutcome]:
+    """What became of each channel's put in the write that raised *error*.
+
+    A channel that is missing is ``unknown``: only an error of
+    :meth:`ConnectorInterface.set_values` says anything.
+    """
+    outcomes: Mapping[str, PutOutcome] = getattr(error, _PUT_OUTCOMES, {})
+    return outcomes
+
+
+def _put_outcome(result: ChannelWriteResult) -> PutOutcome:
+    from osprey_connectors.control_system import WriteOutcome
+
+    if result.outcome is WriteOutcome.REFUSED:
+        return "not_written"
+    if result.outcome in (WriteOutcome.CONFIRMED, WriteOutcome.UNREQUESTED):
+        return "confirmed"
+    return "unknown"
 
 
 class ChannelReadings(BaseModel):
@@ -383,8 +416,19 @@ class ConnectorInterface:
         and, under a write authorization, one step: judged whole before any
         put, so an unlisted channel or a value out of range writes nothing.
         The first result that is not confirmed (or unrequested) raises, a
-        refused write before the ones its batch held back.
+        refused write before the ones its batch held back. Past the checks
+        the puts are sent one by one, so some may have landed when it raises:
+        :func:`put_outcomes` of the error says which.
         """
+        outcomes: dict[str, PutOutcome] = dict.fromkeys(channel_inputs, "not_written")
+        try:
+            return self._write(channel_inputs, outcomes)
+        except Exception as exc:
+            setattr(exc, _PUT_OUTCOMES, outcomes)
+            raise
+
+    def _write(self, channel_inputs: VariableInputs, outcomes: dict[str, PutOutcome]) -> PVValues:
+        """Make the write of :meth:`set_values`, keeping *outcomes* true as it goes."""
         from osprey_connectors.control_system import raise_for_write_results
         from osprey_connectors.errors import (
             ChannelError,
@@ -398,8 +442,11 @@ class ConnectorInterface:
         connector, authority = self._writer()
         operations = list(channel_inputs.items())
         names = ", ".join(channel for channel, _ in operations)
+        outcomes.update(dict.fromkeys(channel_inputs, "unknown"))
         try:
             results = self._bridge.run(connector.write_multiple_channels(operations))
+            # By position: a result may name its channel in the connector's own spelling.
+            outcomes.update(zip(channel_inputs, map(_put_outcome, results), strict=False))
             raise_for_write_results(results)
         except ChannelLimitsViolationError as exc:
             # The base batch loop lets a limits refusal out of the channel it
