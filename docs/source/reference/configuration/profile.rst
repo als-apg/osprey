@@ -2079,9 +2079,18 @@ without a low or high limit. A draft or a start is also refused when the limits
 allow no write to a knob or cannot be read. The limits are those of the run's
 control target, and a read-only run is not held to them.
 
+A knob's **largest change per write** (:ref:`optimizer-largest-change`) is the
+smaller of its ``max_step`` in the environment and the ``max_step`` of its
+channel limits. A draft records it for each knob as ``max_steps``, and the most
+writes the run may need as ``writes``. The service sets both and replaces what a
+client sends. A draft or a start is refused when the run needs more writes than
+one authorization can hold. A plugin environment moves its knobs in one write, so
+a range wider than the largest change the plugin states is refused too.
+
 Every write the optimizer makes goes through the control-system connector, so
-the deployment's write tier, channel limits and ``max_step`` apply to it, and
-its put-log entries name it as ``osprey-optimizer``. A run writes for the login
+the deployment's write tier and channel limits, their ``max_step`` included, apply
+to it, and its put-log entries name it as ``osprey-optimizer``. The ``max_step``
+of an environment is kept by the optimizer alone. A run writes for the login
 that started it: ``POST /jobs/{id}/start`` reads that login from the
 ``X-Osprey-Owner`` header, and the run's writes follow that login's tier (the
 staged ``login_tiers`` map). A run started with no owner has every write
@@ -2096,8 +2105,9 @@ the draft's revision in its ``X-Config-Revision`` header, and
 ``POST /jobs/{id}/start`` must name it (``?config_revision=``): when the draft
 changed since it was shown, the start answers ``409`` rather than run. A draft also records the revision of its
 environment, and a start answers ``409`` when the environment changed since. It
-answers ``412``, with every reason, when the machine does not answer or the
-channel limits refuse a knob. The image is built locally on the first
+answers ``412``, with every reason, when the machine does not answer, when the
+channel limits refuse a knob, or when a largest change per write or the number of
+writes is no longer the one the draft records. The image is built locally on the first
 ``osprey up``; set ``OSPREY_OPTIMIZER_IMAGE`` to run a published one.
 
 The agent reaches the service through the ``optimizer`` MCP server
@@ -2111,26 +2121,36 @@ run and turning it on does not widen the run:
 * **What it asks for.** The setpoint channels the run writes, each with the
   run's resolved window. A run whose window goes beyond the environment's
   range, or with a knob the channel limits refuse, asks for nothing and ends.
-  The request also names a step per evaluation (``n_initial + n_iterations``,
-  each evaluation one write call) plus one for the completion write when
-  ``on_complete`` is ``apply_best`` (the default) or ``restore``, none for
-  ``hold``; an eight-hour expiry (``OPTIMIZER_AUTHORIZATION_EXPIRES_S``, held
-  just under 24 hours) and a lease the run renews every 20 seconds. An
-  evaluation whose objective is re-measured only reads it again: it writes
-  once and spends one step.
+  The request also names the most writes the run may need, as steps. A run makes
+  one move per evaluation (``n_initial + n_iterations``) and one at completion
+  when ``on_complete`` is ``apply_best`` (the default) or ``restore``, none for
+  ``hold``. A move is one step when no knob has a largest change per write, and
+  in a plugin environment. Otherwise it counts as one step more than the largest
+  ``range / (0.99 × largest change)`` among the knobs that have one, rounded up.
+  An evaluation whose objective is re-measured only reads it again and spends no
+  further step. The request has an eight-hour expiry
+  (``OPTIMIZER_AUTHORIZATION_EXPIRES_S``, held just under 24 hours), which more
+  writes do not lengthen, and a lease the run renews every 20 seconds.
 * **How it gets it.** While the owner's write switch for the target stands at
   *allowed*, the run writes its own. Otherwise it writes a request, its job's
   ``write_authorization.state`` reads ``awaiting``, and the owner approves it
   from the chip or with ``osprey write-authorization approve``. A request that
   waits longer than 15 minutes (``OPTIMIZER_AUTHORIZATION_WAIT_S``) ends the
-  run ``authorization_timeout``; a cancel while it waits withdraws it. A run
-  that needs more than 100000 steps ends ``authorization_too_many_steps``
-  before it writes or asks for anything.
+  run ``authorization_timeout``; a cancel while it waits withdraws it. One
+  authorization holds at most 100000 steps, and fewer the more channels the run
+  writes and the longer their names are. A run that needs more is refused at the
+  draft (``422``) and at the start (``412``), with both numbers.
 * **How it ends.** A run whose authorization is spent (``auth_exhausted``),
   stopped (``auth_revoked``), expired, lapsed (``auth_lease_lapsed``) or
   written outside (``auth_range``, ``auth_channel``) ends with that reason in
   its job's error and ``write_authorization.reason``, its results so far
-  saved, and writes nothing more. Nothing asks again. A cancelled or failed run
+  saved, and writes nothing more. Nothing asks again. A run also ends when a
+  knob with a largest change per write is found outside the range it searches,
+  for example because someone else set it. A run that stops on the way to a point
+  carries ``interrupted_move`` in its job and its results: the cause, and for
+  each knob the last value written and whether a later write is in doubt.
+  ``known: false`` there means that the run's process was lost and nobody
+  recorded where it left the knobs. A cancelled or failed run
   writes nothing either: restoring its starting setpoints is the operator's
   call. A run that issued its own grant marks it revoked when it is done.
   One a person approved stands until its expiry, but once the run stops
@@ -2141,17 +2161,33 @@ run and turning it on does not widen the run:
 
 The results restore (``POST /results/{env}/{timestamp}/restore``, after its
 preview), ``PUT /environments/{name}/variables`` and ``POST
-/environments/{name}/evaluate`` are each one write under a one-step
-authorization of their own, for exactly the values they write and for the login
-their ``X-Osprey-Owner`` header names. The service issues that grant itself,
-writes once and revokes it, which the switch allows only while it stands at
-*allowed*: below it the call answers ``403`` with the refusal's reason and
-writes nothing; set the switch to *allowed* from the chip and repeat the call.
-There is no request to approve for a manual write; a run still asks for one.
+/environments/{name}/evaluate`` each make one move under an authorization of
+their own, for the login their ``X-Osprey-Owner`` header names. When no knob has a
+largest change per write, and in a plugin environment, the authorization is for
+exactly the values asked for, in one write. A knob that has one gets there in as
+many writes as it takes, and the authorization covers the values between the
+setpoint found and the value asked for. That also brings back a knob found outside
+the environment's range. The service issues that grant itself, makes the move and
+revokes it, which the switch allows only while it stands at *allowed*: below it the
+call answers ``403`` with the refusal's reason and writes nothing; set the switch
+to *allowed* from the chip and repeat the call. There is no request to approve for
+a manual write; a run still asks for one.
+
+A move that one authorization cannot cover, because it needs too many writes or
+too much time, answers ``403`` and writes nothing: set the knobs to a point on the
+way first. The error of a move that stopped on its way carries
+``interrupted_move``, as a run does. A move cannot be cancelled, and it goes on
+when the client stops waiting for the answer.
+
+A manual write answers ``409`` while a run is under way. The reverse is not
+checked: a run, or a second manual write, can start while a manual move is under
+way. Wait for the answer of the call before you start either.
+
 The restore writes the starting values to the channels the run itself wrote,
 also when its environment was changed or deleted since. It answers ``409`` for a
 run that did not record its environment, as older runs did not, and for a value
-the channel limits refuse now.
+the channel limits refuse now. It uses the ``max_step`` of the environment as the
+run had it and the one of the channel limits as they are now.
 
 What these rules do not cover:
 
@@ -2178,9 +2214,10 @@ What these rules do not cover:
 * **Windows the service cannot close.** A cancel that lands between a run's
   last cancellation checkpoint and its completion write does not stop that
   write; a shutdown that has to kill a worker can stop it in the middle of a
-  write; a paused run keeps its lease renewing, so its authorization stays in
-  force while it is paused; and ``GET /environments/{name}/pv`` reads any
-  channel the environment's connector can reach.
+  write or on the way to a point; a paused run keeps its lease renewing, so its
+  authorization stays in force while it is paused; and
+  ``GET /environments/{name}/pv`` reads any channel the environment's connector
+  can reach.
 
 With a writing tier the container binds the deployment's write ledger,
 ``var/write_ledger``, read-write as ``OSPREY_WRITE_LEDGER_DIR``: the run's

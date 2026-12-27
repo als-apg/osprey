@@ -56,6 +56,9 @@ position monitors is the goal.
    on the grid that the step makes. It starts only while the present setpoint is
    inside the range it searches.
 
+   If the machine cannot take the whole range in one move, set
+   `The largest change per write`_ too.
+
    **Add knob** adds another one.
 
 #. Under **Measurements**, enter the **Name** ``orbit_rms_y`` and set **Reads**
@@ -94,8 +97,7 @@ knob. The set-up of a run and the review before **Start run** show them again.
      - What it means
    * - **limits known**
      - The knob's range has to stay inside the limits shown. A limit on one side
-       only holds on that side. If there is a **largest step per write**, a run
-       may not search a range wider than that step.
+       only holds on that side.
    * - **no known limits**
      - The deployment allows the write, but knows no limits for the channel. The
        range you type is then the only bound on the value.
@@ -105,16 +107,12 @@ knob. The set-up of a run and the review before **Start run** show them again.
        ``control_system.limits_checking.mode`` is not ``optional``.
    * - **no numeric limits**
      - The limits list the channel without a low or high limit, so it cannot be
-       a knob. A largest step alone is not enough.
+       a knob. A largest change per write alone is not enough.
    * - **limits cannot be read**
      - Writes are refused until they can. Correct the limits file or its
        setting.
    * - **read only here**
      - The channel is a measurement. Limits do not apply.
-
-Where no largest step is known, the panel says **One write may cross the whole
-range.** The optimizer does not approach a point in small steps, so choose a
-range that the machine can take in one move.
 
 The limits are the records of ``facility/limits.yaml``
 (:doc:`/how-to/describe-your-facility`). A person who approves the run's writes
@@ -124,6 +122,65 @@ A draft with a knob that the limits refuse is refused with the reason. The
 limits are checked again when the run starts. If they now refuse a knob, or the
 machine does not answer, the start is refused with every reason, and nothing is
 written. A run that only reads is not held to the limits.
+
+.. _optimizer-largest-change:
+
+The largest change per write
+============================
+
+Without a largest change per write, a run sends a knob to each new point in one
+write, across the whole range if the point is there. With one, the optimizer
+goes to the point in as many writes as that takes. Before each write it reads
+the setpoints, and after each write it waits for the readbacks to agree. The
+values on the way lie inside the range the run searches, but not on the grid of
+the step. Nothing is measured on the way. All knobs that have a largest change
+arrive together; a knob without one goes to its new value with the first write.
+
+This bounds the size of each write, not how fast they follow each other.
+
+The value can come from two places, and the smaller one applies:
+
+- **The environment.** In the form, open **Largest change per write** under the
+  knob and fill in **In the environment**. In a file, it is the knob's
+  ``max_step``:
+
+  .. code-block:: yaml
+
+     variables:
+       SR:MAG:VCM:01:CURRENT:SP:
+         readback: SR:MAG:VCM:01:CURRENT:RB
+         min: -1.0
+         max: 1.0
+         step_size: 0.01
+         max_step: 0.1
+         readback_tolerance: 0.02
+
+  Only the optimizer keeps to this value. Another program, or a person who sets
+  the same channel, is not held to it.
+- **The channel limits**, as ``max_step`` in the channel's record. The connector
+  refuses a larger change from anyone who writes through it.
+
+Where neither gives a value, the panel says **One write may cross the whole
+range.** Choose a range that the machine can take in one move.
+
+What to know before you set one:
+
+- **The readback decides when the next write goes out.** It has to come within
+  the knob's ``readback_tolerance``, which is one step unless a file says
+  otherwise. Keep the tolerance well below the largest change. If it is as large,
+  the next write does not wait for the power supply to move.
+- **The run makes more writes.** The review shows the most it may need. One
+  approval can cover only so many, and fewer the more knobs the run has. A draft
+  that needs more is refused with both numbers: run fewer evaluations, or narrow
+  the ranges.
+- **The run takes longer.** Its approval expires after eight hours. The run then
+  ends, and the knobs may be between two points.
+- **A change in the limits needs a new review.** If the largest change is no
+  longer the one the draft shows, the start is refused. Open **Edit draft**, save
+  it and review it.
+- **Plugins move a knob in one write.** On an environment from a plugin, a run
+  may not search a range wider than the largest change the plugin states for the
+  knob.
 
 Change, copy or delete one
 ==========================
@@ -161,7 +218,8 @@ repository, can state more. Use one when:
   follow. A file names a ``readback`` channel, and the run waits for it.
 - **The machine needs time to settle.** With an environment made in the form,
   the measurement is read as soon as the readback agrees. A file can add a wait
-  after each write with ``settle_seconds``.
+  with ``settle_seconds``. The run waits once at each point, before it measures,
+  and not after the writes on the way there.
 - **You want presets**, named run setups to start from.
 
 A copy of a file keeps all three, and the form can then change its channels and
