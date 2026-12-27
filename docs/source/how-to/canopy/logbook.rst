@@ -37,7 +37,8 @@ For each screen the entry holds:
   changed, not the whole array. A write to table cells, such as a paste, counts
   every cell it writes as changed, also one whose value stayed the same. When a
   screen reloads itself, for example after you pick an entry in a macro chooser,
-  the list starts anew. Reloading the screen yourself keeps it.
+  the list starts anew. Reloading the screen from its menu keeps the list;
+  reloading the browser page does not.
 
 Data larger than 1 MiB is cut to that size. What an operator can set on the
 screen is dropped last, and the entry says that the record was cut.
