@@ -1,0 +1,1407 @@
+<!DOCTYPE html>
+
+
+<html lang="en" data-content_root="../" >
+
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>Upgrading to 2026.12 &#8212; Osprey Framework dev documentation</title>
+  
+  
+  
+  <script data-cfasync="false">
+    document.documentElement.dataset.mode = localStorage.getItem("mode") || "";
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "";
+  </script>
+  <!--
+    this give us a css class that will be invisible only if js is disabled
+  -->
+  <noscript>
+    <style>
+      .pst-js-only { display: none !important; }
+
+    </style>
+  </noscript>
+  
+  <!-- Loaded before other Sphinx assets -->
+  <link href="../_static/styles/theme.css?digest=635c5482e65e7b04ff08" rel="stylesheet" />
+<link href="../_static/styles/pydata-sphinx-theme.css?digest=635c5482e65e7b04ff08" rel="stylesheet" />
+
+    <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8f2a1f02" />
+    <link rel="stylesheet" type="text/css" href="../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../_static/graphviz.css?v=4ae1632d" />
+    <link rel="stylesheet" type="text/css" href="../_static/workflow-autodoc.css?v=8680bdfd" />
+    <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=ef4de9ba" />
+  
+  <!-- So that users can add custom icons -->
+  <script defer src="../_static/scripts/fontawesome.js?digest=635c5482e65e7b04ff08"></script>
+  <!-- Pre-loaded scripts that we'll load fully later -->
+  <link rel="preload" as="script" href="../_static/scripts/bootstrap.js?digest=635c5482e65e7b04ff08" />
+<link rel="preload" as="script" href="../_static/scripts/pydata-sphinx-theme.js?digest=635c5482e65e7b04ff08" />
+
+    <script src="../_static/documentation_options.js?v=632f9628"></script>
+    <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../_static/copybutton.js?v=30646c52"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../_static/design-tabs.js?v=fcb327ea"></script>
+    <script>DOCUMENTATION_OPTIONS.pagename = 'how-to/upgrading-to-this-release';</script>
+    <script>
+        DOCUMENTATION_OPTIONS.theme_version = '0.25.0';
+        DOCUMENTATION_OPTIONS.theme_switcher_json_url = 'https://als-apg.github.io/osprey/_static/versions.json';
+        DOCUMENTATION_OPTIONS.theme_switcher_version_match = 'dev';
+        DOCUMENTATION_OPTIONS.show_version_warning_banner =
+            true;
+        </script>
+    <script>DOCUMENTATION_OPTIONS.search_as_you_type = false;</script>
+    <link rel="canonical" href="https://als-apg.github.io/osprey/how-to/upgrading-to-this-release.html" />
+    <link rel="icon" href="../_static/logo.svg"/>
+    <link rel="index" title="Index" href="../genindex.html" />
+    <link rel="search" title="Search" href="../search.html" />
+    <link rel="next" title="Agent Interfaces" href="agent-interfaces/index.html" />
+    <link rel="prev" title="Upgrade a Deployment" href="upgrade-a-deployment.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="color-scheme" content="light dark"/>
+  <meta name="docsearch:language" content="en"/>
+  <meta name="docsearch:version" content="dev" />
+    <meta name="docbuild:last-update" content="Dec 27, 2026"/>
+  
+    
+    <script src="../_static/searchtools.js"></script>
+    <script src="../_static/language_data.js"></script>
+    <script src="../searchindex.js"></script>
+  
+  </head>
+  <body data-default-mode="">
+  
+  
+  <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+
+  
+  <div id="pst-scroll-pixel-helper"></div>
+  
+  <button type="button" class="btn rounded-pill" id="pst-back-to-top">
+    <i class="fa-solid fa-arrow-up"></i>Back to top</button>
+  
+  
+  
+  
+  <dialog id="pst-search-dialog">
+    
+<form class="bd-search d-flex align-items-center"
+      action="../search.html"
+      method="get">
+  <i class="fa-solid fa-magnifying-glass"></i>
+  <input type="search"
+         class="form-control"
+         name="q"
+         placeholder="Search the docs ..."
+         aria-label="Search the docs ..."
+         autocomplete="off"
+         autocorrect="off"
+         autocapitalize="off"
+         spellcheck="false"/>
+  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd>K</kbd></span>
+</form>
+  </dialog>
+
+  <div class="pst-async-banner-revealer d-none">
+  <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
+</div>
+
+  
+    <header id="pst-header" class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+<div class="bd-header__inner bd-page-width">
+  <button type="button" class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation" aria-expanded="false" aria-controls="pst-primary-sidebar-modal">
+    <span class="fa-solid fa-bars"></span>
+  </button>
+  
+  
+  <div class=" navbar-header-items__start">
+    
+      <div class="navbar-item">
+
+  
+    
+  
+
+<a class="navbar-brand logo" href="../index.html">
+  
+  
+  
+  
+  
+  
+    <p class="title logo__title">Osprey Framework</p>
+  
+</a></div>
+    
+  </div>
+  
+  <div class=" navbar-header-items">
+    
+    <div class="me-auto navbar-header-items__center">
+      
+        <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../getting-started/index.html">
+    Getting Started
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="index.html">
+    How-To Guides
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../architecture/index.html">
+    Architecture
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../reference/index.html">
+    Reference
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../contributing/index.html">
+    Contributing to Osprey
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+      
+    </div>
+    
+    
+    <div class="navbar-header-items__end">
+      
+        <div class="navbar-item navbar-persistent--container">
+          
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+        </div>
+      
+      
+        <div class="navbar-item">
+<div class="version-switcher__container dropdown pst-js-only">
+  <button id="pst-version-switcher-button-2"
+    type="button"
+    class="version-switcher__button btn btn-sm dropdown-toggle"
+    data-bs-toggle="dropdown"
+    aria-haspopup="listbox"
+    aria-controls="pst-version-switcher-list-2"
+    aria-label="Version switcher list"
+  >
+    Choose version  <!-- this text may get changed later by javascript -->
+    <span class="caret"></span>
+  </button>
+  <div id="pst-version-switcher-list-2"
+    class="version-switcher__menu dropdown-menu list-group-flush py-0"
+    role="listbox" aria-labelledby="pst-version-switcher-button-2">
+    <!-- dropdown will be populated by javascript on page load -->
+  </div>
+</div></div>
+      
+        <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+      
+        <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/als-apg/osprey" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+      
+    </div>
+    
+  </div>
+  
+  
+    <div class="navbar-persistent--mobile">
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+    </div>
+  
+
+  
+    <button type="button" class="pst-navbar-icon sidebar-toggle secondary-toggle" aria-label="On this page" aria-expanded="false" aria-controls="pst-secondary-sidebar-modal">
+      <span class="fa-solid fa-outdent"></span>
+    </button>
+  
+</div>
+
+    </header>
+  
+
+  <div class="bd-container">
+    <div class="bd-container__inner bd-page-width">
+      
+      
+      
+      <dialog id="pst-primary-sidebar-modal" tabindex="-1"></dialog>
+      <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar">
+        
+
+  
+  <div class="sidebar-header-items sidebar-primary__section">
+    
+    
+      <div class="sidebar-header-items__center">
+        
+          
+          
+            <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../getting-started/index.html">
+    Getting Started
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="index.html">
+    How-To Guides
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../architecture/index.html">
+    Architecture
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../reference/index.html">
+    Reference
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../contributing/index.html">
+    Contributing to Osprey
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+          
+        
+      </div>
+    
+    
+    
+      <div class="sidebar-header-items__end">
+        
+          <div class="navbar-item">
+<div class="version-switcher__container dropdown pst-js-only">
+  <button id="pst-version-switcher-button-3"
+    type="button"
+    class="version-switcher__button btn btn-sm dropdown-toggle"
+    data-bs-toggle="dropdown"
+    aria-haspopup="listbox"
+    aria-controls="pst-version-switcher-list-3"
+    aria-label="Version switcher list"
+  >
+    Choose version  <!-- this text may get changed later by javascript -->
+    <span class="caret"></span>
+  </button>
+  <div id="pst-version-switcher-list-3"
+    class="version-switcher__menu dropdown-menu list-group-flush py-0"
+    role="listbox" aria-labelledby="pst-version-switcher-button-3">
+    <!-- dropdown will be populated by javascript on page load -->
+  </div>
+</div></div>
+        
+          <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+        
+          <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/als-apg/osprey" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+        
+      </div>
+    
+  </div>
+  
+    <div class="sidebar-primary-items__start sidebar-primary__section">
+        <div class="sidebar-primary-item pst-sidebar-collapse"><button type="button" id="pst-collapse-sidebar-button" aria-expanded="true" aria-controls="pst-primary-sidebar">
+  <svg class="pst-icon" role="img" aria-hidden="true" focusable="false" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+    <path fill="currentColor" d="M3 15.5C2.36232 15.5 1.74874 15.2564 1.28478 14.8189C0.820828 14.3815 0.541576 13.7832 0.504167 13.1467L0.5 13L0.5 3C0.499965 2.36232 0.743605 1.74874 1.18107 1.28478C1.61854 0.820828 2.21676 0.541576 2.85333 0.504167L3 0.5L13 0.5C13.6377 0.499965 14.2513 0.743605 14.7152 1.18107C15.1792 1.61854 15.4584 2.21676 15.4958 2.85333L15.5 3L15.5 13C15.5 13.6377 15.2564 14.2513 14.8189 14.7152C14.3815 15.1792 13.7832 15.4584 13.1467 15.4958L13 15.5L3 15.5ZM3 13.8333L10.5 13.8333L10.5 2.16667L3 2.16667C2.79589 2.16669 2.59889 2.24163 2.44636 2.37726C2.29383 2.5129 2.19638 2.69979 2.1725 2.9025L2.16667 3L2.16667 13C2.16669 13.2041 2.24163 13.4011 2.37726 13.5536C2.5129 13.7062 2.69979 13.8036 2.9025 13.8275L3 13.8333ZM6.65583 10.325L6.5775 10.2558L4.91083 8.58917C4.76735 8.44567 4.68116 8.25476 4.66843 8.05223C4.65569 7.84971 4.71729 7.6495 4.84167 7.48917L4.91083 7.41083L6.5775 5.74417C6.72747 5.59471 6.9287 5.50794 7.14032 5.50148C7.35194 5.49502 7.55809 5.56935 7.7169 5.70937C7.8757 5.8494 7.97525 6.04463 7.99533 6.25539C8.01541 6.46616 7.95451 6.67667 7.825 6.84417L7.75583 6.9225L6.67917 8L7.75583 9.0775C7.89931 9.22099 7.98551 9.41191 7.99824 9.61443C8.01097 9.81695 7.94938 10.0172 7.825 10.1775L7.75583 10.2558C7.61234 10.3993 7.42142 10.4855 7.2189 10.4982C7.01638 10.511 6.81617 10.4494 6.65583 10.325Z"/>
+  </svg>
+  <span class="pst-collapse-sidebar-label">Collapse Sidebar</span>
+  <span class="pst-expand-sidebar-label">Expand Sidebar</span>
+</button></div>
+        <div class="sidebar-primary-item">
+
+<nav class="bd-docs-nav bd-links"
+     aria-label="Section Navigation">
+  <p class="bd-links__title" role="heading" aria-level="1">Section Navigation</p>
+  <div class="bd-toc-item navbar-nav"><p aria-level="2" class="caption" role="heading"><span class="caption-text">Build &amp; deploy</span></p>
+<ul class="current nav bd-sidenav">
+<li class="toctree-l1"><a class="reference internal" href="deploy-a-facility.html">Build a Deployment</a></li>
+<li class="toctree-l1"><a class="reference internal" href="build-profiles.html">Build Profiles</a></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="deploy-project/index.html">Container Deployment</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="deploy-project/sizing.html">Plan the Hardware</a></li>
+<li class="toctree-l2"><a class="reference internal" href="deploy-project/air-gapped.html">Air-Gapped Deployment</a></li>
+<li class="toctree-l2"><a class="reference internal" href="deploy-project/compose-templates.html">Compose Templates and Images</a></li>
+<li class="toctree-l2"><a class="reference internal" href="deploy-project/networking.html">Network Binding and Security</a></li>
+<li class="toctree-l2"><a class="reference internal" href="deploy-project/env-chain.html">Environment Variables (the <code class="docutils literal notranslate"><span class="pre">.env</span></code> chain)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="deploy-project/project-image.html">The Project Image</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="llm-providers/index.html">LLM Providers</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="llm-providers/configure-providers.html">Configure LLM Providers</a></li>
+<li class="toctree-l2"><a class="reference internal" href="llm-providers/run-open-models.html">Run Open &amp; Local Models</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1"><a class="reference internal" href="upgrade-a-deployment.html">Upgrade a Deployment</a></li>
+
+
+
+<li class="toctree-l1 current active"><a aria-current="page" class="current reference internal" href="#">Upgrading to 2026.12</a></li>
+</ul>
+<p aria-level="2" class="caption" role="heading"><span class="caption-text">Operate</span></p>
+<ul class="nav bd-sidenav">
+<li class="toctree-l1 has-children"><a class="reference internal" href="agent-interfaces/index.html">Agent Interfaces</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="agent-interfaces/cli-agent.html">Run the Agent from the Command Line</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agent-interfaces/event-dispatch.html">Event Dispatch</a></li>
+<li class="toctree-l2"><a class="reference internal" href="agent-interfaces/add-mcp-server.html">Add an MCP Server</a></li>
+<li class="toctree-l2 has-children"><a class="reference internal" href="agent-interfaces/chat-bridges/index.html">Chat Bridges</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l3"><a class="reference internal" href="agent-interfaces/chat-bridges/nextcloud-talk.html">Nextcloud Talk</a></li>
+<li class="toctree-l3"><a class="reference internal" href="agent-interfaces/chat-bridges/google-chat.html">Google Chat</a></li>
+<li class="toctree-l3"><a class="reference internal" href="agent-interfaces/chat-bridges/microsoft-teams.html">Microsoft Teams</a></li>
+<li class="toctree-l3"><a class="reference internal" href="agent-interfaces/chat-bridges/slack.html">Slack</a></li>
+</ul>
+</details></li>
+</ul>
+</details></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="canopy/index.html">CANOPY Screens</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="canopy/use-screens.html">Use Screens</a></li>
+<li class="toctree-l2"><a class="reference internal" href="canopy/logbook.html">Screens in the Logbook</a></li>
+<li class="toctree-l2"><a class="reference internal" href="canopy/agent.html">The Agent in the Panel</a></li>
+<li class="toctree-l2"><a class="reference internal" href="canopy/existing-displays.html">Bring in Existing Displays</a></li>
+<li class="toctree-l2"><a class="reference internal" href="canopy/author-screens.html">Author Screens</a></li>
+<li class="toctree-l2"><a class="reference internal" href="canopy/share-screens.html">Share CANOPY Screens</a></li>
+<li class="toctree-l2"><a class="reference internal" href="canopy/set-up.html">Set Up and Run CANOPY</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="control-systems/index.html">Control Systems</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="control-systems/use-connectors.html">Use Connectors</a></li>
+<li class="toctree-l2"><a class="reference internal" href="control-systems/use-connectors-standalone.html">Use the Connectors Without the Framework</a></li>
+<li class="toctree-l2 has-children"><a class="reference internal" href="control-systems/use-virtual-accelerator.html">Use the Virtual Accelerator</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l3"><a class="reference internal" href="control-systems/machine-repository.html">Serve the Virtual Accelerator from a Machine Repository</a></li>
+<li class="toctree-l3"><a class="reference internal" href="control-systems/engine-packages.html">Use an Engine Package</a></li>
+</ul>
+</details></li>
+<li class="toctree-l2"><a class="reference internal" href="control-systems/switch-control-target.html">Switch the Control Target at Run Time</a></li>
+<li class="toctree-l2"><a class="reference internal" href="control-systems/code-review.html">Review the Agent’s Code</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="health-and-monitoring/index.html">Health and Monitoring</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="health-and-monitoring/configure-health-checks.html">Configure Health Checks</a></li>
+<li class="toctree-l2"><a class="reference internal" href="health-and-monitoring/agent-record.html">The Agent Record</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1"><a class="reference internal" href="safety-watchdogs.html">Safety Watchdogs</a></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="web-terminal/index.html">Web Terminal</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="web-terminal/operate.html">Run the Web Terminal</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-terminal/theming.html">Theming</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-terminal/panels.html">Panels</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-terminal/notebooks.html">Notebooks</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-terminal/send-feedback.html">Send and Retrieve Feedback</a></li>
+<li class="toctree-l2 has-children"><a class="reference internal" href="web-terminal/multi-user/index.html">Multi-User Support</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l3"><a class="reference internal" href="web-terminal/multi-user/tiers.html">Privilege Tiers</a></li>
+<li class="toctree-l3"><a class="reference internal" href="web-terminal/multi-user/login.html">Require a Login</a></li>
+</ul>
+</details></li>
+</ul>
+</details></li>
+</ul>
+<p aria-level="2" class="caption" role="heading"><span class="caption-text">Facility</span></p>
+<ul class="nav bd-sidenav">
+<li class="toctree-l1 has-children"><a class="reference internal" href="ariel/index.html">ARIEL Logbook Search</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="ariel/data-ingestion.html">Data Ingestion</a></li>
+<li class="toctree-l2"><a class="reference internal" href="ariel/search-modes.html">Search Modes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="ariel/web-interface.html">Web Interface</a></li>
+<li class="toctree-l2"><a class="reference internal" href="ariel/search-sidecar.html">The Search Sidecar (<code class="docutils literal notranslate"><span class="pre">qmd</span></code>)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="ariel/picture-search.html">Picture Captions and Picture Search</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1"><a class="reference internal" href="use-channel-finder.html">Channel Finder</a></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="describe-your-facility.html">Describe Your Facility</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="import-mml-export.html">Import a MATLAB Middle Layer export</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="facility-knowledge/index.html">Facility Knowledge</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="facility-knowledge/facility-rules.html">Facility Rules</a></li>
+<li class="toctree-l2"><a class="reference internal" href="facility-knowledge/okf-bundle.html">The OKF Bundle</a></li>
+<li class="toctree-l2"><a class="reference internal" href="facility-knowledge/use-facility-graph.html">Search the Facility Graph</a></li>
+</ul>
+</details></li>
+</ul>
+<p aria-level="2" class="caption" role="heading"><span class="caption-text">Integrations</span></p>
+<ul class="nav bd-sidenav">
+<li class="toctree-l1 has-children"><a class="reference internal" href="bluesky/index.html">Bluesky Integration</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="bluesky/run-first-plan.html">Run Your First Plan</a></li>
+<li class="toctree-l2"><a class="reference internal" href="bluesky/queue.html">Plans and the Queue</a></li>
+<li class="toctree-l2"><a class="reference internal" href="bluesky/write-plans.html">Write Your Own Plans</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="apps/index.html">OSPREY Apps</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="apps/build-your-own-app.html">Build Your Own App</a></li>
+<li class="toctree-l2"><a class="reference internal" href="apps/lattice.html">Lattice</a></li>
+<li class="toctree-l2"><a class="reference internal" href="apps/build-a-screen-by-chat.html">Build a Screen by Chat</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="pyaml/index.html">Python Accelerator Middle Layer (pyAML)</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="pyaml/register-a-measurement-kind.html">Register a measurement kind</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="optimizer/index.html">Optimizer</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="optimizer/environments.html">Create an Optimizer Environment</a></li>
+</ul>
+</details></li>
+</ul>
+</div>
+</nav></div>
+    </div>
+  
+  
+  <div class="sidebar-primary-items__end sidebar-primary__section">
+      <div class="sidebar-primary-item">
+<div id="ethical-ad-placement"
+      class="flat"
+      data-ea-publisher="readthedocs"
+      data-ea-type="readthedocs-sidebar"
+      data-ea-manual="true">
+</div></div>
+  </div>
+
+
+      </div>
+      
+      <main id="main-content" class="bd-main" role="main">
+        
+        
+          <div class="bd-content">
+            <div class="bd-article-container">
+              
+              <div class="bd-header-article d-print-none">
+<div class="header-article-items header-article__inner">
+  
+    <div class="header-article-items__start">
+      
+        <div class="header-article-item">
+
+<nav aria-label="Breadcrumb" class="d-print-none">
+  <ul class="bd-breadcrumbs">
+    
+    <li class="breadcrumb-item breadcrumb-home">
+      <a href="../index.html" class="nav-link" aria-label="Home">
+        <i class="fa-solid fa-house"></i>
+      </a>
+    </li>
+    
+    <li class="breadcrumb-item"><a href="index.html" class="nav-link">How-To Guides</a></li>
+    
+    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">Upgrading to 2026.12</span></li>
+  </ul>
+</nav>
+</div>
+      
+    </div>
+  
+  
+</div>
+</div>
+              
+              
+              
+                
+<div id="searchbox"></div>
+                <article class="bd-article">
+                  
+  <section id="upgrading-to-2026-12">
+<span id="upgrading-to-this-release"></span><h1>Upgrading to 2026.12<a class="headerlink" href="#upgrading-to-2026-12" title="Link to this heading">#</a></h1>
+<p>What changes for a deployment that moves from OSPREY 2026.11 to 2026.12. Only the upgrade from OSPREY 2026.11 is guaranteed. The <a class="reference internal" href="upgrade-a-deployment.html#upgrading-osprey"><span class="std std-ref">upgrade how-to</span></a> has the steps, and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code> prints the guide of each step you make by hand.</p>
+<section id="done-for-you">
+<h2>Done for you<a class="headerlink" href="#done-for-you" title="Link to this heading">#</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code> makes these changes. One marked <em>may need you</em> can leave something for you to finish. Any of them can also name something to change in your own scripts and settings.</p>
+<section id="the-deployment-repository">
+<h3>The deployment repository<a class="headerlink" href="#the-deployment-repository" title="Link to this heading">#</a></h3>
+<details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-deployment-regroup-deployment-root">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">Many files at the deployment root move into four folders (may need you)</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">The sources at the deployment root move under <code class="docutils literal notranslate"><span class="pre">agent/</span></code>, <code class="docutils literal notranslate"><span class="pre">ops/</span></code>, <code class="docutils literal notranslate"><span class="pre">facility/</span></code> and <code class="docutils literal notranslate"><span class="pre">web/</span></code>. The <code class="docutils literal notranslate"><span class="pre">data/</span></code> directory, the <code class="docutils literal notranslate"><span class="pre">data:</span></code> profile key and the CANOPY copies an older build left at the root are gone. The step also rewrites the paths in the profile files and in <code class="docutils literal notranslate"><span class="pre">.dockerignore</span></code>; the lines of <code class="docutils literal notranslate"><span class="pre">.gitlab-ci.yml</span></code> are left to you in <a class="reference internal" href="#upgrade-deployment-regroup-pipeline-and-foreign-data"><span class="std std-ref">Point the pipeline and an outside data: at the regrouped root</span></a>.</p>
+<p class="sd-card-text">What the step leaves to you: a path it could not move, such as one present at both its old and its new place, other content of <code class="docutils literal notranslate"><span class="pre">data/</span></code>, and each line of a profile file or of <code class="docutils literal notranslate"><span class="pre">.dockerignore</span></code> that still names an old path.</p>
+<p class="rubric">Where each path goes</p>
+<p class="sd-card-text">Paths are relative to the deployment root.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Old path</p></th>
+<th class="head"><p>New path</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">rules/</span></code>, <code class="docutils literal notranslate"><span class="pre">skills/</span></code>, <code class="docutils literal notranslate"><span class="pre">agents/</span></code>, <code class="docutils literal notranslate"><span class="pre">commands/</span></code>, <code class="docutils literal notranslate"><span class="pre">output-styles/</span></code>, <code class="docutils literal notranslate"><span class="pre">hooks/</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">agent/&lt;same&gt;/</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">web-terminal-context/</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">agent/context/</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">watchdogs/</span></code>, <code class="docutils literal notranslate"><span class="pre">mcp_servers/</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">agent/&lt;same&gt;/</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">data/code_review/</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">agent/code_review/</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">services/</span></code>, <code class="docutils literal notranslate"><span class="pre">project/</span></code>, <code class="docutils literal notranslate"><span class="pre">scripts/</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ops/&lt;same&gt;/</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">osprey.service</span></code>, <code class="docutils literal notranslate"><span class="pre">ci-extra.yml</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ops/&lt;same&gt;</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">data/facility/</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">facility/</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">data/landing/</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">web/landing/</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">data/canopy/</span></code> (<code class="docutils literal notranslate"><span class="pre">library/</span></code>, <code class="docutils literal notranslate"><span class="pre">collections/</span></code>, <code class="docutils literal notranslate"><span class="pre">theme/</span></code>)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">web/canopy/</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">data/.runtime/</span></code>, <code class="docutils literal notranslate"><span class="pre">data/&lt;lane&gt;_curve/</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">var/runtime/</span></code>, <code class="docutils literal notranslate"><span class="pre">var/runtime/&lt;lane&gt;_curve/</span></code> (not tracked)</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p class="sd-card-text">When <code class="docutils literal notranslate"><span class="pre">data:</span></code> named another directory of this repository, <code class="docutils literal notranslate"><span class="pre">facility/</span></code>,
+<code class="docutils literal notranslate"><span class="pre">canopy/</span></code> and <code class="docutils literal notranslate"><span class="pre">landing/</span></code> inside that directory move the same way.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">002-regroup-deployment-root</span> <span class="pre">(deployment)</span></code>, <code class="docutils literal notranslate"><span class="pre">004-regroup-deployment-root-by-hand</span> <span class="pre">(deployment)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-deployment-retire-requires-osprey-version">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text"><code class="docutils literal notranslate"><span class="pre">requires_osprey_version</span></code> is gone from the profile</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">The profile key <code class="docutils literal notranslate"><span class="pre">requires_osprey_version</span></code> is deleted. CI now installs the OSPREY release recorded in <code class="docutils literal notranslate"><span class="pre">.osprey/format</span></code>. If your <code class="docutils literal notranslate"><span class="pre">.gitlab-ci.yml</span></code> still pins <code class="docutils literal notranslate"><span class="pre">osprey-framework</span></code>, run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">scaffold</span> <span class="pre">ci</span></code> again.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">005-retire-requires-osprey-version</span> <span class="pre">(deployment)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-deployment-personas-dir-to-tiers">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">Login files move to <code class="docutils literal notranslate"><span class="pre">tiers/</span></code> (may need you)</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">Login files move from <code class="docutils literal notranslate"><span class="pre">personas/</span></code> to <code class="docutils literal notranslate"><span class="pre">tiers/</span></code>. Change the path in your own scripts and in the pipeline too.</p>
+<p class="sd-card-text">What the step leaves to you: a login file that both directories hold, a file in <code class="docutils literal notranslate"><span class="pre">personas/</span></code> that is not a login file, and a <code class="docutils literal notranslate"><span class="pre">personas/</span></code> or <code class="docutils literal notranslate"><span class="pre">tiers/</span></code> that is a link or a git repository of its own.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">006-personas-dir-to-tiers</span> <span class="pre">(deployment)</span></code>, <code class="docutils literal notranslate"><span class="pre">007-personas-dir-to-tiers-by-hand</span> <span class="pre">(deployment)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-deployment-roster-keys-to-tier">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">The roster says <code class="docutils literal notranslate"><span class="pre">tier</span></code>, no longer <code class="docutils literal notranslate"><span class="pre">persona</span></code> (may need you)</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">In the roster, <code class="docutils literal notranslate"><span class="pre">modules.web_terminals</span></code>, <code class="docutils literal notranslate"><span class="pre">persona</span></code> is now <code class="docutils literal notranslate"><span class="pre">tier</span></code> and <code class="docutils literal notranslate"><span class="pre">default_persona</span></code> is <code class="docutils literal notranslate"><span class="pre">default_tier</span></code>. The <code class="docutils literal notranslate"><span class="pre">personas</span></code> catalog is gone; its <code class="docutils literal notranslate"><span class="pre">extra_mounts</span></code>, <code class="docutils literal notranslate"><span class="pre">seed_base</span></code> and <code class="docutils literal notranslate"><span class="pre">image</span></code> move to the top of <code class="docutils literal notranslate"><span class="pre">tiers/&lt;name&gt;.yml</span></code>. OSPREY 2026.11 ignored them in the catalog, so they take effect now: read those lines before you deploy.</p>
+<p class="sd-card-text">What the step leaves to you: a <code class="docutils literal notranslate"><span class="pre">persona</span></code> beside a different <code class="docutils literal notranslate"><span class="pre">tier</span></code>, a field of the <code class="docutils literal notranslate"><span class="pre">personas</span></code> catalog with no clear place in a login file, and a key a login file in <code class="docutils literal notranslate"><span class="pre">tiers/</span></code> may not hold (<code class="docutils literal notranslate"><span class="pre">exclude</span></code>, <code class="docutils literal notranslate"><span class="pre">deploy_services</span></code>, <code class="docutils literal notranslate"><span class="pre">services</span></code> or <code class="docutils literal notranslate"><span class="pre">modules.web_terminals.enabled</span></code>).</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">008-roster-keys-to-tier</span> <span class="pre">(deployment)</span></code>, <code class="docutils literal notranslate"><span class="pre">022-roster-keys-to-tier-by-hand</span> <span class="pre">(deployment)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-deployment-writes-enabled-to-writes">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">One key says how far a login may write (may need you)</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">A login’s write ceiling is now the one key <code class="docutils literal notranslate"><span class="pre">control_system.writes</span></code>: <code class="docutils literal notranslate"><span class="pre">never</span></code>, <code class="docutils literal notranslate"><span class="pre">asked</span></code> or <code class="docutils literal notranslate"><span class="pre">allowed</span></code>. It replaces <code class="docutils literal notranslate"><span class="pre">control_system.writes_enabled</span></code> and the same key under each connector. The step writes <code class="docutils literal notranslate"><span class="pre">allowed</span></code> when any of the old keys in a file was <code class="docutils literal notranslate"><span class="pre">true</span></code>, else <code class="docutils literal notranslate"><span class="pre">never</span></code>. The new key covers every machine, so check each file where one machine was <code class="docutils literal notranslate"><span class="pre">true</span></code> and another <code class="docutils literal notranslate"><span class="pre">false</span></code>. A login in <code class="docutils literal notranslate"><span class="pre">modules.web_terminals.shared</span></code> always gets <code class="docutils literal notranslate"><span class="pre">never</span></code>. Your own comments above a rewritten key stay as they are; check that they still hold.</p>
+<p class="sd-card-text">What the step leaves to you: old write keys it could not settle, such as those of a login that may be shared, and your own comments that still name <code class="docutils literal notranslate"><span class="pre">writes_enabled</span></code>.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">009-writes-enabled-to-writes</span> <span class="pre">(deployment)</span></code>, <code class="docutils literal notranslate"><span class="pre">023-writes-enabled-to-writes-by-hand</span> <span class="pre">(deployment)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-deployment-drop-governed-approval-policies">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">The write switch alone decides which writes ask</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">The write switch alone now decides whether a tool that writes, such as <code class="docutils literal notranslate"><span class="pre">channel_write</span></code> or <code class="docutils literal notranslate"><span class="pre">execute</span></code>, asks first. The step deletes the policies of these tools under <code class="docutils literal notranslate"><span class="pre">approval.tools</span></code>; other tools keep theirs. A login that must be asked before every write needs <code class="docutils literal notranslate"><span class="pre">control_system.writes:</span> <span class="pre">asked</span></code>, because an <code class="docutils literal notranslate"><span class="pre">always</span></code> policy no longer does that. A <code class="docutils literal notranslate"><span class="pre">skip</span></code> policy or <code class="docutils literal notranslate"><span class="pre">approval.enabled:</span> <span class="pre">false</span></code> no longer silences the question.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">010-drop-governed-approval-policies</span> <span class="pre">(deployment)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-deployment-drop-gallery-write-key">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">The scaffold gallery no longer changes artifacts</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">The scaffold gallery no longer changes artifacts, so the step deletes <code class="docutils literal notranslate"><span class="pre">web.scaffold_gallery.write_enabled</span></code>. To change an artifact, own it with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">scaffold</span> <span class="pre">claim</span></code> and edit it in the profile.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">011-drop-gallery-write-key</span> <span class="pre">(deployment)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-deployment-live-standin-to-standin">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">The stand-in is called <code class="docutils literal notranslate"><span class="pre">standin</span></code> everywhere (may need you)</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">The stand-in simulator beside a live target is called <code class="docutils literal notranslate"><span class="pre">standin</span></code> everywhere. The step renames <code class="docutils literal notranslate"><span class="pre">live_standin</span></code> in every profile file.</p>
+<p class="sd-card-text">What the step leaves to you: above all a profile file that states a key under both names, <code class="docutils literal notranslate"><span class="pre">live_standin</span></code> and <code class="docutils literal notranslate"><span class="pre">standin</span></code>. Say which settings to keep, under <code class="docutils literal notranslate"><span class="pre">standin</span></code>.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">012-live-standin-to-standin</span> <span class="pre">(deployment)</span></code>, <code class="docutils literal notranslate"><span class="pre">024-live-standin-to-standin-by-hand</span> <span class="pre">(deployment)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-deployment-serving-served-to-container">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text"><code class="docutils literal notranslate"><span class="pre">serving:</span> <span class="pre">served</span></code> is now <code class="docutils literal notranslate"><span class="pre">serving:</span> <span class="pre">container</span></code></span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">The virtual accelerator’s <code class="docutils literal notranslate"><span class="pre">serving:</span> <span class="pre">served</span></code> is now <code class="docutils literal notranslate"><span class="pre">serving:</span> <span class="pre">container</span></code>. A <code class="docutils literal notranslate"><span class="pre">serving</span></code> key of the stand-in is deleted, because the stand-in always runs in its container.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">013-serving-served-to-container</span> <span class="pre">(deployment)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-deployment-app-lines-to-shown">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text"><code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> says which logins see an app (may need you)</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">Which logins see an app is chosen on the app’s <code class="docutils literal notranslate"><span class="pre">shown</span></code> line in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, no longer under <code class="docutils literal notranslate"><span class="pre">apps:</span></code> in a login file. The step writes these lines so that every login sees the same apps as before. A tier you add later sees an app only when its line names <code class="docutils literal notranslate"><span class="pre">tier:&lt;tier&gt;</span></code> or <code class="docutils literal notranslate"><span class="pre">roster</span></code>.</p>
+<p class="sd-card-text">What the step leaves to you: each app whose <code class="docutils literal notranslate"><span class="pre">shown</span></code> line it could not work out.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">014-app-lines-to-shown</span> <span class="pre">(deployment)</span></code>, <code class="docutils literal notranslate"><span class="pre">025-app-lines-to-shown-by-hand</span> <span class="pre">(deployment)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-deployment-drop-instruction-keys">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">Instruction texts are placed without being listed</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">The keys <code class="docutils literal notranslate"><span class="pre">rules:</span></code>, <code class="docutils literal notranslate"><span class="pre">claude_md_template:</span></code> and <code class="docutils literal notranslate"><span class="pre">rules:</span></code> under <code class="docutils literal notranslate"><span class="pre">exclude:</span></code> are deleted. OSPREY places its own instruction texts by what a login enables, and every file in <code class="docutils literal notranslate"><span class="pre">agent/rules/</span></code> is placed without being listed.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">015-drop-instruction-keys</span> <span class="pre">(deployment)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-deployment-rule-files-to-agent-rules">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">Your own rule files are read from <code class="docutils literal notranslate"><span class="pre">agent/rules/</span></code> (may need you)</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">Your own rule files are read from <code class="docutils literal notranslate"><span class="pre">agent/rules/</span></code> only, no longer from <code class="docutils literal notranslate"><span class="pre">.claude/rules/</span></code> in a build; the step moves them. Every build now composes <code class="docutils literal notranslate"><span class="pre">CLAUDE.md</span></code>, so one you had claimed is copied to <code class="docutils literal notranslate"><span class="pre">var/agent_data/claude-md/</span></code>.</p>
+<p class="sd-card-text">What the step leaves to you: a rule file for which <code class="docutils literal notranslate"><span class="pre">agent/rules/</span></code> already holds a different text, the text of a <code class="docutils literal notranslate"><span class="pre">CLAUDE.md</span></code> you had claimed, and each file in <code class="docutils literal notranslate"><span class="pre">agent/rules/</span></code> the build refuses.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">016-rule-files-to-agent-rules</span> <span class="pre">(deployment)</span></code>, <code class="docutils literal notranslate"><span class="pre">026-rule-files-to-agent-rules-by-hand</span> <span class="pre">(deployment)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-deployment-person-text-to-folder">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">A person’s own text moves to <code class="docutils literal notranslate"><span class="pre">agent/context/&lt;user&gt;/extra.md</span></code> (may need you)</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">A person’s own text is now <code class="docutils literal notranslate"><span class="pre">agent/context/&lt;user&gt;/extra.md</span></code>, no longer <code class="docutils literal notranslate"><span class="pre">agent/context/&lt;user&gt;.md</span></code>. The step moves it for each person with a person file, <code class="docutils literal notranslate"><span class="pre">users/&lt;user&gt;.yml</span></code>.</p>
+<p class="sd-card-text">What the step leaves to you: a person whose text it could not move, most often because both files exist with different texts.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">017-person-text-to-folder</span> <span class="pre">(deployment)</span></code>, <code class="docutils literal notranslate"><span class="pre">027-person-text-to-folder-by-hand</span> <span class="pre">(deployment)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-deployment-tier-type-to-start">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">A login names the machine it starts on (may need you)</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">A login file no longer sets <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code>; the deployment sets it in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>. The step names the machine the login starts on as <code class="docutils literal notranslate"><span class="pre">control_system.target_switch.start</span></code> instead: <code class="docutils literal notranslate"><span class="pre">live</span></code>, <code class="docutils literal notranslate"><span class="pre">va</span></code> or <code class="docutils literal notranslate"><span class="pre">standin</span></code>. The login asks for that target when it first opens, and the build refuses one the deployment does not configure.</p>
+<p class="sd-card-text">What the step leaves to you: a login file whose <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> it could not rewrite, such as one that also sets a start, or one whose type names no machine a login can start on.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">018-tier-type-to-start</span> <span class="pre">(deployment)</span></code>, <code class="docutils literal notranslate"><span class="pre">028-tier-type-to-start-by-hand</span> <span class="pre">(deployment)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-deployment-landing-group-type-shared">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">The landing section of the shared logins is <code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">shared</span></code></span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">The landing page section of the shared logins is now <code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">shared</span></code>, formerly <code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">apps</span></code>.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">019-landing-group-type-shared</span> <span class="pre">(deployment)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-deployment-channel-directory-keys">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">The channel directory’s keys and tools have new names (may need you)</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">The channel directory’s keys are renamed: <code class="docutils literal notranslate"><span class="pre">pv_directory</span></code> is <code class="docutils literal notranslate"><span class="pre">channel_directory</span></code>, its <code class="docutils literal notranslate"><span class="pre">display.ioc_health_suffixes</span></code> is <code class="docutils literal notranslate"><span class="pre">display.server_health_suffixes</span></code>, and <code class="docutils literal notranslate"><span class="pre">claude_code.servers.pv-directory</span></code> is <code class="docutils literal notranslate"><span class="pre">claude_code.servers.channel-directory</span></code>. Two of its tools are renamed as well: <code class="docutils literal notranslate"><span class="pre">pv_record</span></code> is <code class="docutils literal notranslate"><span class="pre">channel_record</span></code>, and <code class="docutils literal notranslate"><span class="pre">ioc_record</span></code> is <code class="docutils literal notranslate"><span class="pre">server_record</span></code>. Search your own prompts, skills and permission rules for the old names.</p>
+<p class="sd-card-text">What the step leaves to you: an old key that stands beside the new one in the same file, or in a file the step cannot change.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">020-channel-directory-keys</span> <span class="pre">(deployment)</span></code>, <code class="docutils literal notranslate"><span class="pre">029-channel-directory-keys-by-hand</span> <span class="pre">(deployment)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-deployment-drop-tolerated-keys">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">Profile keys that do nothing are deleted</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">Profile keys that do nothing are deleted: <code class="docutils literal notranslate"><span class="pre">web.bar_items</span></code>, <code class="docutils literal notranslate"><span class="pre">web.ui_mode</span></code>, <code class="docutils literal notranslate"><span class="pre">artifact_server.example_artifact</span></code>, <code class="docutils literal notranslate"><span class="pre">web.panels.lattice</span></code>, <code class="docutils literal notranslate"><span class="pre">lattice_dashboard</span></code>, the panel <code class="docutils literal notranslate"><span class="pre">lattice</span></code> in <code class="docutils literal notranslate"><span class="pre">web_panels</span></code>, and <code class="docutils literal notranslate"><span class="pre">default_panel:</span> <span class="pre">lattice</span></code> unless an application of yours has that name.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">021-drop-tolerated-keys</span> <span class="pre">(deployment)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-deployment-phoebus-bridge-keys">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">The Phoebus bridge is removed</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">The Phoebus bridge is removed; CANOPY shows Phoebus screens in the web terminal. The step deletes the bridge’s keys under <code class="docutils literal notranslate"><span class="pre">config:</span></code>. Delete <code class="docutils literal notranslate"><span class="pre">PHOEBUS_BRIDGE_URL</span></code>, <code class="docutils literal notranslate"><span class="pre">PHOEBUS_REQUIRE_HANDLE</span></code> and <code class="docutils literal notranslate"><span class="pre">PHOEBUS_ARCHIVER_URL</span></code> from <code class="docutils literal notranslate"><span class="pre">.env</span></code>. Search your own skills and rules for <code class="docutils literal notranslate"><span class="pre">mcp__phoebus__</span></code> and for the tools that are gone: <code class="docutils literal notranslate"><span class="pre">phoebus_list_displays</span></code>, <code class="docutils literal notranslate"><span class="pre">phoebus_perceive</span></code>, <code class="docutils literal notranslate"><span class="pre">phoebus_perceive_region</span></code>, <code class="docutils literal notranslate"><span class="pre">phoebus_snapshot</span></code>, <code class="docutils literal notranslate"><span class="pre">phoebus_open_panel</span></code>, <code class="docutils literal notranslate"><span class="pre">phoebus_open_databrowser</span></code>, <code class="docutils literal notranslate"><span class="pre">phoebus_panel_lookup</span></code> and <code class="docutils literal notranslate"><span class="pre">phoebus_drive</span></code>.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">039-phoebus-bridge-keys</span> <span class="pre">(deployment)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-deployment-response-delay">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text"><code class="docutils literal notranslate"><span class="pre">response_delay_ms</span></code> is only for the simulator that runs in process (may need you)</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text"><code class="docutils literal notranslate"><span class="pre">response_delay_ms</span></code> is read only by the simulator that runs in process, and the build refuses it anywhere else. The step deletes it for the stand-in, which always runs in its container, and for the virtual accelerator where every build runs it in its container.</p>
+<p class="sd-card-text">What the step leaves to you: each <code class="docutils literal notranslate"><span class="pre">response_delay_ms</span></code> that a build may refuse, most often because one build runs the simulator in process and another in its container. If no build needs the delay, delete the key.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">040-response-delay</span> <span class="pre">(deployment)</span></code>, <code class="docutils literal notranslate"><span class="pre">041-response-delay-by-hand</span> <span class="pre">(deployment)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-deployment-amsc-i2-stock-block">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">The provider <code class="docutils literal notranslate"><span class="pre">amsc-i2</span></code> is removed (may need you)</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">The provider <code class="docutils literal notranslate"><span class="pre">amsc-i2</span></code> is removed. The step deletes its block from <code class="docutils literal notranslate"><span class="pre">providers.yml</span></code> when you never edited it and nothing uses the provider; otherwise follow <a class="reference internal" href="#upgrade-deployment-amsc-i2-to-amsc-mag"><span class="std std-ref">Replace the provider amsc-i2</span></a>. Once the block is gone, delete <code class="docutils literal notranslate"><span class="pre">AMSC_I2_API_KEY</span></code> from <code class="docutils literal notranslate"><span class="pre">.env</span></code>.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">042-amsc-i2-stock-block</span> <span class="pre">(deployment)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-deployment-server-health-suffixes">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">A health channel ending you leave out is now the default one (may need you)</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">Stating one ending in <code class="docutils literal notranslate"><span class="pre">channel_directory.display.server_health_suffixes</span></code> no longer switches the other off: one you do not state is now <code class="docutils literal notranslate"><span class="pre">HEARTBEAT</span></code> or <code class="docutils literal notranslate"><span class="pre">UPTIME</span></code>, and <code class="docutils literal notranslate"><span class="pre">null</span></code> switches it off. The step writes out both endings, so that OSPREY looks up the same channels as before. Check one case yourself: where several files or a shared block set both to <code class="docutils literal notranslate"><span class="pre">null</span></code>, OSPREY used the default endings and now looks up neither channel.</p>
+<p class="sd-card-text">What the step leaves to you: each file that has to state both <code class="docutils literal notranslate"><span class="pre">heartbeat</span></code> and <code class="docutils literal notranslate"><span class="pre">uptime</span></code>, as an ending or as <code class="docutils literal notranslate"><span class="pre">null</span></code>, so that a build looks up the same channels as before.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">048-server-health-suffixes</span> <span class="pre">(deployment)</span></code>, <code class="docutils literal notranslate"><span class="pre">049-server-health-suffixes-by-hand</span> <span class="pre">(deployment)</span></code></p>
+</div>
+</details></section>
+<section id="the-facility-files">
+<h3>The facility files<a class="headerlink" href="#the-facility-files" title="Link to this heading">#</a></h3>
+<details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-facility-regroup-facility-tree">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">Many facility files move into three folders (may need you)</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">The files of the facility tree move under <code class="docutils literal notranslate"><span class="pre">vocabulary/</span></code>, <code class="docutils literal notranslate"><span class="pre">simulation/</span></code> and <code class="docutils literal notranslate"><span class="pre">provenance/</span></code>, and the channel finder’s benchmark queries to <code class="docutils literal notranslate"><span class="pre">benchmarks/channel_finder/</span></code>. Upgrade a mounted machine repository in its own repository, once every deployment that mounts it runs this release.</p>
+<p class="sd-card-text">What the step leaves to you: a path it could not move, such as one present at both its old and its new place, and each <code class="docutils literal notranslate"><span class="pre">deck:</span></code> value that still names <code class="docutils literal notranslate"><span class="pre">decks/</span></code>.</p>
+<p class="rubric">Where each path goes</p>
+<p class="sd-card-text">Paths are relative to the facility root (<code class="docutils literal notranslate"><span class="pre">facility/</span></code> in a deployment, or the
+root of a machine repository).</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p>Old path</p></th>
+<th class="head"><p>New path</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">classes.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">signals.yaml</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">vocabulary/&lt;same&gt;</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">models.yaml</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">simulation/models.yaml</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">seeds.yaml</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">simulation/seeds.yaml</span></code>, which a later step renames to <code class="docutils literal notranslate"><span class="pre">simulation/behaviours.yaml</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">decks/</span></code>, <code class="docutils literal notranslate"><span class="pre">measurement/</span></code>, <code class="docutils literal notranslate"><span class="pre">scenarios/</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">simulation/&lt;same&gt;/</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">fixes.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">documents.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">policy.yaml</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">provenance/&lt;same&gt;</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">benchmarks/cross_paradigm/queries/</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">benchmarks/channel_finder/</span></code></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">002-regroup-facility-tree</span> <span class="pre">(facility)</span></code>, <code class="docutils literal notranslate"><span class="pre">003-regroup-facility-tree-by-hand</span> <span class="pre">(facility)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-facility-retire-source-headers">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">The <code class="docutils literal notranslate"><span class="pre">schema:</span></code> line at the top of facility files is gone</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">The <code class="docutils literal notranslate"><span class="pre">schema:</span></code> line at the top of the facility’s files is deleted. The stamp at the root of the facility tree records the format instead.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">004-retire-source-headers</span> <span class="pre">(facility)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-facility-behaviours-file">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text"><code class="docutils literal notranslate"><span class="pre">seeds.yaml</span></code> is now <code class="docutils literal notranslate"><span class="pre">behaviours.yaml</span></code> (may need you)</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">The file that says how each simulated channel starts and moves is now <code class="docutils literal notranslate"><span class="pre">simulation/behaviours.yaml</span></code>, formerly <code class="docutils literal notranslate"><span class="pre">simulation/seeds.yaml</span></code>.</p>
+<p class="sd-card-text">What the step leaves to you: a <code class="docutils literal notranslate"><span class="pre">simulation/seeds.yaml</span></code> beside a <code class="docutils literal notranslate"><span class="pre">simulation/behaviours.yaml</span></code>, or in a <code class="docutils literal notranslate"><span class="pre">simulation/</span></code> that is a link or another git repository.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">005-behaviours-file</span> <span class="pre">(facility)</span></code>, <code class="docutils literal notranslate"><span class="pre">006-behaviours-file-by-hand</span> <span class="pre">(facility)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-facility-behaviours-keys">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text"><code class="docutils literal notranslate"><span class="pre">nominal</span></code> is now <code class="docutils literal notranslate"><span class="pre">start</span></code> (may need you)</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">The value a simulated channel starts at is now <code class="docutils literal notranslate"><span class="pre">start</span></code>, formerly <code class="docutils literal notranslate"><span class="pre">nominal</span></code>, and a file that holds it is <code class="docutils literal notranslate"><span class="pre">start_file</span></code>, formerly <code class="docutils literal notranslate"><span class="pre">nominal_file</span></code>. The step renames both keys in the behaviours file, in the channel records and in the fixes.</p>
+<p class="sd-card-text">What the step leaves to you: a channel that states more than one of <code class="docutils literal notranslate"><span class="pre">nominal</span></code>, <code class="docutils literal notranslate"><span class="pre">nominal_file</span></code>, <code class="docutils literal notranslate"><span class="pre">start</span></code> and <code class="docutils literal notranslate"><span class="pre">start_file</span></code>, a fix on such a channel, and an old key the step could not rename.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">007-behaviours-keys</span> <span class="pre">(facility)</span></code>, <code class="docutils literal notranslate"><span class="pre">010-behaviours-keys-by-hand</span> <span class="pre">(facility)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-facility-channel-faults-by-word">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">Channel faults are listed by fault word (may need you)</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">A scenario’s <code class="docutils literal notranslate"><span class="pre">channel_faults</span></code> now lists the addresses under each fault word (<code class="docutils literal notranslate"><span class="pre">stuck</span></code>, <code class="docutils literal notranslate"><span class="pre">frozen</span></code>, <code class="docutils literal notranslate"><span class="pre">disconnected</span></code> or <code class="docutils literal notranslate"><span class="pre">unreachable</span></code>), no longer a word for each address.</p>
+<p class="sd-card-text">What the step leaves to you: each entry of <code class="docutils literal notranslate"><span class="pre">channel_faults</span></code> still keyed by an address, most often because its word is not a fault word.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">008-channel-faults-by-word</span> <span class="pre">(facility)</span></code>, <code class="docutils literal notranslate"><span class="pre">011-channel-faults-by-word-by-hand</span> <span class="pre">(facility)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-facility-scenario-errors-address-keys">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">Scenario errors are stated by where they sit (may need you)</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">A scenario states its errors under <code class="docutils literal notranslate"><span class="pre">errors</span></code>, by where each sits, no longer under <code class="docutils literal notranslate"><span class="pre">faults</span></code>, by model. The step moves each error whose place the facility’s own files decide; the others are left to you in <a class="reference internal" href="#upgrade-facility-scenario-errors-by-location"><span class="std std-ref">Finish stating scenario errors by where they sit</span></a>. Two things can differ in the simulator. A start value of a model your deployment does not simulate had no effect; it is now an override and can take effect for the first time. Two scenarios that could be active together may now be refused together, such as one with an error on a channel and one with a channel fault on it.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">009-scenario-errors-address-keys</span> <span class="pre">(facility)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-facility-scenario-servers-and-selections">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">A scenario names channels, no longer servers or models (may need you)</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">A scenario names the channels it silences or stills, no longer a simulated
+server or a model. The step replaces each stopped server by the channels it
+served, under <code class="docutils literal notranslate"><span class="pre">channel_faults.unreachable</span></code>, and each selection by <code class="docutils literal notranslate"><span class="pre">model</span></code> under
+<code class="docutils literal notranslate"><span class="pre">still</span></code> by its addresses. Such a list does not grow when the model gains a
+channel. What the facility’s own files do not decide is left to you in
+<a class="reference internal" href="#upgrade-facility-stopped-servers"><span class="std std-ref">Finish listing the channels a scenario silences</span></a>, <a class="reference internal" href="#upgrade-facility-scenario-selection-place-or-group"><span class="std std-ref">Finish the channel selections that name a model</span></a> and <a class="reference internal" href="#upgrade-facility-scenario-start-set"><span class="std std-ref">State the start set in the deployment</span></a>.</p>
+<p class="sd-card-text">Four things can differ in the simulator:</p>
+<ul class="simple">
+<li><p>A stopped server of a model your deployment does not simulate had no effect;
+its channels can now give no answer.</p></li>
+<li><p>A stopped <code class="docutils literal notranslate"><span class="pre">sim-texture</span></code> also silenced the channels of a model left out of
+<code class="docutils literal notranslate"><span class="pre">simulation.models</span></code>; they answer again unless you list them.</p></li>
+<li><p>A stopped server’s own status and health addresses answer again; correct a
+<code class="docutils literal notranslate"><span class="pre">description</span></code> that says otherwise.</p></li>
+<li><p>Two scenarios that could be active together may now be refused together, such
+as one that silences a channel and one that sets it.</p></li>
+</ul>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">013-scenario-servers-and-selections</span> <span class="pre">(facility)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-facility-wiring-per-quantity">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">A model’s wiring has one record per quantity (may need you)</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">A model’s wiring now states one record per quantity, with the channel that sets it under <code class="docutils literal notranslate"><span class="pre">inputs</span></code> and those that read it back under <code class="docutils literal notranslate"><span class="pre">reads</span></code>, no longer one record per channel address. A wired channel on no device or place gets a device named <code class="docutils literal notranslate"><span class="pre">&lt;model&gt;/&lt;address&gt;</span></code> in <code class="docutils literal notranslate"><span class="pre">records/devices.yaml</span></code>; rename it where the facility has a better name. In the simulator, a readback that states no slice weights now follows its setpoint where that states some; it used to stay at its start value.</p>
+<p class="sd-card-text">What the step leaves to you: each wiring record and each fix that still names one channel address, such as those of a quantity two setpoints set.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">017-wiring-per-quantity</span> <span class="pre">(facility)</span></code>, <code class="docutils literal notranslate"><span class="pre">018-wiring-per-quantity-by-hand</span> <span class="pre">(facility)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-facility-bundled-file-first-line">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">The files an import creates for you open with a new first line</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">A file that a facility import creates once for you to edit now opens with <code class="docutils literal notranslate"><span class="pre">#</span> <span class="pre">Seeded</span> <span class="pre">once</span> <span class="pre">by</span> <span class="pre">the</span> <span class="pre">facility</span> <span class="pre">import;</span> <span class="pre">edit</span> <span class="pre">this</span> <span class="pre">file</span> <span class="pre">by</span> <span class="pre">hand.</span></code>, formerly <code class="docutils literal notranslate"><span class="pre">#</span> <span class="pre">Seeded</span> <span class="pre">once</span> <span class="pre">by</span> <span class="pre">the</span> <span class="pre">mml</span> <span class="pre">import;</span> <span class="pre">edit</span> <span class="pre">this</span> <span class="pre">file</span> <span class="pre">by</span> <span class="pre">hand.</span></code> The step changes the line, because the import takes a file with the old one for a file of your own. It does not change a file in another git repository: change the line there.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">020-bundled-file-first-line</span> <span class="pre">(facility)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-facility-turn-record-calibration">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">A turn-by-turn record states no <code class="docutils literal notranslate"><span class="pre">calibration</span></code></span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">A turn-by-turn record of a pyAT model no longer states a <code class="docutils literal notranslate"><span class="pre">calibration</span></code>; the simulator never used it. The step deletes it. To scale a monitor’s sum, state <code class="docutils literal notranslate"><span class="pre">sum</span></code> under <code class="docutils literal notranslate"><span class="pre">turn_by_turn.levels</span></code> in the model’s settings. Take the key out of the source of an imported layer too, or the next import brings it back.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">021-turn-record-calibration</span> <span class="pre">(facility)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-facility-further-address-facts">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">A channel’s further addresses no longer repeat its facts (may need you)</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">A channel listed under <code class="docutils literal notranslate"><span class="pre">also</span></code> takes its role, type, unit and every other such fact from the address it stands with. The step deletes the facts that repeat it. Take them out of the source of an imported layer too, or the next import brings them back. Such a channel no longer gets a description made from its signal: write a <code class="docutils literal notranslate"><span class="pre">description</span></code> where you want one.</p>
+<p class="sd-card-text">A channel listed under <code class="docutils literal notranslate"><span class="pre">also</span></code> may state only its place, names, label and description. For each other fact that is left, decide whether it belongs to the main address, goes, or shows that the channel is one of its own.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">024-further-address-facts</span> <span class="pre">(facility)</span></code>, <code class="docutils literal notranslate"><span class="pre">025-further-address-facts-by-hand</span> <span class="pre">(facility)</span></code></p>
+</div>
+</details><details class="sd-sphinx-override sd-dropdown sd-card sd-mb-3" id="upgrade-facility-record-setpoint">
+<summary class="sd-summary-title sd-card-header">
+<span class="sd-summary-text">A record of several inputs names its own setpoint (may need you)</span><span class="sd-summary-state-marker sd-summary-chevron-right"><svg version="1.1" width="1.5em" height="1.5em" class="sd-octicon sd-octicon-chevron-right" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.72 18.78a.75.75 0 0 1 0-1.06L14.44 12 8.72 6.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l6.25 6.25a.75.75 0 0 1 0 1.06l-6.25 6.25a.75.75 0 0 1-1.06 0Z"></path></svg></span></summary><div class="sd-summary-content sd-card-body docutils">
+<p class="sd-card-text">A wiring record of several inputs now states which of them is its own setpoint, as <code class="docutils literal notranslate"><span class="pre">setpoint</span></code>, or <code class="docutils literal notranslate"><span class="pre">null</span></code> for none. Until now nothing stated it: it was the first input, where that had weight 1 and was not yet the setpoint of an earlier record of the model. The step writes what each record had, so the simulator serves the same channels. In an imported layer, state it in the source too, or the next import takes it out again.</p>
+<p class="sd-card-text">What the step leaves to you: records whose setpoint another record of the model has for its own, and records the step cannot write to: in a linked file, in another git repository or in a block that is shared or laid out in an unusual way.</p>
+<p class="sd-card-text">In the output of the command: <code class="docutils literal notranslate"><span class="pre">026-record-setpoint</span> <span class="pre">(facility)</span></code>, <code class="docutils literal notranslate"><span class="pre">027-record-setpoint-by-hand</span> <span class="pre">(facility)</span></code></p>
+</div>
+</details></section>
+</section>
+<section id="you-do-this">
+<h2>You do this<a class="headerlink" href="#you-do-this" title="Link to this heading">#</a></h2>
+<p>A step applies to you only when <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code> lists something for it.</p>
+<section id="id1">
+<h3>The deployment repository<a class="headerlink" href="#id1" title="Link to this heading">#</a></h3>
+<section id="point-the-pipeline-and-an-outside-data-at-the-regrouped-root">
+<span id="upgrade-deployment-regroup-pipeline-and-foreign-data"></span><h4>Point the pipeline and an outside <code class="docutils literal notranslate"><span class="pre">data:</span></code> at the regrouped root<a class="headerlink" href="#point-the-pipeline-and-an-outside-data-at-the-regrouped-root" title="Link to this heading">#</a></h4>
+<p>OSPREY never writes <code class="docutils literal notranslate"><span class="pre">.gitlab-ci.yml</span></code>: change each listed line that names an old path. If your <code class="docutils literal notranslate"><span class="pre">data:</span></code> line named another repository, bring what the build read from there into this one.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">030-regroup-pipeline-and-foreign-data</span> <span class="pre">(deployment)</span></code></p>
+</section>
+<section id="name-each-write-tool-on-its-server">
+<span id="upgrade-deployment-write-tools-to-server-writes"></span><h4>Name each write tool on its server<a class="headerlink" href="#name-each-write-tool-on-its-server" title="Link to this heading">#</a></h4>
+<p><code class="docutils literal notranslate"><span class="pre">control_system.write_tools</span></code> is gone. Name each write tool under <code class="docutils literal notranslate"><span class="pre">mcp_servers.&lt;server&gt;.writes</span></code>, on the server that provides it.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">031-write-tools-to-server-writes</span> <span class="pre">(deployment)</span></code></p>
+</section>
+<section id="move-deployment-settings-out-of-the-login-files">
+<span id="upgrade-deployment-target-switch-keys-to-profile"></span><h4>Move deployment settings out of the login files<a class="headerlink" href="#move-deployment-settings-out-of-the-login-files" title="Link to this heading">#</a></h4>
+<p>A login file in <code class="docutils literal notranslate"><span class="pre">tiers/</span></code> may no longer set a <code class="docutils literal notranslate"><span class="pre">config:</span></code> key that holds for the whole deployment, such as <code class="docutils literal notranslate"><span class="pre">control_system.target_switch.drain_timeout_s</span></code>, <code class="docutils literal notranslate"><span class="pre">bluesky.plan_dirs</span></code> or <code class="docutils literal notranslate"><span class="pre">modules.web_terminals.users</span></code>. Decide on the one value the deployment uses and set it in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">032-target-switch-keys-to-profile</span> <span class="pre">(deployment)</span></code></p>
+</section>
+<section id="rename-a-skill-that-hides-one-of-osprey-s">
+<span id="upgrade-deployment-rule-required-skill-rename"></span><h4>Rename a skill that hides one of OSPREY’s<a class="headerlink" href="#rename-a-skill-that-hides-one-of-osprey-s" title="Link to this heading">#</a></h4>
+<p>A skill of yours may no longer have the name of one of these OSPREY skills: <code class="docutils literal notranslate"><span class="pre">reported-events</span></code>, <code class="docutils literal notranslate"><span class="pre">pyaml-tools</span></code>, <code class="docutils literal notranslate"><span class="pre">diagnose</span></code>, <code class="docutils literal notranslate"><span class="pre">artifacts</span></code>, <code class="docutils literal notranslate"><span class="pre">control-system-connections</span></code> or <code class="docutils literal notranslate"><span class="pre">test-ioc-safety</span></code>. Give it a name of its own, such as <code class="docutils literal notranslate"><span class="pre">&lt;facility&gt;-diagnose</span></code>.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">033-rule-required-skill-rename</span> <span class="pre">(deployment)</span></code></p>
+</section>
+<section id="move-login-passwords-out-of-env-defaults">
+<span id="upgrade-deployment-published-password-defaults"></span><h4>Move login passwords out of <code class="docutils literal notranslate"><span class="pre">env.defaults</span></code><a class="headerlink" href="#move-login-passwords-out-of-env-defaults" title="Link to this heading">#</a></h4>
+<p>A web login’s password no longer stands in <code class="docutils literal notranslate"><span class="pre">env.defaults</span></code> as <code class="docutils literal notranslate"><span class="pre">OSPREY_AUTH_PW_&lt;USER&gt;</span></code>. Write one that is meant to be public as <code class="docutils literal notranslate"><span class="pre">password:</span></code> on the login’s entry under <code class="docutils literal notranslate"><span class="pre">modules.web_terminals.users</span></code>. One that was meant to be private is no longer private: set a new one with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">users</span> <span class="pre">passwd</span> <span class="pre">&lt;user&gt;</span></code>.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">034-published-password-defaults</span> <span class="pre">(deployment)</span></code></p>
+</section>
+<section id="remove-the-orbit-bump-application">
+<span id="upgrade-deployment-orbit-bump-app-removed"></span><h4>Remove the orbit bump application<a class="headerlink" href="#remove-the-orbit-bump-application" title="Link to this heading">#</a></h4>
+<p>The orbit bump application is gone, and a copy of it in <code class="docutils literal notranslate"><span class="pre">apps/orbit-bump/</span></code> no longer starts. Delete the copy and its <code class="docutils literal notranslate"><span class="pre">apps:</span></code> entry. The Bluesky plan <code class="docutils literal notranslate"><span class="pre">orbit_bump_sweep</span></code> stays.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">035-orbit-bump-app-removed</span> <span class="pre">(deployment)</span></code></p>
+</section>
+<section id="declare-the-contract-of-each-application">
+<span id="upgrade-deployment-app-contract-number"></span><h4>Declare the contract of each application<a class="headerlink" href="#declare-the-contract-of-each-application" title="Link to this heading">#</a></h4>
+<p>Every <code class="docutils literal notranslate"><span class="pre">app.yml</span></code> must state the application contract it is written for, today <code class="docutils literal notranslate"><span class="pre">contract:</span> <span class="pre">1</span></code>. Check the application against that contract before you write the line.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">036-app-contract-number</span> <span class="pre">(deployment)</span></code></p>
+</section>
+<section id="replace-the-provider-amsc-i2">
+<span id="upgrade-deployment-amsc-i2-to-amsc-mag"></span><h4>Replace the provider <code class="docutils literal notranslate"><span class="pre">amsc-i2</span></code><a class="headerlink" href="#replace-the-provider-amsc-i2" title="Link to this heading">#</a></h4>
+<p>The service behind the provider <code class="docutils literal notranslate"><span class="pre">amsc-i2</span></code> was switched off. Replace the provider and the names of its models by those of <code class="docutils literal notranslate"><span class="pre">amsc-mag</span></code>, or of another provider. <code class="docutils literal notranslate"><span class="pre">amsc-mag</span></code> needs an account and a key of its own, and it receives the user’s name with each call unless you turn that off.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">043-amsc-i2-to-amsc-mag</span> <span class="pre">(deployment)</span></code></p>
+</section>
+<section id="say-which-machine-each-plan-lane-runs-plans-on">
+<span id="upgrade-deployment-plan-lane-target"></span><h4>Say which machine each plan lane runs plans on<a class="headerlink" href="#say-which-machine-each-plan-lane-runs-plans-on" title="Link to this heading">#</a></h4>
+<p>The build now refuses a Bluesky plan lane when it cannot tell which machine the lane runs plans on: <code class="docutils literal notranslate"><span class="pre">services.bluesky.target</span></code> is missing, the lane has no address or one too many, or the target names another machine than the lane reaches. Decide for each lane which machine it is: <code class="docutils literal notranslate"><span class="pre">live</span></code>, <code class="docutils literal notranslate"><span class="pre">va</span></code> or <code class="docutils literal notranslate"><span class="pre">standin</span></code>.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">044-plan-lane-target</span> <span class="pre">(deployment)</span></code></p>
+</section>
+<section id="limit-a-run-s-live-data-in-bytes">
+<span id="upgrade-deployment-live-rows-to-bytes"></span><h4>Limit a run’s live data in bytes<a class="headerlink" href="#limit-a-run-s-live-data-in-bytes" title="Link to this heading">#</a></h4>
+<p>The live data of a Bluesky run is now limited in bytes, by <code class="docutils literal notranslate"><span class="pre">bluesky.live_max_bytes_per_run</span></code>, and the build refuses <code class="docutils literal notranslate"><span class="pre">live_max_rows_per_run</span></code>. For most deployments it is right to delete the old line.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">045-live-rows-to-bytes</span> <span class="pre">(deployment)</span></code></p>
+</section>
+<section id="say-where-this-host-gets-its-images">
+<span id="upgrade-deployment-images-in-registry-mode"></span><h4>Say where this host gets its images<a class="headerlink" href="#say-where-this-host-gets-its-images" title="Link to this heading">#</a></h4>
+<p>With a <code class="docutils literal notranslate"><span class="pre">deploy:</span></code> block that pulls images, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> now pulls every image of the host and builds none; until now it pulled only the web terminals. Say whether your pipeline pushes every image or this host still builds the service images. Pulled web terminals now follow <code class="docutils literal notranslate"><span class="pre">images.tag</span></code>, no longer <code class="docutils literal notranslate"><span class="pre">latest</span></code>, unless <code class="docutils literal notranslate"><span class="pre">modules.web_terminals.image_tag</span></code> names another tag.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">050-images-in-registry-mode</span> <span class="pre">(deployment)</span></code></p>
+</section>
+<section id="say-which-of-your-plans-move-something">
+<span id="upgrade-deployment-plan-declares-writes"></span><h4>Say which of your plans move something<a class="headerlink" href="#say-which-of-your-plans-move-something" title="Link to this heading">#</a></h4>
+<p>A Bluesky plan that moves a channel must say <code class="docutils literal notranslate"><span class="pre">&quot;writes&quot;:</span> <span class="pre">True</span></code> in its <code class="docutils literal notranslate"><span class="pre">PLAN_METADATA</span></code>; one that says <code class="docutils literal notranslate"><span class="pre">False</span></code> is now refused before its first write. The upgrade lists each plan file here that says <code class="docutils literal notranslate"><span class="pre">False</span></code> and takes a channel to move. Check these yourself, which it cannot see: plans kept outside this repository, plans of <code class="docutils literal notranslate"><span class="pre">bluesky.plan_module</span></code>, which need <code class="docutils literal notranslate"><span class="pre">metadata=PlanMetadata(...,</span> <span class="pre">writes=True)</span></code> on their <code class="docutils literal notranslate"><span class="pre">PlanSpec</span></code>, plans that move a channel they declare as readable, and plans that set a device object of their own, which must also state its channels in <code class="docutils literal notranslate"><span class="pre">set_writes()</span></code>.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">051-plan-declares-writes</span> <span class="pre">(deployment)</span></code></p>
+</section>
+<section id="say-who-gets-the-raw-terminal">
+<span id="upgrade-deployment-raw-terminal-on-open-login"></span><h4>Say who gets the raw terminal<a class="headerlink" href="#say-who-gets-the-raw-terminal" title="Link to this heading">#</a></h4>
+<p>The build now refuses the raw terminal, <code class="docutils literal notranslate"><span class="pre">web.terminal:</span> <span class="pre">true</span></code>, on three logins: one whose card others may open behind a sign-in, the one in <code class="docutils literal notranslate"><span class="pre">dispatch.tier</span></code>, and the <code class="docutils literal notranslate"><span class="pre">default_tier</span></code> when <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> leaves the terminal off. Say who needs it: turn it on in the administrators’ login file, or turn it off.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">052-raw-terminal-on-open-login</span> <span class="pre">(deployment)</span></code></p>
+</section>
+</section>
+<section id="id2">
+<h3>The facility files<a class="headerlink" href="#id2" title="Link to this heading">#</a></h3>
+<section id="finish-stating-scenario-errors-by-where-they-sit">
+<span id="upgrade-facility-scenario-errors-by-location"></span><h4>Finish stating scenario errors by where they sit<a class="headerlink" href="#finish-stating-scenario-errors-by-where-they-sit" title="Link to this heading">#</a></h4>
+<p>What <a class="reference internal" href="#upgrade-facility-scenario-errors-address-keys"><span class="std std-ref">Scenario errors are stated by where they sit</span></a> leaves under <code class="docutils literal notranslate"><span class="pre">faults</span></code>: entries the facility’s own files do not decide, such as a value for a setpoint <code class="docutils literal notranslate"><span class="pre">limits.yaml</span></code> locks. Say what each one means under <code class="docutils literal notranslate"><span class="pre">errors</span></code> or <code class="docutils literal notranslate"><span class="pre">overrides</span></code>.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">012-scenario-errors-by-location</span> <span class="pre">(facility)</span></code></p>
+</section>
+<section id="finish-listing-the-channels-a-scenario-silences">
+<span id="upgrade-facility-stopped-servers"></span><h4>Finish listing the channels a scenario silences<a class="headerlink" href="#finish-listing-the-channels-a-scenario-silences" title="Link to this heading">#</a></h4>
+<p>What <a class="reference internal" href="#upgrade-facility-scenario-servers-and-selections"><span class="std std-ref">A scenario names channels, no longer servers or models</span></a> leaves under <code class="docutils literal notranslate"><span class="pre">stopped_servers</span></code>: each server it could not replace by its channels, such as one of a model the facility does not have. List the channels that give no answer under <code class="docutils literal notranslate"><span class="pre">channel_faults.unreachable</span></code>.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">014-stopped-servers</span> <span class="pre">(facility)</span></code></p>
+</section>
+<section id="finish-the-channel-selections-that-name-a-model">
+<span id="upgrade-facility-scenario-selection-place-or-group"></span><h4>Finish the channel selections that name a model<a class="headerlink" href="#finish-the-channel-selections-that-name-a-model" title="Link to this heading">#</a></h4>
+<p>What <a class="reference internal" href="#upgrade-facility-scenario-servers-and-selections"><span class="std std-ref">A scenario names channels, no longer servers or models</span></a> leaves of the selections by <code class="docutils literal notranslate"><span class="pre">model</span></code>: each one the facility’s own files do not answer, such as one by <code class="docutils literal notranslate"><span class="pre">engine_role</span></code> or <code class="docutils literal notranslate"><span class="pre">plane</span></code>. Name the place or the group that holds the channels, or list them by address.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">015-scenario-selection-place-or-group</span> <span class="pre">(facility)</span></code></p>
+</section>
+<section id="state-the-start-set-in-the-deployment">
+<span id="upgrade-facility-scenario-start-set"></span><h4>State the start set in the deployment<a class="headerlink" href="#state-the-start-set-in-the-deployment" title="Link to this heading">#</a></h4>
+<p>A scenario no longer marks itself with <code class="docutils literal notranslate"><span class="pre">start:</span> <span class="pre">true</span></code> or <code class="docutils literal notranslate"><span class="pre">start_on</span></code>. List it under <code class="docutils literal notranslate"><span class="pre">simulation.default_scenarios</span></code> in the profile of each deployment that should start with it, and only then delete the mark: once the mark is gone, nothing says that the scenario is not started.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">016-scenario-start-set</span> <span class="pre">(facility)</span></code></p>
+</section>
+<section id="give-each-wired-channel-one-source-for-its-value">
+<span id="upgrade-facility-wired-channel-values"></span><h4>Give each wired channel one source for its value<a class="headerlink" href="#give-each-wired-channel-one-source-for-its-value" title="Link to this heading">#</a></h4>
+<p>The behaviour of a channel that a model wires may no longer state <code class="docutils literal notranslate"><span class="pre">linear</span></code>, <code class="docutils literal notranslate"><span class="pre">gate</span></code>, <code class="docutils literal notranslate"><span class="pre">pulse</span></code> or <code class="docutils literal notranslate"><span class="pre">topoff_lifetime</span></code>. Decide for each one whether the model or the key gives the channel its value.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">019-wired-channel-values</span> <span class="pre">(facility)</span></code></p>
+</section>
+<section id="settle-each-readback-that-states-other-weights-than-its-setpoint">
+<span id="upgrade-facility-readback-weights"></span><h4>Settle each readback that states other weights than its setpoint<a class="headerlink" href="#settle-each-readback-that-states-other-weights-than-its-setpoint" title="Link to this heading">#</a></h4>
+<p>The build now refuses a readback of a pyAT model that states other slice weights than its setpoint; until now it kept its start value whatever was written. Decide for each one whether it follows the setpoint or leaves the wiring.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">022-readback-weights</span> <span class="pre">(facility)</span></code></p>
+</section>
+<section id="settle-each-text-that-does-not-fit-its-channel">
+<span id="upgrade-facility-long-text-channels"></span><h4>Settle each text that does not fit its channel<a class="headerlink" href="#settle-each-text-that-does-not-fit-its-channel" title="Link to this heading">#</a></h4>
+<p>The virtual accelerator now serves a text channel (<code class="docutils literal notranslate"><span class="pre">value_type:</span> <span class="pre">string</span></code>) as a string of at most 39 bytes, unless the channel states a length as <code class="docutils literal notranslate"><span class="pre">shape</span></code>; until now each was an array of 1,024 characters. The build refuses a text that does not fit. For each one, state the length of the channel or shorten the text.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">023-long-text-channels</span> <span class="pre">(facility)</span></code></p>
+</section>
+</section>
+</section>
+<section id="know-this">
+<h2>Know this<a class="headerlink" href="#know-this" title="Link to this heading">#</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code> cannot check these for you.</p>
+<section id="update-the-systemd-unit-and-the-boot-hook-on-each-host">
+<span id="upgrade-deployment-regroup-host-steps"></span><h3>Update the systemd unit and the boot hook on each host<a class="headerlink" href="#update-the-systemd-unit-and-the-boot-hook-on-each-host" title="Link to this heading">#</a></h3>
+<p>The systemd unit is now <code class="docutils literal notranslate"><span class="pre">ops/osprey.service</span></code> and the boot hook
+<code class="docutils literal notranslate"><span class="pre">ops/scripts/osprey-boot-hook.sh</span></code>. The upgrade cannot change what is installed
+on a host. When it is finished, do this on each deploy host that uses them, from
+the deployment root:</p>
+<ul class="simple">
+<li><p>Run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>.</p></li>
+<li><p>For the unit, delete <code class="docutils literal notranslate"><span class="pre">~/.config/systemd/user/osprey.service</span></code> if it is a link
+to the old file, then run <code class="docutils literal notranslate"><span class="pre">cp</span> <span class="pre">ops/osprey.service</span> <span class="pre">~/.config/systemd/user/</span></code>,
+<code class="docutils literal notranslate"><span class="pre">systemctl</span> <span class="pre">--user</span> <span class="pre">daemon-reload</span></code> and
+<code class="docutils literal notranslate"><span class="pre">systemctl</span> <span class="pre">--user</span> <span class="pre">enable</span> <span class="pre">--now</span> <span class="pre">osprey.service</span></code>.</p></li>
+<li><p>For the boot hook, run <code class="docutils literal notranslate"><span class="pre">crontab</span> <span class="pre">-e</span></code> and correct every path to it in the
+<code class="docutils literal notranslate"><span class="pre">&#64;reboot</span></code> line; until then the deployment does not start after a reboot.</p></li>
+<li><p>Correct any other crontab line or unit of your own that names a moved file.</p></li>
+</ul>
+<p>In the repository, check <code class="docutils literal notranslate"><span class="pre">ops/ci-extra.yml</span></code>, each
+<code class="docutils literal notranslate"><span class="pre">ops/services/&lt;name&gt;/Dockerfile</span></code> and the scripts in <code class="docutils literal notranslate"><span class="pre">ops/scripts/</span></code>: the paths
+written inside them are not rewritten.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">003-regroup-host-steps</span> <span class="pre">(deployment)</span></code></p>
+</section>
+<section id="a-generated-archive-is-rebuilt-once">
+<span id="upgrade-deployment-archive-generated-until"></span><h3>A generated archive is rebuilt once<a class="headerlink" href="#a-generated-archive-is-rebuilt-once" title="Link to this heading">#</a></h3>
+<p>A generated archive now names the end of its history <code class="docutils literal notranslate"><span class="pre">generated_until</span></code>, formerly <code class="docutils literal notranslate"><span class="pre">seeded_at</span></code>. The next <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> rebuilds an archive that still has the old name and discards the samples the archiver recorded in it. To put that off, pass <code class="docutils literal notranslate"><span class="pre">--keep-archiver-base</span></code> to <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>; until the rebuild you cannot change the archive’s events for a scenario. Without a generated archive there is nothing to do.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">037-archive-generated-until</span> <span class="pre">(deployment)</span></code></p>
+</section>
+<section id="osprey-init-revalidate-no-longer-upgrades-a-repository">
+<span id="upgrade-deployment-revalidate-refreshes-presets-only"></span><h3><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> no longer upgrades a repository<a class="headerlink" href="#osprey-init-revalidate-no-longer-upgrades-a-repository" title="Link to this heading">#</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> no longer upgrades a repository. It takes in what the presets changed, and refuses a repository that still needs <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code>. If a script or runbook of yours uses it to upgrade, run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code> there first.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">038-revalidate-refreshes-presets-only</span> <span class="pre">(deployment)</span></code></p>
+</section>
+<section id="the-active-scenario-file-on-each-host-says-applied-at">
+<span id="upgrade-deployment-scenario-apply-time"></span><h3>The active-scenario file on each host says <code class="docutils literal notranslate"><span class="pre">applied_at</span></code><a class="headerlink" href="#the-active-scenario-file-on-each-host-says-applied-at" title="Link to this heading">#</a></h3>
+<p>The simulator’s active-scenario file now says <code class="docutils literal notranslate"><span class="pre">applied_at=</span></code> where it said <code class="docutils literal notranslate"><span class="pre">anchor=</span></code>. The file is on each host: <code class="docutils literal notranslate"><span class="pre">var/agent_data/simulation/active_scenarios</span></code> under the deployment root, or in the directory <code class="docutils literal notranslate"><span class="pre">simulation.state_dir</span></code> names. With the old word, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">list</span></code>, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">status</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">reset</span></code> stop, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">restart</span></code> stops before it touches a container, and the simulator that runs in process and the mock archiver do not connect. On each host with such a line, replace the word <code class="docutils literal notranslate"><span class="pre">anchor</span></code> by <code class="docutils literal notranslate"><span class="pre">applied_at</span></code> and leave the rest: the same scenarios stay active, with their events at the same times. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span></code> would start them anew at the present time and, without <code class="docutils literal notranslate"><span class="pre">--no-seed</span></code>, can delete your logbook entries and the recorded archive.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">046-scenario-apply-time</span> <span class="pre">(deployment)</span></code></p>
+</section>
+<section id="python-names-that-moved-or-changed">
+<span id="upgrade-deployment-renamed-package-names"></span><h3>Python names that moved or changed<a class="headerlink" href="#python-names-that-moved-or-changed" title="Link to this heading">#</a></h3>
+<p>If Python code or scripts of your own use one of these names, change it there;
+the old ones are gone. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> warns about an import in this
+repository that is gone.</p>
+<ul class="simple">
+<li><p>Most of what <code class="docutils literal notranslate"><span class="pre">osprey.facility</span></code> held is in the package <code class="docutils literal notranslate"><span class="pre">osprey_facility</span></code> under
+the same names. Only <code class="docutils literal notranslate"><span class="pre">osprey.facility.bundled</span></code>, <code class="docutils literal notranslate"><span class="pre">osprey.facility.settings</span></code> and
+<code class="docutils literal notranslate"><span class="pre">osprey.facility.views</span></code> stay.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">osprey.facility.panels</span></code> is <code class="docutils literal notranslate"><span class="pre">osprey_panels</span></code>, which you install from
+<code class="docutils literal notranslate"><span class="pre">packages/osprey-panels</span></code> in the OSPREY repository.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">osprey.facility.served</span></code>, or <code class="docutils literal notranslate"><span class="pre">osprey_facility.served</span></code>, is
+<code class="docutils literal notranslate"><span class="pre">osprey_facility.simulated_models</span></code>; in it, <code class="docutils literal notranslate"><span class="pre">resolve_served</span></code> is
+<code class="docutils literal notranslate"><span class="pre">resolve_simulated</span></code> and <code class="docutils literal notranslate"><span class="pre">served_scope</span></code> is <code class="docutils literal notranslate"><span class="pre">simulated_scope</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">osprey.simulation.sessions</span></code> is <code class="docutils literal notranslate"><span class="pre">osprey_facility.sessions</span></code>, where <code class="docutils literal notranslate"><span class="pre">resolve</span></code>
+takes <code class="docutils literal notranslate"><span class="pre">applied_at</span></code> for <code class="docutils literal notranslate"><span class="pre">anchor</span></code>.</p></li>
+<li><p>The entry-point group of measurement kinds is <code class="docutils literal notranslate"><span class="pre">osprey_facility.kinds</span></code>,
+formerly <code class="docutils literal notranslate"><span class="pre">osprey.facility.kinds</span></code>.</p></li>
+<li><p>In <code class="docutils literal notranslate"><span class="pre">osprey_connectors.types</span></code>, <code class="docutils literal notranslate"><span class="pre">baseline_target</span></code> is <code class="docutils literal notranslate"><span class="pre">default_target</span></code>,
+<code class="docutils literal notranslate"><span class="pre">machine_kind</span></code> is <code class="docutils literal notranslate"><span class="pre">target_kind_by_name</span></code> and answers <code class="docutils literal notranslate"><span class="pre">virtual</span></code> for <code class="docutils literal notranslate"><span class="pre">simulator</span></code>,
+and <code class="docutils literal notranslate"><span class="pre">published_machine_kind</span></code> is <code class="docutils literal notranslate"><span class="pre">published_target_kind</span></code>. The target in a
+write-approval frame names its kind <code class="docutils literal notranslate"><span class="pre">target_kind</span></code>, formerly <code class="docutils literal notranslate"><span class="pre">machine_kind</span></code>.</p></li>
+<li><p>In <code class="docutils literal notranslate"><span class="pre">osprey_connectors.simulation.state</span></code>, <code class="docutils literal notranslate"><span class="pre">Overlap</span></code> is <code class="docutils literal notranslate"><span class="pre">Conflict</span></code>,
+<code class="docutils literal notranslate"><span class="pre">overlap_record</span></code> is <code class="docutils literal notranslate"><span class="pre">conflict_record</span></code>, <code class="docutils literal notranslate"><span class="pre">format_overlap_record</span></code> is
+<code class="docutils literal notranslate"><span class="pre">format_conflict_record</span></code>, <code class="docutils literal notranslate"><span class="pre">OVERLAP_EVENT</span></code> is <code class="docutils literal notranslate"><span class="pre">CONFLICT_EVENT</span></code>, and
+<code class="docutils literal notranslate"><span class="pre">write_active_state</span></code> takes <code class="docutils literal notranslate"><span class="pre">applied_at</span></code> for <code class="docutils literal notranslate"><span class="pre">anchor</span></code>.</p></li>
+<li><p>In <code class="docutils literal notranslate"><span class="pre">osprey_connectors.simulation.series</span></code>, <code class="docutils literal notranslate"><span class="pre">anchored_instant</span></code> is
+<code class="docutils literal notranslate"><span class="pre">placed_instant</span></code> and takes <code class="docutils literal notranslate"><span class="pre">applied_at</span></code> for <code class="docutils literal notranslate"><span class="pre">anchor</span></code>. In
+<code class="docutils literal notranslate"><span class="pre">osprey_connectors.simulation.archive</span></code>, <code class="docutils literal notranslate"><span class="pre">build</span></code> takes <code class="docutils literal notranslate"><span class="pre">applied_at_s</span></code> for
+<code class="docutils literal notranslate"><span class="pre">anchor_s</span></code>.</p></li>
+</ul>
+<p>A logbook adapter may no longer declare an entry field <code class="docutils literal notranslate"><span class="pre">screen_records</span></code>, or a
+field <code class="docutils literal notranslate"><span class="pre">channel</span></code> with <code class="docutils literal notranslate"><span class="pre">facet:</span> <span class="pre">true</span></code>; rename it, or ARIEL refuses new entries. The
+simulator logs under <code class="docutils literal notranslate"><span class="pre">var/simulator/</span></code> name the event <code class="docutils literal notranslate"><span class="pre">scenario-conflict</span></code>,
+formerly <code class="docutils literal notranslate"><span class="pre">scenario-overlap</span></code>; lines from before the upgrade keep the old word.</p>
+<p>The changelogs of <code class="docutils literal notranslate"><span class="pre">osprey-connectors</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey-facility</span></code> list more changes to
+these packages.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">047-renamed-package-names</span> <span class="pre">(deployment)</span></code></p>
+</section>
+<section id="the-raw-terminal-and-the-admin-login-are-off-by-default">
+<span id="upgrade-deployment-web-terminal-and-admin-off"></span><h3>The raw terminal and the admin login are off by default<a class="headerlink" href="#the-raw-terminal-and-the-admin-login-are-off-by-default" title="Link to this heading">#</a></h3>
+<p>Two things are now off unless the profile turns them on. <code class="docutils literal notranslate"><span class="pre">web.terminal:</span> <span class="pre">true</span></code> gives a login the raw terminal, a shell beside the agent. <code class="docutils literal notranslate"><span class="pre">web.config_panel.enabled:</span> <span class="pre">true</span></code> marks the admin login, which changes the safety switches and reads the audit list. To keep one, write its key under <code class="docutils literal notranslate"><span class="pre">config:</span></code>, in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> if one person uses the deployment, else only in the administrators’ login file, such as <code class="docutils literal notranslate"><span class="pre">tiers/admin.yml</span></code>. A profile that extends <code class="docutils literal notranslate"><span class="pre">hello-world</span></code> has both on. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> turns both on in a repository made from <code class="docutils literal notranslate"><span class="pre">hello-world</span></code>, and the terminal for the <code class="docutils literal notranslate"><span class="pre">admin</span></code> login in one made from <code class="docutils literal notranslate"><span class="pre">demo</span></code>. To keep them off, write <code class="docutils literal notranslate"><span class="pre">false</span></code>.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">053-web-terminal-and-admin-off</span> <span class="pre">(deployment)</span></code></p>
+</section>
+<section id="each-simulator-has-active-scenarios-of-its-own">
+<span id="upgrade-deployment-scenarios-per-simulator"></span><h3>Each simulator has active scenarios of its own<a class="headerlink" href="#each-simulator-has-active-scenarios-of-its-own" title="Link to this heading">#</a></h3>
+<p>A stand-in that runs beside the simulator now has active scenarios of its own. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">list</span></code> act on one of the two: the deployment’s default target if it is one of them, else <code class="docutils literal notranslate"><span class="pre">va</span></code>. In scripts, name the simulator with <code class="docutils literal notranslate"><span class="pre">--target</span> <span class="pre">va</span></code> or <code class="docutils literal notranslate"><span class="pre">--target</span> <span class="pre">standin</span></code>, and call <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">apply</span></code> twice to change both. The next <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> give the stand-in its start set and print the command that puts the earlier set back. Without a stand-in there is nothing to do.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">054-scenarios-per-simulator</span> <span class="pre">(deployment)</span></code></p>
+</section>
+<section id="a-login-s-image-is-built-on-the-deployment-s-image">
+<span id="upgrade-deployment-login-image-base"></span><h3>A login’s image is built on the deployment’s image<a class="headerlink" href="#a-login-s-image-is-built-on-the-deployment-s-image" title="Link to this heading">#</a></h3>
+<p>A login’s container image is now built on top of the deployment’s image. If a pipeline of yours builds the login images, build the deployment’s image first, from <code class="docutils literal notranslate"><span class="pre">build/.image/&lt;project&gt;</span></code>, then each of the others from its own folder in <code class="docutils literal notranslate"><span class="pre">build/.image/</span></code> with <code class="docutils literal notranslate"><span class="pre">--build-arg</span> <span class="pre">OSPREY_DEPLOYMENT_IMAGE=&lt;the</span> <span class="pre">deployment's</span> <span class="pre">image&gt;</span></code>. The Dockerfile of each is <code class="docutils literal notranslate"><span class="pre">build/Dockerfile</span></code> in its folder. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">profile</span> <span class="pre">renders</span></code> lists them. Where <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> builds the images there is nothing to do.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">055-login-image-base</span> <span class="pre">(deployment)</span></code></p>
+</section>
+<section id="pyaml-scripts-use-new-names">
+<span id="upgrade-deployment-pyaml-names"></span><h3>pyAML scripts use new names<a class="headerlink" href="#pyaml-scripts-use-new-names" title="Link to this heading">#</a></h3>
+<p>Change pyAML scripts of your own. A magnet is named after its device, no longer after its setpoint address: <code class="docutils literal notranslate"><span class="pre">SR:MAG:QF:01:CURRENT:SP</span></code> is <code class="docutils literal notranslate"><span class="pre">SR_QF01</span></code>, and a corrector for both planes is <code class="docutils literal notranslate"><span class="pre">&lt;name&gt;_h</span></code> and <code class="docutils literal notranslate"><span class="pre">&lt;name&gt;_v</span></code>. <code class="docutils literal notranslate"><span class="pre">magnets.get(&quot;&lt;array&gt;&quot;)</span></code> is <code class="docutils literal notranslate"><span class="pre">magnet.get_array(&quot;&lt;array&gt;&quot;)</span></code>, <code class="docutils literal notranslate"><span class="pre">diagnostic.bpms.get(&quot;&lt;array&gt;&quot;)</span></code> is <code class="docutils literal notranslate"><span class="pre">diagnostic.bpm.get_array(&quot;&lt;array&gt;&quot;)</span></code>, and <code class="docutils literal notranslate"><span class="pre">.strengths</span></code> and <code class="docutils literal notranslate"><span class="pre">.positions</span></code> are <code class="docutils literal notranslate"><span class="pre">.strength</span></code> and <code class="docutils literal notranslate"><span class="pre">.position</span></code>. The build of a pyAML view now also stops at a magnet with several strengths that are not one per corrector plane, and at a device in a measurement group without a magnet or BPM <code class="docutils literal notranslate"><span class="pre">class</span></code>. Without pyAML there is nothing to do.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">056-pyaml-names</span> <span class="pre">(deployment)</span></code></p>
+</section>
+<section id="a-blank-bind-address-no-longer-opens-the-services-to-the-network">
+<span id="upgrade-deployment-blank-bind-address"></span><h3>A blank bind address no longer opens the services to the network<a class="headerlink" href="#a-blank-bind-address-no-longer-opens-the-services-to-the-network" title="Link to this heading">#</a></h3>
+<p>An empty <code class="docutils literal notranslate"><span class="pre">deployment.bind_address</span></code> published the services on every network interface. It now means <code class="docutils literal notranslate"><span class="pre">127.0.0.1</span></code>, as leaving the key out does, so only the host itself reaches them. If other computers use the services, write the address to publish on, or <code class="docutils literal notranslate"><span class="pre">0.0.0.0</span></code> for every interface, and build again. If you never set the key there is nothing to do.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">057-blank-bind-address</span> <span class="pre">(deployment)</span></code></p>
+</section>
+<section id="a-model-of-a-line-tracks-one-turn-from-the-first-element">
+<span id="upgrade-deployment-line-tracks-one-turn"></span><h3>A model of a line tracks one turn, from the first element<a class="headerlink" href="#a-model-of-a-line-tracks-one-turn-from-the-first-element" title="Link to this heading">#</a></h3>
+<p>This is for a pyAT model whose settings state both <code class="docutils literal notranslate"><span class="pre">solve:</span> <span class="pre">single_pass</span></code> and <code class="docutils literal notranslate"><span class="pre">turn_by_turn</span></code>. It now tracks one turn, no longer 250 by default, and the build stops at a higher <code class="docutils literal notranslate"><span class="pre">turns</span></code> and at an <code class="docutils literal notranslate"><span class="pre">injection_element</span></code> that is not the first element of the deck. Under <code class="docutils literal notranslate"><span class="pre">turn_by_turn</span></code>, delete <code class="docutils literal notranslate"><span class="pre">turns</span></code> and state <code class="docutils literal notranslate"><span class="pre">samples</span></code>, the sum of <code class="docutils literal notranslate"><span class="pre">trigger_sample</span></code> (10 by default) and the former <code class="docutils literal notranslate"><span class="pre">turns</span></code>: the turn arrays then keep their length, which the shape of their channels states. Name the deck’s first element as <code class="docutils literal notranslate"><span class="pre">injection_element</span></code>, or cut the deck to start at the one you name. Without such a model there is nothing to do.</p>
+<p>In the output of the command: <code class="docutils literal notranslate"><span class="pre">058-line-tracks-one-turn</span> <span class="pre">(deployment)</span></code></p>
+</section>
+</section>
+<section id="other-breaking-changes">
+<h2>Other breaking changes<a class="headerlink" href="#other-breaking-changes" title="Link to this heading">#</a></h2>
+<p>No upgrade step covers these. Look for them in your own code and scripts.</p>
+<section id="python-api-only">
+<h3>Python API only<a class="headerlink" href="#python-api-only" title="Link to this heading">#</a></h3>
+<ul>
+<li><p><code class="docutils literal notranslate"><span class="pre">osprey.apps.sdk</span></code> no longer exports
+<code class="docutils literal notranslate"><span class="pre">closed_orbit_models</span></code>, <code class="docutils literal notranslate"><span class="pre">model_members</span></code>, <code class="docutils literal notranslate"><span class="pre">Member</span></code>, <code class="docutils literal notranslate"><span class="pre">ModelMembers</span></code>,
+<code class="docutils literal notranslate"><span class="pre">prewrite_verdict</span></code> and <code class="docutils literal notranslate"><span class="pre">WriteVerdictView</span></code>. <code class="docutils literal notranslate"><span class="pre">model_response_matrix</span></code> and
+<code class="docutils literal notranslate"><span class="pre">ResponseMatrix</span></code> stay.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">osprey.runtime</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey.runtime.guarded_run</span></code> no
+longer export the run lock. Import its names, such as <code class="docutils literal notranslate"><span class="pre">lock</span></code>,
+<code class="docutils literal notranslate"><span class="pre">guarded_run_dir</span></code>, <code class="docutils literal notranslate"><span class="pre">guarded_run_target</span></code>, <code class="docutils literal notranslate"><span class="pre">ActionContext</span></code>, <code class="docutils literal notranslate"><span class="pre">OspreyRunBusy</span></code>,
+<code class="docutils literal notranslate"><span class="pre">OspreyWriteRefused</span></code>, <code class="docutils literal notranslate"><span class="pre">GUARDED_RUN_DIR</span></code> and <code class="docutils literal notranslate"><span class="pre">LOCK_FILE_NAME</span></code>, from
+<code class="docutils literal notranslate"><span class="pre">osprey_connectors.run_lock</span></code>. <code class="docutils literal notranslate"><span class="pre">command_write</span></code> stays in
+<code class="docutils literal notranslate"><span class="pre">osprey.runtime.guarded_run</span></code>.</p></li>
+<li><p>The simulator view’s <code class="docutils literal notranslate"><span class="pre">SeedRecord</span></code>, <code class="docutils literal notranslate"><span class="pre">SeedsDocument</span></code> and <code class="docutils literal notranslate"><span class="pre">SimulatorView.seed</span></code> are now <code class="docutils literal notranslate"><span class="pre">BehaviourRecord</span></code>, <code class="docutils literal notranslate"><span class="pre">BehavioursDocument</span></code> and <code class="docutils literal notranslate"><span class="pre">SimulatorView.behaviour</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">IOC_HEALTH_SIGNALS</span></code>, <code class="docutils literal notranslate"><span class="pre">PERIODIC_IOC_HEALTH</span></code> and <code class="docutils literal notranslate"><span class="pre">SimulatorView.ioc_health_by_model</span></code> are removed; use <code class="docutils literal notranslate"><span class="pre">SERVER_HEALTH_SIGNALS</span></code>, <code class="docutils literal notranslate"><span class="pre">PERIODIC_SERVER_HEALTH</span></code> and <code class="docutils literal notranslate"><span class="pre">server_health_by_model</span></code>. A view whose <code class="docutils literal notranslate"><span class="pre">addresses.json</span></code> lists <code class="docutils literal notranslate"><span class="pre">ioc_health</span></code> is refused naming <code class="docutils literal notranslate"><span class="pre">server_health</span></code>, and <code class="docutils literal notranslate"><span class="pre">AddressesDocument</span></code> no longer has the <code class="docutils literal notranslate"><span class="pre">ioc_health</span></code> field.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">simulation.view.SIMULATED_MODELS_FILE</span></code>, <code class="docutils literal notranslate"><span class="pre">SIMULATED_MODELS_SCHEMA</span></code>, <code class="docutils literal notranslate"><span class="pre">records.SimulatedModelsDocument</span></code>, <code class="docutils literal notranslate"><span class="pre">Model.simulated</span></code>, <code class="docutils literal notranslate"><span class="pre">ModelEntry.simulated</span></code> and <code class="docutils literal notranslate"><span class="pre">SimulatorView.simulated()</span></code> replace the <code class="docutils literal notranslate"><span class="pre">served</span></code> names; a view holding <code class="docutils literal notranslate"><span class="pre">served_models.json</span></code> or a model stating <code class="docutils literal notranslate"><span class="pre">served</span></code> is refused with a message naming the new spelling.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">SimulatorView.seed_array</span></code> is <code class="docutils literal notranslate"><span class="pre">SimulatorView.start_array_file</span></code>: it answers the array file a channel’s behaviour names under <code class="docutils literal notranslate"><span class="pre">start_array</span></code>.</p></li>
+<li><p>The <code class="docutils literal notranslate"><span class="pre">short_name</span></code> keyword of <code class="docutils literal notranslate"><span class="pre">write_target_for_tool</span></code> is
+removed. The function now recognises a framework tool only under the render’s
+<code class="docutils literal notranslate"><span class="pre">framework_prefixes</span></code>, so an application or facility tool named <code class="docutils literal notranslate"><span class="pre">execute</span></code> or
+like a queue tool is placed as its own server’s write.</p></li>
+<li><p>The code that found, refused or rewrote a facility tree of
+an earlier release is removed, and no build refusal names a retired path or key
+any more: <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code> finds and changes them. Removed are</p>
+<ul class="simple">
+<li><p>the module <code class="docutils literal notranslate"><span class="pre">osprey_facility.retired</span></code> with the names it held, among them
+<code class="docutils literal notranslate"><span class="pre">find_retired</span></code>, <code class="docutils literal notranslate"><span class="pre">refuse_retired</span></code>, <code class="docutils literal notranslate"><span class="pre">refuse_retired_wiring</span></code>, <code class="docutils literal notranslate"><span class="pre">place_moves</span></code>,
+<code class="docutils literal notranslate"><span class="pre">render_script</span></code> and <code class="docutils literal notranslate"><span class="pre">KeyRename</span></code>. <code class="docutils literal notranslate"><span class="pre">repository_root</span></code>, which it also held, is now
+in <code class="docutils literal notranslate"><span class="pre">osprey_facility.roots</span></code>;</p></li>
+<li><p>the modules <code class="docutils literal notranslate"><span class="pre">osprey_facility.wiring_rewrite</span></code> and
+<code class="docutils literal notranslate"><span class="pre">osprey_facility.scenario_rewrite</span></code>, with their <code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">-m</span></code> commands;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">RetiredLayoutRefused</span></code>, <code class="docutils literal notranslate"><span class="pre">RetiredWiringRefused</span></code>, <code class="docutils literal notranslate"><span class="pre">refusal_ending</span></code>,
+<code class="docutils literal notranslate"><span class="pre">MOVE_HEADER</span></code> and <code class="docutils literal notranslate"><span class="pre">PASTE_HEADER</span></code> of <code class="docutils literal notranslate"><span class="pre">osprey_facility.errors</span></code>;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">osprey_facility.source_tree.retired_moves</span></code> and <code class="docutils literal notranslate"><span class="pre">retired_deck_prefix</span></code>,
+<code class="docutils literal notranslate"><span class="pre">osprey_facility.sources.REFUSED_KEYS</span></code>, and
+<code class="docutils literal notranslate"><span class="pre">osprey_facility.wiring_records.is_retired</span></code> and <code class="docutils literal notranslate"><span class="pre">is_retired_fix</span></code>;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">Joined</span></code>, <code class="docutils literal notranslate"><span class="pre">Joining</span></code>, <code class="docutils literal notranslate"><span class="pre">join_channels</span></code> and <code class="docutils literal notranslate"><span class="pre">names_quantity</span></code> of
+<code class="docutils literal notranslate"><span class="pre">osprey_facility.wiring_join</span></code>, which only the rewriters used.
+<code class="docutils literal notranslate"><span class="pre">records_by_quantity</span></code> gives the joined records.</p></li>
+</ul>
+<p>A retired key is refused as any unknown key is. A tree whose format stamp reads
+current is not searched for old paths: a <code class="docutils literal notranslate"><span class="pre">scenarios/</span></code>, <code class="docutils literal notranslate"><span class="pre">decks/</span></code> or
+<code class="docutils literal notranslate"><span class="pre">measurement/</span></code> directory left at the root of a facility tree,
+<code class="docutils literal notranslate"><span class="pre">simulation/seeds.yaml</span></code> and <code class="docutils literal notranslate"><span class="pre">benchmarks/cross_paradigm/queries/</span></code> are not read
+and not reported. Run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code> before calling <code class="docutils literal notranslate"><span class="pre">build_facility</span></code>,
+<code class="docutils literal notranslate"><span class="pre">run_stages</span></code> or <code class="docutils literal notranslate"><span class="pre">load_sources</span></code> on a tree from an earlier release.</p>
+</li>
+</ul>
+</section>
+<section id="command-removed">
+<h3>Command removed<a class="headerlink" href="#command-removed" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">facility</span> <span class="pre">panels</span> <span class="pre">write|check|classes</span></code> is removed,
+and <code class="docutils literal notranslate"><span class="pre">osprey.facility.panels</span></code> with it, with no re-export: the panel engine is
+the new <code class="docutils literal notranslate"><span class="pre">osprey-panels</span></code> package, import root <code class="docutils literal notranslate"><span class="pre">osprey_panels</span></code>, with its own
+command <code class="docutils literal notranslate"><span class="pre">osprey-panels</span> <span class="pre">write|check|classes</span></code>. The framework does not depend on
+it. Every input is named on the command line: <code class="docutils literal notranslate"><span class="pre">--facility</span></code> and <code class="docutils literal notranslate"><span class="pre">--tables</span></code> are
+required, <code class="docutils literal notranslate"><span class="pre">--repo</span></code> is gone, and <code class="docutils literal notranslate"><span class="pre">--theme</span></code> names the theme file the drawing
+colours are held against. The package is not published on PyPI: install it
+from a checkout with <code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">./packages/osprey-panels</span></code>, then
+<code class="docutils literal notranslate"><span class="pre">osprey-panels</span> <span class="pre">write</span> <span class="pre">--facility</span> <span class="pre">build/facility.json</span> <span class="pre">--tables</span> <span class="pre">&lt;rule</span> <span class="pre">tables</span> <span class="pre">dir&gt;</span> <span class="pre">--out</span> <span class="pre">&lt;dir&gt;</span></code>.</p></li>
+</ul>
+</section>
+<section id="runtime-behaviour">
+<h3>Runtime behaviour<a class="headerlink" href="#runtime-behaviour" title="Link to this heading">#</a></h3>
+<ul class="simple">
+<li><p>In a container the agent can no longer change
+<code class="docutils literal notranslate"><span class="pre">build/config.yml</span></code>, in the administrator’s login either, and its <code class="docutils literal notranslate"><span class="pre">setup_patch</span></code>
+tool refuses there. Change the deployment’s files and rebuild the image. Config
+writes no longer leave a backup copy under <code class="docutils literal notranslate"><span class="pre">var/agent_data/config-backups/</span></code>.</p></li>
+<li><p>A model that names no deck reports the status <code class="docutils literal notranslate"><span class="pre">no_deck</span></code> (was <code class="docutils literal notranslate"><span class="pre">no</span> <span class="pre">deck</span></code>) on its status channel, in its model log and in <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">sim</span> <span class="pre">status</span></code>.</p></li>
+<li><p>A container no longer puts artifact bodies saved or
+claimed from the browser back at start, and <code class="docutils literal notranslate"><span class="pre">CLAUDE_CONFIG_DIR</span></code> no longer
+holds such a store. Claim an artifact into the profile with
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">scaffold</span> <span class="pre">claim</span></code> and rebuild to keep an edit.</p></li>
+<li><p>The browser no longer edits a deployment’s settings. The
+settings drawer’s Config form and Raw YAML editor, its Claude-setup file
+editor and hook debug view, ARIEL’s settings drawer, and the routes behind them
+(<code class="docutils literal notranslate"><span class="pre">/api/config</span></code> on the web terminal and on ARIEL, <code class="docutils literal notranslate"><span class="pre">/api/claude-setup</span></code>) are gone;
+change a setting in the profile and rebuild.
+The settings drawer’s file gallery, with its Behavior, Safety and Config tabs,
+Preview and Diff views and the command palette’s Settings files rows, is gone
+too; the settings page’s Assistant detail shows the instruction pieces,
+helpers and skills the assistant is given.</p></li>
+<li><p>The control-target roster, the web terminal’s target rows and the controls server’s report name a target’s kind <code class="docutils literal notranslate"><span class="pre">target_kind</span></code> (was <code class="docutils literal notranslate"><span class="pre">machine_kind</span></code>), and the <code class="docutils literal notranslate"><span class="pre">real_machine</span></code> field is gone: read <code class="docutils literal notranslate"><span class="pre">target_kind</span> <span class="pre">==</span> <span class="pre">&quot;real&quot;</span></code> instead.</p></li>
+<li><p>The virtual accelerator’s target kind is <code class="docutils literal notranslate"><span class="pre">virtual</span></code> (was <code class="docutils literal notranslate"><span class="pre">simulator</span></code>) and its default label is Virtual; code that compares a kind with <code class="docutils literal notranslate"><span class="pre">simulator</span></code> must compare with <code class="docutils literal notranslate"><span class="pre">virtual</span></code>. The stand-in’s kind is <code class="docutils literal notranslate"><span class="pre">rehearsal</span></code> wherever its block dials this deployment’s own stand-in, and <code class="docutils literal notranslate"><span class="pre">real</span></code> otherwise. A process that sees no running controls server, such as the executor sandbox or a bluesky container, reads the stand-in’s kind from the configuration, so every surface shows the same kind.</p></li>
+</ul>
+</section>
+</section>
+</section>
+
+
+                </article>
+              
+              
+              
+              
+              
+                <footer class="prev-next-footer d-print-none">
+                  
+<div class="prev-next-area">
+    <a class="left-prev"
+       href="upgrade-a-deployment.html"
+       title="previous page">
+      <i class="fa-solid fa-angle-left"></i>
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">previous</p>
+        <p class="prev-next-title">Upgrade a Deployment</p>
+      </div>
+    </a>
+    <a class="right-next"
+       href="agent-interfaces/index.html"
+       title="next page">
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">next</p>
+        <p class="prev-next-title">Agent Interfaces</p>
+      </div>
+      <i class="fa-solid fa-angle-right"></i>
+    </a>
+</div>
+                </footer>
+              
+            </div>
+            
+            
+              
+                <dialog id="pst-secondary-sidebar-modal" tabindex="-1"></dialog>
+                <div id="pst-secondary-sidebar" class="bd-sidebar-secondary bd-toc"><div class="sidebar-secondary-items sidebar-secondary__inner">
+
+
+  <div class="sidebar-secondary-item">
+<div
+    id="pst-page-navigation-heading-2"
+    class="page-toc tocsection onthispage">
+    <i class="fa-solid fa-list"></i> On this page
+  </div>
+  <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
+    <ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#done-for-you">Done for you</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-deployment-repository">The deployment repository</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-facility-files">The facility files</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#you-do-this">You do this</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#id1">The deployment repository</a><ul class="nav section-nav flex-column">
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#point-the-pipeline-and-an-outside-data-at-the-regrouped-root">Point the pipeline and an outside <code class="docutils literal notranslate"><span class="pre">data:</span></code> at the regrouped root</a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#name-each-write-tool-on-its-server">Name each write tool on its server</a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#move-deployment-settings-out-of-the-login-files">Move deployment settings out of the login files</a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#rename-a-skill-that-hides-one-of-osprey-s">Rename a skill that hides one of OSPREY’s</a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#move-login-passwords-out-of-env-defaults">Move login passwords out of <code class="docutils literal notranslate"><span class="pre">env.defaults</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#remove-the-orbit-bump-application">Remove the orbit bump application</a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#declare-the-contract-of-each-application">Declare the contract of each application</a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#replace-the-provider-amsc-i2">Replace the provider <code class="docutils literal notranslate"><span class="pre">amsc-i2</span></code></a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#say-which-machine-each-plan-lane-runs-plans-on">Say which machine each plan lane runs plans on</a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#limit-a-run-s-live-data-in-bytes">Limit a run’s live data in bytes</a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#say-where-this-host-gets-its-images">Say where this host gets its images</a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#say-which-of-your-plans-move-something">Say which of your plans move something</a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#say-who-gets-the-raw-terminal">Say who gets the raw terminal</a></li>
+</ul>
+</li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#id2">The facility files</a><ul class="nav section-nav flex-column">
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#finish-stating-scenario-errors-by-where-they-sit">Finish stating scenario errors by where they sit</a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#finish-listing-the-channels-a-scenario-silences">Finish listing the channels a scenario silences</a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#finish-the-channel-selections-that-name-a-model">Finish the channel selections that name a model</a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#state-the-start-set-in-the-deployment">State the start set in the deployment</a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#give-each-wired-channel-one-source-for-its-value">Give each wired channel one source for its value</a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#settle-each-readback-that-states-other-weights-than-its-setpoint">Settle each readback that states other weights than its setpoint</a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#settle-each-text-that-does-not-fit-its-channel">Settle each text that does not fit its channel</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#know-this">Know this</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#update-the-systemd-unit-and-the-boot-hook-on-each-host">Update the systemd unit and the boot hook on each host</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-generated-archive-is-rebuilt-once">A generated archive is rebuilt once</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey-init-revalidate-no-longer-upgrades-a-repository"><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> no longer upgrades a repository</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-active-scenario-file-on-each-host-says-applied-at">The active-scenario file on each host says <code class="docutils literal notranslate"><span class="pre">applied_at</span></code></a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#python-names-that-moved-or-changed">Python names that moved or changed</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-raw-terminal-and-the-admin-login-are-off-by-default">The raw terminal and the admin login are off by default</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#each-simulator-has-active-scenarios-of-its-own">Each simulator has active scenarios of its own</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-login-s-image-is-built-on-the-deployment-s-image">A login’s image is built on the deployment’s image</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#pyaml-scripts-use-new-names">pyAML scripts use new names</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-blank-bind-address-no-longer-opens-the-services-to-the-network">A blank bind address no longer opens the services to the network</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#a-model-of-a-line-tracks-one-turn-from-the-first-element">A model of a line tracks one turn, from the first element</a></li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#other-breaking-changes">Other breaking changes</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#python-api-only">Python API only</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#command-removed">Command removed</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#runtime-behaviour">Runtime behaviour</a></li>
+</ul>
+</li>
+</ul>
+  </nav></div>
+
+  <div class="sidebar-secondary-item">
+
+  
+  <div class="tocsection editthispage">
+    <a href="https://github.com/als-apg/osprey/edit/main/docs/source/how-to/upgrading-to-this-release.rst">
+      <i class="fa-solid fa-pencil"></i>
+      
+      
+        
+          Edit on GitHub
+        
+      
+    </a>
+  </div>
+</div>
+
+</div></div>
+              
+            
+          </div>
+          <footer class="bd-footer-content">
+            
+          </footer>
+        
+      </main>
+    </div>
+  </div>
+  
+  <!-- Scripts loaded after <body> so the DOM is not blocked -->
+  <script defer src="../_static/scripts/bootstrap.js?digest=635c5482e65e7b04ff08"></script>
+<script defer src="../_static/scripts/pydata-sphinx-theme.js?digest=635c5482e65e7b04ff08"></script>
+
+  <footer class="bd-footer">
+<div class="bd-footer__inner bd-page-width">
+  
+    <div class="footer-items__start">
+      
+        <div class="footer-item">
+
+  <p class="copyright">
+    
+      © Copyright 2026, Osprey Developer Team.
+      <br/>
+    
+  </p>
+</div>
+      
+        <div class="footer-item">
+
+  <p class="sphinx-version">
+    Created using <a href="https://www.sphinx-doc.org/">Sphinx</a> 9.0.4.
+  </p>
+</div>
+      
+    </div>
+  
+  
+  
+    <div class="footer-items__end">
+      
+        <div class="footer-item">
+<p class="theme-version">
+  <!-- # L10n: Setting the PST URL as an argument as this does not need to be localized -->
+  Built with the <a href="https://pydata-sphinx-theme.readthedocs.io/en/stable/index.html">PyData Sphinx Theme</a> 0.25.0.
+</p></div>
+      
+    </div>
+  
+</div>
+
+  </footer>
+  </body>
+</html>

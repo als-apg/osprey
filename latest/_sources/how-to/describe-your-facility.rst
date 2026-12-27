@@ -73,13 +73,10 @@ with the layer and file each of its fields came from, the fields the build
 filled and the fixes applied. Both are described in full under
 :ref:`cli-osprey-facility`.
 
-A tree that still holds a file at a retired path is refused before anything is
-read, with the commands that move it (:ref:`profile-root-migration`).
-So is a tree that states one wiring record per address, or a record of several
-inputs without ``setpoint``, as an earlier OSPREY
-had it (:ref:`facility-models-and-decks`). ``osprey init --revalidate`` makes
-the moves and rewrites the wiring
-(:ref:`--revalidate <cli-osprey-init-revalidate>`).
+A tree in an older format is refused before anything is read. Run
+``osprey upgrade`` (:ref:`upgrading-osprey`): it moves and rewrites the files,
+and lists what it leaves to you. ``osprey init --revalidate`` refuses such a
+tree too (:ref:`--revalidate <cli-osprey-init-revalidate>`).
 
 Identity
 ========
@@ -396,7 +393,7 @@ file adds a trim like this:
            - address: TRIM:SP    # the input this layer adds
 
 With ``TRIM:SP`` alone under ``inputs``, the build stops and names both
-addresses; without ``setpoint`` it stops and names ``osprey init --revalidate``. The build does not notice a layer that still wires a channel another layer has
+addresses; without ``setpoint`` it stops. The build does not notice a layer that still wires a channel another layer has
 stopped wiring, as long as the channel record exists.
 A channel's behaviour (``simulation``, which ``simulation/behaviours.yaml`` states too) is joined
 per key: one layer may state ``follows`` and another the behaviour's values, and
@@ -622,7 +619,6 @@ channel list above:
 
 .. code-block:: yaml
 
-   schema: osprey.facility.fixes/1
    fixes:
      - op: set
        kind: channel
@@ -1334,16 +1330,13 @@ is written by name. A record of several inputs says which of them is, with
        attribute: PolynomB
        index: 1
 
-The other inputs add to it. The build stops with ``pair-invalid`` unless
-``setpoint`` names one of the record's inputs, one of weight 1, and with
+The other inputs add to it. The build stops with ``pair-invalid`` when the key
+is missing or does not name one of the record's inputs, one of weight 1, and with
 ``wiring-conflict`` when it names the setpoint of another record of the model.
 A record of several inputs that has no setpoint of its own says so with
 ``setpoint: null``: it is set from its inputs alone and named by its ``id``,
 as a strength a few supplies share is. A record of one input cannot state
-null: its input is its setpoint. A record of several inputs without the
-key is the form of an earlier OSPREY, where the first input was the setpoint
-unstated; the build stops at it, and ``osprey init --revalidate`` writes the
-key with what the record had (:ref:`--revalidate <cli-osprey-init-revalidate>`).
+null: its input is its setpoint.
 
 Channels no simulated model wires are served by the behaviour model from
 their behaviours. Which models a deployment serves, and what a failed one looks like, is
@@ -1513,7 +1506,7 @@ the base scenario: value overrides, errors, channel faults, its own motion
 (drivers, couplings, noise), archive history and logbook entries. The
 simulator activates the scenarios the profile lists under
 ``simulation.default_scenarios`` when it first comes up. A scenario file that
-states ``start`` or ``start_on`` stops the build, naming the list. A deployment that runs the stand-in has two
+states ``start`` or ``start_on`` stops the build. A deployment that runs the stand-in has two
 simulator targets, and ``{va: [...], standin: [...]}`` gives each its own
 list, so one target starts clean and the other with a set of errors.
 Writing and applying them is in :ref:`how-to-run-scenarios`.

@@ -427,6 +427,11 @@
 <li class="toctree-l2"><a class="reference internal" href="../llm-providers/run-open-models.html">Run Open &amp; Local Models</a></li>
 </ul>
 </details></li>
+<li class="toctree-l1"><a class="reference internal" href="../upgrade-a-deployment.html">Upgrade a Deployment</a></li>
+
+
+
+<li class="toctree-l1"><a class="reference internal" href="../upgrading-to-this-release.html">Upgrading to 2026.12</a></li>
 </ul>
 <p aria-level="2" class="caption" role="heading"><span class="caption-text">Operate</span></p>
 <ul class="current nav bd-sidenav">
@@ -1104,6 +1109,11 @@ test, and how registration works – is documented in
 <a class="reference internal" href="../../contributing/extending-osprey.html"><span class="doc">Extending Osprey</span></a>.</p>
 </div>
 </div>
+<p><code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> takes a name OSPREY knows, the dotted path of a
+connector class of your own, or a name an application of this deployment
+registers. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> only warn about any other
+name, and list the ones OSPREY knows. Correct it unless one of your
+applications registers it: with an unknown name, connecting fails.</p>
 <p>Every control-system connector block names its call bound <code class="docutils literal notranslate"><span class="pre">timeout_s</span></code>, in
 seconds; a numeric string such as an interpolated <code class="docutils literal notranslate"><span class="pre">${VAR}</span></code> is read as one. A
 config whose connector block carries <code class="docutils literal notranslate"><span class="pre">timeout</span></code> instead is refused when the

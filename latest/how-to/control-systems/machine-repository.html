@@ -427,6 +427,11 @@
 <li class="toctree-l2"><a class="reference internal" href="../llm-providers/run-open-models.html">Run Open &amp; Local Models</a></li>
 </ul>
 </details></li>
+<li class="toctree-l1"><a class="reference internal" href="../upgrade-a-deployment.html">Upgrade a Deployment</a></li>
+
+
+
+<li class="toctree-l1"><a class="reference internal" href="../upgrading-to-this-release.html">Upgrading to 2026.12</a></li>
 </ul>
 <p aria-level="2" class="caption" role="heading"><span class="caption-text">Operate</span></p>
 <ul class="current nav bd-sidenav">
@@ -742,18 +747,28 @@ remove the deployment’s copy.</p>
 </section>
 <section id="upgrade">
 <span id="machine-repository-upgrade"></span><h2>Upgrade<a class="headerlink" href="#upgrade" title="Link to this heading">#</a></h2>
-<p>When an upgrade moves a facility path, upgrade OSPREY in
-every deployment that mounts the machine repository before the machine
+<p>A machine repository upgrades itself. Run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code> from inside it:
+in its own clone, or in the submodule directory of a deployment that mounts it
+(<code class="docutils literal notranslate"><span class="pre">cd</span> <span class="pre">vendor/example-machine</span> <span class="pre">&amp;&amp;</span> <span class="pre">osprey</span> <span class="pre">upgrade</span></code>). It takes the machine’s
+facility tree to the format the installed OSPREY reads. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code> run
+in a mounting deployment never writes the machine: it lists the machine’s steps
+and prints that command.</p>
+<p>The machine’s facility row is one number that every deployment mounting it
+reads (<a class="reference internal" href="../../reference/contracts/versioned-things.html#reference-versioned-things"><span class="std std-ref">Everything OSPREY Versions</span></a>), so the machine and its deployments
+move in lock-step. When an upgrade raises the machine’s format, upgrade OSPREY
+in every deployment that mounts the machine repository before the machine
 repository changes: an older OSPREY reads a moved machine without the moved
-files, and says nothing.</p>
+files, and says nothing. After the machine’s row rises, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code>
+prints the facility format its deployments need.</p>
 <ol class="arabic simple">
-<li><p>In each mounting deployment, upgrade OSPREY and run
-<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code>. It leaves the machine as it is and prints the
-commands that move it under “Left for you to do by hand”; its builds refuse
-the machine until it moves (<a class="reference internal" href="../build-profiles.html#profile-root-migration"><span class="std std-ref">A repository at a retired layout</span></a>).</p></li>
-<li><p>In the machine repository, upgrade OSPREY, run
-<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> (or the printed commands) and commit.</p></li>
-<li><p>In each deployment, commit the new submodule commit.</p></li>
+<li><p>In each mounting deployment, upgrade OSPREY and run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code>. It
+upgrades the deployment and leaves the machine as it is; the deployment’s
+builds, and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code>, refuse the machine until it moves.</p></li>
+<li><p>In the machine repository, run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code> with the same OSPREY. It
+moves and rewrites the machine’s files (<a class="reference internal" href="../upgrade-a-deployment.html#profile-root-migration"><span class="std std-ref">Upgrade a Deployment</span></a>). Do
+any step it leaves for you, and commit.</p></li>
+<li><p>In each deployment, commit the new submodule commit, then run
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>.</p></li>
 </ol>
 </section>
 </section>

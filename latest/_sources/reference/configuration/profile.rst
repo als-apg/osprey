@@ -270,10 +270,6 @@ Profile YAML reference
      - ``{}``
      - Base interpreter the project environment is built from
        (see :ref:`profile-environment`).
-   * - ``requires_osprey_version``
-     - string
-     - ``None``
-     - PEP 440 specifier (e.g. ``>=2026.5.0``). The build aborts if unsatisfied.
    * - ``osprey_install``
      - string
      - ``local``
@@ -655,21 +651,21 @@ same holds for each tier file, against the bundled tier it names, and for
 code: when the preset's copy changes, ``--revalidate`` says so once and copies
 nothing.
 
-A profile written before the ``config:`` block carried everything spells only
-what its facility changed, and still names a packaged app template at its top
-level. Such a profile is refused, naming that key and the verb that fixes it:
+A repository with no saved copy of its presets has no record of what they said
+when it was written. When its preset has changed since, the first run writes
+every ``config:`` key the preset documents and the profile lacks, each under the
+comment the preset documents it with, and lists whatever else differs. It only
+adds: no value already in the file is touched. The preset is the one recorded
+under ``provenance:``, or the one you name:
 
 .. code-block:: bash
 
    osprey init --revalidate                            # preset from provenance:
    osprey init --revalidate --preset demo              # or name it
 
-Such a profile has no record of what its preset said when it was written, so
-this once it writes every key the preset documents and the profile lacks into
-the profile's own ``config:`` block, each under the comment the preset
-documents it with, drops that retired key, and refreshes ``providers.yml``. It
-only adds — nothing already in the file is touched — and your deployment's own
-selections are left for you and named in the output.
+Your deployment's own selections are left for you and named in the output. A
+repository in an older format is brought up with ``osprey upgrade`` first
+(:ref:`upgrading-osprey`).
 
 .. _profile-mcp-servers:
 
@@ -1465,7 +1461,7 @@ by ``osprey up`` and served from the lattice the build renders (see
        ``va_standin`` slot (``10090`` at the default base — see
        :ref:`reference-ports`); a number pins it somewhere else. Absent means
        one machine. The old name ``live_standin`` is refused;
-       ``osprey init --revalidate`` renames it.
+       ``osprey upgrade`` renames it (:ref:`upgrading-osprey`).
    * - ``pva_port``
      - ``5075``
      - pvAccess port the simulator publishes its model surface on. Like

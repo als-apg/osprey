@@ -432,6 +432,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../contracts/facility-json.html">The <code class="docutils literal notranslate"><span class="pre">facility.json</span></code> Contract</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contracts/facility-kinds.html">Facility Kinds Contract</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contracts/app-contract.html">The Application Contract</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contracts/versioned-things.html">Everything OSPREY Versions</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contracts/guarded-run.html">Guarded Run Contract</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contracts/audit-trail.html">Audit Trail Contract</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contracts/watchdog.html">Watchdog Contract</a></li>
@@ -820,10 +821,9 @@ answering: a scenario can silence a line’s magnet currents, not its statuses.<
 not, and holds in both venues of the simulator (<a class="reference internal" href="../../how-to/control-systems/use-virtual-accelerator.html#va-two-venues"><span class="std std-ref">Two venues</span></a>). The
 behaviour model answers a channel whose model the deployment does not simulate,
 so a channel fault or an override on it applies. The build stops,
-naming the fix, on an empty list, a word that holds no list, a selection that
-matches no channel, a channel of a role its word does not fault, a channel two
-words reach (through its own address or another address of its wiring entry),
-the form <code class="docutils literal notranslate"><span class="pre">{&lt;address&gt;:</span> <span class="pre">&lt;word&gt;}</span></code> and <code class="docutils literal notranslate"><span class="pre">stopped_servers</span></code>.</p>
+naming the fix, on an empty list, a selection that matches no channel, a
+channel its word does not fault, and a channel two words reach through any
+address of its wiring entry.</p>
 <p>On an injection chain (<a class="reference internal" href="../../how-to/control-systems/use-virtual-accelerator.html#va-injection-chain"><span class="std std-ref">An injection chain</span></a>) a <code class="docutils literal notranslate"><span class="pre">stuck</span></code> or
 <code class="docutils literal notranslate"><span class="pre">disconnected</span></code> request starts no shot, and a <code class="docutils literal notranslate"><span class="pre">frozen</span></code> reading raises no
 monitor event while the fault is active. Applying a scenario mid-shot

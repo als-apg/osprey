@@ -427,6 +427,11 @@
 <li class="toctree-l2"><a class="reference internal" href="../../llm-providers/run-open-models.html">Run Open &amp; Local Models</a></li>
 </ul>
 </details></li>
+<li class="toctree-l1"><a class="reference internal" href="../../upgrade-a-deployment.html">Upgrade a Deployment</a></li>
+
+
+
+<li class="toctree-l1"><a class="reference internal" href="../../upgrading-to-this-release.html">Upgrading to 2026.12</a></li>
 </ul>
 <p aria-level="2" class="caption" role="heading"><span class="caption-text">Operate</span></p>
 <ul class="current nav bd-sidenav">
@@ -1604,12 +1609,14 @@ the entry.</p>
 published or not: it is the pair every OSPREY demo shipped.</p>
 <p>A profile made before the roster key existed declares its demo passwords as
 <code class="docutils literal notranslate"><span class="pre">env.defaults.OSPREY_AUTH_PW_&lt;USER&gt;</span></code>, which <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code> copied into
-<code class="docutils literal notranslate"><span class="pre">.env</span></code>. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> refuse such a profile.
-<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">.</span> <span class="pre">--revalidate</span></code> deletes the defaults for you and leaves the
-roster and <code class="docutils literal notranslate"><span class="pre">.env</span></code> as they are, since both are yours. The <code class="docutils literal notranslate"><span class="pre">.env</span></code> lines keep
-working as the second rule above, so no existing login changes; give each one a
-password of its own with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">users</span> <span class="pre">passwd</span> <span class="pre">&lt;user&gt;</span></code> before the deployment
-leaves this machine.</p>
+<code class="docutils literal notranslate"><span class="pre">.env</span></code>. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> refuse such a profile, and
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code> stops with a guide and lists each default left
+(<a class="reference internal" href="../../upgrade-a-deployment.html#upgrading-osprey"><span class="std std-ref">Upgrade a Deployment</span></a>). Moving them is yours, because only you know
+which password is meant to be public: write that one as <code class="docutils literal notranslate"><span class="pre">password:</span></code> on the
+roster entry, then delete the default.</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">.env</span></code> lines keep working as the second rule above, so no existing login
+changes; give each one a password of its own with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">users</span> <span class="pre">passwd</span> <span class="pre">&lt;user&gt;</span></code>
+before the deployment leaves this machine.</p>
 <p>To change one later, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">users</span> <span class="pre">passwd</span> <span class="pre">alice</span></code> prompts, rewrites that hash
 and ends alice’s sessions — her own card’s, and every
 <a class="reference internal" href="#multi-user-shared-card"><span class="std std-ref">shared-card</span></a> session she opened, since those

@@ -427,6 +427,11 @@
 <li class="toctree-l2"><a class="reference internal" href="../llm-providers/run-open-models.html">Run Open &amp; Local Models</a></li>
 </ul>
 </details></li>
+<li class="toctree-l1"><a class="reference internal" href="../upgrade-a-deployment.html">Upgrade a Deployment</a></li>
+
+
+
+<li class="toctree-l1"><a class="reference internal" href="../upgrading-to-this-release.html">Upgrading to 2026.12</a></li>
 </ul>
 <p aria-level="2" class="caption" role="heading"><span class="caption-text">Operate</span></p>
 <ul class="current nav bd-sidenav">
@@ -879,9 +884,10 @@ meant to start on the real machine. Its login file names that target:</p>
 <p>The value is <code class="docutils literal notranslate"><span class="pre">va</span></code>, <code class="docutils literal notranslate"><span class="pre">live</span></code> or <code class="docutils literal notranslate"><span class="pre">standin</span></code>, and a target this deployment
 configures; <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> refuses anything else, naming the line. It also
 refuses the key in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, where <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> is the
-start, and <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> in a login file. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span>
-<span class="pre">--revalidate</span></code> moves a login file’s <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> of <code class="docutils literal notranslate"><span class="pre">epics</span></code>,
-<code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code> or <code class="docutils literal notranslate"><span class="pre">standin</span></code> to the matching start.</p>
+start, and <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> in a login file. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code> rewrites
+that type to the matching start (<code class="docutils literal notranslate"><span class="pre">epics</span></code> to <code class="docutils literal notranslate"><span class="pre">live</span></code>, <code class="docutils literal notranslate"><span class="pre">virtual_accelerator</span></code>
+to <code class="docutils literal notranslate"><span class="pre">va</span></code>, <code class="docutils literal notranslate"><span class="pre">standin</span></code> unchanged) and lists the login files it leaves for you to
+change (<a class="reference internal" href="../upgrade-a-deployment.html#upgrading-osprey"><span class="std std-ref">Upgrade a Deployment</span></a>).</p>
 <p>The start is a switch, not a second default. When the login opens and nobody
 has switched it yet, the start is asked for once, and the same gates answer
 as for any switch:</p>
@@ -952,10 +958,9 @@ target this deployment does not configure. It also refuses a start that is not
 on your list, and the key in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>. Each refusal names the file and
 line. A login with no list may be on every target the deployment configures,
 as before.</p>
-<p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> still moves a login file’s <code class="docutils literal notranslate"><span class="pre">control_system.type:</span>
-<span class="pre">epics</span></code> to <code class="docutils literal notranslate"><span class="pre">start:</span> <span class="pre">live</span></code> and does not add a list. The old type let the login
-switch to the other targets too, so whether a login should be kept to the live
-machine is your decision for each login file.</p>
+<p>When <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code> rewrites a login file’s <code class="docutils literal notranslate"><span class="pre">control_system.type</span></code> to a
+start (<a class="reference internal" href="../upgrade-a-deployment.html#upgrading-osprey"><span class="std std-ref">Upgrade a Deployment</span></a>), it does not add a list. Decide for
+each login file whether to add one, for example to keep the login to the live machine.</p>
 </section>
 <section id="from-the-web-terminal">
 <h3>From the Web Terminal<a class="headerlink" href="#from-the-web-terminal" title="Link to this heading">#</a></h3>

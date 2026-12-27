@@ -432,6 +432,7 @@
 <li class="toctree-l2"><a class="reference internal" href="facility-json.html">The <code class="docutils literal notranslate"><span class="pre">facility.json</span></code> Contract</a></li>
 <li class="toctree-l2"><a class="reference internal" href="facility-kinds.html">Facility Kinds Contract</a></li>
 <li class="toctree-l2"><a class="reference internal" href="app-contract.html">The Application Contract</a></li>
+<li class="toctree-l2"><a class="reference internal" href="versioned-things.html">Everything OSPREY Versions</a></li>
 <li class="toctree-l2"><a class="reference internal" href="guarded-run.html">Guarded Run Contract</a></li>
 <li class="toctree-l2"><a class="reference internal" href="audit-trail.html">Audit Trail Contract</a></li>
 <li class="toctree-l2"><a class="reference internal" href="watchdog.html">Watchdog Contract</a></li>
@@ -1067,13 +1068,17 @@ the next listing (the chip’s, or <code class="docutils literal notranslate"><s
 <code class="docutils literal notranslate"><span class="pre">control_system.writes_enabled</span></code> and
 <code class="docutils literal notranslate"><span class="pre">control_system.connector.&lt;type&gt;.writes_enabled</span></code>. Those keys are retired.</p>
 <ul class="simple">
-<li><p><strong>Run</strong> <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code>. It rewrites every layer to the tier
-key in place: a layer with a literal <code class="docutils literal notranslate"><span class="pre">true</span></code> in its flat or any per-type key
-becomes <code class="docutils literal notranslate"><span class="pre">writes:</span> <span class="pre">allowed</span></code> — for every control target, not only the type it
+<li><p><strong>Run</strong> <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code> (<a class="reference internal" href="../../how-to/upgrade-a-deployment.html#upgrading-osprey"><span class="std std-ref">Upgrade a Deployment</span></a>). It rewrites every
+layer to the tier key in place:
+a layer with a literal <code class="docutils literal notranslate"><span class="pre">true</span></code> in its flat or any per-type key becomes
+<code class="docutils literal notranslate"><span class="pre">writes:</span> <span class="pre">allowed</span></code> — for every control target, not only the type it
 named; any other value becomes <code class="docutils literal notranslate"><span class="pre">never</span></code>. A shared login always becomes
-<code class="docutils literal notranslate"><span class="pre">never</span></code>.</p></li>
-<li><p><strong>Until you do</strong>, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> refuse the profile,
-naming the retired key and the command that rewrites it.</p></li>
+<code class="docutils literal notranslate"><span class="pre">never</span></code>. A layer it cannot decide is left to you, with a guide.</p></li>
+<li><p><strong>Approval policies of governed tools are deleted.</strong> The login’s write switch,
+not <code class="docutils literal notranslate"><span class="pre">approval.tools.&lt;tool&gt;</span></code>, decides whether a governed write asks first. For
+a login that must keep prompting, change <code class="docutils literal notranslate"><span class="pre">writes:</span> <span class="pre">allowed</span></code> to <code class="docutils literal notranslate"><span class="pre">asked</span></code>.</p></li>
+<li><p><strong>Until you do</strong>, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> refuse the
+repository, naming the step and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code>.</p></li>
 <li><p><strong>A render built before this release</strong> is not reread with the old rule: at
 run time it has no tier key and reads <code class="docutils literal notranslate"><span class="pre">never</span></code> until it is rebuilt.</p></li>
 <li><p><strong>Every target starts at off.</strong> After the rebuild, nothing writes until a
@@ -1086,8 +1091,8 @@ gate. On a <code class="docutils literal notranslate"><span class="pre">never</s
 <li><p><strong>Two edits by hand.</strong> A facility tool that a server lists under
 <code class="docutils literal notranslate"><span class="pre">permissions.ask</span></code>, or whose name carries a destructive marker, and that is
 missing from that server’s <code class="docutils literal notranslate"><span class="pre">mcp_servers.&lt;server&gt;.writes</span></code> list, fails the
-build: add it to the list. A non-empty <code class="docutils literal notranslate"><span class="pre">control_system.write_tools</span></code> fails
-the build too: move each entry to its server’s
+build: add it to the list. A non-empty <code class="docutils literal notranslate"><span class="pre">control_system.write_tools</span></code> stops
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code>: move each entry to its server’s
 <code class="docutils literal notranslate"><span class="pre">mcp_servers.&lt;server&gt;.writes</span></code> and delete the key.</p></li>
 <li><p><strong>Shared containers read a login→tier map.</strong> The Bluesky queue and dispatch
 workers carry every login’s job, so the build renders

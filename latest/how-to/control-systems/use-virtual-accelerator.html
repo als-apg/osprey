@@ -429,6 +429,11 @@
 <li class="toctree-l2"><a class="reference internal" href="../llm-providers/run-open-models.html">Run Open &amp; Local Models</a></li>
 </ul>
 </details></li>
+<li class="toctree-l1"><a class="reference internal" href="../upgrade-a-deployment.html">Upgrade a Deployment</a></li>
+
+
+
+<li class="toctree-l1"><a class="reference internal" href="../upgrading-to-this-release.html">Upgrading to 2026.12</a></li>
 </ul>
 <p aria-level="2" class="caption" role="heading"><span class="caption-text">Operate</span></p>
 <ul class="current nav bd-sidenav">
@@ -896,11 +901,6 @@ honest answer to “is this archive still being written”. Flipping back to
 <code class="docutils literal notranslate"><span class="pre">container</span></code> restarts recording within a poll too.</p>
 <p>A stand-in beside the simulator changes none of this: it is never what the
 recorder samples.</p>
-<p><code class="docutils literal notranslate"><span class="pre">mock</span></code> is no longer a control-system type. A config or profile that states it
-is refused, and the refusal names the new spelling:</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>`mock` is retired: the simulator in process is `control_system.type: virtual_accelerator` with `control_system.connector.virtual_accelerator.serving: in_process` (`osprey set connector=virtual_accelerator config.control_system.connector.virtual_accelerator.serving=in_process`), then rebuild with `osprey build`.
-</pre></div>
-</div>
 </section>
 <section id="connecting-to-the-ioc">
 <h2>Connecting to the IOC<a class="headerlink" href="#connecting-to-the-ioc" title="Link to this heading">#</a></h2>

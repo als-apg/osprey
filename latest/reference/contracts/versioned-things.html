@@ -1,0 +1,1295 @@
+<!DOCTYPE html>
+
+
+<html lang="en" data-content_root="../../" >
+
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>Everything OSPREY Versions &#8212; Osprey Framework dev documentation</title>
+  
+  
+  
+  <script data-cfasync="false">
+    document.documentElement.dataset.mode = localStorage.getItem("mode") || "";
+    document.documentElement.dataset.theme = localStorage.getItem("theme") || "";
+  </script>
+  <!--
+    this give us a css class that will be invisible only if js is disabled
+  -->
+  <noscript>
+    <style>
+      .pst-js-only { display: none !important; }
+
+    </style>
+  </noscript>
+  
+  <!-- Loaded before other Sphinx assets -->
+  <link href="../../_static/styles/theme.css?digest=635c5482e65e7b04ff08" rel="stylesheet" />
+<link href="../../_static/styles/pydata-sphinx-theme.css?digest=635c5482e65e7b04ff08" rel="stylesheet" />
+
+    <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=8f2a1f02" />
+    <link rel="stylesheet" type="text/css" href="../../_static/copybutton.css?v=76b2166b" />
+    <link rel="stylesheet" type="text/css" href="../../_static/graphviz.css?v=4ae1632d" />
+    <link rel="stylesheet" type="text/css" href="../../_static/workflow-autodoc.css?v=8680bdfd" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sphinx-design.min.css?v=6a604523" />
+    <link rel="stylesheet" type="text/css" href="../../_static/custom.css?v=ef4de9ba" />
+  
+  <!-- So that users can add custom icons -->
+  <script defer src="../../_static/scripts/fontawesome.js?digest=635c5482e65e7b04ff08"></script>
+  <!-- Pre-loaded scripts that we'll load fully later -->
+  <link rel="preload" as="script" href="../../_static/scripts/bootstrap.js?digest=635c5482e65e7b04ff08" />
+<link rel="preload" as="script" href="../../_static/scripts/pydata-sphinx-theme.js?digest=635c5482e65e7b04ff08" />
+
+    <script src="../../_static/documentation_options.js?v=632f9628"></script>
+    <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../../_static/clipboard.min.js?v=a7894cd8"></script>
+    <script src="../../_static/copybutton.js?v=30646c52"></script>
+    <script data-sd-tabs-storage-prefix="sphinx-design-tab-id-" src="../../_static/design-tabs.js?v=fcb327ea"></script>
+    <script>DOCUMENTATION_OPTIONS.pagename = 'reference/contracts/versioned-things';</script>
+    <script>
+        DOCUMENTATION_OPTIONS.theme_version = '0.25.0';
+        DOCUMENTATION_OPTIONS.theme_switcher_json_url = 'https://als-apg.github.io/osprey/_static/versions.json';
+        DOCUMENTATION_OPTIONS.theme_switcher_version_match = 'dev';
+        DOCUMENTATION_OPTIONS.show_version_warning_banner =
+            true;
+        </script>
+    <script>DOCUMENTATION_OPTIONS.search_as_you_type = false;</script>
+    <link rel="canonical" href="https://als-apg.github.io/osprey/reference/contracts/versioned-things.html" />
+    <link rel="icon" href="../../_static/logo.svg"/>
+    <link rel="index" title="Index" href="../../genindex.html" />
+    <link rel="search" title="Search" href="../../search.html" />
+    <link rel="next" title="Guarded Run Contract" href="guarded-run.html" />
+    <link rel="prev" title="The Application Contract" href="app-contract.html" />
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="color-scheme" content="light dark"/>
+  <meta name="docsearch:language" content="en"/>
+  <meta name="docsearch:version" content="dev" />
+    <meta name="docbuild:last-update" content="Dec 27, 2026"/>
+  
+    
+    <script src="../../_static/searchtools.js"></script>
+    <script src="../../_static/language_data.js"></script>
+    <script src="../../searchindex.js"></script>
+  
+  </head>
+  <body data-default-mode="">
+  
+  
+  <div id="pst-skip-link" class="skip-link d-print-none"><a href="#main-content">Skip to main content</a></div>
+
+  
+  <div id="pst-scroll-pixel-helper"></div>
+  
+  <button type="button" class="btn rounded-pill" id="pst-back-to-top">
+    <i class="fa-solid fa-arrow-up"></i>Back to top</button>
+  
+  
+  
+  
+  <dialog id="pst-search-dialog">
+    
+<form class="bd-search d-flex align-items-center"
+      action="../../search.html"
+      method="get">
+  <i class="fa-solid fa-magnifying-glass"></i>
+  <input type="search"
+         class="form-control"
+         name="q"
+         placeholder="Search the docs ..."
+         aria-label="Search the docs ..."
+         autocomplete="off"
+         autocorrect="off"
+         autocapitalize="off"
+         spellcheck="false"/>
+  <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd>K</kbd></span>
+</form>
+  </dialog>
+
+  <div class="pst-async-banner-revealer d-none">
+  <aside id="bd-header-version-warning" class="d-none d-print-none" aria-label="Version warning"></aside>
+</div>
+
+  
+    <header id="pst-header" class="bd-header navbar navbar-expand-lg bd-navbar d-print-none">
+<div class="bd-header__inner bd-page-width">
+  <button type="button" class="pst-navbar-icon sidebar-toggle primary-toggle" aria-label="Site navigation" aria-expanded="false" aria-controls="pst-primary-sidebar-modal">
+    <span class="fa-solid fa-bars"></span>
+  </button>
+  
+  
+  <div class=" navbar-header-items__start">
+    
+      <div class="navbar-item">
+
+  
+    
+  
+
+<a class="navbar-brand logo" href="../../index.html">
+  
+  
+  
+  
+  
+  
+    <p class="title logo__title">Osprey Framework</p>
+  
+</a></div>
+    
+  </div>
+  
+  <div class=" navbar-header-items">
+    
+    <div class="me-auto navbar-header-items__center">
+      
+        <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../getting-started/index.html">
+    Getting Started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../how-to/index.html">
+    How-To Guides
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../architecture/index.html">
+    Architecture
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="../index.html">
+    Reference
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../contributing/index.html">
+    Contributing to Osprey
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+      
+    </div>
+    
+    
+    <div class="navbar-header-items__end">
+      
+        <div class="navbar-item navbar-persistent--container">
+          
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+        </div>
+      
+      
+        <div class="navbar-item">
+<div class="version-switcher__container dropdown pst-js-only">
+  <button id="pst-version-switcher-button-2"
+    type="button"
+    class="version-switcher__button btn btn-sm dropdown-toggle"
+    data-bs-toggle="dropdown"
+    aria-haspopup="listbox"
+    aria-controls="pst-version-switcher-list-2"
+    aria-label="Version switcher list"
+  >
+    Choose version  <!-- this text may get changed later by javascript -->
+    <span class="caret"></span>
+  </button>
+  <div id="pst-version-switcher-list-2"
+    class="version-switcher__menu dropdown-menu list-group-flush py-0"
+    role="listbox" aria-labelledby="pst-version-switcher-button-2">
+    <!-- dropdown will be populated by javascript on page load -->
+  </div>
+</div></div>
+      
+        <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+      
+        <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/als-apg/osprey" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+      
+    </div>
+    
+  </div>
+  
+  
+    <div class="navbar-persistent--mobile">
+
+<button type="button" class="btn search-button-field search-button__button pst-js-only" title="Search" aria-label="Search" data-bs-placement="bottom" data-bs-toggle="tooltip">
+ <i class="fa-solid fa-magnifying-glass"></i>
+ <span class="search-button__default-text">Search</span>
+ <span class="search-button__kbd-shortcut"><kbd class="kbd-shortcut__modifier">Ctrl</kbd>+<kbd class="kbd-shortcut__modifier">K</kbd></span>
+</button>
+    </div>
+  
+
+  
+    <button type="button" class="pst-navbar-icon sidebar-toggle secondary-toggle" aria-label="On this page" aria-expanded="false" aria-controls="pst-secondary-sidebar-modal">
+      <span class="fa-solid fa-outdent"></span>
+    </button>
+  
+</div>
+
+    </header>
+  
+
+  <div class="bd-container">
+    <div class="bd-container__inner bd-page-width">
+      
+      
+      
+      <dialog id="pst-primary-sidebar-modal" tabindex="-1"></dialog>
+      <div id="pst-primary-sidebar" class="bd-sidebar-primary bd-sidebar">
+        
+
+  
+  <div class="sidebar-header-items sidebar-primary__section">
+    
+    
+      <div class="sidebar-header-items__center">
+        
+          
+          
+            <div class="navbar-item">
+<nav>
+  <ul class="bd-navbar-elements navbar-nav">
+    
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../getting-started/index.html">
+    Getting Started
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../how-to/index.html">
+    How-To Guides
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../architecture/index.html">
+    Architecture
+  </a>
+</li>
+
+
+<li class="nav-item current active">
+  <a class="nav-link nav-internal" href="../index.html">
+    Reference
+  </a>
+</li>
+
+
+<li class="nav-item ">
+  <a class="nav-link nav-internal" href="../../contributing/index.html">
+    Contributing to Osprey
+  </a>
+</li>
+
+  </ul>
+</nav></div>
+          
+        
+      </div>
+    
+    
+    
+      <div class="sidebar-header-items__end">
+        
+          <div class="navbar-item">
+<div class="version-switcher__container dropdown pst-js-only">
+  <button id="pst-version-switcher-button-3"
+    type="button"
+    class="version-switcher__button btn btn-sm dropdown-toggle"
+    data-bs-toggle="dropdown"
+    aria-haspopup="listbox"
+    aria-controls="pst-version-switcher-list-3"
+    aria-label="Version switcher list"
+  >
+    Choose version  <!-- this text may get changed later by javascript -->
+    <span class="caret"></span>
+  </button>
+  <div id="pst-version-switcher-list-3"
+    class="version-switcher__menu dropdown-menu list-group-flush py-0"
+    role="listbox" aria-labelledby="pst-version-switcher-button-3">
+    <!-- dropdown will be populated by javascript on page load -->
+  </div>
+</div></div>
+        
+          <div class="navbar-item">
+
+<div class="theme-switch-container dropdown pst-js-only" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Color mode">
+  <button type="button" class="btn btn-sm nav-link pst-navbar-icon theme-switch-button dropdown-toggle" aria-label="Color mode" data-bs-toggle="dropdown">
+    <i class="theme-switch fa-solid fa-sun fa-lg" data-mode="light" title="Light"></i>
+    <i class="theme-switch fa-solid fa-moon fa-lg" data-mode="dark" title="Dark"></i>
+    <i class="theme-switch fa-solid fa-circle-half-stroke fa-lg" data-mode="auto" title="System Settings"></i>
+  </button>
+  <ul class="dropdown-menu dropdown-menu-end">
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="auto"><i class="fa-solid fa-circle-half-stroke fa-lg me-1"></i>System Settings</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="light"><i class="fa-solid fa-sun fa-lg me-1"></i>Light</button></li>
+    <li><button type="button" class="dropdown-item d-flex align-items-center theme-change-button" data-mode="dark"><i class="fa-solid fa-moon fa-lg me-1"></i>Dark</button></li>
+  </ul>
+</div></div>
+        
+          <div class="navbar-item"><ul class="navbar-icon-links"
+    aria-label="Icon Links">
+        <li class="nav-item">
+          
+          
+          
+          
+          
+          
+          
+          
+          <a href="https://github.com/als-apg/osprey" title="GitHub" class="nav-link pst-navbar-icon" rel="noopener" target="_blank" data-bs-toggle="tooltip" data-bs-placement="bottom"><i class="fa-brands fa-github fa-lg" aria-hidden="true"></i><span class="visually-hidden">GitHub</span></a>
+        </li>
+</ul></div>
+        
+      </div>
+    
+  </div>
+  
+    <div class="sidebar-primary-items__start sidebar-primary__section">
+        <div class="sidebar-primary-item pst-sidebar-collapse"><button type="button" id="pst-collapse-sidebar-button" aria-expanded="true" aria-controls="pst-primary-sidebar">
+  <svg class="pst-icon" role="img" aria-hidden="true" focusable="false" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+    <path fill="currentColor" d="M3 15.5C2.36232 15.5 1.74874 15.2564 1.28478 14.8189C0.820828 14.3815 0.541576 13.7832 0.504167 13.1467L0.5 13L0.5 3C0.499965 2.36232 0.743605 1.74874 1.18107 1.28478C1.61854 0.820828 2.21676 0.541576 2.85333 0.504167L3 0.5L13 0.5C13.6377 0.499965 14.2513 0.743605 14.7152 1.18107C15.1792 1.61854 15.4584 2.21676 15.4958 2.85333L15.5 3L15.5 13C15.5 13.6377 15.2564 14.2513 14.8189 14.7152C14.3815 15.1792 13.7832 15.4584 13.1467 15.4958L13 15.5L3 15.5ZM3 13.8333L10.5 13.8333L10.5 2.16667L3 2.16667C2.79589 2.16669 2.59889 2.24163 2.44636 2.37726C2.29383 2.5129 2.19638 2.69979 2.1725 2.9025L2.16667 3L2.16667 13C2.16669 13.2041 2.24163 13.4011 2.37726 13.5536C2.5129 13.7062 2.69979 13.8036 2.9025 13.8275L3 13.8333ZM6.65583 10.325L6.5775 10.2558L4.91083 8.58917C4.76735 8.44567 4.68116 8.25476 4.66843 8.05223C4.65569 7.84971 4.71729 7.6495 4.84167 7.48917L4.91083 7.41083L6.5775 5.74417C6.72747 5.59471 6.9287 5.50794 7.14032 5.50148C7.35194 5.49502 7.55809 5.56935 7.7169 5.70937C7.8757 5.8494 7.97525 6.04463 7.99533 6.25539C8.01541 6.46616 7.95451 6.67667 7.825 6.84417L7.75583 6.9225L6.67917 8L7.75583 9.0775C7.89931 9.22099 7.98551 9.41191 7.99824 9.61443C8.01097 9.81695 7.94938 10.0172 7.825 10.1775L7.75583 10.2558C7.61234 10.3993 7.42142 10.4855 7.2189 10.4982C7.01638 10.511 6.81617 10.4494 6.65583 10.325Z"/>
+  </svg>
+  <span class="pst-collapse-sidebar-label">Collapse Sidebar</span>
+  <span class="pst-expand-sidebar-label">Expand Sidebar</span>
+</button></div>
+        <div class="sidebar-primary-item">
+
+<nav class="bd-docs-nav bd-links"
+     aria-label="Section Navigation">
+  <p class="bd-links__title" role="heading" aria-level="1">Section Navigation</p>
+  <div class="bd-toc-item navbar-nav"><ul class="current nav bd-sidenav">
+<li class="toctree-l1 has-children"><a class="reference internal" href="../cli.html">CLI Reference</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="../osprey-panels.html">osprey-panels</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../configuration/index.html">Configuration</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="../configuration/profile.html">Build Profile — profile.yml</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../configuration/config.html">Runtime Configuration — config.yml</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../configuration/environment-variables.html">Environment Variables</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../configuration/scenario-files.html">Scenario files</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1 current active has-children"><a class="reference internal" href="index.html">Contracts</a><details open="open"><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="health-json.html">The <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">health</span> <span class="pre">--json</span></code> Contract</a></li>
+<li class="toctree-l2"><a class="reference internal" href="connectors.html">Connector Contracts</a></li>
+<li class="toctree-l2"><a class="reference internal" href="partial-answers.html">Partial Answers</a></li>
+<li class="toctree-l2"><a class="reference internal" href="python-executor.html">Python Executor Contract</a></li>
+<li class="toctree-l2"><a class="reference internal" href="ariel.html">ARIEL Contracts</a></li>
+<li class="toctree-l2"><a class="reference internal" href="channel-finder.html">Channel Finder Contracts</a></li>
+<li class="toctree-l2"><a class="reference internal" href="facility-graph.html">Facility Graph Contracts</a></li>
+<li class="toctree-l2"><a class="reference internal" href="facility-json.html">The <code class="docutils literal notranslate"><span class="pre">facility.json</span></code> Contract</a></li>
+<li class="toctree-l2"><a class="reference internal" href="facility-kinds.html">Facility Kinds Contract</a></li>
+<li class="toctree-l2"><a class="reference internal" href="app-contract.html">The Application Contract</a></li>
+<li class="toctree-l2 current active"><a aria-current="page" class="current reference internal" href="#">Everything OSPREY Versions</a></li>
+<li class="toctree-l2"><a class="reference internal" href="guarded-run.html">Guarded Run Contract</a></li>
+<li class="toctree-l2"><a class="reference internal" href="audit-trail.html">Audit Trail Contract</a></li>
+<li class="toctree-l2"><a class="reference internal" href="watchdog.html">Watchdog Contract</a></li>
+<li class="toctree-l2"><a class="reference internal" href="bridge-dispatch.html">The Bridge Dispatch Payload</a></li>
+<li class="toctree-l2"><a class="reference internal" href="dock-engine.html">Dock Engine Contract</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../connectors-api/index.html">osprey-connectors API</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="../connectors-api/contracts.html">Connector Contracts</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../connectors-api/building.html">Building Connectors</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../connectors-api/errors-logging.html">Errors and Logging</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../connectors-api/configuration.html">Configuration</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../connectors-api/write-safety.html">Write Safety</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../connectors-api/deployment.html">A Deployment’s Control Targets</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../connectors-api/supervision.html">Supervising Connector Processes</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../connectors-api/simulation.html">Simulation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../connectors-api/services.html">Directory, alarms and put log</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../connectors-api/utilities.html">Utilities</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1"><a class="reference internal" href="../osprey-panels.html">osprey-panels</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../ports.html">Ports</a></li>
+</ul>
+</div>
+</nav></div>
+    </div>
+  
+  
+  <div class="sidebar-primary-items__end sidebar-primary__section">
+      <div class="sidebar-primary-item">
+<div id="ethical-ad-placement"
+      class="flat"
+      data-ea-publisher="readthedocs"
+      data-ea-type="readthedocs-sidebar"
+      data-ea-manual="true">
+</div></div>
+  </div>
+
+
+      </div>
+      
+      <main id="main-content" class="bd-main" role="main">
+        
+        
+          <div class="bd-content">
+            <div class="bd-article-container">
+              
+              <div class="bd-header-article d-print-none">
+<div class="header-article-items header-article__inner">
+  
+    <div class="header-article-items__start">
+      
+        <div class="header-article-item">
+
+<nav aria-label="Breadcrumb" class="d-print-none">
+  <ul class="bd-breadcrumbs">
+    
+    <li class="breadcrumb-item breadcrumb-home">
+      <a href="../../index.html" class="nav-link" aria-label="Home">
+        <i class="fa-solid fa-house"></i>
+      </a>
+    </li>
+    
+    <li class="breadcrumb-item"><a href="../index.html" class="nav-link">Reference</a></li>
+    
+    
+    <li class="breadcrumb-item"><a href="index.html" class="nav-link">Contracts</a></li>
+    
+    <li class="breadcrumb-item active" aria-current="page"><span class="ellipsis">Everything OSPREY Versions</span></li>
+  </ul>
+</nav>
+</div>
+      
+    </div>
+  
+  
+</div>
+</div>
+              
+              
+              
+                
+<div id="searchbox"></div>
+                <article class="bd-article">
+                  
+  <section id="everything-osprey-versions">
+<span id="reference-versioned-things"></span><h1>Everything OSPREY Versions<a class="headerlink" href="#everything-osprey-versions" title="Link to this heading">#</a></h1>
+<p>This page lists every number that says which version of something a file, a
+package or a reader expects, and says how to change one. To bring a deployment
+to a new release, see <a class="reference internal" href="../../how-to/upgrade-a-deployment.html#upgrading-osprey"><span class="std std-ref">Upgrade a deployment</span></a>.</p>
+<section id="is-my-repository-current">
+<h2>Is my repository current?<a class="headerlink" href="#is-my-repository-current" title="Link to this heading">#</a></h2>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>osprey<span class="w"> </span>upgrade<span class="w"> </span>--check
+</pre></div>
+</div>
+<p>This compares your repository’s <strong>format stamp</strong> with the OSPREY you have
+installed and writes nothing. The stamp is the first two rows of
+<a class="reference internal" href="#versioned-things-table"><span class="std std-ref">the table</span></a>:</p>
+<ul class="simple">
+<li><p>the <strong>deployment</strong> row, in <code class="docutils literal notranslate"><span class="pre">.osprey/format</span></code>, for the profile and the rest
+of the deployment’s own files;</p></li>
+<li><p>the <strong>facility</strong> row, in <code class="docutils literal notranslate"><span class="pre">.osprey-format</span></code> at the root of the facility tree,
+for the machine facts. It is not the version in the <code class="docutils literal notranslate"><span class="pre">facility.json</span></code> header.</p></li>
+</ul>
+</section>
+<section id="changing-a-number">
+<h2>Changing a number<a class="headerlink" href="#changing-a-number" title="Link to this heading">#</a></h2>
+<p>Change the number at its defining place and its mirrors, edit its row in
+<code class="docutils literal notranslate"><span class="pre">docs/source/reference/contracts/versioned-things.yml</span></code>, and regenerate the
+table. The test suite fails when any of them disagree.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>scripts/check_versioned_things.py<span class="w"> </span>write
+</pre></div>
+</div>
+<section id="shipping-a-format-change">
+<h3>Shipping a format change<a class="headerlink" href="#shipping-a-format-change" title="Link to this heading">#</a></h3>
+<p>A change that breaks a deployment or a facility tree of the last release ships
+with an <strong>upgrade entry</strong>, which some messages call a ledger entry. It is a new
+folder in the directory that defines its stamp row, and it raises that row by
+one.</p>
+<p>A changed default or a changed meaning is a break too, and no check finds it:
+the upgrade tests see only what stops an upgrade, a validation or a build.</p>
+<ol class="arabic">
+<li><p>Choose the kind:</p>
+<ul class="simple">
+<li><p><strong>automatic</strong> — the repository’s files decide the new text. The upgrade
+writes it.</p></li>
+<li><p><strong>guided</strong> — the files do not decide it, and the next build or launch would
+stop. The upgrade stops until a person has made the change.</p></li>
+<li><p><strong>notice</strong> — there is nothing to edit in the repository, or its files do not
+show reliably that it is affected. The upgrade prints it and goes on.</p></li>
+</ul>
+<p>An automatic entry leaves out the cases it cannot decide, and a guided entry
+after it takes them.</p>
+</li>
+<li><p>Write the folder. The docstring of the <code class="docutils literal notranslate"><span class="pre">osprey_facility.ledger</span></code> module says
+what it holds. Its title says what changes for the facility, not what the step
+does; the release page shows it. <code class="docutils literal notranslate"><span class="pre">refuse_from</span></code> is the framework release the change ships in.</p></li>
+<li><p>For an automatic or guided entry, put an old spelling into <code class="docutils literal notranslate"><span class="pre">lay()</span></code> in
+<code class="docutils literal notranslate"><span class="pre">tests/upgrade/hand_edited_&lt;YYYY&gt;_&lt;MM&gt;.py</span></code>. For a guided one, also add the
+edit a person would make to <code class="docutils literal notranslate"><span class="pre">ANSWERS</span></code> there. <code class="docutils literal notranslate"><span class="pre">ANSWERS</span></code> follows the order
+of the stops: the deployment entries by number, then the facility entries.</p></li>
+<li><p>Name the entry in the changelog fragment, as <code class="docutils literal notranslate"><span class="pre">changelog.d/README.md</span></code> says.</p></li>
+</ol>
+<p>Then run the check and the upgrade tests:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>scripts/check.py<span class="w"> </span>run<span class="w"> </span>breaking-changes
+uv<span class="w"> </span>run<span class="w"> </span>--extra<span class="w"> </span>dev<span class="w"> </span>pytest<span class="w"> </span>tests/upgrade
+</pre></div>
+</div>
+<section id="a-released-entry-is-frozen">
+<h4>A released entry is frozen<a class="headerlink" href="#a-released-entry-is-frozen" title="Link to this heading">#</a></h4>
+<p>Nothing in an entry’s folder may change once a final release of its package
+holds it: <code class="docutils literal notranslate"><span class="pre">osprey-framework</span></code> for the deployment row, <code class="docutils literal notranslate"><span class="pre">osprey-facility</span></code> for
+the facility row. A correction is a new entry. Only <code class="docutils literal notranslate"><span class="pre">refuse_from</span></code> can still
+move, and only to a later release, with a row in <code class="docutils literal notranslate"><span class="pre">EXTENSIONS</span></code> in
+<code class="docutils literal notranslate"><span class="pre">scripts/check_upgrade_history.py</span></code>.</p>
+</section>
+<section id="when-the-upgrade-tests-fail">
+<h4>When the upgrade tests fail<a class="headerlink" href="#when-the-upgrade-tests-fail" title="Link to this heading">#</a></h4>
+<p><code class="docutils literal notranslate"><span class="pre">tests/upgrade/test_upgrade_from_&lt;YYYY&gt;_&lt;MM&gt;.py</span></code> upgrades, validates and builds
+archived deployments of the last final release, the <strong>snapshots</strong>:</p>
+<ul class="simple">
+<li><p><strong>“A deployment of the last final release no longer upgrades”</strong> — add the
+missing entry, or accept the old form again. If the output is a crash, fix the
+crash.</p></li>
+<li><p><strong>“no answer for &lt;entry&gt;”</strong> — a guided entry stopped the upgrade. Add its edit
+to <code class="docutils literal notranslate"><span class="pre">ANSWERS</span></code>, or to <code class="docutils literal notranslate"><span class="pre">UNEDITED</span></code> in the test module when an unedited snapshot
+stops there.</p></li>
+<li><p><strong>“&lt;entry&gt; is still left”</strong> — the entry’s <code class="docutils literal notranslate"><span class="pre">check.py</span></code> still lists work after
+the edit. Correct the edit, the guide or the check.</p></li>
+<li><p><strong>A list of entries differs</strong> — an entry found nothing to change in the
+hand-edited deployment, or <code class="docutils literal notranslate"><span class="pre">ANSWERS</span></code> is out of order. When the deployment
+cannot hold the old spelling, add the entry to <code class="docutils literal notranslate"><span class="pre">APPLIED_ELSEWHERE</span></code>, or a guided
+one to <code class="docutils literal notranslate"><span class="pre">STOPS_ELSEWHERE</span></code>, in the test module and test it on its own.</p></li>
+<li><p><strong>test_every_snapshot_is_upgraded</strong> — the archives and <code class="docutils literal notranslate"><span class="pre">UNEDITED</span></code> differ. Add
+a missing archive to <code class="docutils literal notranslate"><span class="pre">UNEDITED</span></code> as <code class="docutils literal notranslate"><span class="pre">&lt;name&gt;-&lt;release&gt;</span></code>, with the edits its
+stops ask for, or <code class="docutils literal notranslate"><span class="pre">{}</span></code> for none.</p></li>
+</ul>
+<p>Never change a snapshot to make a test pass; a check refuses it.</p>
+<p><code class="docutils literal notranslate"><span class="pre">plugins/osprey/skills/release/SKILL.md</span></code> says how to check the entries and the
+snapshots before a release, and how to make new snapshots after it.</p>
+</section>
+</section>
+</section>
+<section id="the-table">
+<span id="versioned-things-table"></span><h2>The table<a class="headerlink" href="#the-table" title="Link to this heading">#</a></h2>
+<p><strong>Defined at</strong> is the one place in the source that sets the value. For the two
+stamp rows it is the folder of shipped entries, and the value is the highest
+number in it. <strong>Mirrors</strong> are other places that repeat the value and must match
+it.</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<thead>
+<tr class="row-odd"><th class="head"><p><code class="docutils literal notranslate"><span class="pre">Name</span></code></p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">Value</span></code></p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">Written</span> <span class="pre">by</span></code></p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">Defined</span> <span class="pre">at</span></code></p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">Read</span> <span class="pre">by</span></code></p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">On</span> <span class="pre">mismatch</span></code></p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">Mirrors</span></code></p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">deployment-format</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">58</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">deployment</span> <span class="pre">stamp</span> <span class="pre">(.osprey/format)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/upgrade/entries/</span> <span class="pre">(the</span> <span class="pre">deployment</span> <span class="pre">ledger)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span> <span class="pre">--check</span> <span class="pre">compares</span> <span class="pre">the</span> <span class="pre">stamp</span> <span class="pre">with</span> <span class="pre">the</span> <span class="pre">number</span> <span class="pre">the</span> <span class="pre">shipped</span> <span class="pre">entries</span> <span class="pre">reach</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">older</span> <span class="pre">lists</span> <span class="pre">the</span> <span class="pre">entries</span> <span class="pre">`osprey</span> <span class="pre">upgrade`</span> <span class="pre">applies;</span> <span class="pre">newer</span> <span class="pre">asks</span> <span class="pre">to</span> <span class="pre">install</span> <span class="pre">a</span> <span class="pre">newer</span> <span class="pre">release</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">facility-format</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">27</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">facility</span> <span class="pre">stamp</span> <span class="pre">(.osprey-format</span> <span class="pre">at</span> <span class="pre">the</span> <span class="pre">root</span> <span class="pre">of</span> <span class="pre">the</span> <span class="pre">facility</span> <span class="pre">tree)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">packages/osprey-facility/src/osprey_facility/entries/</span> <span class="pre">(the</span> <span class="pre">facility</span> <span class="pre">ledger)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span> <span class="pre">--check</span> <span class="pre">compares</span> <span class="pre">the</span> <span class="pre">stamp</span> <span class="pre">with</span> <span class="pre">the</span> <span class="pre">number</span> <span class="pre">the</span> <span class="pre">shipped</span> <span class="pre">entries</span> <span class="pre">reach</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">older</span> <span class="pre">lists</span> <span class="pre">the</span> <span class="pre">entries</span> <span class="pre">`osprey</span> <span class="pre">upgrade`</span> <span class="pre">applies;</span> <span class="pre">newer</span> <span class="pre">asks</span> <span class="pre">to</span> <span class="pre">install</span> <span class="pre">a</span> <span class="pre">newer</span> <span class="pre">release</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">okf-version</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">0.3</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">facility</span> <span class="pre">(knowledge/index.md</span> <span class="pre">okf_version)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/services/facility_knowledge/okf/index.py</span> <span class="pre">_OKF_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">knowledge</span> <span class="pre">index</span> <span class="pre">reader</span> <span class="pre">checks</span> <span class="pre">the</span> <span class="pre">type</span> <span class="pre">only</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">a</span> <span class="pre">non-string</span> <span class="pre">value</span> <span class="pre">is</span> <span class="pre">refused</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">app-contract</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">facility</span> <span class="pre">(apps/&lt;name&gt;/app.yml</span> <span class="pre">contract)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/apps/contract.py</span> <span class="pre">APP_CONTRACT</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">app</span> <span class="pre">loader</span> <span class="pre">compares</span> <span class="pre">it</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">directed</span> <span class="pre">refusal;</span> <span class="pre">older</span> <span class="pre">asks</span> <span class="pre">to</span> <span class="pre">update</span> <span class="pre">the</span> <span class="pre">app,</span> <span class="pre">newer</span> <span class="pre">to</span> <span class="pre">upgrade</span> <span class="pre">OSPREY</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">panel-manifest-version</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">facility</span> <span class="pre">(panel</span> <span class="pre">manifest.json</span> <span class="pre">version)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/interfaces/design_system/panels/manifest.py</span> <span class="pre">CURRENT_SCHEMA_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">panel</span> <span class="pre">manifest</span> <span class="pre">reader</span> <span class="pre">checks</span> <span class="pre">the</span> <span class="pre">type</span> <span class="pre">only</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">a</span> <span class="pre">non-integer</span> <span class="pre">value</span> <span class="pre">is</span> <span class="pre">refused</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">deployment-manifest-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1.3.0</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">(.osprey-manifest.json</span> <span class="pre">schema_version)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/cli/templates/manifest.py</span> <span class="pre">MANIFEST_SCHEMA_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span> <span class="pre">compare</span> <span class="pre">it</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">never</span> <span class="pre">compared</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">login-vocabulary-release</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">2026.10.0</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">framework</span> <span class="pre">(the</span> <span class="pre">first</span> <span class="pre">release</span> <span class="pre">that</span> <span class="pre">speaks</span> <span class="pre">the</span> <span class="pre">login</span> <span class="pre">vocabulary)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/deployment/staleness.py</span> <span class="pre">LOGIN_VOCABULARY_RELEASE</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">staleness</span> <span class="pre">check</span> <span class="pre">compares</span> <span class="pre">a</span> <span class="pre">render's</span> <span class="pre">stamped</span> <span class="pre">release</span> <span class="pre">with</span> <span class="pre">it</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">a</span> <span class="pre">render</span> <span class="pre">stamped</span> <span class="pre">by</span> <span class="pre">an</span> <span class="pre">older</span> <span class="pre">release</span> <span class="pre">is</span> <span class="pre">refused</span> <span class="pre">as</span> <span class="pre">made</span> <span class="pre">before</span> <span class="pre">the</span> <span class="pre">login</span> <span class="pre">vocabulary</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">facility-json-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">osprey.facility.facility/7</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">(facility.json</span> <span class="pre">schema,</span> <span class="pre">the</span> <span class="pre">readers'</span> <span class="pre">contract)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">packages/osprey-facility/src/osprey_facility/reading.py</span> <span class="pre">FACILITY_HEADER</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">facility</span> <span class="pre">readers</span> <span class="pre">and</span> <span class="pre">osprey-panels</span> <span class="pre">compare</span> <span class="pre">it</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">refuse;</span> <span class="pre">rebuild</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">packages/osprey-facility/src/osprey_facility/reading.py</span> <span class="pre">^READS:</span> <span class="pre">frozenset\[str\]</span> <span class="pre">=</span> <span class="pre">frozenset\(\{(&quot;[^&quot;]*&quot;)\}\);</span> <span class="pre">packages/osprey-panels/src/osprey_panels/document.py</span> <span class="pre">^READS:</span> <span class="pre">frozenset\[str\]</span> <span class="pre">=</span> <span class="pre">frozenset\(\{(&quot;[^&quot;]*&quot;)\}\);</span> <span class="pre">packages/osprey-panels/pyproject.toml</span> <span class="pre">^reads</span> <span class="pre">=</span> <span class="pre">\[(&quot;[^&quot;]*&quot;)\]$</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">simulator-served-models-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">osprey.facility.simulated_models/1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">(simulator</span> <span class="pre">view)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">packages/osprey-connectors/src/osprey_connectors/simulation/view.py</span> <span class="pre">SIMULATED_MODELS_SCHEMA</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">simulator</span> <span class="pre">compares</span> <span class="pre">it</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ViewSchemaError;</span> <span class="pre">rebuild</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">simulator-addresses-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">osprey.facility.addresses/1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">(simulator</span> <span class="pre">view)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">packages/osprey-connectors/src/osprey_connectors/simulation/view.py</span> <span class="pre">ADDRESSES_SCHEMA</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">simulator</span> <span class="pre">compares</span> <span class="pre">it</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ViewSchemaError;</span> <span class="pre">rebuild</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">simulator-variables-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">osprey.facility.simulator/6</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">(simulator</span> <span class="pre">view)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">packages/osprey-connectors/src/osprey_connectors/simulation/view.py</span> <span class="pre">VARIABLES_SCHEMA</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">simulator</span> <span class="pre">compares</span> <span class="pre">it</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ViewSchemaError;</span> <span class="pre">rebuild</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">simulator-behaviours-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">osprey.facility.behaviours/1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">(simulator</span> <span class="pre">view)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">packages/osprey-connectors/src/osprey_connectors/simulation/view.py</span> <span class="pre">BEHAVIOURS_SCHEMA</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">simulator</span> <span class="pre">compares</span> <span class="pre">it</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ViewSchemaError;</span> <span class="pre">rebuild</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">simulator-scenarios-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">osprey.facility.scenarios/5</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">(simulator</span> <span class="pre">view)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">packages/osprey-connectors/src/osprey_connectors/simulation/view.py</span> <span class="pre">SCENARIOS_SCHEMA</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">simulator</span> <span class="pre">compares</span> <span class="pre">it</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ViewSchemaError;</span> <span class="pre">rebuild</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">follows-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">osprey.facility.follows/1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">(simulator</span> <span class="pre">view)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/facility/views/simulator.py</span> <span class="pre">FOLLOWS_SCHEMA</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span> <span class="pre">compare</span> <span class="pre">it</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">never</span> <span class="pre">compared</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">facility-facts-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">osprey.facility.facility_facts/5</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">(facility_facts.json)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/facility/views/facts.py</span> <span class="pre">FACTS_SCHEMA</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">facts</span> <span class="pre">reader</span> <span class="pre">compares</span> <span class="pre">it</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">warn</span> <span class="pre">and</span> <span class="pre">fall</span> <span class="pre">back</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">channel-finder-view-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">osprey.facility.channel_finder/1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">(channel</span> <span class="pre">finder</span> <span class="pre">view)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/facility/views/channel_finder.py</span> <span class="pre">CHANNEL_FINDER_SCHEMA</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">validate</span> <span class="pre">tool</span> <span class="pre">compares</span> <span class="pre">it</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">validate</span> <span class="pre">tool</span> <span class="pre">reports</span> <span class="pre">it</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">bluesky-devices-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">osprey.facility.bluesky_devices/2</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">(Bluesky</span> <span class="pre">devices</span> <span class="pre">view)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/facility/views/bluesky.py</span> <span class="pre">BLUESKY_DEVICES_SCHEMA</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span> <span class="pre">compare</span> <span class="pre">it</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">never</span> <span class="pre">compared</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">limits-version</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">4.0</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">(limits.json</span> <span class="pre">_version)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/facility/views/limits.py</span> <span class="pre">LIMITS_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">reported,</span> <span class="pre">not</span> <span class="pre">compared</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">never</span> <span class="pre">compared</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">mml-rows-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">osprey.facility.mml_rows/1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">(MML</span> <span class="pre">rows)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">packages/osprey-facility/src/osprey_facility/layers/mml/rows.py</span> <span class="pre">ROWS_SCHEMA</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span> <span class="pre">compare</span> <span class="pre">it</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">never</span> <span class="pre">compared</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">mml-config-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">(MML</span> <span class="pre">config.json</span> <span class="pre">schema)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">packages/osprey-facility/src/osprey_facility/layers/mml/generate.py</span> <span class="pre">&quot;schema&quot;:</span> <span class="pre">(\d+),\n\s*&quot;parts&quot;:</span> <span class="pre">parts,</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span> <span class="pre">compare</span> <span class="pre">it</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">never</span> <span class="pre">compared</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">mml-record-format</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">osprey-mml-record/1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">(MML</span> <span class="pre">record)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">packages/osprey-facility/src/osprey_facility/layers/mml/record.py</span> <span class="pre">FORMAT</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">MML</span> <span class="pre">record</span> <span class="pre">reader</span> <span class="pre">compares</span> <span class="pre">it</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">refuse</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">mml-state-format</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">osprey-mml-state/2</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">(MML</span> <span class="pre">state)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">packages/osprey-facility/src/osprey_facility/layers/mml/state.py</span> <span class="pre">_CHAIN_FORMAT</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">MML</span> <span class="pre">state</span> <span class="pre">reader</span> <span class="pre">compares</span> <span class="pre">it</span> <span class="pre">exactly,</span> <span class="pre">and</span> <span class="pre">also</span> <span class="pre">accepts</span> <span class="pre">the</span> <span class="pre">record</span> <span class="pre">format</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">refuse</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">channel-finder-graph-index-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">2</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">(channel</span> <span class="pre">finder</span> <span class="pre">graph</span> <span class="pre">index)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/services/channel_finder/graph_index/schema.py</span> <span class="pre">SCHEMA_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">graph</span> <span class="pre">index</span> <span class="pre">loader</span> <span class="pre">compares</span> <span class="pre">it</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">index</span> <span class="pre">treated</span> <span class="pre">as</span> <span class="pre">absent</span> <span class="pre">(schema_mismatch);</span> <span class="pre">health</span> <span class="pre">warns</span> <span class="pre">to</span> <span class="pre">rebuild</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">panels-emit-format</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">2</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">(osprey-panels</span> <span class="pre">emitted</span> <span class="pre">files)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">packages/osprey-panels/src/osprey_panels/emit.py</span> <span class="pre">FORMAT_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">osprey-panels</span> <span class="pre">compares</span> <span class="pre">it</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">a</span> <span class="pre">stamp</span> <span class="pre">problem;</span> <span class="pre">the</span> <span class="pre">files</span> <span class="pre">are</span> <span class="pre">written</span> <span class="pre">again</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">screen-ir-version</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1.1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">(Screen-IR)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">packages/osprey-panels/src/osprey_panels/screen_ir.py</span> <span class="pre">SCREEN_IR_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">Screen-IR</span> <span class="pre">schema</span> <span class="pre">compares</span> <span class="pre">it</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">refuse</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/integrations/canopy/proven.py</span> <span class="pre">SCREEN_IR_VERSION;</span> <span class="pre">packages/osprey-panels/pyproject.toml</span> <span class="pre">^emits</span> <span class="pre">=</span> <span class="pre">(&quot;[^&quot;]*&quot;)$</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">settings-sources-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">(.settings-sources.json)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/settings_sources.py</span> <span class="pre">SETTINGS_SOURCES_SCHEMA</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">compared</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ignored</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">build-pieces-record-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">4</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">(pieces</span> <span class="pre">record)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/cli/build_persistence.py</span> <span class="pre">PIECES_RECORD_SCHEMA</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">compared</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ignored</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">env-chain-state-version</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">build</span> <span class="pre">(.env.chain-state.json)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/deployment/container_lifecycle.py</span> <span class="pre">_ENV_CHAIN_STATE_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">compared</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ignored</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">archiver-seed-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">2</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(archiver</span> <span class="pre">seed</span> <span class="pre">fingerprint)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">packages/osprey-connectors/src/osprey_connectors/simulation/archive.py</span> <span class="pre">_SEED_SCHEMA_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">compared</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">reseed</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">control-context-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(control</span> <span class="pre">context,</span> <span class="pre">a</span> <span class="pre">record</span> <span class="pre">on</span> <span class="pre">a</span> <span class="pre">control</span> <span class="pre">target)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">packages/osprey-connectors/src/osprey_connectors/control_context.py</span> <span class="pre">_SCHEMA_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">compared</span> <span class="pre">exactly,</span> <span class="pre">also</span> <span class="pre">by</span> <span class="pre">the</span> <span class="pre">target-state</span> <span class="pre">hook</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ignored</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/templates/claude_code/claude/hooks/osprey_target_state.py</span> <span class="pre">SCHEMA_VERSION</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">control-context-no-target-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">2</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(control</span> <span class="pre">context,</span> <span class="pre">a</span> <span class="pre">record</span> <span class="pre">on</span> <span class="pre">no</span> <span class="pre">control</span> <span class="pre">target)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">packages/osprey-connectors/src/osprey_connectors/control_context.py</span> <span class="pre">_NO_TARGET_SCHEMA_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">compared</span> <span class="pre">exactly,</span> <span class="pre">also</span> <span class="pre">by</span> <span class="pre">the</span> <span class="pre">target-state</span> <span class="pre">hook</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ignored</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/templates/claude_code/claude/hooks/osprey_target_state.py</span> <span class="pre">NO_TARGET_SCHEMA_VERSION</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">session-hold-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(session</span> <span class="pre">hold)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">packages/osprey-connectors/src/osprey_connectors/session_hold.py</span> <span class="pre">_SCHEMA_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">compared</span> <span class="pre">exactly,</span> <span class="pre">also</span> <span class="pre">by</span> <span class="pre">the</span> <span class="pre">target-state</span> <span class="pre">hook</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ignored</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/templates/claude_code/claude/hooks/osprey_target_state.py</span> <span class="pre">HOLD_SCHEMA_VERSION</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">write-authorization-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(write</span> <span class="pre">authorization</span> <span class="pre">records,</span> <span class="pre">three</span> <span class="pre">kinds)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">packages/osprey-connectors/src/osprey_connectors/write_authorization.py</span> <span class="pre">_SCHEMA_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">compared</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">refuse</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">settings-changes-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(settings</span> <span class="pre">changes)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/settings_changes/model.py</span> <span class="pre">SCHEMA</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">compared</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">refuse</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">channel-directory-fleet-memory</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(channel</span> <span class="pre">directory</span> <span class="pre">fleet</span> <span class="pre">memory)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/services/channel_directory/fleet/memory.py</span> <span class="pre">_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">compared</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">refused</span> <span class="pre">as</span> <span class="pre">corrupt</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">channel-finder-feedback-store</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">2</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(channel</span> <span class="pre">finder</span> <span class="pre">feedback</span> <span class="pre">store)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/services/channel_finder/feedback/store.py</span> <span class="pre">STORE_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">feedback</span> <span class="pre">store</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">version</span> <span class="pre">1</span> <span class="pre">is</span> <span class="pre">migrated</span> <span class="pre">to</span> <span class="pre">2</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">channel-finder-pending-store</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(channel</span> <span class="pre">finder</span> <span class="pre">pending</span> <span class="pre">feedback)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/services/channel_finder/feedback/pending_store.py</span> <span class="pre">STORE_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span> <span class="pre">compare</span> <span class="pre">it</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">never</span> <span class="pre">compared</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/templates/claude_code/claude/hooks/osprey_cf_feedback_capture.py</span> <span class="pre">data:</span> <span class="pre">dict\[str,</span> <span class="pre">Any\]</span> <span class="pre">=</span> <span class="pre">\{&quot;version&quot;:</span> <span class="pre">(\d+),</span> <span class="pre">&quot;items&quot;;</span> <span class="pre">src/osprey/templates/claude_code/claude/hooks/osprey_cf_feedback_capture.py</span> <span class="pre">^\s*data</span> <span class="pre">=</span> <span class="pre">\{&quot;version&quot;:</span> <span class="pre">(\d+),</span> <span class="pre">&quot;items&quot;</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">store-index-version</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(store</span> <span class="pre">index)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/stores/base_store.py</span> <span class="pre">INDEX_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span> <span class="pre">compare</span> <span class="pre">it</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">never</span> <span class="pre">compared</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">auth-session-payload</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(auth</span> <span class="pre">sidecar</span> <span class="pre">session)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/services/auth_sidecar/sessions.py</span> <span class="pre">PAYLOAD_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">compared</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">refuse</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">auth-revocation-file</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(auth</span> <span class="pre">sidecar</span> <span class="pre">revocation</span> <span class="pre">file)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/services/auth_sidecar/revocation.py</span> <span class="pre">REVOCATION_FILE_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">compared</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">warn</span> <span class="pre">and</span> <span class="pre">read</span> <span class="pre">as</span> <span class="pre">empty</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ariel-qmd-watermark-format</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(ARIEL</span> <span class="pre">QMD</span> <span class="pre">watermark)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/services/ariel_search/cli_operations.py</span> <span class="pre">QMD_WATERMARK_FORMAT_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">compared</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">resync</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ariel-qmd-renderer</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">2</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(ARIEL</span> <span class="pre">QMD</span> <span class="pre">watermark)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/services/ariel_search/cli_operations.py</span> <span class="pre">QMD_RENDERER_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">compared</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">resync</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ariel-qmd-export-format</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(ARIEL</span> <span class="pre">QMD</span> <span class="pre">export)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/services/ariel_search/enhancement/qmd_export/exporter.py</span> <span class="pre">QMD_FORMAT_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">compared</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">re-export</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ariel-screen-record-list</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(logbook</span> <span class="pre">attachment</span> <span class="pre">screen-records.json)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/services/ariel_search/screen_record.py</span> <span class="pre">_LIST_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">compared</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">read</span> <span class="pre">as</span> <span class="pre">an</span> <span class="pre">ordinary</span> <span class="pre">attachment</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">optimizer-hidden-runs</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(optimizer</span> <span class="pre">hidden</span> <span class="pre">runs)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/interfaces/optimizer_web/hidden_runs.py</span> <span class="pre">FILE_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">compared</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">warn</span> <span class="pre">and</span> <span class="pre">read</span> <span class="pre">as</span> <span class="pre">empty</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">web-terminal-layout</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">2</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(web</span> <span class="pre">terminal</span> <span class="pre">session</span> <span class="pre">layout)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/interfaces/web_terminal/session_meta.py</span> <span class="pre">_LAYOUT_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">compared</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">refuse</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">scenario-sessions-version</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(simulator</span> <span class="pre">scenario</span> <span class="pre">sessions)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/simulation/apply.py</span> <span class="pre">\{&quot;version&quot;:</span> <span class="pre">(\d+),</span> <span class="pre">&quot;applied_at&quot;:</span> <span class="pre">applied_at</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span> <span class="pre">compare</span> <span class="pre">it</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">never</span> <span class="pre">compared</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">notes-meta-version</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(notes</span> <span class="pre">metadata)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/templates/claude_code/claude/hooks/osprey_notes_entries.py</span> <span class="pre">_META_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span> <span class="pre">compare</span> <span class="pre">it</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">never</span> <span class="pre">compared</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">va-put-record-version</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(virtual</span> <span class="pre">accelerator</span> <span class="pre">put</span> <span class="pre">record)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/services/virtual_accelerator/serving/put_record.py</span> <span class="pre">VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span> <span class="pre">compare</span> <span class="pre">it</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">never</span> <span class="pre">compared</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">lattice-result-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">lattice.result/1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(lattice</span> <span class="pre">app</span> <span class="pre">result)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/profiles/presets/apps/lattice/lattice_app/catalog.py</span> <span class="pre">RESULT_SCHEMA</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">compared</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ignored</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">lattice-job-schema</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">lattice.job/1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(lattice</span> <span class="pre">app</span> <span class="pre">job)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/profiles/presets/apps/lattice/lattice_app/catalog.py</span> <span class="pre">JOB_SCHEMA</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span> <span class="pre">compare</span> <span class="pre">it</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">never</span> <span class="pre">compared</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">dock-workspace-store</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">2</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(browser</span> <span class="pre">storage,</span> <span class="pre">dock</span> <span class="pre">workspace)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/interfaces/web_terminal/static/js/dock-workspace.js</span> <span class="pre">STORE_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">web</span> <span class="pre">terminal</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">a</span> <span class="pre">legacy</span> <span class="pre">store</span> <span class="pre">is</span> <span class="pre">migrated</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">sidebar-groups-model</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">3</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(browser</span> <span class="pre">storage,</span> <span class="pre">sidebar</span> <span class="pre">groups)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/interfaces/web_terminal/static/js/sidebar-groups.js</span> <span class="pre">MODEL_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">web</span> <span class="pre">terminal</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">versions</span> <span class="pre">1</span> <span class="pre">and</span> <span class="pre">2</span> <span class="pre">are</span> <span class="pre">migrated</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">palette-recent-key</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">osprey-palette-recent-v1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(browser</span> <span class="pre">storage</span> <span class="pre">key)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/interfaces/web_terminal/static/js/palette.js</span> <span class="pre">RECENT_STORAGE_KEY_BASE</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">web</span> <span class="pre">terminal</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">a</span> <span class="pre">new</span> <span class="pre">key</span> <span class="pre">starts</span> <span class="pre">empty</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tour-dismiss-key</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">osprey-tour-dismissed-v2</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(browser</span> <span class="pre">storage</span> <span class="pre">key)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/interfaces/web_terminal/static/js/tour.js</span> <span class="pre">DISMISS_BASE</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">web</span> <span class="pre">terminal</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">a</span> <span class="pre">new</span> <span class="pre">key</span> <span class="pre">starts</span> <span class="pre">empty</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">login-nudge-dismiss-key</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">osprey-login-nudge-dismissed-v1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">host</span> <span class="pre">state</span> <span class="pre">(browser</span> <span class="pre">storage</span> <span class="pre">key)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/interfaces/web_terminal/static/js/login-nudge.js</span> <span class="pre">DISMISS_BASE</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">web</span> <span class="pre">terminal</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">a</span> <span class="pre">new</span> <span class="pre">key</span> <span class="pre">starts</span> <span class="pre">empty</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">connectors-ipc-protocol</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">2</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">framework</span> <span class="pre">(connectors</span> <span class="pre">IPC</span> <span class="pre">frames)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">packages/osprey-connectors/src/osprey_connectors/ipc/_frames.py</span> <span class="pre">PROTOCOL_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">both</span> <span class="pre">ends</span> <span class="pre">compare</span> <span class="pre">it</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">refuse</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">frame-params-contract</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">2</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">framework</span> <span class="pre">(panel</span> <span class="pre">frame</span> <span class="pre">parameters)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/interfaces/design_system/static/js/frame-params.js</span> <span class="pre">CONTRACT_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span> <span class="pre">compare</span> <span class="pre">it</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">never</span> <span class="pre">compared</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">header-contrib-contract</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">framework</span> <span class="pre">(header</span> <span class="pre">contributions)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/interfaces/design_system/static/js/header-contrib.js</span> <span class="pre">HEADER_CONTRACT_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span> <span class="pre">compare</span> <span class="pre">it</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">never</span> <span class="pre">compared</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">canopy-library-report</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">canopy-library-report/1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">external</span> <span class="pre">(CANOPY</span> <span class="pre">library</span> <span class="pre">report)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/integrations/canopy/library.py</span> <span class="pre">KNOWN_SCHEMAS</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">CANOPY</span> <span class="pre">integration</span> <span class="pre">compares</span> <span class="pre">it</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">refuse</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">canopy-push-format</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">canopy-push/1</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">framework</span> <span class="pre">(CANOPY</span> <span class="pre">push)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/integrations/canopy/push/verbs.py</span> <span class="pre">FORMAT</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">compared</span> <span class="pre">exactly</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">refuse</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">connectors-v1-contract-tag</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">osprey-connectors-v2026.12.4</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">framework</span> <span class="pre">(frozen</span> <span class="pre">connectors</span> <span class="pre">contract)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">scripts/check_connectors_v1_freeze.py</span> <span class="pre">V1_CONTRACT_TAG</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">freeze</span> <span class="pre">check</span> <span class="pre">and</span> <span class="pre">the</span> <span class="pre">compatibility</span> <span class="pre">matrix</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">freeze</span> <span class="pre">check</span> <span class="pre">fails</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">scripts/ci/compat_matrix.py</span> <span class="pre">V1_CONTRACT_TAG</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">mml-exporter-version</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">mml_export</span> <span class="pre">2.1.0</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">external</span> <span class="pre">(MATLAB</span> <span class="pre">exporter)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">packages/osprey-facility/src/osprey_facility/layers/mml/mml_export.m</span> <span class="pre">EXPORTER_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span> <span class="pre">compare</span> <span class="pre">it</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">never</span> <span class="pre">compared</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">teams-file-card-version</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1.4</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">external</span> <span class="pre">(Teams</span> <span class="pre">adaptive</span> <span class="pre">card)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/bridges/teams/ops.py</span> <span class="pre">FILE_CARD_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">Microsoft</span> <span class="pre">Teams</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">set</span> <span class="pre">by</span> <span class="pre">Teams</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">qmd-mcp-protocol</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">2025-06-18</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">external</span> <span class="pre">(MCP</span> <span class="pre">protocol</span> <span class="pre">version)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">src/osprey/services/qmd/client.py</span> <span class="pre">PROTOCOL_VERSION</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">QMD</span> <span class="pre">MCP</span> <span class="pre">server</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">set</span> <span class="pre">by</span> <span class="pre">the</span> <span class="pre">server</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">scripts/qmd_probe/qmd_mcp.py</span> <span class="pre">PROTOCOL_VERSION</span></code></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+</section>
+
+
+                </article>
+              
+              
+              
+              
+              
+                <footer class="prev-next-footer d-print-none">
+                  
+<div class="prev-next-area">
+    <a class="left-prev"
+       href="app-contract.html"
+       title="previous page">
+      <i class="fa-solid fa-angle-left"></i>
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">previous</p>
+        <p class="prev-next-title">The Application Contract</p>
+      </div>
+    </a>
+    <a class="right-next"
+       href="guarded-run.html"
+       title="next page">
+      <div class="prev-next-info">
+        <p class="prev-next-subtitle">next</p>
+        <p class="prev-next-title">Guarded Run Contract</p>
+      </div>
+      <i class="fa-solid fa-angle-right"></i>
+    </a>
+</div>
+                </footer>
+              
+            </div>
+            
+            
+              
+                <dialog id="pst-secondary-sidebar-modal" tabindex="-1"></dialog>
+                <div id="pst-secondary-sidebar" class="bd-sidebar-secondary bd-toc"><div class="sidebar-secondary-items sidebar-secondary__inner">
+
+
+  <div class="sidebar-secondary-item">
+<div
+    id="pst-page-navigation-heading-2"
+    class="page-toc tocsection onthispage">
+    <i class="fa-solid fa-list"></i> On this page
+  </div>
+  <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
+    <ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#is-my-repository-current">Is my repository current?</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#changing-a-number">Changing a number</a><ul class="pst-show_toc_level nav section-nav flex-column">
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#shipping-a-format-change">Shipping a format change</a><ul class="nav section-nav flex-column">
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#a-released-entry-is-frozen">A released entry is frozen</a></li>
+<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#when-the-upgrade-tests-fail">When the upgrade tests fail</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-table">The table</a></li>
+</ul>
+  </nav></div>
+
+  <div class="sidebar-secondary-item">
+
+  
+  <div class="tocsection editthispage">
+    <a href="https://github.com/als-apg/osprey/edit/main/docs/source/reference/contracts/versioned-things.rst">
+      <i class="fa-solid fa-pencil"></i>
+      
+      
+        
+          Edit on GitHub
+        
+      
+    </a>
+  </div>
+</div>
+
+</div></div>
+              
+            
+          </div>
+          <footer class="bd-footer-content">
+            
+          </footer>
+        
+      </main>
+    </div>
+  </div>
+  
+  <!-- Scripts loaded after <body> so the DOM is not blocked -->
+  <script defer src="../../_static/scripts/bootstrap.js?digest=635c5482e65e7b04ff08"></script>
+<script defer src="../../_static/scripts/pydata-sphinx-theme.js?digest=635c5482e65e7b04ff08"></script>
+
+  <footer class="bd-footer">
+<div class="bd-footer__inner bd-page-width">
+  
+    <div class="footer-items__start">
+      
+        <div class="footer-item">
+
+  <p class="copyright">
+    
+      © Copyright 2026, Osprey Developer Team.
+      <br/>
+    
+  </p>
+</div>
+      
+        <div class="footer-item">
+
+  <p class="sphinx-version">
+    Created using <a href="https://www.sphinx-doc.org/">Sphinx</a> 9.0.4.
+  </p>
+</div>
+      
+    </div>
+  
+  
+  
+    <div class="footer-items__end">
+      
+        <div class="footer-item">
+<p class="theme-version">
+  <!-- # L10n: Setting the PST URL as an argument as this does not need to be localized -->
+  Built with the <a href="https://pydata-sphinx-theme.readthedocs.io/en/stable/index.html">PyData Sphinx Theme</a> 0.25.0.
+</p></div>
+      
+    </div>
+  
+</div>
+
+  </footer>
+  </body>
+</html>

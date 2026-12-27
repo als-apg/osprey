@@ -798,8 +798,6 @@
                 <span class="n">connector_class</span> <span class="o">=</span> <span class="n">_dotted_class</span><span class="p">(</span><span class="n">connector_type</span><span class="p">,</span> <span class="n">_control_system_class</span><span class="p">)</span>
                 <span class="bp">cls</span><span class="o">.</span><span class="n">_control_system_connectors</span><span class="p">[</span><span class="n">connector_type</span><span class="p">]</span> <span class="o">=</span> <span class="n">connector_class</span>
             <span class="k">else</span><span class="p">:</span>
-                <span class="k">if</span> <span class="n">connector_type</span> <span class="ow">in</span> <span class="n">types</span><span class="o">.</span><span class="n">RETIRED_CONTROL_SYSTEM_TYPES</span><span class="p">:</span>
-                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">types</span><span class="o">.</span><span class="n">retired_type_message</span><span class="p">(</span><span class="n">connector_type</span><span class="p">))</span>
                 <span class="n">available</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">_control_system_connectors</span><span class="o">.</span><span class="n">keys</span><span class="p">())</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                     <span class="sa">f</span><span class="s2">&quot;Unknown control system type: &#39;</span><span class="si">{</span><span class="n">connector_type</span><span class="si">}</span><span class="s2">&#39;. &quot;</span>

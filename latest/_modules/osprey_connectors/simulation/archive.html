@@ -681,18 +681,6 @@
 <span class="c1">#: The knobs of a waveform stored as block means: its size and its cadence.</span>
 <span class="n">_REDUCED_KNOBS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;waveform_reduced_elements&quot;</span><span class="p">,</span> <span class="s2">&quot;waveform_reduced_cadence_sec&quot;</span><span class="p">)</span>
 
-<span class="c1">#: The key that set one cadence for every archived waveform. Its successor</span>
-<span class="c1">#: sets the cadence of the reduced ones alone, so a config that still states</span>
-<span class="c1">#: it is refused: read as unstated, it would archive every image at the tail</span>
-<span class="c1">#: cadence; read as its successor, every small waveform too.</span>
-<span class="n">_RETIRED_CADENCE_KNOB</span> <span class="o">=</span> <span class="s2">&quot;waveform_cadence_sec&quot;</span>
-<span class="n">_RETIRED_CADENCE_MESSAGE</span> <span class="o">=</span> <span class="p">(</span>
-    <span class="s2">&quot;va_archiver.waveform_cadence_sec is now va_archiver.waveform_reduced_cadence_sec: &quot;</span>
-    <span class="s2">&quot;it is the cadence of a waveform stored as block means, and a waveform stored whole &quot;</span>
-    <span class="s2">&quot;is archived at tail_cadence_sec. Rename the key in the build profile and rebuild &quot;</span>
-    <span class="s2">&quot;the project with `osprey build`.&quot;</span>
-<span class="p">)</span>
-
 
 <div class="viewcode-block" id="StoredWaveform">
 <a class="viewcode-back" href="../../../reference/connectors-api/simulation.html#osprey_connectors.simulation.archive.StoredWaveform">[docs]</a>
@@ -853,9 +841,6 @@
         <span class="n">block</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;va_archiver&quot;</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;config &#39;va_archiver&#39; must be a mapping (got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">block</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">)&quot;</span><span class="p">)</span>
-
-        <span class="k">if</span> <span class="n">block</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">_RETIRED_CADENCE_KNOB</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">_RETIRED_CADENCE_MESSAGE</span><span class="p">)</span>
 
         <span class="n">values</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="o">*</span><span class="n">_GRID_KNOBS</span><span class="p">,</span> <span class="s2">&quot;waveform_max_elements&quot;</span><span class="p">,</span> <span class="o">*</span><span class="n">_REDUCED_KNOBS</span><span class="p">):</span>

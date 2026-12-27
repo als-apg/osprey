@@ -427,6 +427,11 @@
 <li class="toctree-l2"><a class="reference internal" href="llm-providers/run-open-models.html">Run Open &amp; Local Models</a></li>
 </ul>
 </details></li>
+<li class="toctree-l1"><a class="reference internal" href="upgrade-a-deployment.html">Upgrade a Deployment</a></li>
+
+
+
+<li class="toctree-l1"><a class="reference internal" href="upgrading-to-this-release.html">Upgrading to 2026.12</a></li>
 </ul>
 <p aria-level="2" class="caption" role="heading"><span class="caption-text">Operate</span></p>
 <ul class="nav bd-sidenav">
@@ -861,10 +866,8 @@ artifact for wiring, checks and the brief, and supplies only the content.
 Listing both in one render is a build error. A skill an always-read rule names
 (<code class="docutils literal notranslate"><span class="pre">diagnose</span></code>, <code class="docutils literal notranslate"><span class="pre">control-system-connections</span></code>) cannot be replaced; the build
 asks for another name. A path naming no file fails the build; a file no list names
-reaches no render, and the build warns. On a profile whose lists name nothing by path
-yet, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> turns a bare entry into the path wherever the
-repo ships the file, and names every other unnamed one in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> and
-each login, so its renders stay as they were.</p>
+reaches no render, and the build warns. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">scaffold</span> <span class="pre">claim</span></code> turns
+the bare entry into the path for you.</p>
 <p>A <code class="docutils literal notranslate"><span class="pre">hooks:</span></code> list names a <code class="docutils literal notranslate"><span class="pre">hooks/&lt;file&gt;</span></code> only to replace an OSPREY hook; any
 other entry is refused. Your own hooks are wired, and copied, by their
 <code class="docutils literal notranslate"><span class="pre">claude_code.hooks</span></code> declaration (see <a class="reference internal" href="#profile-custom-hooks"><span class="std std-ref">Custom hooks</span></a>).</p>
@@ -929,7 +932,7 @@ refused, each with its fix.</p>
 <p>Your copy keeps rendering as it is. To take out a text of your own, delete its
 file. A <code class="docutils literal notranslate"><span class="pre">rules:</span></code> or <code class="docutils literal notranslate"><span class="pre">claude_md_template:</span></code> key, or an <code class="docutils literal notranslate"><span class="pre">exclude:</span></code> entry
 <code class="docutils literal notranslate"><span class="pre">rules:</span></code>, is refused in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> and in a login file;
-<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> deletes them.</p>
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code> deletes them (<a class="reference internal" href="upgrade-a-deployment.html#upgrading-osprey"><span class="std std-ref">Upgrade a Deployment</span></a>).</p>
 </section>
 <section id="paths-the-profile-may-not-write">
 <span id="profile-reserved-paths"></span><h3>Paths the profile may not write<a class="headerlink" href="#paths-the-profile-may-not-write" title="Link to this heading">#</a></h3>
@@ -1316,8 +1319,7 @@ each pick a file in <code class="docutils literal notranslate"><span class="pre"
 <code class="docutils literal notranslate"><span class="pre">build/&lt;project_name&gt;-&lt;name&gt;</span></code>. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> renders nothing: a login missing
 from <code class="docutils literal notranslate"><span class="pre">build/</span></code> stops the start and points at <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>.
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">scaffold</span> <span class="pre">tiers</span></code> writes the preset’s login files again, leaving any
-you edited alone. A repository that still keeps a login in <code class="docutils literal notranslate"><span class="pre">apps/</span></code> moves it
-with <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> (<a class="reference internal" href="../reference/cli.html"><span class="doc">CLI Reference</span></a>).</p>
+you edited alone.</p>
 <section id="one-person-s-own-file">
 <span id="profile-person-files"></span><h3>One person’s own file<a class="headerlink" href="#one-person-s-own-file" title="Link to this heading">#</a></h3>
 <p>A person file, <code class="docutils literal notranslate"><span class="pre">users/&lt;name&gt;.yml</span></code>, gives one person their own approval
@@ -1703,150 +1705,8 @@ OSPREY has changed since the repository last took it, <code class="docutils lite
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> print one line saying so.</p>
 </section>
 <section id="upgrading-osprey">
-<span id="id1"></span><h3>Upgrading OSPREY<a class="headerlink" href="#upgrading-osprey" title="Link to this heading">#</a></h3>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pip<span class="w"> </span>install<span class="w"> </span>-U<span class="w"> </span>osprey-framework
-osprey<span class="w"> </span>init<span class="w"> </span>--revalidate<span class="w">      </span><span class="c1"># applies the presets&#39; changes, prints the diff</span>
-<span class="c1"># review the diff; drop any change you do not want; commit</span>
-osprey<span class="w"> </span>validate
-osprey<span class="w"> </span>build
-</pre></div>
-</div>
-<p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> applies only what the presets changed since the
-repository last took them, and only where you kept the preset’s old value. Your
-own edits are left alone, and anything you deleted stays deleted. When a preset
-has gained a bundled application, revalidate adds its entry to <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>
-and copies the application into <code class="docutils literal notranslate"><span class="pre">apps/</span></code>. If you already have a directory of
-that name, revalidate keeps yours and tells you so. A change you
-drop from the diff before committing is not offered again; to take it later,
-copy it from the preset by hand. An <code class="docutils literal notranslate"><span class="pre">apps:</span></code> block in a login file becomes the
-application’s <code class="docutils literal notranslate"><span class="pre">shown</span></code> line in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, written so every login keeps
-the applications it showed; what it cannot carry over is listed under “left
-for you”.</p>
-<section id="a-repository-at-a-retired-layout">
-<span id="profile-root-migration"></span><h4>A repository at a retired layout<a class="headerlink" href="#a-repository-at-a-retired-layout" title="Link to this heading">#</a></h4>
-<p>An upgrade can change where a deployment repository keeps its sources. A
-repository that still holds an entry at a retired path is refused until the
-entry is at its current one:</p>
-<div class="pst-scrollable-table-container"><table class="table">
-<colgroup>
-<col style="width: 50.0%" />
-<col style="width: 50.0%" />
-</colgroup>
-<thead>
-<tr class="row-odd"><th class="head"><p>Retired path</p></th>
-<th class="head"><p>Current path</p></th>
-</tr>
-</thead>
-<tbody>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">rules/</span></code>, <code class="docutils literal notranslate"><span class="pre">skills/</span></code>, <code class="docutils literal notranslate"><span class="pre">agents/</span></code>, <code class="docutils literal notranslate"><span class="pre">commands/</span></code>,
-<code class="docutils literal notranslate"><span class="pre">output-styles/</span></code>, <code class="docutils literal notranslate"><span class="pre">hooks/</span></code>, <code class="docutils literal notranslate"><span class="pre">watchdogs/</span></code>, <code class="docutils literal notranslate"><span class="pre">mcp_servers/</span></code></p></td>
-<td><p>the same name under <code class="docutils literal notranslate"><span class="pre">agent/</span></code></p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">web-terminal-context/</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">agent/context/</span></code></p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">data/code_review/</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">agent/code_review/</span></code></p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">services/</span></code>, <code class="docutils literal notranslate"><span class="pre">project/</span></code>, <code class="docutils literal notranslate"><span class="pre">scripts/</span></code>, <code class="docutils literal notranslate"><span class="pre">osprey.service</span></code>,
-<code class="docutils literal notranslate"><span class="pre">ci-extra.yml</span></code></p></td>
-<td><p>the same name under <code class="docutils literal notranslate"><span class="pre">ops/</span></code></p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">data/.runtime/</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">var/runtime/</span></code></p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">data/&lt;lane&gt;_curve/</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">var/runtime/&lt;lane&gt;_curve/</span></code></p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">data/facility/</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">facility/</span></code></p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">data/canopy/library/</span></code>, <code class="docutils literal notranslate"><span class="pre">data/canopy/collections/</span></code>,
-<code class="docutils literal notranslate"><span class="pre">data/canopy/theme/</span></code></p></td>
-<td><p>the same name under <code class="docutils literal notranslate"><span class="pre">web/canopy/</span></code></p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">data/landing/</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">web/landing/</span></code></p></td>
-</tr>
-<tr class="row-odd"><td><p><em>Inside a facility tree:</em></p></td>
-<td></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">classes.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">signals.yaml</span></code></p></td>
-<td><p>the same name under <code class="docutils literal notranslate"><span class="pre">vocabulary/</span></code></p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">models.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">scenarios/</span></code>, <code class="docutils literal notranslate"><span class="pre">measurement/</span></code>, <code class="docutils literal notranslate"><span class="pre">decks/</span></code></p></td>
-<td><p>the same name under <code class="docutils literal notranslate"><span class="pre">simulation/</span></code></p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">seeds.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">simulation/seeds.yaml</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">simulation/behaviours.yaml</span></code></p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">fixes.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">documents.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">policy.yaml</span></code></p></td>
-<td><p>the same name under <code class="docutils literal notranslate"><span class="pre">provenance/</span></code></p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">benchmarks/cross_paradigm/queries/</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">benchmarks/channel_finder/</span></code></p></td>
-</tr>
-</tbody>
-</table>
-</div>
-<p><code class="docutils literal notranslate"><span class="pre">data/</span></code> itself is gone, and so is the profile’s <code class="docutils literal notranslate"><span class="pre">data:</span></code> key: the render
-assembles <code class="docutils literal notranslate"><span class="pre">build/data/</span></code> from <code class="docutils literal notranslate"><span class="pre">facility/</span></code> and <code class="docutils literal notranslate"><span class="pre">web/</span></code> alone. A <code class="docutils literal notranslate"><span class="pre">deck:</span></code>
-value that begins <code class="docutils literal notranslate"><span class="pre">decks/</span></code> is rewritten to begin <code class="docutils literal notranslate"><span class="pre">simulation/decks/</span></code>, and a
-behaviour’s <code class="docutils literal notranslate"><span class="pre">nominal</span></code> and <code class="docutils literal notranslate"><span class="pre">nominal_file</span></code> become <code class="docutils literal notranslate"><span class="pre">start</span></code> and <code class="docutils literal notranslate"><span class="pre">start_file</span></code>,
-in the behaviours file and in the channel records of <code class="docutils literal notranslate"><span class="pre">records/</span></code> and of every
-imported layer. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> also rewrites a scenario’s
-<code class="docutils literal notranslate"><span class="pre">faults</span></code> and <code class="docutils literal notranslate"><span class="pre">stopped_servers</span></code>, a <code class="docutils literal notranslate"><span class="pre">channel_faults</span></code> keyed by address and a
-<code class="docutils literal notranslate"><span class="pre">still</span></code> selection that names a model. A scenario marked <code class="docutils literal notranslate"><span class="pre">start:</span> <span class="pre">true</span></code> is
-listed under <code class="docutils literal notranslate"><span class="pre">simulation.default_scenarios</span></code> in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> instead. A
-<code class="docutils literal notranslate"><span class="pre">start_on</span></code>, or an entry that the facility and the profile do not decide,
-leaves its scenario as it was and is listed as a step to do by hand.</p>
-<p>Every command that reads the sources, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code>, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> and
-<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">validate</span></code> among them, stops before it reads or writes anything and
-prints the commands that move the repository. <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">down</span></code>,
-<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">status</span></code> and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">logs</span></code> keep working, so a running stack can still
-be stopped and watched. This repository also holds a file of its own,
-<code class="docutils literal notranslate"><span class="pre">data/notes.md</span></code>:</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span># The deployment repo at /srv/my-facility still holds sources at retired paths; nothing was read.
-# Paste this whole block to move them to their current paths, then place by hand what is listed below it; the repo is refused until both are done:
-cd /srv/my-facility
-git mv data/facility facility
-git mv data/code_review agent/code_review
-git mv mcp_servers agent/mcp_servers
-git mv ci-extra.yml ops/ci-extra.yml
-perl -ni -e &#39;print unless $. == 636 &amp;&amp; m{^data: data\r?$}&#39; profile.yml
-rmdir data 2&gt;/dev/null || true
-# Host steps, once the files moved:
-#   osprey build
-# Check by hand; the paths inside these are not rewritten:
-#   ops/ci-extra.yml
-# Still in data/, place by hand:
-#   data/notes.md
-# Content the render must see goes under facility/.
-osprey init --revalidate /srv/my-facility
-</pre></div>
-</div>
-<p>Paste the block whole into a shell, or run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code>, which
-makes the same moves and prints the same lists. Tracked files move with
-<code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">mv</span></code>, and the lines of <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, <code class="docutils literal notranslate"><span class="pre">.gitlab-ci.yml</span></code> and
-<code class="docutils literal notranslate"><span class="pre">.dockerignore</span></code> that name a moved path are rewritten. Three lists are left to
-you:</p>
-<ul class="simple">
-<li><p><strong>Host steps.</strong> Run each on every host the repository is deployed on. Where
-<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">scaffold</span> <span class="pre">systemd</span></code> wrote the unit or the boot hook, the steps install
-it again from <code class="docutils literal notranslate"><span class="pre">ops/</span></code>.</p></li>
-<li><p><strong>Check by hand.</strong> Paths inside a moved file (your CI jobs, a service’s
-Dockerfile, your scripts) are not rewritten, and neither is a value that
-cannot be rewritten safely, such as a lifecycle <code class="docutils literal notranslate"><span class="pre">run:</span></code> command.</p></li>
-<li><p><strong>Still in data/.</strong> Nothing chooses a place for a file of your own. Move what
-the render must see under <code class="docutils literal notranslate"><span class="pre">facility/</span></code> and the rest wherever you keep it; the
-repository is refused until <code class="docutils literal notranslate"><span class="pre">data/</span></code> holds nothing.</p></li>
-</ul>
-<p>A file at both its retired and its current path is named instead of moved: keep
-one and delete the other.</p>
-<p>Upgrade OSPREY on every host that deploys the repository before you commit the
-move: an older OSPREY does not read the moved entries. A machine repository
-shared by several deployments has <a class="reference internal" href="control-systems/machine-repository.html#machine-repository-upgrade"><span class="std std-ref">its own order</span></a>.</p>
-</section>
+<h3>Upgrading OSPREY<a class="headerlink" href="#upgrading-osprey" title="Link to this heading">#</a></h3>
+<p>To bring a repository to a new OSPREY release, see <a class="reference internal" href="upgrade-a-deployment.html#upgrading-osprey"><span class="std std-ref">Upgrade a Deployment</span></a>.</p>
 </section>
 </section>
 <section id="what-the-build-does">
@@ -1855,7 +1715,6 @@ shared by several deployments has <a class="reference internal" href="control-sy
 <li><p>Find the repository’s <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> (the nearest one at or above the
 working directory, or the one under <code class="docutils literal notranslate"><span class="pre">--repo</span></code>) and read it.</p></li>
 <li><p>Resolve and validate the profile, including any tier merged over it.</p></li>
-<li><p>Check <code class="docutils literal notranslate"><span class="pre">requires_osprey_version</span></code>; abort if unsatisfied.</p></li>
 <li><p>Start the new render in <code class="docutils literal notranslate"><span class="pre">build/.tmp</span></code>. Until it succeeds, the previous
 <code class="docutils literal notranslate"><span class="pre">build/</span></code> (apart from its venv) stays as it was, so a failed build leaves
 the last good one in place.</p></li>
@@ -1947,7 +1806,7 @@ from inside the repository, point at one with <code class="docutils literal notr
 error. The preset your profile came from has changed in the OSPREY release you
 run. Your deployment does not change with it, because the profile inherits
 nothing. Run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> to take the changes (see
-<a class="reference internal" href="#upgrading-osprey"><span class="std std-ref">Upgrading OSPREY</span></a>).</p>
+<a class="reference internal" href="upgrade-a-deployment.html#upgrading-osprey"><span class="std std-ref">Upgrade a Deployment</span></a>).</p>
 <p><strong>“This repo predates preset tracking”</strong> — a note, not an error. The repository
 was made by an OSPREY release that kept no copy of what its preset produced.
 Run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> once, and commit what it writes.</p>
@@ -1982,8 +1841,6 @@ description in <a class="reference internal" href="../reference/cli.html"><span 
 deployment repo is one directory that holds nothing else, so <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code>
 will not write into a directory that is already someone’s. Choose an empty or
 new path; <code class="docutils literal notranslate"><span class="pre">--force</span></code> does not apply here.</p>
-<p><strong>“OSPREY X does not satisfy requires_osprey_version”</strong> — upgrade OSPREY, or
-relax the constraint in the profile.</p>
 <div class="admonition seealso">
 <p class="admonition-title">See also</p>
 <dl class="simple">
@@ -2088,10 +1945,7 @@ relax the constraint in the profile.</p>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#building">Building</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#checking-a-profile-without-building">Checking a profile without building</a></li>
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#upgrading-osprey">Upgrading OSPREY</a><ul class="nav section-nav flex-column">
-<li class="toc-h4 nav-item toc-entry"><a class="reference internal nav-link" href="#a-repository-at-a-retired-layout">A repository at a retired layout</a></li>
-</ul>
-</li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#upgrading-osprey">Upgrading OSPREY</a></li>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-build-does">What the build does</a></li>

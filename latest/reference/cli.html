@@ -432,6 +432,7 @@
 <li class="toctree-l2"><a class="reference internal" href="contracts/facility-json.html">The <code class="docutils literal notranslate"><span class="pre">facility.json</span></code> Contract</a></li>
 <li class="toctree-l2"><a class="reference internal" href="contracts/facility-kinds.html">Facility Kinds Contract</a></li>
 <li class="toctree-l2"><a class="reference internal" href="contracts/app-contract.html">The Application Contract</a></li>
+<li class="toctree-l2"><a class="reference internal" href="contracts/versioned-things.html">Everything OSPREY Versions</a></li>
 <li class="toctree-l2"><a class="reference internal" href="contracts/guarded-run.html">Guarded Run Contract</a></li>
 <li class="toctree-l2"><a class="reference internal" href="contracts/audit-trail.html">Audit Trail Contract</a></li>
 <li class="toctree-l2"><a class="reference internal" href="contracts/watchdog.html">Watchdog Contract</a></li>
@@ -530,6 +531,7 @@ names another one explicitly.</p>
 osprey<span class="w"> </span>init<span class="w">               </span><span class="c1"># Create a deployment repo from a preset</span>
 osprey<span class="w"> </span><span class="nb">set</span><span class="w"> </span><span class="nv">KEY</span><span class="o">=</span>VALUE<span class="w">      </span><span class="c1"># Write a setting into profile.yml</span>
 osprey<span class="w"> </span>validate<span class="w">           </span><span class="c1"># Check profile.yml without building</span>
+osprey<span class="w"> </span>upgrade<span class="w">            </span><span class="c1"># Bring the repo to the formats OSPREY reads</span>
 osprey<span class="w"> </span>build<span class="w">              </span><span class="c1"># Render build/ from profile.yml</span>
 osprey<span class="w"> </span>up<span class="w">                 </span><span class="c1"># Start the deployment, as built</span>
 osprey<span class="w"> </span>down<span class="w">               </span><span class="c1"># Stop it, keeping all data</span>
@@ -628,7 +630,9 @@ handy for a second stack beside one already on the default 10000 block).</p>
 <p><code class="docutils literal notranslate"><span class="pre">--force</span></code> — Re-materialize the source zone of an existing deployment
 repository, discarding edits to <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, <code class="docutils literal notranslate"><span class="pre">facility/</span></code>, <code class="docutils literal notranslate"><span class="pre">web/</span></code>, <code class="docutils literal notranslate"><span class="pre">tiers/</span></code>,
 <code class="docutils literal notranslate"><span class="pre">apps/</span></code>, <code class="docutils literal notranslate"><span class="pre">triggers.yml</span></code>, <code class="docutils literal notranslate"><span class="pre">agent/context/</span></code>, <code class="docutils literal notranslate"><span class="pre">.env.example</span></code>,
-<code class="docutils literal notranslate"><span class="pre">agent/watchdogs/</span></code>, and <code class="docutils literal notranslate"><span class="pre">agent/code_review/</span></code>, and rewriting <code class="docutils literal notranslate"><span class="pre">.osprey/</span></code>. In <code class="docutils literal notranslate"><span class="pre">providers.yml</span></code> the entries OSPREY ships are reset to the
+<code class="docutils literal notranslate"><span class="pre">agent/watchdogs/</span></code>, and <code class="docutils literal notranslate"><span class="pre">agent/code_review/</span></code>, and rewriting <code class="docutils literal notranslate"><span class="pre">.osprey/</span></code> except
+<code class="docutils literal notranslate"><span class="pre">.osprey/format</span></code>, which it keeps: only <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code> changes it.
+In <code class="docutils literal notranslate"><span class="pre">providers.yml</span></code> the entries OSPREY ships are reset to the
 packaged values and the ones you added are kept. Never touches <code class="docutils literal notranslate"><span class="pre">users/</span></code>, <code class="docutils literal notranslate"><span class="pre">.env</span></code>,
 <code class="docutils literal notranslate"><span class="pre">.git</span></code>, <code class="docutils literal notranslate"><span class="pre">var/</span></code>, <code class="docutils literal notranslate"><span class="pre">build/</span></code>, <code class="docutils literal notranslate"><span class="pre">.gitignore</span></code>, <code class="docutils literal notranslate"><span class="pre">.env.shared</span></code>, <code class="docutils literal notranslate"><span class="pre">README.md</span></code>,
 <code class="docutils literal notranslate"><span class="pre">ops/ci-extra.yml</span></code>, the CI file, <code class="docutils literal notranslate"><span class="pre">ops/scripts/verify.sh</span></code>, <code class="docutils literal notranslate"><span class="pre">agent/mcp_servers/</span></code>,
@@ -646,14 +650,10 @@ so <code class="docutils literal notranslate"><span class="pre">users/</span></c
 no container runtime answers. To keep the old data instead, pass
 <code class="docutils literal notranslate"><span class="pre">--reuse-stores</span></code> to <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>.</p>
 <p><code class="docutils literal notranslate"><span class="pre">--no-git</span></code> — Skip <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">init</span></code> and the initial commit.</p>
-<p id="cli-osprey-init-revalidate"><code class="docutils literal notranslate"><span class="pre">--revalidate</span> <span class="pre">[--preset</span> <span class="pre">NAME]</span></code> — Bring an existing deployment repository to
-this OSPREY in place: the current profile vocabulary, what the presets changed
-since the repository last took them, the provider entries and keys OSPREY
-added since (every value already in <code class="docutils literal notranslate"><span class="pre">providers.yml</span></code> is kept), and, while the
-profile’s lists name nothing by path, the repo’s own
-skills, agents, output styles and hooks named by path in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>
-and each <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">own</span></code> login (a bare entry the repo ships a file for becomes its path), so
-every render keeps what it carried.
+<p id="cli-osprey-init-revalidate"><code class="docutils literal notranslate"><span class="pre">--revalidate</span> <span class="pre">[--preset</span> <span class="pre">NAME]</span></code> — Apply in place what the bundled presets
+changed since an existing deployment repository last took them, and add the
+provider entries and keys OSPREY added since (every value already in
+<code class="docutils literal notranslate"><span class="pre">providers.yml</span></code> is kept). Prints a diff to review and commit.
 A preset change is applied only where your file still holds the preset’s old
 value: an added key, panel or step you lack is added, and a removed or changed
 one you kept is removed or updated. Anything you changed yourself is left
@@ -669,108 +669,15 @@ it has and the profile lacks. A repository made before this tracking existed
 starts it on its first <code class="docutils literal notranslate"><span class="pre">--revalidate</span></code>: nothing records what its presets said,
 so that run fills in the <code class="docutils literal notranslate"><span class="pre">config:</span></code> keys the profile lacks and lists whatever
 else differs from the presets under “left for you”, applying none of it.
-A login file left in <code class="docutils literal notranslate"><span class="pre">apps/</span></code> moves to <code class="docutils literal notranslate"><span class="pre">tiers/&lt;name&gt;.yml</span></code>: one never edited
-is re-emitted from the bundled login, an edited one keeps its lines and gains
-<code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">own</span></code> and, unless it states its writes, <code class="docutils literal notranslate"><span class="pre">control_system.writes:</span>
-<span class="pre">never</span></code>; where the <code class="docutils literal notranslate"><span class="pre">tiers/</span></code> file already exists, the output says to merge the
-two by hand. A <code class="docutils literal notranslate"><span class="pre">landing.groups</span></code> entry <code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">apps</span></code> becomes
-<code class="docutils literal notranslate"><span class="pre">type:</span> <span class="pre">shared</span></code>; until then the build refuses it.
-An <code class="docutils literal notranslate"><span class="pre">apps:</span></code> block in a login file, and an application line in a retired
-spelling (a <code class="docutils literal notranslate"><span class="pre">true</span></code> or <code class="docutils literal notranslate"><span class="pre">false</span></code> for <code class="docutils literal notranslate"><span class="pre">shown</span></code> or <code class="docutils literal notranslate"><span class="pre">panel_hidden</span></code>, one
-<code class="docutils literal notranslate"><span class="pre">access</span></code> list for every login), become the application’s line in
-<code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, written so every render keeps the applications it showed; a
-line it cannot write is left in place and named under “left for you”.
+When the profile records no preset this OSPREY ships and you name none, the
+preset’s changes to <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> are not applied, and the command to run is
+printed under “Left for you to do by hand”.
 Your deployment’s own selections — the roster, the shared logins, the default
-tier, role tiers, the landing groups — are left for you and named in the
-output. Retired write keys are rewritten to the tier key
-<code class="docutils literal notranslate"><span class="pre">control_system.writes</span></code> in every layer (<a class="reference internal" href="contracts/connectors.html#write-safety-upgrade"><span class="std std-ref">Upgrading from a deployment-wide write flag</span></a>), and
-retired per-tool policies for switch-governed tools are removed. The retired
-scaffold gallery write switch is deleted from every file, and the output names
-each file. So are the keys of the removed Phoebus bridge: the <code class="docutils literal notranslate"><span class="pre">phoebus:</span></code>
-section, the bridge’s server entry, a server declared with <code class="docutils literal notranslate"><span class="pre">extends:</span> <span class="pre">phoebus</span></code>
-and an <code class="docutils literal notranslate"><span class="pre">approval.tools</span></code> policy for a <code class="docutils literal notranslate"><span class="pre">phoebus_*</span></code> tool. Prints a diff to
-review and commit.</p>
-<p>A repository at a retired layout is moved to the current one (<code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">mv</span></code> where
-tracked), and the lines that name a moved path are rewritten. What stays with
-you is printed under “Left for you to do by hand”; that includes the commands
-for a facility tree in another repository, such as a mounted machine repository
-(<a class="reference internal" href="../how-to/control-systems/machine-repository.html#machine-repository-upgrade"><span class="std std-ref">upgrade order</span></a>). The retired paths and what
-the run leaves to you are under <a class="reference internal" href="../how-to/build-profiles.html#profile-root-migration"><span class="std std-ref">A repository at a retired layout</span></a>.</p>
-<p>A facility tree that states its wiring one record per address, which the
-build refuses, is rewritten to one record per quantity
-(<a class="reference internal" href="../how-to/describe-your-facility.html#facility-models-and-decks"><span class="std std-ref">Models and decks</span></a>): <code class="docutils literal notranslate"><span class="pre">simulation/models.yaml</span></code>, each
-<code class="docutils literal notranslate"><span class="pre">imported/&lt;layer&gt;/models.yaml</span></code> and the wiring fixes of
-<code class="docutils literal notranslate"><span class="pre">provenance/fixes.yaml</span></code>. Text outside the rewritten records and fixes is
-left as it was. A calibration or an <code class="docutils literal notranslate"><span class="pre">also</span></code> that one file states for an
-address another file wires becomes a wiring fix.</p>
-<p>A record of several inputs that states no <code class="docutils literal notranslate"><span class="pre">setpoint</span></code>, which the build
-refuses too, is given the key on a line after its <code class="docutils literal notranslate"><span class="pre">inputs</span></code>: the address of
-its first input where that input has weight 1 and no earlier record of the
-model had it, which is the setpoint the record had, and <code class="docutils literal notranslate"><span class="pre">null</span></code> otherwise.
-The key is written where the record’s inputs are stated, a fix included, and
-the output lists each record with what it now states. Where a later record
-has that first input as its one input, the two now have one setpoint: the
-output names the pair, the build stops at it with <code class="docutils literal notranslate"><span class="pre">wiring-conflict</span></code>, and
-you settle it by hand.</p>
-<p>Comments are kept where the line they belong to is kept:</p>
-<ul class="simple">
-<li><p>The comment lines above an old record stand above the record it became. For
-a readback that joined its setpoint, that is the setpoint’s record.</p></li>
-<li><p>A comment above a key that the new record or fix still states stays above
-that key, and a comment behind an <code class="docutils literal notranslate"><span class="pre">address</span></code> stays behind the channel’s
-entry under <code class="docutils literal notranslate"><span class="pre">inputs</span></code> or <code class="docutils literal notranslate"><span class="pre">reads</span></code>.</p></li>
-<li><p>In a rewritten fix, a comment behind a one-line value (<code class="docutils literal notranslate"><span class="pre">op</span></code>, <code class="docutils literal notranslate"><span class="pre">id</span></code>,
-<code class="docutils literal notranslate"><span class="pre">why</span></code>) stays behind it.</p></li>
-</ul>
-<p>Three kinds of comment are not kept: one inside a value the run changes, such
-as between the entries of a <code class="docutils literal notranslate"><span class="pre">sum</span></code>; one on a key the new record or fix no
-longer states, such as the <code class="docutils literal notranslate"><span class="pre">engine</span></code> line of a readback that joined its
-setpoint; and one on a fix that joined another. The output lists each of them
-with its file and the line it stood on before the run, so that you can put it
-back.</p>
-<p>A YAML anchor and its aliases stay where the anchor’s lines are kept; a value
-whose anchor went with a joined record is written out in full. If the copied
-text of a file does not read back, its rewritten records are written out anew
-and the output names the file.</p>
-<p>The run reads every new file back and compares it with the records it worked
-out, so a tree is rewritten whole or left as it was. It does not build the
-facility. The output therefore names <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">facility</span> <span class="pre">validate</span></code> as your next
-step.</p>
-<p>A wiring fix named one address and now names one record, so the fixes of a
-setpoint, of its readback and of the channels its <code class="docutils literal notranslate"><span class="pre">sum</span></code> names become one fix
-of their record, with the <code class="docutils literal notranslate"><span class="pre">why</span></code> of each joined in the order they were
-stated. A <code class="docutils literal notranslate"><span class="pre">set</span></code> of <code class="docutils literal notranslate"><span class="pre">sum</span></code> becomes the record’s <code class="docutils literal notranslate"><span class="pre">inputs</span></code>: the setpoint
-first, then each address of the sum with its <code class="docutils literal notranslate"><span class="pre">weight</span></code>. A <code class="docutils literal notranslate"><span class="pre">set</span></code> of
-<code class="docutils literal notranslate"><span class="pre">slices</span></code> becomes the record’s <code class="docutils literal notranslate"><span class="pre">slices</span></code> when it names the record’s elements
-in their order, since a readback took the weights of its setpoint before.
-For the same reason a readback whose slices name its setpoint’s elements and
-state no <code class="docutils literal notranslate"><span class="pre">weight</span></code> or <code class="docutils literal notranslate"><span class="pre">factor</span></code> joins the setpoint’s record and takes its
-slices; one that states weights of its own that differ is a problem. A
-<code class="docutils literal notranslate"><span class="pre">set</span></code> of <code class="docutils literal notranslate"><span class="pre">calibration</span></code> or <code class="docutils literal notranslate"><span class="pre">also</span></code> and a <code class="docutils literal notranslate"><span class="pre">drop</span></code> are carried over the same
-way. A sum that takes a setpoint of another device states its own device under
-<code class="docutils literal notranslate"><span class="pre">on</span></code>. A fix that the earlier build refused is refused here too, because it
-was never applied: a <code class="docutils literal notranslate"><span class="pre">set</span></code> whose <code class="docutils literal notranslate"><span class="pre">was</span></code> is missing or does not state what
-the layers hold, and two fixes of one record. For every other fix <code class="docutils literal notranslate"><span class="pre">was</span></code> is
-written again for each field the new fix sets. An <code class="docutils literal notranslate"><span class="pre">add</span></code>
-fix whose record states no <code class="docutils literal notranslate"><span class="pre">address</span></code> takes it from the fix’s id: the <code class="docutils literal notranslate"><span class="pre">add</span></code>
-fixes of one quantity become one record, and an <code class="docutils literal notranslate"><span class="pre">add</span></code> with an empty record
-that only wires a channel a sum names is removed, because an input needs no
-record of its own; its <code class="docutils literal notranslate"><span class="pre">why</span></code> is joined onto the fix that states the sum.
-The run stops at a fix whose outcome the tree does not decide and says what to
-state instead: a <code class="docutils literal notranslate"><span class="pre">sum</span></code> set for a channel that is only read or with an entry
-that names no address, <code class="docutils literal notranslate"><span class="pre">slices</span></code> that name other elements than the record’s,
-or the same elements in another order, or that are set for a readback alone, a
-<code class="docutils literal notranslate"><span class="pre">drop</span></code> of a setpoint that still has further inputs, and a <code class="docutils literal notranslate"><span class="pre">set</span></code> of any
-other field.</p>
-<p>A wired channel on no device or place is given a device named
-<code class="docutils literal notranslate"><span class="pre">&lt;model&gt;/&lt;address&gt;</span></code>; the output lists each with its channels, for you to
-rename. For a facility tree in another repository the output names the command
-to run there,
-<code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">-m</span> <span class="pre">osprey_facility.wiring_rewrite</span> <span class="pre">&lt;facility</span> <span class="pre">directory&gt;</span></code>. Records the
-run cannot rewrite stop it with the reason for each, and nothing is changed.</p>
-<p>The step is one-way: an older OSPREY refuses the revalidated repository. To go
-back, check out the repository as it was before the commit and install the
-previous release.</p>
+tier, role tiers, the landing groups — and <code class="docutils literal notranslate"><span class="pre">control_system.writes</span></code> are left
+for you and named in the output.</p>
+<p>It refuses a repository that needs <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code> first
+(<a class="reference internal" href="../how-to/upgrade-a-deployment.html#upgrading-osprey"><span class="std std-ref">Upgrade a Deployment</span></a>), and one that mounts a machine repository
+<a class="reference internal" href="../how-to/control-systems/machine-repository.html#machine-repository-upgrade"><span class="std std-ref">not yet upgraded</span></a>.</p>
 <p><code class="docutils literal notranslate"><span class="pre">--up</span></code> / <code class="docutils literal notranslate"><span class="pre">-d,</span> <span class="pre">--detach</span></code> / <code class="docutils literal notranslate"><span class="pre">--dev</span></code> — Build and start the deployment right
 away, optionally in the background or in development mode.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>osprey<span class="w"> </span>init<span class="w"> </span>--list-presets
@@ -839,6 +746,9 @@ problem found is reported, not just the first, in the words <code class="docutil
 uses. A person file must name a person on the roster and set only what a
 person file may (<a class="reference internal" href="configuration/profile.html#profile-layer-scope"><span class="std std-ref">What a tier file and a person file may set</span></a>). Exits 0 when the profile is
 valid, 2 with the accumulated errors when it is not, so a CI job can gate on it.</p>
+<p>When it checks a whole deployment, it warns, as <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> does, about
+OSPREY imports and tool names the installed OSPREY does not have. It does not
+read the text of a rule, a skill or a command, nor the code in <code class="docutils literal notranslate"><span class="pre">ops/services/</span></code>.</p>
 <p>The profile is yours to edit, so no difference from the preset <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span></code>
 wrote it from is refused or listed, in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, a login file, or
 <code class="docutils literal notranslate"><span class="pre">providers.yml</span></code>. When the bundled preset has changed since, <code class="docutils literal notranslate"><span class="pre">validate</span></code> and
@@ -849,6 +759,23 @@ osprey<span class="w"> </span>validate<span class="w"> </span>users/alice.yml
 osprey<span class="w"> </span>validate<span class="w"> </span>--repo<span class="w"> </span>~/my-assistant
 </pre></div>
 </div>
+</section>
+<section id="osprey-upgrade">
+<h2>osprey upgrade<a class="headerlink" href="#osprey-upgrade" title="Link to this heading">#</a></h2>
+<p>Bring the deployment repository to the formats the installed OSPREY reads. For
+the steps, see <a class="reference internal" href="../how-to/upgrade-a-deployment.html#upgrading-osprey"><span class="std std-ref">Upgrade a Deployment</span></a>.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>osprey<span class="w"> </span>upgrade<span class="w"> </span><span class="o">[</span>--repo<span class="w"> </span>DIRECTORY<span class="o">]</span>
+osprey<span class="w"> </span>upgrade<span class="w"> </span>--check<span class="w"> </span><span class="o">[</span>--json<span class="o">]</span><span class="w"> </span><span class="o">[</span>--repo<span class="w"> </span>DIRECTORY<span class="o">]</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">--check</span></code> — Show where the repository stands and the steps ahead, and write
+nothing.</p>
+<p><code class="docutils literal notranslate"><span class="pre">--json</span></code> — Print the report of <code class="docutils literal notranslate"><span class="pre">--check</span></code> as one JSON document (<code class="docutils literal notranslate"><span class="pre">ok</span></code>,
+<code class="docutils literal notranslate"><span class="pre">rows</span></code>, <code class="docutils literal notranslate"><span class="pre">contracts</span></code>). Only with <code class="docutils literal notranslate"><span class="pre">--check</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">--repo</span> <span class="pre">DIRECTORY</span></code> — Deployment or machine repository to act on (default: the
+one enclosing the working directory).</p>
+<p>With or without <code class="docutils literal notranslate"><span class="pre">--check</span></code>, exits 0 when nothing is left that stops this host,
+1 when something is, and 2 on a usage error.</p>
 </section>
 <section id="osprey-config">
 <h2>osprey config<a class="headerlink" href="#osprey-config" title="Link to this heading">#</a></h2>
@@ -2488,6 +2415,7 @@ osprey<span class="w"> </span>vendor<span class="w"> </span>verify<span class="w
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey-init">osprey init</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey-set">osprey set</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey-validate">osprey validate</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey-upgrade">osprey upgrade</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey-config">osprey config</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey-profile">osprey profile</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey-build">osprey build</a></li>

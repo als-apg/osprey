@@ -427,6 +427,11 @@
 <li class="toctree-l2"><a class="reference internal" href="../llm-providers/run-open-models.html">Run Open &amp; Local Models</a></li>
 </ul>
 </details></li>
+<li class="toctree-l1"><a class="reference internal" href="../upgrade-a-deployment.html">Upgrade a Deployment</a></li>
+
+
+
+<li class="toctree-l1"><a class="reference internal" href="../upgrading-to-this-release.html">Upgrading to 2026.12</a></li>
 </ul>
 <p aria-level="2" class="caption" role="heading"><span class="caption-text">Operate</span></p>
 <ul class="nav bd-sidenav">
@@ -1105,12 +1110,12 @@ honoured</p></td>
 </section>
 <section id="upgrade-notes">
 <span id="ariel-picture-search-upgrade"></span><h2>Upgrade notes<a class="headerlink" href="#upgrade-notes" title="Link to this heading">#</a></h2>
-<p><strong>Profile keys.</strong> An existing deployment’s <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> is explicit and does
-not gain the new keys. Add the lines shown below, or run
-<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> (it writes every lacking leaf, with the side effect
-named below); until then
-<code class="docutils literal notranslate"><span class="pre">image_caption</span></code> and <code class="docutils literal notranslate"><span class="pre">image_embedding</span></code> keep their code defaults (off) and the
-view tool its default (on).</p>
+<p><strong>Profile keys.</strong> An existing deployment’s <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> does not gain the new
+keys by itself. Add these lines, or, if the deployment came from the
+<code class="docutils literal notranslate"><span class="pre">demo</span></code> preset, run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code>, which adds them with whatever
+else that preset changed (<a class="reference internal" href="../upgrade-a-deployment.html#upgrading-osprey"><span class="std std-ref">Upgrade a Deployment</span></a>). Until then <code class="docutils literal notranslate"><span class="pre">image_caption</span></code>
+and <code class="docutils literal notranslate"><span class="pre">image_embedding</span></code> keep their code defaults (off) and the view tool its
+default (on).</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">config</span><span class="p">:</span>
 <span class="w">  </span><span class="nt">ariel.attachments.copy_on_ingest</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">images</span>
 <span class="w">  </span><span class="nt">ariel.attachments.view.enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
@@ -1136,8 +1141,9 @@ packaged entry:</p>
 <span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">qwen3-vl-embedding-2b</span>
 </pre></div>
 </div>
-<p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> also writes it, with a side effect: it fills in
-every key the profile leaves to its preset and stamps provenance.</p>
+<p><code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> adds the entry too. In a repository made before
+OSPREY kept a copy of what its presets produced, the run only lists it for you to
+add.</p>
 <p><strong>Search indexes.</strong> The upgrade builds a v2 full-text index and a trigram index
 over attachment text, and keeps the v1 indexes (the full-text index and, with
 the semantic processor on, its search index); a later release drops them. The

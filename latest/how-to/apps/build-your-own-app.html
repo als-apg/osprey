@@ -427,6 +427,11 @@
 <li class="toctree-l2"><a class="reference internal" href="../llm-providers/run-open-models.html">Run Open &amp; Local Models</a></li>
 </ul>
 </details></li>
+<li class="toctree-l1"><a class="reference internal" href="../upgrade-a-deployment.html">Upgrade a Deployment</a></li>
+
+
+
+<li class="toctree-l1"><a class="reference internal" href="../upgrading-to-this-release.html">Upgrading to 2026.12</a></li>
 </ul>
 <p aria-level="2" class="caption" role="heading"><span class="caption-text">Operate</span></p>
 <ul class="nav bd-sidenav">
@@ -1336,7 +1341,8 @@ selected only by its name.</p></td>
 file says <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">add</span></code> (the default), and hidden under <code class="docutils literal notranslate"><span class="pre">lists:</span> <span class="pre">own</span></code>. A
 written line is the whole list: without <code class="docutils literal notranslate"><span class="pre">host</span></code> the app is off the host
 render, and <code class="docutils literal notranslate"><span class="pre">shown:</span> <span class="pre">[]</span></code> shows it to nobody. A login file carries no
-<code class="docutils literal notranslate"><span class="pre">apps:</span></code>; <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> moves an older one onto the app’s line.</p>
+<code class="docutils literal notranslate"><span class="pre">apps:</span></code>; <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">upgrade</span></code> moves an older one onto the app’s line and lists
+what is left to move by hand (<a class="reference internal" href="../upgrade-a-deployment.html#upgrading-osprey"><span class="std std-ref">Upgrade a Deployment</span></a>).</p>
 <p>A card whose apps differ from the rest of its tier gets a render and an image
 of its own, named after the tier and the app: if alice runs <code class="docutils literal notranslate"><span class="pre">readonly</span></code>, hers
 is <code class="docutils literal notranslate"><span class="pre">readonly-corrector-trim</span></code>. The tier’s other cards keep its render and its

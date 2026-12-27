@@ -579,11 +579,13 @@ recommendation: fix it on a branch and build your deployment against that branch
 file an issue with the OSPREY team. Nothing is sent without you seeing it.</p>
 <p>To resume, open the repository and run <code class="docutils literal notranslate"><span class="pre">/osprey:setup</span></code> again. It continues
 after the last confirmed card.</p>
-<p>Migrating an existing project is the same conversation. Answer “an OSPREY
-deployment already exists” and DISCOVER inventories it, whatever its generation.
-The porting map is your migration plan. Files that carry over are copied
-unchanged, and custom code that needs real work is recorded in <code class="docutils literal notranslate"><span class="pre">INTERVIEW.md</span></code>
-as work to do rather than attempted mid-conversation.</p>
+<p>Migrating an older project, one without a <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>, is the same
+conversation. Answer “an OSPREY deployment already exists” and DISCOVER
+inventories it. The porting map is your migration plan. Files that carry over
+are copied unchanged, and custom code that needs real work is recorded in
+<code class="docutils literal notranslate"><span class="pre">INTERVIEW.md</span></code> as work to do rather than attempted mid-conversation. A
+repository that has a <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code> is upgraded instead:
+<a class="reference internal" href="../how-to/upgrade-a-deployment.html"><span class="doc">Upgrade a Deployment</span></a>.</p>
 <section id="tips">
 <h3>Tips<a class="headerlink" href="#tips" title="Link to this heading">#</a></h3>
 <ul class="simple">

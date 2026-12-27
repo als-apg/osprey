@@ -427,6 +427,11 @@
 <li class="toctree-l2"><a class="reference internal" href="../../llm-providers/run-open-models.html">Run Open &amp; Local Models</a></li>
 </ul>
 </details></li>
+<li class="toctree-l1"><a class="reference internal" href="../../upgrade-a-deployment.html">Upgrade a Deployment</a></li>
+
+
+
+<li class="toctree-l1"><a class="reference internal" href="../../upgrading-to-this-release.html">Upgrading to 2026.12</a></li>
 </ul>
 <p aria-level="2" class="caption" role="heading"><span class="caption-text">Operate</span></p>
 <ul class="current nav bd-sidenav">
@@ -961,8 +966,7 @@ deployment’s. Which applications a card shows is each application’s
 (<a class="reference internal" href="../../apps/build-your-own-app.html#how-to-apps-logins"><span class="std std-ref">Logins</span></a>); a shown application writes only where the
 login’s tier is <code class="docutils literal notranslate"><span class="pre">asked</span></code> or <code class="docutils literal notranslate"><span class="pre">allowed</span></code> and the operator’s write switch for that
 target is not at off. <a class="reference internal" href="../../build-profiles.html"><span class="doc">Build Profiles</span></a> lists every key a
-login file may carry, and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">init</span> <span class="pre">--revalidate</span></code> moves a login an older
-repository keeps under <code class="docutils literal notranslate"><span class="pre">apps/</span></code> into <code class="docutils literal notranslate"><span class="pre">tiers/</span></code>.</p>
+login file may carry.</p>
 <p>A roster entry can also name a <strong>role</strong> instead of a tier, and let the role
 carry the mapping — <code class="docutils literal notranslate"><span class="pre">operator:</span> <span class="pre">{tier:</span> <span class="pre">readwrite}</span></code> written once, rather than
 a tier pinned on every entry. A role resolves to a tier before anything is

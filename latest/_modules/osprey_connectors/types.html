@@ -529,7 +529,6 @@
     <span class="s2">&quot;MYA_ARCHIVER&quot;</span><span class="p">,</span>
     <span class="s2">&quot;NO_ARCHIVER&quot;</span><span class="p">,</span>
     <span class="s2">&quot;OPCUA&quot;</span><span class="p">,</span>
-    <span class="s2">&quot;RETIRED_CONTROL_SYSTEM_TYPES&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SERVING_KEY&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SERVING_LEAF&quot;</span><span class="p">,</span>
     <span class="s2">&quot;SERVING_MODES&quot;</span><span class="p">,</span>
@@ -565,7 +564,6 @@
     <span class="s2">&quot;resolve_control_system_type&quot;</span><span class="p">,</span>
     <span class="s2">&quot;resolve_serving&quot;</span><span class="p">,</span>
     <span class="s2">&quot;resolve_target&quot;</span><span class="p">,</span>
-    <span class="s2">&quot;retired_type_message&quot;</span><span class="p">,</span>
     <span class="s2">&quot;serving_value_error&quot;</span><span class="p">,</span>
     <span class="s2">&quot;speaks_channel_access&quot;</span><span class="p">,</span>
     <span class="s2">&quot;switch_capable&quot;</span><span class="p">,</span>
@@ -630,9 +628,6 @@
 <span class="n">CONTAINER</span> <span class="o">=</span> <span class="s2">&quot;container&quot;</span>
 <span class="n">IN_PROCESS</span> <span class="o">=</span> <span class="s2">&quot;in_process&quot;</span>
 <span class="n">SERVING_MODES</span> <span class="o">=</span> <span class="p">(</span><span class="n">CONTAINER</span><span class="p">,</span> <span class="n">IN_PROCESS</span><span class="p">)</span>
-<span class="c1">#: Venue values no deployment may state any more, each with the value that</span>
-<span class="c1">#: replaces it. Refused, never read as their replacement.</span>
-<span class="n">_RETIRED_SERVING_VALUES</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;served&quot;</span><span class="p">:</span> <span class="n">CONTAINER</span><span class="p">}</span>
 <span class="n">SERVING_KEY</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">&quot;control_system.connector.</span><span class="si">{</span><span class="n">VIRTUAL_ACCELERATOR</span><span class="si">}</span><span class="s2">.</span><span class="si">{</span><span class="n">SERVING_LEAF</span><span class="si">}</span><span class="s2">&quot;</span>
 
 <span class="c1"># -- Transports: the wire a connector speaks --</span>
@@ -655,11 +650,11 @@
     <span class="n">OPCUA</span><span class="p">:</span> <span class="n">_TRANSPORT_OPCUA</span><span class="p">,</span>
 <span class="p">}</span>
 
-<span class="c1"># -- Retired type names --</span>
-<span class="c1">#: Type names no deployment may state any more, each with the type that now</span>
-<span class="c1">#: means it. A table rather than a missing registration, so that every site</span>
-<span class="c1">#: refusing one says what to write instead.</span>
-<span class="n">RETIRED_CONTROL_SYSTEM_TYPES</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;mock&quot;</span><span class="p">:</span> <span class="n">VIRTUAL_ACCELERATOR</span><span class="p">,</span> <span class="s2">&quot;live_standin&quot;</span><span class="p">:</span> <span class="n">STANDIN</span><span class="p">}</span>
+<span class="c1">#: Connector blocks a config rendered by an earlier release may carry, keyed by</span>
+<span class="c1">#: a name no connector type has. :func:`resolve_target` resolves nothing on such</span>
+<span class="c1">#: a section: read like any other block, one would count as a real machine when</span>
+<span class="c1">#: ``live`` is derived.</span>
+<span class="n">_RENAMED_CONNECTOR_BLOCKS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;mock&quot;</span><span class="p">,</span> <span class="s2">&quot;live_standin&quot;</span><span class="p">)</span>
 
 <span class="c1">#: What a factory says when it builds from a section that states no type.</span>
 <span class="n">UNSET_TYPE_WARNING</span> <span class="o">=</span> <span class="p">(</span>
@@ -841,17 +836,7 @@
 <div class="viewcode-block" id="serving_value_error">
 <a class="viewcode-back" href="../../reference/connectors-api/building.html#osprey_connectors.types.serving_value_error">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">serving_value_error</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="nb">object</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Why *value* is no venue: the refusal text every reader of the leaf gives.</span>
-
-<span class="sd">    A retired value is named with the value that replaces it, so the deployment</span>
-<span class="sd">    is told what to write instead.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">replacement</span> <span class="o">=</span> <span class="n">_RETIRED_SERVING_VALUES</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
-    <span class="k">if</span> <span class="n">replacement</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="p">(</span>
-            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">SERVING_KEY</span><span class="si">}</span><span class="s2"> is </span><span class="si">{</span><span class="n">value</span><span class="si">!r}</span><span class="s2">, a retired value: write </span><span class="si">{</span><span class="n">replacement</span><span class="si">!r}</span><span class="s2"> instead. &quot;</span>
-            <span class="sa">f</span><span class="s2">&quot;The venue is </span><span class="si">{</span><span class="n">CONTAINER</span><span class="si">!r}</span><span class="s2"> or </span><span class="si">{</span><span class="n">IN_PROCESS</span><span class="si">!r}</span><span class="s2">.&quot;</span>
-        <span class="p">)</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Why *value* is no venue: the refusal text every reader of the leaf gives.&quot;&quot;&quot;</span>
     <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">SERVING_KEY</span><span class="si">}</span><span class="s2"> is </span><span class="si">{</span><span class="n">value</span><span class="si">!r}</span><span class="s2">; it is </span><span class="si">{</span><span class="n">CONTAINER</span><span class="si">!r}</span><span class="s2"> or </span><span class="si">{</span><span class="n">IN_PROCESS</span><span class="si">!r}</span><span class="s2">.&quot;</span></div>
 
 
@@ -868,8 +853,7 @@
 <span class="sd">    :data:`CONTAINER`: only the simulator has an in-process venue.</span>
 
 <span class="sd">    Raises:</span>
-<span class="sd">        ValueError: when the leaf holds a value outside :data:`SERVING_MODES`;</span>
-<span class="sd">            a retired value is named with the value that replaces it.</span>
+<span class="sd">        ValueError: when the leaf holds a value outside :data:`SERVING_MODES`.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">_states_type</span><span class="p">(</span><span class="n">section</span><span class="p">):</span>
         <span class="k">return</span> <span class="n">IN_PROCESS</span>
@@ -941,28 +925,6 @@
 <span class="sd">    known, so it is not assumed to dial nothing.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">return</span> <span class="n">connector_transport</span><span class="p">(</span><span class="n">section</span><span class="p">,</span> <span class="n">connector_type</span><span class="p">)</span> <span class="o">!=</span> <span class="n">TRANSPORT_IN_PROCESS</span></div>
-
-
-
-<div class="viewcode-block" id="retired_type_message">
-<a class="viewcode-back" href="../../reference/connectors-api/building.html#osprey_connectors.types.retired_type_message">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">retired_type_message</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;The one sentence every site refusing a retired type name quotes.&quot;&quot;&quot;</span>
-    <span class="n">replacement</span> <span class="o">=</span> <span class="n">RETIRED_CONTROL_SYSTEM_TYPES</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">VIRTUAL_ACCELERATOR</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">replacement</span> <span class="o">==</span> <span class="n">STANDIN</span><span class="p">:</span>
-        <span class="k">return</span> <span class="p">(</span>
-            <span class="sa">f</span><span class="s2">&quot;`</span><span class="si">{</span><span class="n">value</span><span class="si">}</span><span class="s2">` is retired: the stand-in&#39;s connector type is `</span><span class="si">{</span><span class="n">STANDIN</span><span class="si">}</span><span class="s2">` &quot;</span>
-            <span class="sa">f</span><span class="s2">&quot;(`control_system.type: </span><span class="si">{</span><span class="n">STANDIN</span><span class="si">}</span><span class="s2">`, its block &quot;</span>
-            <span class="sa">f</span><span class="s2">&quot;`control_system.connector.</span><span class="si">{</span><span class="n">STANDIN</span><span class="si">}</span><span class="s2">`, its service `services.</span><span class="si">{</span><span class="n">STANDIN</span><span class="si">}</span><span class="s2">`). &quot;</span>
-            <span class="s2">&quot;Run `osprey init --revalidate` to rename it in the profile, then rebuild &quot;</span>
-            <span class="s2">&quot;with `osprey build`.&quot;</span>
-        <span class="p">)</span>
-    <span class="k">return</span> <span class="p">(</span>
-        <span class="sa">f</span><span class="s2">&quot;`</span><span class="si">{</span><span class="n">value</span><span class="si">}</span><span class="s2">` is retired: the simulator in process is `control_system.type: &quot;</span>
-        <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">replacement</span><span class="si">}</span><span class="s2">` with `</span><span class="si">{</span><span class="n">SERVING_KEY</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">IN_PROCESS</span><span class="si">}</span><span class="s2">` (`osprey set &quot;</span>
-        <span class="sa">f</span><span class="s2">&quot;connector=</span><span class="si">{</span><span class="n">replacement</span><span class="si">}</span><span class="s2"> config.</span><span class="si">{</span><span class="n">SERVING_KEY</span><span class="si">}</span><span class="s2">=</span><span class="si">{</span><span class="n">IN_PROCESS</span><span class="si">}</span><span class="s2">`), then &quot;</span>
-        <span class="s2">&quot;rebuild with `osprey build`.&quot;</span>
-    <span class="p">)</span></div>
 
 
 
@@ -1140,16 +1102,18 @@
 <span class="sd">    Raises:</span>
 <span class="sd">        ValueError: If *target* is not a known target (including ``None`` and</span>
 <span class="sd">            blank), if it is ``live`` on a deployment with no single</span>
-<span class="sd">            derivable live control system, or if the section still carries a</span>
-<span class="sd">            connector block under a retired type name.</span>
+<span class="sd">            derivable live control system, or if the section carries a connector</span>
+<span class="sd">            block of :data:`_RENAMED_CONNECTOR_BLOCKS`.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">connectors</span> <span class="o">=</span> <span class="n">section</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;connector&quot;</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">section</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">connectors</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
-        <span class="k">for</span> <span class="n">retired</span> <span class="ow">in</span> <span class="n">RETIRED_CONTROL_SYSTEM_TYPES</span><span class="p">:</span>
-            <span class="k">if</span> <span class="n">retired</span> <span class="ow">in</span> <span class="n">connectors</span><span class="p">:</span>
+        <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">_RENAMED_CONNECTOR_BLOCKS</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">connectors</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">&quot;The config carries a `control_system.connector.</span><span class="si">{</span><span class="n">retired</span><span class="si">}</span><span class="s2">` block. &quot;</span>
-                    <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">retired_type_message</span><span class="p">(</span><span class="n">retired</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;The config carries a `control_system.connector.</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">` block, and no &quot;</span>
+                    <span class="sa">f</span><span class="s2">&quot;connector type is named </span><span class="si">{</span><span class="n">name</span><span class="si">!r}</span><span class="s2">. In the profile&#39;s `config:`, rename the &quot;</span>
+                    <span class="s2">&quot;block to the connector type it configures or remove it, then rebuild &quot;</span>
+                    <span class="s2">&quot;with `osprey build`.&quot;</span>
                 <span class="p">)</span>
     <span class="k">if</span> <span class="n">target</span> <span class="o">==</span> <span class="n">TARGET_VA</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">VIRTUAL_ACCELERATOR</span>

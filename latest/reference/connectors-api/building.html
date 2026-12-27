@@ -432,6 +432,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../contracts/facility-json.html">The <code class="docutils literal notranslate"><span class="pre">facility.json</span></code> Contract</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contracts/facility-kinds.html">Facility Kinds Contract</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contracts/app-contract.html">The Application Contract</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contracts/versioned-things.html">Everything OSPREY Versions</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contracts/guarded-run.html">Guarded Run Contract</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contracts/audit-trail.html">Audit Trail Contract</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contracts/watchdog.html">Watchdog Contract</a></li>
@@ -1149,14 +1150,6 @@ backs, on exactly the deployments least likely to have checked.</p>
 </dd></dl>
 
 <dl class="py data">
-<dt class="sig sig-object py" id="osprey_connectors.types.RETIRED_CONTROL_SYSTEM_TYPES">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.types.</span></span><span class="sig-name descname"><span class="pre">RETIRED_CONTROL_SYSTEM_TYPES</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'live_standin':</span> <span class="pre">'standin',</span> <span class="pre">'mock':</span> <span class="pre">'virtual_accelerator'}</span></span><a class="headerlink" href="#osprey_connectors.types.RETIRED_CONTROL_SYSTEM_TYPES" title="Link to this definition">#</a></dt>
-<dd><p>Type names no deployment may state any more, each with the type that now
-means it. A table rather than a missing registration, so that every site
-refusing one says what to write instead.</p>
-</dd></dl>
-
-<dl class="py data">
 <dt class="sig sig-object py" id="osprey_connectors.types.SERVING_LEAF">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.types.</span></span><span class="sig-name descname"><span class="pre">SERVING_LEAF</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'serving'</span></span><a class="headerlink" href="#osprey_connectors.types.SERVING_LEAF" title="Link to this definition">#</a></dt>
 <dd><p>The leaf under <code class="docutils literal notranslate"><span class="pre">control_system.connector.virtual_accelerator</span></code> that says
@@ -1653,8 +1646,7 @@ nothing. A stated <code class="docutils literal notranslate"><span class="pre">v
 <code class="xref py py-data docutils literal notranslate"><span class="pre">CONTAINER</span></code>: only the simulator has an in-process venue.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Raises<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>ValueError</strong> – when the leaf holds a value outside <code class="xref py py-data docutils literal notranslate"><span class="pre">SERVING_MODES</span></code>;
-    a retired value is named with the value that replaces it.</p>
+<dd class="field-odd"><p><strong>ValueError</strong> – when the leaf holds a value outside <code class="xref py py-data docutils literal notranslate"><span class="pre">SERVING_MODES</span></code>.</p>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
 <dd class="field-even"><p>str</p>
@@ -1713,8 +1705,8 @@ never read from the environment, and never defaulted.</p></li>
 <dt class="field-odd">Raises<span class="colon">:</span></dt>
 <dd class="field-odd"><p><strong>ValueError</strong> – If <em>target</em> is not a known target (including <code class="docutils literal notranslate"><span class="pre">None</span></code> and
     blank), if it is <code class="docutils literal notranslate"><span class="pre">live</span></code> on a deployment with no single
-    derivable live control system, or if the section still carries a
-    connector block under a retired type name.</p>
+    derivable live control system, or if the section carries a connector
+    block of <code class="xref py py-data docutils literal notranslate"><span class="pre">_RENAMED_CONNECTOR_BLOCKS</span></code>.</p>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
 <dd class="field-even"><p>str</p>
@@ -1723,22 +1715,9 @@ never read from the environment, and never defaulted.</p></li>
 </dd></dl>
 
 <dl class="py function">
-<dt class="sig sig-object py" id="osprey_connectors.types.retired_type_message">
-<span class="sig-prename descclassname"><span class="pre">osprey_connectors.types.</span></span><span class="sig-name descname"><span class="pre">retired_type_message</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">value</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/types.html#retired_type_message"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.types.retired_type_message" title="Link to this definition">#</a></dt>
-<dd><p>The one sentence every site refusing a retired type name quotes.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p>str</p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py function">
 <dt class="sig sig-object py" id="osprey_connectors.types.serving_value_error">
 <span class="sig-prename descclassname"><span class="pre">osprey_connectors.types.</span></span><span class="sig-name descname"><span class="pre">serving_value_error</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">value</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../../_modules/osprey_connectors/types.html#serving_value_error"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#osprey_connectors.types.serving_value_error" title="Link to this definition">#</a></dt>
 <dd><p>Why <em>value</em> is no venue: the refusal text every reader of the leaf gives.</p>
-<p>A retired value is named with the value that replaces it, so the deployment
-is told what to write instead.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>str</p>
@@ -2552,7 +2531,6 @@ block are both covered.</p>
 </ul>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.NO_ARCHIVER"><code class="docutils literal notranslate"><span class="pre">NO_ARCHIVER</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.RETIRED_CONTROL_SYSTEM_TYPES"><code class="docutils literal notranslate"><span class="pre">RETIRED_CONTROL_SYSTEM_TYPES</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.SERVING_LEAF"><code class="docutils literal notranslate"><span class="pre">SERVING_LEAF</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.SET_CONTROL_SYSTEM_TYPES"><code class="docutils literal notranslate"><span class="pre">SET_CONTROL_SYSTEM_TYPES</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.SIMULATED_TYPES"><code class="docutils literal notranslate"><span class="pre">SIMULATED_TYPES</span></code></a></li>
@@ -2579,7 +2557,6 @@ block are both covered.</p>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.resolve_control_system_type"><code class="docutils literal notranslate"><span class="pre">resolve_control_system_type()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.resolve_serving"><code class="docutils literal notranslate"><span class="pre">resolve_serving()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.resolve_target"><code class="docutils literal notranslate"><span class="pre">resolve_target()</span></code></a></li>
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.retired_type_message"><code class="docutils literal notranslate"><span class="pre">retired_type_message()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.serving_value_error"><code class="docutils literal notranslate"><span class="pre">serving_value_error()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.speaks_channel_access"><code class="docutils literal notranslate"><span class="pre">speaks_channel_access()</span></code></a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#osprey_connectors.types.switch_capable"><code class="docutils literal notranslate"><span class="pre">switch_capable()</span></code></a></li>
