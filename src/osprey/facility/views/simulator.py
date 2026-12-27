@@ -243,9 +243,9 @@ def simulator_wiring(records: FacilityRecords, model: str) -> list[dict[str, Any
     """The wiring entries of one model, in the facility file's record order.
 
     Each entry holds the keys of ``_WIRING_RECORD_KEYS`` the wiring record
-    carries; where the wired channel is a waveform, the entry adds the
-    channel's ``value_type`` and ``shape``. A key the record lacks is absent
-    from its entry.
+    carries; where the wired channel is no float, the entry adds the
+    channel's ``value_type`` and the ``shape`` or ``options`` it states. A key
+    the record lacks is absent from its entry.
 
     Args:
         records: The facility file's records.
@@ -280,7 +280,7 @@ def _wire(records: FacilityRecords, entry: Mapping[str, Any]) -> list[dict[str, 
                 served[side] = [
                     {
                         **{key: channel[key] for key in _WIRING_CHANNEL_KEYS if key in channel},
-                        **_waveform(records.record("channel", str(channel["address"])) or {}),
+                        **_value_type(records.record("channel", str(channel["address"])) or {}),
                     }
                     for channel in served[side]
                 ]
@@ -352,11 +352,19 @@ def served_settings(
     return dict(served(settings, carry)), files
 
 
-def _waveform(channel: Mapping[str, Any]) -> dict[str, Any]:
-    """A waveform channel's ``value_type`` and ``shape``; nothing for any other channel."""
-    if not is_waveform(channel.get("value_type")):
+def _value_type(channel: Mapping[str, Any]) -> dict[str, Any]:
+    """What a wired channel's entry says of its values; nothing for a float channel.
+
+    The ``value_type``, with a waveform's ``shape`` or the ``options`` a
+    labelled channel states.
+    """
+    value_type = channel.get("value_type") or DEFAULT_VALUE_TYPE
+    if value_type == DEFAULT_VALUE_TYPE:
         return {}
-    return {"value_type": "waveform", "shape": list(channel.get("shape") or [])}
+    if is_waveform(value_type):
+        return {"value_type": value_type, "shape": list(channel.get("shape") or [])}
+    options = channel.get("options")
+    return {"value_type": value_type, **({"options": list(options)} if options else {})}
 
 
 def unlisted_setpoints_writable(rendered_config: Mapping[str, Any]) -> bool:

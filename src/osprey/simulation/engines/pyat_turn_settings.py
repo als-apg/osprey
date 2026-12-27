@@ -71,14 +71,19 @@ moves: ``offset_<coordinate>`` is added to the launch, and ``mismatch_x`` and
 reads the charge the last shot brought to its element, any element of the
 deck: the shot's charge times the share of the bunch alive at the element's
 entrance on the first turn. A model that wires one tracks every shot, also one
-no monitor is armed for. A :data:`PULSED_KICK` record is
+no monitor is armed for. An :data:`ARMED_WORD` record reads a monitor's armed
+flag as one bit of a status word: its engine block states the ``bit`` beside
+the signal, counted from 0, and may state a ``background``, what the other
+bits read (0 by default). A :data:`RECORD_COUNT` record counts the shots its
+monitor recorded, one step after their arrays. A :data:`PULSED_KICK` record is
 the setting of a pulsed magnet: its engine block states the ``plane`` (``x`` or
 ``y``) beside the signal, and may state a ``scale``, the radians one unit of
 the record is worth (1 by default), and a ``pulse``, the share of the kick the
 bunch meets on each turn from the first (``[1.0]`` by default, one turn), and a
 ``start``, the record's setting at boot and after a reset, in the record's own
 unit (0 by default). A shot is kicked at the record's element by what the record
-holds; the closed orbit is not. This module reads
+holds; the closed orbit is not. A scalar's channel may be of any type
+:func:`value_types` names for its signal. This module reads
 plain data and imports neither pyAT nor, until a block is normalised, numpy:
 the caller looks the injection element and the ``apertures`` selectors up in
 its deck.
@@ -93,6 +98,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from osprey_connectors.simulation.engines import field
+from osprey_connectors.simulation.values import channel_labels, coerce
 from osprey_facility.errors import FacilityBuildError
 
 if TYPE_CHECKING:
@@ -102,6 +108,7 @@ if TYPE_CHECKING:
 __all__ = [
     "APERTURE_SELECTORS",
     "APERTURE_SHAPES",
+    "ARMED_WORD",
     "ARRAY_SIGNALS",
     "Aperture",
     "BEAM_SIGNALS",
@@ -119,6 +126,7 @@ __all__ = [
     "PICKUPS_KEY",
     "PICKUP_KEY",
     "PULSED_KICK",
+    "RECORD_COUNT",
     "RING_SIGNALS",
     "SETTING_SIGNALS",
     "SHOT_SIGNALS",
@@ -129,6 +137,7 @@ __all__ = [
     "describe_signal",
     "input_signals",
     "is_turn_by_turn",
+    "is_whole",
     "kick_start",
     "kick_words",
     "normalise",
@@ -137,6 +146,10 @@ __all__ = [
     "start_value",
     "stated_buttons",
     "stated_counts",
+    "switch_labels",
+    "switch_number",
+    "value_types",
+    "word_words",
 ]
 
 #: The key of the turn-by-turn block in the ``pyat`` settings.
@@ -215,8 +228,18 @@ KEYS: frozenset[str] = frozenset(
     }
 )
 
+#: The signal of a monitor's armed flag as one bit of a status word.
+ARMED_WORD = "armed_word"
+#: The words an :data:`ARMED_WORD` record's engine block may state beside the signal.
+WORD_WORDS: tuple[str, ...] = ("bit", "background")
+#: The bits a status word may hold: those of a 32-bit whole number but its sign.
+WORD_BITS = 31
+#: The signal of the count of the shots a monitor recorded.
+RECORD_COUNT = "record_count"
 #: The signals a monitor element's records carry.
-MONITOR_SIGNALS: frozenset[str] = frozenset({"arm", "armed", "turn_x", "turn_y", "turn_sum"})
+MONITOR_SIGNALS: frozenset[str] = frozenset(
+    {"arm", "armed", ARMED_WORD, RECORD_COUNT, "turn_x", "turn_y", "turn_sum"}
+)
 #: The array signals: the block's ``samples`` per monitor.
 ARRAY_SIGNALS: frozenset[str] = frozenset({"turn_x", "turn_y", "turn_sum"})
 #: The static launch offset's signals, in :data:`LAUNCH_KEYS`' order: each
@@ -241,6 +264,8 @@ SHOT_SIGNALS: tuple[str, ...] = (
     "monitors_reached",
     "shot_status",
 )
+#: The read-outs whose values are whole numbers, on a float channel or an int one.
+_WHOLE_SIGNALS: frozenset[str] = frozenset({"armed", ARMED_WORD, RECORD_COUNT, *SHOT_SIGNALS})
 #: The signals of the whole ring, whose records name no element.
 RING_SIGNALS: frozenset[str] = frozenset({*SHOT_SIGNALS, "rf_switch", "pilot_tone", *BEAM_SIGNALS})
 #: The signals written by a client: each a setpoint.
@@ -252,6 +277,8 @@ SETTING_SIGNALS: frozenset[str] = frozenset(
 SIGNALS: dict[str, float] = {
     "arm": 0.0,
     "armed": 0.0,
+    ARMED_WORD: 0.0,
+    RECORD_COUNT: 0.0,
     "turn_x": 0.0,
     "turn_y": 0.0,
     "turn_sum": 0.0,
@@ -903,6 +930,68 @@ def signal_of(record: Any) -> str | None:
     return None if signal is None else str(signal)
 
 
+def value_types(signal: str) -> tuple[str, ...]:
+    """The value types a signal's channel may have, the usual one first."""
+    if signal in ARRAY_SIGNALS:
+        return ("waveform",)
+    if signal == "arm":
+        return ("float", "bool")
+    return ("float", "int") if signal in _WHOLE_SIGNALS else ("float",)
+
+
+def is_whole(record: Any) -> bool:
+    """Whether a served record's channel holds whole numbers."""
+    return bool(field(record, "value_type") == "int")
+
+
+def switch_labels(record: Any) -> tuple[str, ...] | None:
+    """The labels of a served record on a bool channel, or ``None`` on any other."""
+    if field(record, "value_type") != "bool":
+        return None
+    return tuple(channel_labels({"options": field(record, "options")}))
+
+
+def switch_number(value: Any, labels: tuple[str, ...]) -> float:
+    """The number a bool channel's value stands for: its label's index, 0 or 1.
+
+    Args:
+        value: A label, a boolean, or the number itself.
+        labels: The channel's labels.
+
+    Raises:
+        ValueError: ``value`` is none of these.
+    """
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return float(labels.index(coerce(value, "bool", labels)))
+
+
+def word_words(record: Any) -> tuple[int, int]:
+    """An :data:`ARMED_WORD` record's bit and background, checked and defaulted.
+
+    Raises:
+        ValueError: naming the address for a bit that is missing or is not a
+            whole number below :data:`WORD_BITS`, or a background that is not
+            a whole number of that many bits with the bit clear.
+    """
+    address = field(record, "address")
+    block = field(record, "engine")
+    bit, background = field(block, "bit"), field(block, "background")
+    if bit is None:
+        raise ValueError(f"{address}: signal {ARMED_WORD} states no bit; use 0 to {WORD_BITS - 1}")
+    if type(bit) is not int or not 0 <= bit < WORD_BITS:
+        raise ValueError(f"{address}: bit {bit!r} is not a whole number from 0 to {WORD_BITS - 1}")
+    background = 0 if background is None else background
+    if type(background) is not int or not 0 <= background < 1 << WORD_BITS:
+        raise ValueError(
+            f"{address}: background {background!r} is not a whole number from 0 to "
+            f"{(1 << WORD_BITS) - 1}"
+        )
+    if background >> bit & 1:
+        raise ValueError(f"{address}: background {background} sets bit {bit}, the armed flag's own")
+    return bit, background
+
+
 def kick_words(record: Any) -> tuple[int, float, tuple[float, ...]]:
     """A :data:`PULSED_KICK` record's plane, scale and pulse, checked and defaulted.
 
@@ -962,20 +1051,22 @@ def describe_signal(record: Any) -> Mapping[str, Any]:
     A setting signal (``arm``, ``rf_switch``, ``pilot_tone``, ``stored``,
     :data:`PULSED_KICK` and the injected beam's :data:`BEAM_SIGNALS`) is a
     ``setpoint`` refreshing
-    ``pass``; the rest (``armed``, the turn arrays, :data:`ELEMENT_CHARGE` and
-    the shot read-outs :data:`SHOT_SIGNALS`) are ``output`` refreshing ``event``. No signal has a
+    ``pass``; the rest (``armed``, :data:`ARMED_WORD`, :data:`RECORD_COUNT`,
+    the turn arrays, :data:`ELEMENT_CHARGE` and the shot read-outs
+    :data:`SHOT_SIGNALS`) are ``output`` refreshing ``event``. No signal has a
     plane, so none is taken for an orbit monitor or corrector. The ``kind`` is
     the signal. ``arm`` carries the ``command`` mark: a write to it starts one
     acquisition and holds no value.
 
     Raises:
         ValueError: naming the address for an unknown signal; any other key
-            beside ``signal``, but a pulsed kick's :data:`KICK_WORDS`; a
+            beside ``signal``, but a pulsed kick's :data:`KICK_WORDS` and a
+            status word's :data:`WORD_WORDS`; a
             ``calibration``, which no turn-by-turn record is read or written
             through; a setting not wired ``direction: write``, or another signal that
             is; a monitor signal, an element's charge or a pulsed kick naming
             no single ``element``; a ring signal naming an element; whatever
-            :func:`kick_words` or :func:`kick_start` refuses.
+            :func:`kick_words`, :func:`kick_start` or :func:`word_words` refuses.
     """
     address = field(record, "address")
     signal = signal_of(record)
@@ -984,7 +1075,7 @@ def describe_signal(record: Any) -> Mapping[str, Any]:
             f"{address} names unknown signal {signal!r}; use one of {', '.join(SIGNALS)}"
         )
     block = field(record, "engine")
-    allowed = {"signal", *KICK_WORDS} if signal == PULSED_KICK else {"signal"}
+    allowed = {"signal", *{PULSED_KICK: KICK_WORDS, ARMED_WORD: WORD_WORDS}.get(signal, ())}
     extra = (
         sorted(str(key) for key in block if key not in allowed)
         if isinstance(block, Mapping)
@@ -1013,6 +1104,8 @@ def describe_signal(record: Any) -> Mapping[str, Any]:
         raise ValueError(f"{address}: signal {signal} names no monitor element")
     if signal in (ELEMENT_CHARGE, PULSED_KICK) and (element is None or field(record, "slices")):
         raise ValueError(f"{address}: signal {signal} names no element")
+    if signal == ARMED_WORD:
+        word_words(record)
     if signal == PULSED_KICK:
         kick_words(record)
         kick_start(record)
@@ -1024,12 +1117,15 @@ def describe_signal(record: Any) -> Mapping[str, Any]:
     return {"engine_role": "output", "plane": None, "refresh": "event", "kind": signal}
 
 
-def start_value(signal: str, block: TurnSettings, record: Any | None = None) -> float | list[float]:
-    """A signal's start value.
+def start_value(
+    signal: str, block: TurnSettings, record: Any | None = None, value_type: str = "float"
+) -> float | list[float]:
+    """A signal's start value, a whole number on a channel that is no float.
 
     Zeros of ``block.samples`` for an array, the block's own factor for a
-    mismatch, a pulsed kick's ``start`` when its ``record`` is given
-    (:func:`kick_start`), else the signal's scalar.
+    mismatch, a pulsed kick's ``start`` (:func:`kick_start`) and a status
+    word's background (:func:`word_words`) when the ``record`` is given, else
+    the signal's scalar.
     """
     if signal in ARRAY_SIGNALS:
         return [0.0] * block.samples
@@ -1037,7 +1133,10 @@ def start_value(signal: str, block: TurnSettings, record: Any | None = None) -> 
         return block.mismatch[MISMATCH_SIGNALS.index(signal)]
     if signal == PULSED_KICK and record is not None:
         return kick_start(record)
-    return SIGNALS[signal]
+    start = SIGNALS[signal]
+    if signal == ARMED_WORD and record is not None:
+        start = float(word_words(record)[1])
+    return start if value_type == "float" else int(start)
 
 
 def describe_input(input_record: Any) -> Mapping[str, Any]:

@@ -5,10 +5,11 @@ are plain held settings, not turn state: every shot reads the values the
 model holds for them, beside the block's launch, optics and jitter.
 
 One :class:`TurnState` per turn-by-turn ring model: per monitor element an
-armed flag and its three turn arrays (``x``, ``y``, ``sum``, each
-``trigger_sample + turns`` samples), the read-outs of the last shot (the
-turns it was tracked for, the turns the beam survived, the monitors it
-reached on the first turn, and how the shot ended, a :class:`ShotStatus`),
+armed flag, the count of the shots it recorded and its three turn arrays
+(``x``, ``y``, ``sum``, each ``trigger_sample + turns`` samples), the
+read-outs of the last shot (the turns it was tracked for, the turns the beam
+survived, the monitors it reached on the first turn, and how the shot ended, a
+:class:`ShotStatus`),
 the charge the last tracked shot brought to each element a record watches,
 the inputs last delivered and the ones before them, and the "arrays emitted, not
 yet drained" flag. It is model state, not settings: ``set``, restore and
@@ -33,12 +34,14 @@ import numpy as np
 
 from osprey.simulation.engines.pyat_model import SINGLE_PASS, PyATLatticeModel
 from osprey.simulation.engines.pyat_turn_settings import (
+    ARMED_WORD,
     BEAM_SIGNALS,
     ELEMENT_CHARGE,
     MISMATCH_SIGNALS,
     MONITOR_SIGNALS,
     OFFSET_SIGNALS,
     PULSED_KICK,
+    RECORD_COUNT,
     SHOT_SIGNALS,
 )
 from osprey.simulation.engines.pyat_variables import (
@@ -98,12 +101,15 @@ class MonitorTurns:
         x: Horizontal position per sample.
         y: Vertical position per sample.
         sum: Sum signal per sample.
+        records: The shots the monitor recorded since the start or the last
+            reset; it rises with the drop of ``armed``.
     """
 
     armed: bool
     x: np.ndarray
     y: np.ndarray
     sum: np.ndarray
+    records: int = 0
 
     @classmethod
     def at_start(cls, samples: int) -> MonitorTurns:
@@ -225,13 +231,23 @@ class TurnState:
             return None
         return int(now)
 
-    def drop(self, armed_names: Mapping[str, Iterable[str]]) -> None:
-        """Apply a pending drop: unarm every spent monitor, emitting each one that changes."""
+    def drop(
+        self,
+        armed_names: Mapping[str, Iterable[str]],
+        count_names: Mapping[str, Iterable[str]],
+    ) -> None:
+        """Apply a pending drop: count the shot and unarm on every spent monitor.
+
+        Every count is emitted; an armed flag only where it changes, for a
+        client may have disarmed the monitor since the shot.
+        """
         if not self.drop_pending:
             return
         self.drop_pending = False
         for name in sorted(self.spent):
             monitor = self.monitors[name]
+            monitor.records += 1
+            self.emit(count_names.get(name, ()))
             if monitor.armed:
                 monitor.armed = False
                 self.emit(armed_names.get(name, ()))
@@ -323,8 +339,10 @@ class TurnByTurnModel(PyATLatticeModel):
             if isinstance(variable, (TurnStateVariable, TurnArrayVariable))
         )
         self.model_id = model_id
-        self._arm_names: dict[str, str] = {}
+        self._arms: dict[str, TurnSetpointVariable] = {}
+        # A monitor's flag and its status word change together, its count apart.
         self._armed_names: dict[str, list[str]] = {}
+        self._count_names: dict[str, list[str]] = {}
         self._array_names: dict[str, dict[str, str]] = {}
         self._shot_names: list[str] = []
         self._beam_names: dict[str, str] = {
@@ -341,13 +359,24 @@ class TurnByTurnModel(PyATLatticeModel):
             if isinstance(variable, (TurnStateVariable, TurnArrayVariable)):
                 variable.bind(self.turn_state)
             if isinstance(variable, TurnSetpointVariable) and variable.signal == _ARM:
-                self._arm_names[variable.name] = str(variable.monitor)
-            elif isinstance(variable, TurnStateVariable) and variable.signal == "armed":
+                self._arms[variable.name] = variable
+            elif isinstance(variable, TurnStateVariable) and variable.signal in (
+                "armed",
+                ARMED_WORD,
+            ):
                 self._armed_names.setdefault(str(variable.monitor), []).append(variable.name)
+            elif isinstance(variable, TurnStateVariable) and variable.signal == RECORD_COUNT:
+                self._count_names.setdefault(str(variable.monitor), []).append(variable.name)
             elif isinstance(variable, TurnStateVariable) and variable.signal in SHOT_SIGNALS:
                 self._shot_names.append(variable.name)
             elif isinstance(variable, TurnArrayVariable):
                 self._array_names.setdefault(variable.monitor, {})[variable.signal] = variable.name
+        #: The settings on bool channels, whose number the model holds.
+        self._switches: dict[str, TurnSetpointVariable] = {
+            variable.name: variable
+            for variable in channels
+            if isinstance(variable, TurnSetpointVariable) and variable.labels is not None
+        }
         self._pickups: dict[str, Pickup] = {
             name: pickup
             for name in dict.fromkeys(monitors)
@@ -392,7 +421,7 @@ class TurnByTurnModel(PyATLatticeModel):
         state = self.turn_state
         if state.now is None or t_s > state.now:
             state.now = t_s
-        state.drop(self._armed_names)
+        state.drop(self._armed_names, self._count_names)
         shot = state.shot()
         if shot is None:
             return
@@ -409,15 +438,16 @@ class TurnByTurnModel(PyATLatticeModel):
         """Arm or disarm each monitor whose ``arm`` record ``values`` holds.
 
         ``set`` has already stored the values; only this call arms. A monitor
-        whose armed flag changes emits its ``armed`` records.
+        whose armed flag changes emits its ``armed`` and ``armed_word`` records.
         """
         self.advance(t_s)
         state = self.turn_state
         for name, value in values.items():
-            monitor = self._arm_names.get(name)
-            if monitor is None:
+            arm = self._arms.get(name)
+            if arm is None:
                 continue
-            armed = float(value) != 0.0
+            monitor = str(arm.monitor)
+            armed = arm.number(value) != 0.0
             turns = state.monitors[monitor]
             if turns.armed != armed:
                 turns.armed = armed
@@ -626,15 +656,26 @@ class TurnByTurnModel(PyATLatticeModel):
             return
         super()._validate_binding(name, variable)
 
+    def _set(self, values: dict[str, Any]) -> None:
+        """Apply a batch as the base does, a bool channel's value as its number."""
+        super()._set(
+            {
+                name: self._switches[name].number(value) if name in self._switches else value
+                for name, value in values.items()
+            }
+        )
+
     def _get(self, names: list[str]) -> dict[str, Any]:
-        """Serve turn-state variables from the state, live; the rest as the base does."""
-        turn = [name for name in names if name in self._turn_names]
-        if not turn:
-            return super()._get(names)
-        rest = super()._get([name for name in names if name not in self._turn_names])
+        """Serve turn-state variables from the state, live; the rest as the base does.
+
+        A setting on a bool channel reads its label.
+        """
+        served = super()._get([name for name in names if name not in self._turn_names])
+        for name in served.keys() & self._switches.keys():
+            served[name] = self._switches[name].label(served[name])
         variables = self.supported_variables
         return {
-            name: variables[name]._get(self.simulator) if name in self._turn_names else rest[name]
+            name: variables[name]._get(self.simulator) if name in self._turn_names else served[name]
             for name in names
         }
 

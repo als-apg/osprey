@@ -114,14 +114,20 @@ from pydantic import ConfigDict, Field, PrivateAttr, model_validator
 
 from osprey.simulation.engines.pyat_errors import magnet_cal, multipole_error, supply_calibration
 from osprey.simulation.engines.pyat_turn_settings import (
+    ARMED_WORD,
     ARRAY_SIGNALS,
     ELEMENT_CHARGE,
     PULSED_KICK,
+    RECORD_COUNT,
     SETTING_SIGNALS,
     SHOT_SIGNALS,
     SIGNALS,
+    is_whole,
     kick_start,
     kick_words,
+    switch_labels,
+    switch_number,
+    word_words,
 )
 from osprey_connectors.simulation.engines import (
     Calibration,
@@ -1405,6 +1411,10 @@ class TurnSetpointVariable(PyATLatticeScalarVariable):
     injected beam's ``offset_<coordinate>`` and ``mismatch_<plane>``, and a
     pulsed magnet's ``pulsed_kick``.
 
+    An ``arm`` on a bool channel has the channel's labels. It takes a label, a
+    boolean, 0 or 1, and reads a label; the model holds the number
+    (:meth:`number`, :meth:`label`).
+
     It touches no element and no ring quantity -- no snapshot targets, a write
     that does nothing to the lattice -- so the model serves it from the value
     it retains, like any writable: the last written, the active scenario's or
@@ -1419,6 +1429,8 @@ class TurnSetpointVariable(PyATLatticeScalarVariable):
         plane: A pulsed kick's plane, 0 for horizontal and 1 for vertical.
         scale: The radians one unit of a pulsed kick's record is worth.
         pulse: The share of a pulsed kick the bunch meets on each turn.
+        labels: The labels of a bool channel, for 0 and 1; ``None`` on a
+            float one.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -1428,6 +1440,7 @@ class TurnSetpointVariable(PyATLatticeScalarVariable):
     plane: int | None = None
     scale: float = 1.0
     pulse: tuple[float, ...] = (1.0,)
+    labels: tuple[str, ...] | None = None
 
     @model_validator(mode="after")
     def _check_the_signal(self) -> TurnSetpointVariable:
@@ -1459,7 +1472,25 @@ class TurnSetpointVariable(PyATLatticeScalarVariable):
         if signal == PULSED_KICK:
             plane, scale, pulse = kick_words(record)
             fields.update(plane=plane, scale=scale, pulse=pulse)
+        fields.setdefault("labels", switch_labels(record))
         return cls(signal=signal, monitor=None if element is None else str(element), **fields)
+
+    def number(self, value: Any) -> float:
+        """The number the model holds for a written ``value``.
+
+        Raises:
+            ValueError: ``value`` is none a bool channel takes.
+        """
+        return float(value) if self.labels is None else switch_number(value, self.labels)
+
+    def label(self, number: float) -> str:
+        """The label a bool channel reads while the model holds ``number``."""
+        assert self.labels is not None
+        return self.labels[int(number)]
+
+    def validate_value(self, value: Any, config: Any = None) -> None:
+        """Check a value; one of a bool channel by the number it stands for."""
+        super().validate_value(value if self.labels is None else self.number(value), config)
 
     def snapshot_targets(self, simulator: PyATSimulator) -> list[SnapshotTarget]:  # noqa: ARG002
         """Nothing: a write touches no lattice quantity."""
@@ -1518,10 +1549,12 @@ class InputVariable(PyATLatticeScalarVariable):
         raise NotImplementedError(f"{self.name!r} holds what is written; read it from the model")
 
 
-#: The signals a :class:`TurnStateVariable` reads: ``armed``, the shot
-#: read-outs and an element's charge.
+#: The signals a :class:`TurnStateVariable` reads: a monitor's flag, status
+#: word and record count, the shot read-outs and an element's charge.
 _TurnStateSignal = Literal[
     "armed",
+    "armed_word",
+    "record_count",
     "turns_tracked",
     "turns_survived",
     "monitors_reached",
@@ -1536,21 +1569,30 @@ class TurnStateVariable(ReadOnlyActionMixin[PyATSimulator], ScalarVariable):
     Model state, not a setting: it is read-only, so a write is refused and
     neither ``reset`` nor a restore touches it. It reads the turn state the
     model binds it to (:meth:`bind`) on every read, never a solve: ``armed``
-    is ``1.0`` while its monitor is armed; ``element_charge`` is the charge the
+    is ``1`` while its monitor is armed, and ``armed_word`` has its ``bit`` set
+    in its ``background`` then; ``record_count`` is the number of shots the
+    monitor recorded; ``element_charge`` is the charge the
     last shot brought to its element; each of the shot read-outs
     (:data:`~osprey.simulation.engines.pyat_turn_settings.SHOT_SIGNALS`) is
-    the turn state's field of that name.
+    the turn state's field of that name. It reads an int on an int channel and a
+    float on a float one, for nothing after it converts between the two.
 
     Attributes:
         signal: The engine block's signal.
-        monitor: The element the record names -- a monitor for ``armed``, any
-            element for its charge; ``None`` for a shot read-out.
+        monitor: The element the record names -- any for its charge, else a
+            monitor; ``None`` for a shot read-out.
+        whole: Whether the channel holds whole numbers.
+        bit: The bit of a status word that is the armed flag.
+        background: What the other bits of a status word read.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     signal: _TurnStateSignal
     monitor: str | None = None
+    whole: bool = False
+    bit: int = 0
+    background: int = 0
     read_only: bool = True
 
     _state: TurnState | None = PrivateAttr(default=None)
@@ -1566,11 +1608,20 @@ class TurnStateVariable(ReadOnlyActionMixin[PyATSimulator], ScalarVariable):
             RuntimeError: no turn state is bound.
         """
         state = _bound(self.name, self._state)
-        if self.signal == "armed":
-            return 1.0 if state.monitors[str(self.monitor)].armed else 0.0
+        value: float
         if self.signal == ELEMENT_CHARGE:
-            return state.charges[str(self.monitor)]
-        return float(getattr(state, self.signal))
+            value = state.charges[str(self.monitor)]
+        elif self.signal in SHOT_SIGNALS:
+            value = getattr(state, self.signal)
+        else:
+            monitor = state.monitors[str(self.monitor)]
+            if self.signal == RECORD_COUNT:
+                value = monitor.records
+            elif self.signal == ARMED_WORD:
+                value = self.background | monitor.armed << self.bit
+            else:
+                value = monitor.armed
+        return int(value) if self.whole else float(value)
 
 
 class TurnArrayVariable(PyATReadOnlyNDVariable):
@@ -1651,13 +1702,17 @@ def turn_variable_from_wiring(record: Any, *, samples: int, **scalar_fields: Any
             shape=(samples,),
             unit=field(record, "unit"),
         )
-    if signal in ("armed", ELEMENT_CHARGE) or signal in SHOT_SIGNALS:
+    if signal in SIGNALS and signal != RF_SWITCH_SIGNAL:
         if signal not in SHOT_SIGNALS and monitor is None:
             raise ValueError(f"wiring {_record_id(record)}: signal {signal} names no element")
+        bit, background = word_words(record) if signal == ARMED_WORD else (0, 0)
         return TurnStateVariable(
             name=address,
             signal=cast("_TurnStateSignal", signal),
             monitor=monitor,
+            whole=is_whole(record),
+            bit=bit,
+            background=background,
             unit=field(record, "unit"),
         )
     raise ValueError(f"wiring {_record_id(record)}: {signal!r} is not a turn-by-turn signal")

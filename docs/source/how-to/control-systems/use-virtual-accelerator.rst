@@ -1020,6 +1020,14 @@ that does stops the build. Each wiring record's ``signal``:
 - ``arm``: a monitor's arm setting. Wire one per monitor, naming its
   monitor ``element``.
 - ``armed``: whether that monitor waits for a shot.
+- ``armed_word``: the same flag as one bit of a status word, for a monitor
+  whose machine shows it so. The engine block states the ``bit`` beside the
+  signal, ``0`` to ``30``, and may state a ``background``, the whole number
+  the other bits read, ``0`` when it states none:
+  ``engine: {signal: armed_word, bit: 5, background: 2}`` reads ``34`` while
+  armed and ``2`` otherwise.
+- ``record_count``: how many shots that monitor recorded since the start or
+  the last reset; see *Arming* below.
 - ``turn_x``, ``turn_y``, ``turn_sum``: the monitor's arrays, positions in
   metres (or the unit ``position_scale`` states) and the sum signal.
 - ``turns_tracked``, ``turns_survived``, ``monitors_reached``,
@@ -1052,8 +1060,20 @@ that does stops the build. Each wiring record's ``signal``:
 Declare ``arm``, ``rf_switch``, ``pilot_tone``, ``stored``, ``offset_*``,
 ``mismatch_*`` and ``pulsed_kick`` channels ``role: setpoint``, and each array
 ``value_type: waveform`` with ``shape: [<samples>]``, here
-``[260]``; every other record is a
-plain float.
+``[260]``. Every other record is a float, and some may have the type of the
+machine's own channel instead:
+
+- ``arm`` may be a ``value_type: bool`` with its ``options``, say
+  ``[Disarm, Arm]``. It then takes a label, a boolean, ``0`` or ``1`` and
+  reads a label, and its limits record states ``writable: true`` and no
+  range.
+- ``armed``, ``armed_word``, ``record_count`` and the shot's read-outs may be
+  a ``value_type: int``.
+
+While a model has failed, its float channels read NaN, but its whole numbers
+and labels keep the last value they had: a status word may still show
+``armed`` then, and a count look valid. The alarm severity of the channel
+tells.
 
 **The settings.** Only ``injection_element`` is required:
 
@@ -1616,7 +1636,10 @@ same in every run.
   ``disconnected`` fault holds never arm.
 - A shot reaches the armed monitors only. Their arrays and the shot's
   read-outs are posted, then their ``armed`` drops to ``0``; every other monitor keeps
-  its arrays. A shot with no monitor armed changes nothing, unless the model
+  its arrays. ``armed_word`` changes with ``armed``, and ``record_count``
+  rises by one in the same step, so it too tells that the arrays are served. A
+  shot that could not be tracked is a record of zeros and is counted. A shot
+  with no monitor armed changes nothing, unless the model
   wires an ``element_charge``; see *Charge along the way* below.
 - ``armed`` at ``0`` guarantees the shot's arrays are already served, on
   Channel Access and PVAccess both, so a client may time a shot on ``armed``
@@ -1711,7 +1734,8 @@ malformed: a missing or repeated ``injection_element``, a value out of range,
 an unknown key, a turn record on a ring without the block, a monitor record
 without a monitor ``element``, a ring record naming one, a setting not wired
 for write, an array that is not a waveform of the block's samples, any other
-turn record that is not a float, and an input whose
+turn record of a type its signal does not take, a status word with no ``bit``
+or with a ``background`` that sets it, and an input whose
 ``engine`` is not one ``{signal: ...}`` the ring reads. The model fails to
 build, with the text in its status channel, when an ``rf_switch`` is wired
 over a deck with no RF cavity. The container refuses to start when an array

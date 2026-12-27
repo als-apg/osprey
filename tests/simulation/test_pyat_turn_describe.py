@@ -73,6 +73,8 @@ PICKUP: dict[str, Any] = {
     "x": {"plus": [1, 4], "minus": [2, 3]},
     "y": {"plus": [1, 2], "minus": [3, 4]},
 }
+#: The engine block of a status word whose other bits read 3.
+WORD: dict[str, Any] = {"signal": "armed_word", "bit": 5, "background": 3}
 TABLE: dict[str, Any] = {
     "shape": "table",
     "table": "pickup.json",
@@ -536,6 +538,14 @@ class TestDescribe:
         [
             (_record("arm", "B1:ARM", element="BPM1", write=True), ("setpoint", "pass", "arm")),
             (_record("armed", "B1:ARMED", element="BPM1"), ("output", "event", "armed")),
+            (
+                {**_record("armed_word", "B1:WORD", element="BPM1"), "engine": WORD},
+                ("output", "event", "armed_word"),
+            ),
+            (
+                _record("record_count", "B1:COUNT", element="BPM1"),
+                ("output", "event", "record_count"),
+            ),
             (_record("turn_x", "B1:TBT:X", element="BPM1"), ("output", "event", "turn_x")),
             (_record("turn_y", "B1:TBT:Y", element="BPM1"), ("output", "event", "turn_y")),
             (_record("turn_sum", "B1:TBT:S", element="BPM1"), ("output", "event", "turn_sum")),
@@ -580,6 +590,8 @@ class TestDescribe:
         assert set(turn.SIGNALS) == {
             "arm",
             "armed",
+            "armed_word",
+            "record_count",
             "turn_x",
             "turn_y",
             "turn_sum",
@@ -614,6 +626,9 @@ class TestDescribe:
             (_record("arm", "B1:ARM", write=True), "names no monitor element"),
             (_record("armed", "B1:ARMED"), "names no monitor element"),
             (_record("turn_sum", "B1:TBT:S"), "names no monitor element"),
+            (_record("armed_word", "B1:WORD"), "names no monitor element"),
+            (_record("record_count", "B1:COUNT"), "names no monitor element"),
+            (_record("record_count", "B1:COUNT", element="BPM1", write=True), "is read only"),
             (_record("element_charge", "T:CHARGE"), "signal element_charge names no element"),
             (_record("element_charge", "T:CHARGE", element="Q", write=True), "is read only"),
             (_record("turns_tracked", "SR:TURNS", element="BPM1"), "names an element"),
@@ -703,6 +718,34 @@ class TestDescribe:
         record = _record("pilot_tone", "SR:TONE", write=True)
         record["engine"]["plane"] = "x"
         with pytest.raises(ValueError, match="beside plane"):
+            engine.describe(record)
+
+    @pytest.mark.parametrize(
+        ("words", "text"),
+        [
+            ({}, "states no bit"),
+            ({"bit": -1}, "bit -1 is not a whole number from 0 to 30"),
+            ({"bit": 31}, "bit 31 is not a whole number from 0 to 30"),
+            ({"bit": 5.0}, "bit 5.0 is not"),
+            ({"bit": True}, "bit True is not"),
+            ({"bit": 5, "background": -1}, "background -1 is not a whole number from 0 to"),
+            ({"bit": 5, "background": 2**31}, "background 2147483648 is not"),
+            ({"bit": 5, "background": 48}, "background 48 sets bit 5"),
+            ({"bit": 5, "mask": 1}, "beside mask"),
+        ],
+        ids=str,
+    )
+    def test_a_malformed_status_word_is_refused(self, words: dict[str, Any], text: str) -> None:
+        record = _record("armed_word", "B1:WORD", element="BPM1")
+        record["engine"].update(words)
+        with pytest.raises(ValueError) as caught:
+            engine.describe(record)
+        assert text in str(caught.value) and "B1:WORD" in str(caught.value)
+
+    def test_a_bit_is_refused_on_another_signal(self) -> None:
+        record = _record("armed", "B1:ARMED", element="BPM1")
+        record["engine"]["bit"] = 5
+        with pytest.raises(ValueError, match="names signal armed beside bit"):
             engine.describe(record)
 
     def test_slices_are_no_monitor_element(self) -> None:
@@ -937,16 +980,54 @@ class TestStartValues:
         assert caught.value.record_id == "SR/B1:TBT:S"
         assert "B1:TBT:S is float; a turn array is a waveform" in caught.value.detail
 
-    def test_scalar_must_be_float(self, deck: Path) -> None:
+    @pytest.mark.parametrize(
+        ("signal", "write", "value_type", "drives"),
+        [
+            ("armed", False, "waveform", "float and int"),
+            ("armed", False, "bool", "float and int"),
+            ("turns_tracked", False, "bool", "float and int"),
+            ("shot_status", False, "enum", "float and int"),
+            ("record_count", False, "string", "float and int"),
+            ("arm", True, "int", "float and bool"),
+            ("arm", True, "enum", "float and bool"),
+            ("arm", True, "string", "float and bool"),
+            ("rf_switch", True, "bool", "float"),
+            ("pilot_tone", True, "int", "float"),
+            ("stored", True, "int", "float"),
+            ("offset_x", True, "int", "float"),
+            ("element_charge", False, "int", "float"),
+        ],
+    )
+    def test_a_scalar_takes_the_types_of_its_signal_alone(
+        self, deck: Path, signal: str, write: bool, value_type: str, drives: str
+    ) -> None:
+        monitor = {"element": "BPM1"} if signal in {*turn.MONITOR_SIGNALS, "element_charge"} else {}
         with pytest.raises(FacilityBuildError) as caught:
             engine.start_values(
                 deck,
-                [_record("armed", "B1:ARMED", element="BPM1")],
+                [_record(signal, "T:VALUE", write=write, **monitor)],
                 _settings(),
-                value_types={"B1:ARMED": "waveform"},
+                value_types={"T:VALUE": value_type},
             )
-        assert caught.value.record_id == "SR/B1:ARMED"
-        assert "pyat drives float channels only" in caught.value.detail
+        assert caught.value.record_id == "SR/T:VALUE"
+        assert f"T:VALUE is {value_type}; signal {signal} drives {drives} channels only" in (
+            caught.value.detail
+        )
+
+    def test_a_channel_that_is_no_float_starts_at_a_whole_number(self, deck: Path) -> None:
+        word = {**_record("armed_word", "B1:WORD", element="BPM1"), "engine": WORD}
+        records = [
+            _record("arm", "B1:ARM", element="BPM1", write=True),
+            _record("armed", "B1:ARMED", element="BPM1"),
+            word,
+            _record("shot_status", "SR:STATUS"),
+        ]
+        types = {"B1:ARM": "bool", "B1:ARMED": "int", "B1:WORD": "int", "SR:STATUS": "int"}
+        values = engine.start_values(deck, records, _settings(), value_types=types)
+        assert values == {"B1:ARM": 0, "B1:ARMED": 0, "B1:WORD": 3, "SR:STATUS": 0}
+        assert {type(value) for value in values.values()} == {int}
+        (value,) = engine.start_values(deck, [word], _settings()).values()
+        assert (type(value), value) == (float, 3.0)
 
     @pytest.mark.parametrize("index", range(9))
     def test_refused_on_a_ring_without_the_block(self, deck: Path, index: int) -> None:

@@ -590,3 +590,126 @@ def test_where_the_sum_is_at_the_floor_x_and_y_read_as_noise(
         assert abs(noise.mean()) < 0.1 * readout.floor_noise
         # Much larger than the noise on a beam the monitor sees.
         assert noise.std() > 50 * readout.position_noise
+
+
+# -- the channels of a real monitor: a labelled arm, a status word, counters --------
+
+WORD = "SR:DIAG:BPM:01:WORD"
+STARTED, COMPLETED = "SR:DIAG:BPM:01:STARTED", "SR:DIAG:BPM:01:COMPLETED"
+TORO = "SR:DIAG:BPM:02:CHARGE"
+
+#: The scenarios that set the labelled arm, and how each states it.
+SWITCHED_ON: dict[str, Any] = {"by-label": "Arm", "by-boolean": True}
+
+
+def _with_real_channels(facility_dir: Path) -> None:
+    """Give the first monitor a labelled arm, a whole-number flag, a word and two counters."""
+    channels_file = facility_dir / "records" / "channels.yaml"
+    channels = yaml.safe_load(channels_file.read_text())
+    by_id = {channel["id"]: channel for channel in channels}
+    by_id[ARMS["BPM01"]].update(value_type="bool", options=["Disarm", "Arm"])
+    for address in (ARMED["BPM01"], SHOT_STATUS):
+        by_id[address]["value_type"] = "int"
+    device = by_id[ARMED["BPM01"]]["on"]
+    channels += [
+        *({"id": name, "value_type": "int", "on": device} for name in (WORD, STARTED, COMPLETED)),
+        {"id": TORO, "on": by_id[ARMED["BPM02"]]["on"]},
+    ]
+    channels_file.write_text(yaml.safe_dump(channels, sort_keys=False))
+    models_file = facility_dir / "simulation" / "models.yaml"
+    models = yaml.safe_load(models_file.read_text())
+    (ring,) = [model for model in models if model["name"] == RING]
+    ring["wiring"] += [
+        {
+            "reads": [{"address": WORD}],
+            "element": "BPM01",
+            "engine": {"signal": "armed_word", "bit": 5, "background": 2},
+        },
+        {
+            "reads": [{"address": STARTED}, {"address": COMPLETED}],
+            "element": "BPM01",
+            "engine": {"signal": "record_count"},
+        },
+        {
+            "reads": [{"address": TORO}],
+            "element": "BPM02",
+            "engine": {"signal": "element_charge"},
+        },
+    ]
+    models_file.write_text(yaml.safe_dump(models, sort_keys=False))
+    limits_file = facility_dir / "limits.yaml"
+    limits = yaml.safe_load(limits_file.read_text())
+    limits["records"].append({"address": ARMS["BPM01"], "writable": True})
+    limits_file.write_text(yaml.safe_dump(limits, sort_keys=False))
+    scenarios = facility_dir / "simulation" / "scenarios"
+    scenarios.mkdir()
+    for name, value in SWITCHED_ON.items():
+        scenario = {"description": "The switch is on.", "overrides": {ARMS["BPM01"]: value}}
+        (scenarios / f"{name}.yaml").write_text(yaml.safe_dump(scenario))
+
+
+@pytest.fixture(scope="module")
+def real_view(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return turn_by_turn_view(tmp_path_factory.mktemp("real_channels"), _with_real_channels)
+
+
+def _typed(ring: _Ring, *names: str) -> list[tuple[type, Any]]:
+    return [(type(value), value) for value in map(ring.read, names)]
+
+
+@pytest.mark.parametrize("on", [1, True, "Arm"], ids=repr)
+def test_a_real_monitors_channels_follow_a_shot(real_view: Path, on: Any) -> None:
+    ring = _Ring(real_view)
+    arm, armed = ARMS["BPM01"], ARMED["BPM01"]
+    assert _typed(ring, arm, armed, WORD, STARTED, COMPLETED) == [
+        (str, "Disarm"),
+        (int, 0),
+        (int, 2),
+        (int, 0),
+        (int, 0),
+    ]
+    assert {armed, WORD} <= ring.write({arm: on})
+    assert _typed(ring, arm, armed, WORD) == [(str, "Arm"), (int, 1), (int, 34)]
+
+    landed = ring.shoot()
+    assert {TURN_X["BPM01"], SHOT_STATUS, TORO} <= landed
+    assert not landed & {armed, WORD, STARTED, COMPLETED}
+    assert _typed(ring, SHOT_STATUS) == [(int, 1)]
+    assert ring.read(TORO) == pytest.approx(1.5 * 0.8 * 0.6)
+    assert {armed, WORD, STARTED, COMPLETED} <= ring.settle()
+    assert _typed(ring, armed, WORD, STARTED, COMPLETED) == [(int, 0), (int, 2), (int, 1), (int, 1)]
+
+    ring.write({arm: "Disarm"})
+    assert ring.read(arm) == "Disarm"
+
+
+def test_an_unarmed_shot_posts_a_wired_charge_by_itself(real_view: Path) -> None:
+    ring = _Ring(real_view)
+    for _ in range(2):
+        landed = ring.shoot()
+        assert {TORO, SHOT_STATUS} <= landed
+        assert not ARRAYS & landed
+    assert ring.settle() == frozenset()
+
+
+def test_a_switch_takes_no_other_value(real_view: Path) -> None:
+    ring = _Ring(real_view)
+    for value in (2, 0.5, "arm"):
+        with pytest.raises(Exception, match="not a valid bool"):
+            ring.composite.set({ARMS["BPM01"]: value})
+    assert ring.read(ARMS["BPM01"]) == "Disarm"
+
+
+@pytest.mark.parametrize("scenario", SWITCHED_ON)
+def test_a_scenario_sets_a_switch_and_the_ring_still_serves(
+    real_view: Path, tmp_path: Path, scenario: str
+) -> None:
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    ring = _Ring(real_view, state_dir=state_dir)
+    _activate(state_dir, scenario)
+    ring.later()
+    assert _typed(ring, ARMS["BPM01"], ARMED["BPM01"], WORD) == [(str, "Arm"), (int, 0), (int, 2)]
+    # The model was built again with the scenario's value and takes the next shot.
+    ring.write({ARMS["BPM02"]: 1.0})
+    assert TURN_X["BPM02"] in ring.shoot()

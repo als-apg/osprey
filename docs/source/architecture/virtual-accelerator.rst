@@ -248,9 +248,9 @@ advance tracks through the deck for the monitors a client write armed. A
 model that wires the charge at an element tracks every shot, armed or not. The
 arrays and the shot's read-outs (the turns tracked, the turns survived, the
 monitors reached and the shot's status) are emitted in one advance and
-``armed`` drops in a later one, so a client sees the arrays before ``armed``
-reads ``0``. A shot that cannot be tracked completes the same handshake: its
-status says whether the bunch could not be set up or an unexpected error was
+``armed`` drops in a later one, where the monitor's count of its records rises
+too, so a client sees the arrays before ``armed`` reads ``0``. A shot that
+cannot be tracked completes the same handshake: its status says whether the bunch could not be set up or an unexpected error was
 raised, and the cause is logged. Its
 outputs refresh ``event`` and its settings ``pass``. Tracking runs inside the
 advance and holds the serving loop for its length, a read answering from the

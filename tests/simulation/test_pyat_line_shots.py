@@ -19,6 +19,7 @@ import pytest
 from osprey.simulation.engines import pyat as engine
 from osprey.simulation.engines import pyat_turns
 from osprey.simulation.engines.pyat_errors import error_variables
+from osprey.simulation.engines.pyat_turn_settings import SHOT_SIGNALS
 from osprey.simulation.engines.pyat_turn_state import ShotStatus
 
 MODEL = "LINE"
@@ -43,6 +44,8 @@ MONITORS_REACHED = "LINE:TBT:REACHED"
 SHOT_STATUS = "LINE:TBT:STATUS"
 READ_OUTS = [TURNS_TRACKED, TURNS_SURVIVED, MONITORS_REACHED, SHOT_STATUS]
 
+WORD = "LINE:BPM1:WORD"
+STARTED, COMPLETED = "LINE:BPM1:TBT:STARTED", "LINE:BPM1:TBT:COMPLETED"
 TORO1 = "LINE:TORO1:CHARGE"
 TORO2 = "LINE:TORO2:CHARGE"
 
@@ -85,10 +88,17 @@ def deck(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 def record(
-    signal: str, *addresses: str, element: str | None = None, write: bool = False, **words: Any
+    signal: str,
+    *addresses: str,
+    element: str | None = None,
+    write: bool = False,
+    channel: dict[str, Any] | None = None,
+    **words: Any,
 ) -> dict[str, Any]:
-    """One wiring record; ``words`` stand beside the signal."""
-    entries: list[dict[str, Any]] = [{"address": address} for address in addresses]
+    """One wiring record; ``words`` stand beside the signal, ``channel`` on each entry."""
+    entries: list[dict[str, Any]] = [
+        {"address": address, **(channel or {})} for address in addresses
+    ]
     if write:
         entries = [{**entry, "default": 0.0} for entry in entries]
     made: dict[str, Any] = {
@@ -122,6 +132,27 @@ def charges() -> list[dict[str, Any]]:
         record("element_charge", TORO1, element="TORO1"),
         record("element_charge", TORO2, element="TORO2"),
     ]
+
+
+#: What a served entry says of a whole-number channel, and of a labelled one.
+INT: dict[str, Any] = {"value_type": "int"}
+SWITCH: dict[str, Any] = {"value_type": "bool", "options": ["Disarm", "Arm"]}
+
+
+def word(channel: dict[str, Any] | None = INT, **words: Any) -> dict[str, Any]:
+    """The first monitor's status word."""
+    return record("armed_word", WORD, element="BPM1", channel=channel, **words)
+
+
+def count(channel: dict[str, Any] | None = INT) -> dict[str, Any]:
+    """The first monitor's record count, read by two channels."""
+    return record("record_count", STARTED, COMPLETED, element="BPM1", channel=channel)
+
+
+def switched(channel: dict[str, Any] = SWITCH) -> list[dict[str, Any]]:
+    """The line's records with the first monitor's arm on a bool channel."""
+    arm = record("arm", ARM["BPM1"], element="BPM1", write=True, channel=channel)
+    return [arm, *wiring()[1:]]
 
 
 def settings(**block: Any) -> dict[str, Any]:
@@ -474,3 +505,166 @@ class TestTheChargeAtAnElement:
     def test_a_write_to_it_is_refused(self, line):
         with pytest.raises(Exception, match="read-only"):
             line(charges()).model.set({TORO1: 1.0})
+
+
+class TestTheStatusWord:
+    """``armed_word`` is the monitor's armed flag as one bit of a word."""
+
+    @pytest.mark.parametrize(
+        ("words", "idle", "armed"),
+        [
+            ({"bit": 0}, 0, 1),
+            ({"bit": 5}, 0, 32),
+            ({"bit": 3, "background": 0b10010}, 0b10010, 0b11010),
+            ({"bit": 30, "background": 1}, 1, 2**30 + 1),
+        ],
+    )
+    def test_the_bit_follows_the_flag_over_the_background(self, line, words, idle, armed):
+        shot = line([*wiring(), word(**words)])
+        assert shot.read(WORD) == idle
+        assert shot.write(ARM["BPM1"], 1.0) == [ARMED["BPM1"], WORD]
+        assert (shot.read(WORD), shot.read(ARMED["BPM1"])) == (armed, 1.0)
+        assert WORD not in shot.shoot()
+        assert shot.read(WORD) == armed
+        assert shot.step() == [ARMED["BPM1"], WORD]
+        assert (shot.read(WORD), shot.read(ARMED["BPM1"])) == (idle, 0.0)
+
+    def test_another_monitor_does_not_move_it(self, line):
+        shot = line([*wiring(), word(bit=5)])
+        assert shot.write(ARM["BPM2"], 1.0) == [ARMED["BPM2"]]
+        assert shot.read(WORD) == 0
+
+    def test_reset_returns_it_to_its_background(self, line):
+        shot = line([*wiring(), word(bit=5, background=1)])
+        shot.arm("BPM1")
+        shot.model.reset()
+        assert shot.read(WORD) == 1
+
+
+class TestTheRecordCount:
+    """``record_count`` rises once per shot its monitor recorded, after the arrays."""
+
+    def test_it_rises_in_the_step_after_the_arrays(self, line):
+        shot = line([*wiring(), count()])
+        for recorded in (1, 2):
+            shot.arm("BPM1", "BPM2")
+            names = shot.shoot()
+            assert X["BPM1"] in names and STARTED not in names and COMPLETED not in names
+            assert shot.read(COMPLETED) == recorded - 1
+            assert set(shot.step()) == {STARTED, COMPLETED, ARMED["BPM1"], ARMED["BPM2"]}
+            assert (shot.read(STARTED), shot.read(COMPLETED)) == (recorded, recorded)
+            assert shot.step() == []
+
+    def test_a_shot_the_monitor_did_not_record_is_not_counted(self, line):
+        shot = line([*wiring(), *charges(), count()])
+        shot.arm("BPM2")
+        shot.shoot()
+        shot.step()
+        shot.shoot()
+        shot.step()
+        assert shot.read(COMPLETED) == 0
+
+    def test_a_shot_that_failed_is_a_record_of_zeros_and_counted(self, line, monkeypatch):
+        def failing(*args: Any, **kwargs: Any) -> Any:
+            raise RuntimeError("the tracking broke")
+
+        monkeypatch.setattr(pyat_turns, "track_shot", failing)
+        shot = line([*wiring(), count()])
+        shot.arm("BPM1")
+        shot.shoot()
+        shot.step()
+        assert (shot.read(SHOT_STATUS), shot.read(COMPLETED)) == (ShotStatus.ERROR, 1)
+
+    def test_a_monitor_disarmed_before_the_drop_counts_and_publishes_no_flag(self, line):
+        shot = line([*wiring(), count()])
+        shot.arm("BPM1")
+        shot.count += 1.0
+        shot._deliver(CHARGE)
+        assert ARMED["BPM1"] in shot.write(ARM["BPM1"], 0.0)
+        assert shot.step() == [STARTED, COMPLETED]
+        assert shot.read(COMPLETED) == 1
+
+    def test_reset_returns_it_to_zero(self, line):
+        shot = line([*wiring(), count()])
+        shot.arm("BPM1")
+        shot.shoot()
+        shot.step()
+        shot.model.reset()
+        assert shot.read(COMPLETED) == 0
+
+
+class TestTheChannelsTypes:
+    """A record reads as its channel holds it: a whole number, a float or a label."""
+
+    def test_a_whole_number_channel_reads_whole_numbers(self, line):
+        records = [
+            {**each, "reads": [{**entry, **INT} for entry in each["reads"]]}
+            if each["engine"]["signal"] in ("armed", *SHOT_SIGNALS)
+            else each
+            for each in wiring()
+        ]
+        shot = line([*records, word(bit=5), count()])
+        names = (ARMED["BPM1"], WORD, COMPLETED, *READ_OUTS)
+        for _ in range(2):
+            assert {type(shot.read(name)) for name in names} == {int}
+            shot.arm("BPM1")
+            assert shot.read(ARMED["BPM1"]) == 1
+            shot.shoot()
+        assert shot.read(WORD) & 1 << 5
+
+    def test_a_float_channel_reads_floats(self, line):
+        shot = line([*wiring(), word(None, bit=5), count(None)])
+        shot.arm("BPM1")
+        shot.shoot()
+        assert (type(shot.read(WORD)), shot.read(WORD)) == (float, 32.0)
+        shot.step()
+        assert (type(shot.read(COMPLETED)), shot.read(COMPLETED)) == (float, 1.0)
+
+    @pytest.mark.parametrize("value", ["Arm", True, 1, 1.0])
+    def test_a_switch_arms_by_label_boolean_or_number(self, line, value):
+        shot = line(switched())
+        assert shot.read(ARM["BPM1"]) == "Disarm"
+        assert shot.write(ARM["BPM1"], value) == [ARMED["BPM1"]]
+        assert shot.read(ARM["BPM1"]) == "Arm"
+        assert X["BPM1"] in shot.shoot()
+
+    @pytest.mark.parametrize("value", ["Disarm", False, 0, 0.0])
+    def test_a_switch_disarms_the_same_way(self, line, value):
+        shot = line(switched())
+        shot.write(ARM["BPM1"], "Arm")
+        assert shot.write(ARM["BPM1"], value) == [ARMED["BPM1"]]
+        assert shot.read(ARM["BPM1"]) == "Disarm"
+
+    def test_a_switch_without_labels_has_the_usual_ones(self, line):
+        shot = line(switched({"value_type": "bool"}))
+        shot.write(ARM["BPM1"], "TRUE")
+        assert shot.read(ARM["BPM1"]) == "TRUE"
+
+    @pytest.mark.parametrize("value", ["arm", "1", 2, 0.5, float("nan"), None])
+    def test_a_switch_refuses_any_other_value_and_keeps_its_own(self, line, value):
+        shot = line(switched())
+        shot.write(ARM["BPM1"], "Arm")
+        with pytest.raises(ValueError, match="not a valid bool"):
+            shot.model.set({ARM["BPM1"]: value})
+        assert shot.read(ARM["BPM1"]) == "Arm"
+
+    @pytest.mark.parametrize("value", ["Arm", True])
+    def test_a_float_arm_takes_no_label_and_no_boolean(self, line, value):
+        shot = line()
+        with pytest.raises(TypeError, match="to be of type float"):
+            shot.model.set({ARM["BPM1"]: value})
+
+    @pytest.mark.parametrize("value", ["Arm", True, 1])
+    def test_a_scenario_may_set_a_switch_and_arms_nothing(self, line, value):
+        shot = line(switched(), {ARM["BPM1"]: value})
+        assert shot.read(ARM["BPM1"]) == "Arm"
+        assert shot.read(ARMED["BPM1"]) == 0.0
+        shot.write(ARM["BPM1"], "Disarm")
+        shot.model.reset()
+        assert shot.read(ARM["BPM1"]) == "Arm"
+
+    def test_a_restored_switch_arms_nothing(self, line):
+        shot = line(switched())
+        shot.model.set({ARM["BPM1"]: "Arm"})
+        assert shot.read(ARM["BPM1"]) == "Arm"
+        assert shot.read(ARMED["BPM1"]) == 0.0

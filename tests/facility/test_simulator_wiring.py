@@ -168,6 +168,22 @@ def test_a_waveform_channel_s_entry_carries_its_value_type_and_shape(
     assert "value_type" not in entries["SR:DIAG:TUNE:Y"]
 
 
+def test_a_labelled_or_whole_number_channel_s_entry_carries_its_type(
+    demo: FacilityDocument,
+) -> None:
+    doc = json.loads(json.dumps(demo))
+    channels = {c["id"]: c for c in doc["channels"]}
+    channels["SR:DIAG:TUNE:X"].update(value_type="bool", options=["Off", "On"])
+    channels["SR:DIAG:TUNE:Y"].update(value_type="int")
+    entries = {
+        entry["address"]: entry
+        for entry in wired_channels(simulator_wiring(FacilityRecords(doc), "SR"))
+    }
+    switch, whole = entries["SR:DIAG:TUNE:X"], entries["SR:DIAG:TUNE:Y"]
+    assert (switch["value_type"], switch["options"]) == ("bool", ["Off", "On"])
+    assert whole["value_type"] == "int" and "options" not in whole and "shape" not in whole
+
+
 def test_simulator_wiring_loads_no_engine(
     demo: FacilityDocument, monkeypatch: pytest.MonkeyPatch
 ) -> None:
