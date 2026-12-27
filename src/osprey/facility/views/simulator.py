@@ -90,8 +90,9 @@ file a logbook entry's ``attachments`` names, relative to the facility's
 the further addresses it states under ``also``, its element (or slices), the
 inputs it sums under ``sum``, its engine block and calibration, plus the slots the build
 filled from the channel, its limits record and the model's engine (direction,
-unit, default, value_range, engine_role, plane, refresh, marks) and, for a waveform
-channel, its ``value_type`` and ``shape``.
+unit, default, value_range, engine_role, plane, refresh, marks) and, for a
+channel that is no float, its ``value_type`` with the ``shape`` or ``options``
+it states.
 """
 
 from __future__ import annotations

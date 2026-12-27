@@ -249,7 +249,8 @@ model that wires the charge at an element tracks every shot, armed or not. The
 arrays and the shot's read-outs (the turns tracked, the turns survived, the
 monitors reached and the shot's status) are emitted in one advance and
 ``armed`` drops in a later one, where the monitor's count of its records rises
-too, so a client sees the arrays before ``armed`` reads ``0``. A shot that
+too, so a client sees the arrays before ``armed`` reads ``0``; a client checks
+the alarm as well, which is what tells a failed model. A shot that
 cannot be tracked completes the same handshake: its status says whether the bunch could not be set up or an unexpected error was
 raised, and the cause is logged. Its
 outputs refresh ``event`` and its settings ``pass``. Tracking runs inside the

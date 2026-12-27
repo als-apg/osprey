@@ -1024,7 +1024,7 @@ that does stops the build. Each wiring record's ``signal``:
   whose machine shows it so. The engine block states the ``bit`` beside the
   signal, ``0`` to ``30``, and may state a ``background``, the whole number
   the other bits read, ``0`` when it states none:
-  ``engine: {signal: armed_word, bit: 5, background: 2}`` reads ``34`` while
+  ``engine: {signal: armed_word, bit: 3, background: 2}`` reads ``10`` while
   armed and ``2`` otherwise.
 - ``record_count``: how many shots that monitor recorded since the start or
   the last reset; see *Arming* below.
@@ -1070,10 +1070,12 @@ machine's own channel instead:
 - ``armed``, ``armed_word``, ``record_count`` and the shot's read-outs may be
   a ``value_type: int``.
 
-While a model has failed, its float channels read NaN, but its whole numbers
-and labels keep the last value they had: a status word may still show
-``armed`` then, and a count look valid. The alarm severity of the channel
-tells.
+**A failed model.** A float channel of a model that failed reads NaN. A whole
+number or a label cannot, so it keeps the last value read, or ``0`` where none
+was; the arrays keep the last shot; and a write to ``arm`` is still confirmed.
+A whole-number ``armed`` may therefore read ``0`` over the arrays of an older
+shot, and nothing in the value says so. The alarm does: every channel of the
+model then carries severity ``3`` (invalid) and status ``UDF``.
 
 **The settings.** Only ``injection_element`` is required:
 
@@ -1645,9 +1647,13 @@ same in every run.
   shot that could not be tracked is a record of zeros and is counted. A shot
   with no monitor armed changes nothing, unless the model
   wires an ``element_charge``; see *Charge along the way* below.
-- ``armed`` at ``0`` guarantees the shot's arrays are already served, on
-  Channel Access and PVAccess both, so a client may time a shot on ``armed``
-  alone. A shot that arrives before the drop finds those monitors unarmed.
+- While the model is healthy, ``armed`` drops to ``0`` only after the shot's
+  arrays are served, on Channel Access and PVAccess both, so a client may time
+  a shot on ``armed``, on the word or on the count. None is a guarantee by
+  its value alone: the client also checks the channel's alarm, and takes no
+  arrays at severity ``3``, for a failed model may read ``0`` as well (*A
+  failed model* above). A shot that arrives before the drop finds those
+  monitors unarmed.
 - A reset or a scenario change returns every monitor to unarmed, every array
   to zeros and every read-out of the shot to ``0``, and is not mistaken for a
   shot.

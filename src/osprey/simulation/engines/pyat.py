@@ -947,7 +947,8 @@ def start_values(
             for a turn-by-turn record on a ring whose settings state no
             ``turn_by_turn`` block, a turn array that is not a waveform of
             shape ``[trigger_sample + turns]``, any other turn-by-turn record
-            that is not float, or a monitor signal whose element is not a
+            of a type :func:`pyat_turn_settings.value_types` does not name for
+            its signal, or a monitor signal whose element is not a
             monitor (an ``ElementStop`` when the deck does not hold it once);
             naming the model, for a ``turn_by_turn`` block
             :func:`pyat_turn_settings.normalise` refuses, or one whose

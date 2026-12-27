@@ -29,7 +29,7 @@ import yaml
 
 from osprey.simulation.engines import pyat as engine
 from osprey.simulation.engines.pyat_turn_readout import TurnReadout
-from osprey.simulation.engines.pyat_turn_state import ShotStatus
+from osprey.simulation.engines.pyat_turn_state import ShotStatus, TurnByTurnModel
 from osprey_connectors.simulation import engine_proxy
 from osprey_connectors.simulation.composite import Composite
 from osprey_connectors.simulation.engine_runtime import EngineRoute, engine_route, parse_inventory
@@ -692,6 +692,36 @@ def test_an_unarmed_shot_posts_a_wired_charge_by_itself(real_view: Path) -> None
         assert {TORO, SHOT_STATUS} <= landed
         assert not ARRAYS & landed
     assert ring.settle() == frozenset()
+
+
+def test_a_failed_model_shows_in_the_alarm_alone_where_a_channel_is_no_float(
+    real_view: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What a client that waits for ``armed`` to read 0 must know."""
+    ring = _Ring(real_view)
+    ring.write({ARMS["BPM01"]: "Arm", ARMS["BPM02"]: 1.0})
+    ring.shoot()
+    ring.settle()
+    arrays = [ring.read(TURN_X["BPM01"]).copy(), ring.read(TURN_SUM["BPM01"]).copy()]
+    whole = (ARMED["BPM01"], WORD, STARTED, COMPLETED)
+    served = _typed(ring, *whole)
+    names = [ARMS["BPM01"], *whole, ARMED["BPM02"], TORO, TURN_X["BPM01"], TURN_SUM["BPM01"]]
+    assert ring.composite.output_severity(names) == {}
+
+    def failing(*_args: Any) -> Any:
+        raise RuntimeError("the model broke")
+
+    monkeypatch.setattr(TurnByTurnModel, "_get", failing)
+    ring.read(ARMED["BPM02"])
+    ring.write({ARMS["BPM01"]: "Arm"})
+
+    # The write is taken; the flag reads 0, the count and the arrays are the old shot's.
+    assert ring.read(ARMS["BPM01"]) == "Arm"
+    assert _typed(ring, *whole) == served == [(int, 0), (int, 2), (int, 1), (int, 1)]
+    np.testing.assert_array_equal(ring.read(TURN_X["BPM01"]), arrays[0])
+    np.testing.assert_array_equal(ring.read(TURN_SUM["BPM01"]), arrays[1])
+    assert np.isnan([ring.read(ARMED["BPM02"]), ring.read(TORO)]).all()
+    assert ring.composite.output_severity(names) == {name: {"condition": "udf"} for name in names}
 
 
 def test_a_switch_takes_no_other_value(real_view: Path) -> None:
