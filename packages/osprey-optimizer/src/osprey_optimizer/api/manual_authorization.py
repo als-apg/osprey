@@ -12,7 +12,8 @@ value it writes (``min == max``), once. A knob that travels
 (:func:`~osprey_optimizer.environments.connector_env.travels`, and it has a
 largest change per write) is allowed the values between the setpoint it is read
 at and the requested one, and the grant the writes that way may take. The move
-reads the setpoints again: one that left that interval in between is refused.
+reads the setpoints again before each write, and the grant judges every value it
+writes: a write outside that interval is refused, wherever the knob was found.
 
 **One call.** The route issues that grant itself, which the owner's switch for
 the machine allows only while it stands at ``allowed``; it makes its move, whose

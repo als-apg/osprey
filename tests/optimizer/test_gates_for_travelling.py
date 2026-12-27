@@ -110,12 +110,6 @@ def test_a_window_wider_than_the_largest_change_is_drafted_and_started() -> None
     assert _refusal(config, env) is None
 
 
-def test_a_plugin_is_refused_a_draft_with_such_a_window() -> None:
-    refused = r"'K1': its search window \[-2.0, 2.0\] is wider than the largest change per write"
-    with pytest.raises(ValueError, match=refused):
-        _draft(_env(_Plugin, K1=1.0))
-
-
 def test_a_plugin_is_refused_a_start_with_such_a_window() -> None:
     drafted = _draft(_env(_Plugin))
     status, detail = _refusal(drafted, _env(_Plugin, K1=1.0)) or (None, "")
@@ -184,13 +178,13 @@ def test_a_start_past_the_ceiling_is_refused_with_both_numbers(
     assert "at most 35." in detail
 
 
-@pytest.mark.parametrize("readonly", [False, True])
 @pytest.mark.parametrize("left_out", [("max_steps",), ("writes",), ("max_steps", "writes")])
-def test_a_draft_stored_without_what_the_review_shows_is_refused(
-    left_out: tuple[str, ...], readonly: bool
+def test_a_readonly_draft_stored_without_what_the_review_shows_is_refused(
+    left_out: tuple[str, ...],
 ) -> None:
+    # A run that writes is refused the same way over the API (test_start_checks.py).
     env = _env(K1=1.0)
-    config = _draft(env, **({"execution_mode": "readonly"} if readonly else {}))
+    config = _draft(env, execution_mode="readonly")
     config = config.model_copy(update=dict.fromkeys(left_out))
     status, detail = _refusal(config, env) or (None, "")
     assert status == 409

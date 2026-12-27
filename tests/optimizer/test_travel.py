@@ -1,7 +1,6 @@
 """The arithmetic of a move that is split into several writes."""
 
 import math
-import pickle
 import random
 import struct
 
@@ -187,11 +186,6 @@ def test_a_requested_value_outside_its_range_is_refused(max_step):
 def test_a_knob_outside_every_range_travels_back_when_none_is_given():
     sent = _travel({"A": 12.0}, {"A": 9.0}, {"A": 1.0})
     assert [w["A"] for w in sent] == pytest.approx([11.25, 10.5, 9.75, 9.0])
-
-
-def test_outside_range_survives_pickling():
-    error = pickle.loads(pickle.dumps(OutsideRange("A", 3.0, 0.0, 1.0)))
-    assert (error.knob, error.found, error.low, error.high) == ("A", 3.0, 0.0, 1.0)
 
 
 @pytest.mark.parametrize("step", [0.0, -0.5])

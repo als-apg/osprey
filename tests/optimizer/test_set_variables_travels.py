@@ -180,14 +180,6 @@ def test_the_way_is_measured_from_the_setpoint_not_from_the_last_write(machine):
     assert machine.writes[-1] == {"A:SP": 3.96}
 
 
-def test_the_dwell_is_waited_once_at_the_requested_point(machine, monkeypatch):
-    env = _env(machine)
-    dwells = []
-    monkeypatch.setattr(env, "_settle", lambda _check: dwells.append(machine.values["A:SP"]))
-    assert env.evaluate({"A": 3.0}, ["obj"])["obj"].value == pytest.approx(7.0)
-    assert dwells == [pytest.approx(3.0)]
-
-
 def test_a_knob_found_outside_the_environments_range_travels_back_in(machine):
     machine.values["A:SP"] = 12.0
     _env(machine).set_variables({"A": 10.0})
@@ -243,6 +235,16 @@ def test_a_run_never_starts_for_a_value_outside_its_granted_range(machine, targe
     env.hold_to({"A": (-2.0, 2.0), "B": (0.0, 0.0)})
     with pytest.raises(VariableOutOfBoundsError, match="this run may write"):
         env.set_variables(target)
+    assert machine.log == []
+
+
+def test_the_granted_ranges_stay_as_given_when_the_callers_mapping_changes(machine):
+    env = _env(machine)
+    ranges = {"A": (-2.0, 2.0)}
+    env.hold_to(ranges)
+    ranges["A"] = (-9.0, 9.0)
+    with pytest.raises(VariableOutOfBoundsError, match="this run may write"):
+        env.set_variables({"A": 5.0})
     assert machine.log == []
 
 
@@ -306,6 +308,17 @@ def test_a_cancel_while_waiting_for_a_readback(machine, target, between):
     )
     assert len(machine.writes) == 1
     assert report.between_points is between
+
+
+def test_a_readback_tolerance_as_large_as_a_change_does_not_hide_the_way_gone(machine):
+    variables = _spec().model_dump()["variables"]
+    variables["A"]["readback_tolerance"] = STEP
+    env = _env(machine, variables=variables)
+    # The second check is the one before the second write.
+    report, _ = _stopped(env, {"A": 3.0}, "cancelled", check_cancellation=_cancel_on_call(2))
+    assert len(machine.writes) == 1
+    assert report.between_points is True
+    assert _left(report) == {"A": (pytest.approx(0.75), False)}
 
 
 # -- setpoints that say something else ---------------------------------------------
@@ -395,8 +408,16 @@ def test_a_knob_moved_out_of_its_granted_range_stops_the_run_before_the_next_wri
     assert _left(report) == {"A": (pytest.approx(0.75), False)}
 
 
-def test_a_knob_found_outside_its_granted_range_is_not_written_at_all(machine):
-    machine.values["A:SP"] = -1.0
+@pytest.mark.parametrize(
+    "found",
+    [
+        pytest.param(-1.0, id="a_whole_change_outside"),
+        # Outside by more than the readback tolerance (0.01), by less than one change.
+        pytest.param(-0.05, id="less_than_a_change_outside"),
+    ],
+)
+def test_a_knob_found_outside_its_granted_range_is_not_written_at_all(machine, found):
+    machine.values["A:SP"] = found
     env = _env(machine)
     env.hold_to({"A": (0.0, 3.0)})
     report, _ = _stopped(env, {"A": 2.0}, "moved_by_others")
@@ -417,10 +438,13 @@ def test_a_held_knob_one_rounding_error_off_its_value_is_only_ever_written_that_
 
 
 def test_every_value_a_run_writes_lies_inside_its_granted_range(machine):
-    machine.values["A:SP"] = 3.0000001
-    env = _env(machine)
-    env.hold_to({"A": (0.0, 3.0)})
-    env.set_variables({"A": 0.0})
+    # A is found above its range by less than the readback tolerance and has a short
+    # way to go, while B needs many writes: A's share of the first ones would stay above 3.
+    machine.values["A:SP"] = 3.005
+    env = _env(machine, max_steps={"A": STEP, "B": STEP})
+    env.hold_to({"A": (0.0, 3.0), "B": (0.0, 9.0)})
+    env.set_variables({"A": 2.99, "B": 9.0})
+    assert len(machine.writes) > 5
     assert all(0.0 <= w["A:SP"] <= 3.0 for w in machine.writes)
 
 

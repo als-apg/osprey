@@ -171,17 +171,7 @@ def test_anything_else_does_not_travel():
 # -- granted ranges ---------------------------------------------------------------
 
 
-def test_the_granted_ranges_are_kept_as_given():
-    env = ConnectorEnvironment({"spec": _spec()})
-    assert env._held_ranges == {}
-    ranges = {"K1": (-1.0, 1.0), "K2": (0.3, 0.3)}
-    env.hold_to(ranges)
-    ranges["K1"] = (-9.0, 9.0)
-    assert env._held_ranges == {"K1": (-1.0, 1.0), "K2": (0.3, 0.3)}
-
-
 def test_a_range_for_an_unknown_knob_is_refused():
     env = ConnectorEnvironment({"spec": _spec()})
     with pytest.raises(ValueError, match="K9"):
         env.hold_to({"K9": (0.0, 1.0)})
-    assert env._held_ranges == {}
