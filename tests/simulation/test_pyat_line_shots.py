@@ -1,0 +1,779 @@
+"""Shots on a line: a single-pass model with a turn-by-turn block.
+
+The bunch passes a line once, so its records differ from a ring's: nothing
+circulates after the last tracked turn. The line is built here, short enough
+that a shot takes milliseconds, and its noise is zero unless a case states it,
+so a sample with beam and one without differ exactly.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import at
+import numpy as np
+import pytest
+
+from osprey.simulation.engines import pyat as engine
+from osprey.simulation.engines import pyat_turns
+from osprey.simulation.engines.pyat_errors import error_variables
+from osprey.simulation.engines.pyat_turn_settings import SHOT_SIGNALS
+from osprey.simulation.engines.pyat_turn_state import ShotStatus
+from osprey_facility.errors import FacilityBuildError
+
+MODEL = "LINE"
+TRIGGER = 40
+SAMPLES = 45
+FLOOR = 0.01
+CHARGE = 2.0
+LAUNCH_X = 1.0e-3
+
+SHOT_INPUT = "SRC:SHOT:COUNT"
+CHARGE_INPUT = "SRC:CHARGE"
+
+MONITORS = ("BPM1", "BPM2", "BPM3")
+ARM = {name: f"LINE:{name}:ARM" for name in MONITORS}
+ARMED = {name: f"LINE:{name}:ARMED" for name in MONITORS}
+X = {name: f"LINE:{name}:TBT:X" for name in MONITORS}
+Y = {name: f"LINE:{name}:TBT:Y" for name in MONITORS}
+SUM = {name: f"LINE:{name}:TBT:SUM" for name in MONITORS}
+TURNS_TRACKED = "LINE:TBT:TURNS"
+TURNS_SURVIVED = "LINE:TBT:SURVIVED"
+MONITORS_REACHED = "LINE:TBT:REACHED"
+SHOT_STATUS = "LINE:TBT:STATUS"
+READ_OUTS = [TURNS_TRACKED, TURNS_SURVIVED, MONITORS_REACHED, SHOT_STATUS]
+
+WORD = "LINE:BPM1:WORD"
+STARTED, COMPLETED = "LINE:BPM1:TBT:STARTED", "LINE:BPM1:TBT:COMPLETED"
+TORO1 = "LINE:TORO1:CHARGE"
+TORO2 = "LINE:TORO2:CHARGE"
+
+PICKUP: dict[str, Any] = {
+    "shape": "round",
+    "radius": 0.016,
+    "buttons": [45.0, 135.0, 225.0, 315.0],
+    "half_width": 14.0,
+    "x": {"plus": [1, 4], "minus": [2, 3]},
+    "y": {"plus": [1, 2], "minus": [3, 4]},
+}
+
+
+@pytest.fixture(scope="module")
+def deck(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The line: three monitors, two markers, two quadrupoles and a corrector, between drifts."""
+    line = at.Lattice(
+        [
+            at.Marker("START"),
+            at.Corrector("COR1", 0.0, [0.0, 0.0]),
+            at.Drift("D1", 1.0),
+            at.Monitor("BPM1"),
+            at.Quadrupole("Q1", 0.2, 0.5),
+            at.Drift("D2", 1.0),
+            at.Marker("TORO1"),
+            at.Drift("D3", 1.0),
+            at.Monitor("BPM2"),
+            at.Quadrupole("Q2", 0.2, -0.5),
+            at.Drift("D4", 1.0),
+            at.Marker("TORO2"),
+            at.Drift("D5", 1.0),
+            at.Monitor("BPM3"),
+        ],
+        energy=2.0e9,
+        periodicity=1,
+    )
+    path = tmp_path_factory.mktemp("line") / "LINE.json"
+    at.save_json(line, str(path))
+    return path
+
+
+def record(
+    signal: str,
+    *addresses: str,
+    element: str | None = None,
+    write: bool = False,
+    channel: dict[str, Any] | None = None,
+    **words: Any,
+) -> dict[str, Any]:
+    """One wiring record; ``words`` stand beside the signal, ``channel`` on each entry."""
+    entries: list[dict[str, Any]] = [
+        {"address": address, **(channel or {})} for address in addresses
+    ]
+    if write:
+        entries = [{**entry, "default": 0.0} for entry in entries]
+    made: dict[str, Any] = {
+        "id": f"{MODEL}/{addresses[0]}",
+        "inputs" if write else "reads": entries,
+        "engine": {"signal": signal, **words},
+    }
+    return made if element is None else {**made, "element": element}
+
+
+def wiring() -> list[dict[str, Any]]:
+    """Every monitor's records and the read-outs of the shot."""
+    records = []
+    for name in MONITORS:
+        records += [
+            record("arm", ARM[name], element=name, write=True),
+            record("armed", ARMED[name], element=name),
+            record("turn_x", X[name], element=name),
+            record("turn_y", Y[name], element=name),
+            record("turn_sum", SUM[name], element=name),
+        ]
+    signals = ("turns_tracked", "turns_survived", "monitors_reached", "shot_status")
+    return records + [
+        record(signal, address) for signal, address in zip(signals, READ_OUTS, strict=True)
+    ]
+
+
+def charges() -> list[dict[str, Any]]:
+    """A charge record at each of the line's two markers."""
+    return [
+        record("element_charge", TORO1, element="TORO1"),
+        record("element_charge", TORO2, element="TORO2"),
+    ]
+
+
+#: What a served entry says of a whole-number channel, and of a labelled one.
+INT: dict[str, Any] = {"value_type": "int"}
+SWITCH: dict[str, Any] = {"value_type": "bool", "options": ["Disarm", "Arm"]}
+
+
+def word(channel: dict[str, Any] | None = INT, **words: Any) -> dict[str, Any]:
+    """The first monitor's status word."""
+    return record("armed_word", WORD, element="BPM1", channel=channel, **words)
+
+
+def count(channel: dict[str, Any] | None = INT) -> dict[str, Any]:
+    """The first monitor's record count, read by two channels."""
+    return record("record_count", STARTED, COMPLETED, element="BPM1", channel=channel)
+
+
+def switched(channel: dict[str, Any] = SWITCH) -> list[dict[str, Any]]:
+    """The line's records with the first monitor's arm on a bool channel."""
+    arm = record("arm", ARM["BPM1"], element="BPM1", write=True, channel=channel)
+    return [arm, *wiring()[1:]]
+
+
+#: How the deck is solved as a line, and as one cell of a ring.
+LINE: dict[str, Any] = {
+    "solve": "single_pass",
+    "twiss_in": {"beta": [10.0, 10.0], "alpha": [0.0, 0.0]},
+}
+RING: dict[str, Any] = {"solve": "periodic"}
+
+
+def settings(solve: dict[str, Any] = LINE, **block: Any) -> dict[str, Any]:
+    """The line's settings: one turn into a longer record, no noise; ``block`` wins."""
+    return {
+        "pyat": {
+            **solve,
+            "turn_by_turn": {
+                "injection_element": "START",
+                "turns": 1,
+                "trigger_sample": TRIGGER,
+                "samples": SAMPLES,
+                "particles": 4,
+                "launch": {"x": LAUNCH_X},
+                "jitter": {"x": 0.0, "y": 0.0},
+                "position_noise": 0.0,
+                "sum_noise": 0.0,
+                "sum_floor": FLOOR,
+                "floor_noise": 1.0e-3,
+                **block,
+            },
+        }
+    }
+
+
+class Line:
+    """A built line and the shots delivered to it."""
+
+    def __init__(
+        self,
+        deck: Path,
+        records: list[dict[str, Any]] | None = None,
+        active: dict[str, Any] | None = None,
+        **block: Any,
+    ) -> None:
+        self.model = engine.build(
+            MODEL, wiring() if records is None else records, deck, settings(**block), active or {}
+        )
+        self.count = 0.0
+        self.t_s = 0.0
+        engine.advance(self.model, self.t_s)
+        self._deliver(CHARGE, baseline=True)
+
+    def _deliver(self, charge: float, *, baseline: bool = False) -> None:
+        self.t_s += 1.0
+        inputs = [
+            ({"address": SHOT_INPUT, "engine": {"signal": "shot"}}, self.count),
+            ({"address": CHARGE_INPUT, "engine": {"signal": "charge"}}, charge),
+        ]
+        engine.take_inputs(self.model, inputs, self.t_s, baseline=baseline)
+        engine.advance(self.model, self.t_s)
+
+    def write(self, address: str, value: Any) -> list[str]:
+        """Write as a client does; the names that changed."""
+        self.t_s += 0.1
+        self.model.set({address: value})
+        engine.client_write(self.model, {address: value}, self.t_s)
+        return engine.emitted(self.model)
+
+    def arm(self, *monitors: str) -> None:
+        for name in monitors or MONITORS:
+            self.write(ARM[name], 1.0)
+
+    def shoot(self, charge: float = CHARGE) -> list[str]:
+        """Take one shot; the names it publishes."""
+        self.count += 1.0
+        self._deliver(charge)
+        return engine.emitted(self.model)
+
+    def step(self) -> list[str]:
+        """Advance with nothing delivered; the names that changed."""
+        self.t_s += 0.1
+        engine.advance(self.model, self.t_s)
+        return engine.emitted(self.model)
+
+    def read(self, address: str) -> Any:
+        return self.model.get([address])[address]
+
+
+@pytest.fixture
+def line(deck: Path) -> Callable[..., Line]:
+    """Build a line from records, an active scenario and keys of its block."""
+
+    def build(*args: Any, **block: Any) -> Line:
+        return Line(deck, *args, **block)
+
+    return build
+
+
+class TestTheTurnsOfALine:
+    """A line tracks one turn and takes no other number; a ring takes any."""
+
+    @staticmethod
+    def _settings(solve: dict[str, Any], **block: Any) -> dict[str, Any]:
+        return {"pyat": {**solve, "turn_by_turn": {"injection_element": "START", **block}}}
+
+    @pytest.mark.parametrize(
+        ("solve", "turns"), [(LINE, 1), (RING, 250), ({}, 250)], ids=["line", "ring", "unstated"]
+    )
+    def test_the_default(self, deck, solve, turns):
+        block = engine.prepare(deck, self._settings(solve), model=MODEL).turn_by_turn
+        assert (block.turns, block.samples) == (turns, block.trigger_sample + turns)
+
+    @pytest.mark.parametrize("turns", [2, 250])
+    def test_a_line_refuses_more_than_one(self, deck, turns):
+        with pytest.raises(FacilityBuildError) as caught:
+            engine.prepare(deck, self._settings(LINE, turns=turns), model=MODEL)
+        assert caught.value.record_id == MODEL
+        assert f"turn_by_turn.turns is {turns} on a single_pass model" in caught.value.detail
+        assert "passes a line once" in caught.value.detail
+        assert "set turns to 1 or leave it out" in caught.value.remedy
+
+    def test_a_line_takes_the_one_it_states(self, deck):
+        assert (
+            engine.prepare(deck, self._settings(LINE, turns=1), model=MODEL).turn_by_turn.turns == 1
+        )
+
+    @pytest.mark.parametrize("turns", [1, 2, 500])
+    def test_a_ring_takes_any(self, deck, turns):
+        block = engine.prepare(deck, self._settings(RING, turns=turns), model=MODEL).turn_by_turn
+        assert block.turns == turns
+
+
+class TestTheStartOfALine:
+    """A shot starts at a line's first element; on a ring it starts at any."""
+
+    @pytest.mark.parametrize("element", ["COR1", "TORO1", "BPM3"])
+    def test_a_line_refuses_any_other_element(self, line, element):
+        with pytest.raises(FacilityBuildError) as caught:
+            line(injection_element=element)
+        assert caught.value.record_id == MODEL
+        assert f"injection_element {element} is not the first element" in caught.value.detail
+        assert "wrap around from the line's end to the monitors upstream" in caught.value.detail
+        assert f"cut the deck to start at {element}" in caught.value.remedy
+
+    @pytest.mark.parametrize("solve", [RING, {}], ids=["ring", "unstated"])
+    def test_a_ring_starts_anywhere_and_reads_the_monitors_upstream(self, line, solve):
+        shot = line(solve=solve, injection_element="TORO1")
+        shot.arm()
+        shot.shoot()
+        assert shot.read(MONITORS_REACHED) == 3.0
+        assert shot.read(SUM["BPM1"])[TRIGGER] == pytest.approx(CHARGE, rel=1e-3)
+
+
+class TestTheRecordAfterTheBunch:
+    """A line's record shows the bunch on the turns tracked and nowhere else."""
+
+    @pytest.mark.parametrize("block", [{}, {"pickup": PICKUP}], ids=["plain", "pickup"])
+    def test_one_sample_shows_the_beam(self, line, block):
+        shot = line(**block)
+        shot.arm()
+        shot.shoot()
+        for name in MONITORS:
+            total = shot.read(SUM[name])
+            assert total.shape == (SAMPLES,)
+            assert total[TRIGGER] == pytest.approx(CHARGE, rel=1e-3)
+            np.testing.assert_array_equal(np.delete(total, TRIGGER), FLOOR)
+
+    def test_the_other_samples_read_the_floors_noise(self, line):
+        shot = line()
+        shot.arm("BPM1")
+        shot.shoot()
+        x = shot.read(X["BPM1"])
+        assert x[TRIGGER] == pytest.approx(LAUNCH_X)
+        after = x[TRIGGER + 1 :]
+        assert np.all(np.isfinite(after)) and len(set(after)) == len(after)
+        assert not np.any(np.isclose(after, LAUNCH_X))
+
+    def test_a_record_of_the_tracked_turns_alone_reads_the_same(self, line):
+        short, long = line(samples=TRIGGER + 1), line()
+        for shot in (short, long):
+            shot.arm("BPM2")
+            shot.shoot()
+        for name in (X["BPM2"], Y["BPM2"], SUM["BPM2"]):
+            np.testing.assert_array_equal(short.read(name), long.read(name)[: TRIGGER + 1])
+
+
+class TestThePositionScale:
+    """``position_scale`` states the arrays' unit and nothing else."""
+
+    @staticmethod
+    def _arrays(shot: Line) -> dict[str, np.ndarray]:
+        shot.arm()
+        shot.shoot()
+        return {name: shot.read(name) for of in (X, Y, SUM) for name in of.values()}
+
+    def test_a_scale_of_one_is_no_scale(self, line):
+        plain, stated = self._arrays(line()), self._arrays(line(position_scale=1))
+        for name, array in plain.items():
+            np.testing.assert_array_equal(stated[name], array)
+
+    def test_a_scale_multiplies_positions_noise_and_floor_and_not_the_sum(self, line):
+        noisy = {"position_noise": 1.0e-5, "sum_noise": 0.01}
+        plain = self._arrays(line(**noisy))
+        scaled = self._arrays(line(**noisy, position_scale=1.0e9))
+        for name in (*X.values(), *Y.values()):
+            np.testing.assert_array_equal(scaled[name], plain[name] * 1.0e9)
+        for name in SUM.values():
+            np.testing.assert_array_equal(scaled[name], plain[name])
+
+    def test_the_trajectory_response_stays_in_metres(self, deck):
+        kick = {
+            "id": "LINE/COR1:KICK",
+            "inputs": [{"address": "LINE:COR1:KICK", "default": 0.0, "value_range": [-1, 1]}],
+            "element": "COR1",
+            "engine": {"attribute": "KickAngle", "index": 0},
+        }
+        records = [*wiring(), kick]
+
+        def response(**block: Any) -> np.ndarray:
+            matrix = engine.response_matrix(
+                deck,
+                records,
+                settings(**block),
+                ["LINE:COR1:KICK"],
+                {"LINE:COR1:KICK": 1.0e-4},
+                kind="trajectory",
+            ).matrix
+            return np.asarray(matrix)
+
+        plain = response()
+        assert np.any(plain != 0.0)
+        np.testing.assert_array_equal(response(position_scale=1.0e9), plain)
+
+
+#: A bunch about 3 mm wide, and a chamber at the second quadrupole that cuts it.
+WIDE: dict[str, Any] = {
+    "particles": 16,
+    "emittance_x": 1.0e-6,
+    "apertures": [{"element": "Q2", "x": 2.0e-3, "y": 0.05}],
+}
+
+
+class TestTheChargeAtAnElement:
+    """``element_charge`` reads the charge a shot brings to its element."""
+
+    @staticmethod
+    def _count(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+        calls: list[int] = []
+        track = pyat_turns.track_shot
+
+        def counting(*args: Any, **kwargs: Any) -> Any:
+            calls.append(kwargs["shot"])
+            return track(*args, **kwargs)
+
+        monkeypatch.setattr(pyat_turns, "track_shot", counting)
+        return calls
+
+    def test_it_reads_the_shots_charge_where_nothing_is_lost(self, line):
+        shot = line([*wiring(), *charges()])
+        assert (shot.read(TORO1), shot.read(TORO2)) == (0.0, 0.0)
+        shot.arm()
+        names = shot.shoot(1.5)
+        assert (shot.read(TORO1), shot.read(TORO2)) == (1.5, 1.5)
+        assert {TORO1, TORO2} <= set(names)
+
+    def test_what_is_lost_between_two_elements_is_the_difference(self, line):
+        shot = line([*wiring(), *charges()], **WIDE)
+        shot.arm()
+        shot.shoot()
+        before, after = shot.read(TORO1), shot.read(TORO2)
+        assert before == CHARGE
+        assert 0.0 < after < before
+        # The next monitor downstream sees the same loss.
+        assert shot.read(SUM["BPM3"])[TRIGGER] == pytest.approx(after)
+
+    def test_behind_the_loss_of_the_whole_beam_it_reads_zero(self, line):
+        cut = [{"element": "Q2", "x": LAUNCH_X / 2, "y": 0.05}]
+        shot = line([*wiring(), *charges()], apertures=cut)
+        shot.shoot()
+        assert (shot.read(TORO1), shot.read(TORO2)) == (CHARGE, 0.0)
+
+    def test_it_reads_at_the_elements_entrance(self, line):
+        # The chamber that stops the beam is the watched element's own.
+        at_it, behind = "LINE:Q2:CHARGE", "LINE:D4:CHARGE"
+        records = [
+            *wiring(),
+            record("element_charge", at_it, element="Q2"),
+            record("element_charge", behind, element="D4"),
+        ]
+        shot = line(records, apertures=[{"element": "Q2", "x": LAUNCH_X / 2, "y": 0.05}])
+        shot.shoot()
+        assert (shot.read(at_it), shot.read(behind)) == (CHARGE, 0.0)
+
+    def test_every_record_of_one_element_is_posted_with_the_shot(self, line):
+        again = "LINE:TORO2:AGAIN"
+        shot = line([*wiring(), *charges(), record("element_charge", again, element="TORO2")])
+        for _ in range(2):
+            assert {TORO1, TORO2, again} <= set(shot.shoot())
+
+    @pytest.mark.parametrize("element", ["NOWHERE", "DRIFT"])
+    def test_the_model_refuses_an_element_the_deck_holds_other_than_once(self, tmp_path, element):
+        lattice = at.Lattice(
+            [
+                at.Marker("START"),
+                at.Drift("DRIFT", 1.0),
+                at.Monitor("BPM1"),
+                at.Drift("DRIFT", 1.0),
+            ],
+            energy=2.0e9,
+            periodicity=1,
+        )
+        path = tmp_path / "TWICE.json"
+        at.save_json(lattice, str(path))
+        records = [record("element_charge", TORO1, element=element)]
+        with pytest.raises(ValueError, match=element):
+            Line(path, records)
+
+    def test_it_reads_the_first_turn(self, line):
+        # A line has one turn; the same deck as a ring's one cell has a second.
+        ring = {"solve": RING, "turns": 2, "launch": {"x": LAUNCH_X, "px": 1.0e-3}}
+        shot = line([*wiring(), *charges()], **ring)
+        cut = [{"element": "D1", "x": 5.0e-3, "y": 0.05}]
+        lossy = line([*wiring(), *charges()], apertures=cut, **ring)
+        for each in (shot, lossy):
+            each.arm("BPM1")
+            each.shoot()
+        # On its second pass the drifted bunch meets the narrow first drift.
+        assert shot.read(TURNS_SURVIVED) == 2.0
+        assert lossy.read(TURNS_SURVIVED) == 1.0
+        assert lossy.read(TORO1) == CHARGE
+
+    def test_any_element_may_be_read_a_monitor_and_one_twice_included(self, line):
+        again, start, monitor = "LINE:TORO2:AGAIN", "LINE:START:CHARGE", "LINE:BPM2:CHARGE"
+        records = [
+            *wiring(),
+            *charges(),
+            record("element_charge", again, element="TORO2"),
+            record("element_charge", start, element="START"),
+            record("element_charge", monitor, element="BPM2"),
+        ]
+        shot = line(records, **WIDE)
+        shot.arm()
+        shot.shoot()
+        assert shot.read(start) == shot.read(monitor) == CHARGE
+        assert shot.read(again) == shot.read(TORO2) < CHARGE
+        assert shot.read(MONITORS_REACHED) == 3.0
+
+    def test_the_monitors_read_the_same_with_and_without_it(self, line):
+        plain, watched = line(**WIDE), line([*wiring(), *charges()], **WIDE)
+        for shot in (plain, watched):
+            shot.arm("BPM1", "BPM3")
+            shot.shoot()
+        for name in (*X.values(), *Y.values(), *SUM.values(), *ARMED.values(), *READ_OUTS):
+            np.testing.assert_array_equal(watched.read(name), plain.read(name))
+        assert watched.step() == plain.step() == [ARMED["BPM1"], ARMED["BPM3"]]
+
+    def test_it_gives_its_element_no_error(self):
+        assert error_variables([*wiring(), *charges()], settings()) == error_variables(
+            wiring(), settings()
+        )
+
+    def test_a_shot_nobody_armed_for_is_tracked_for_it(self, line):
+        shot = line([*wiring(), *charges()])
+        names = shot.shoot()
+        assert set(names) == {TORO1, TORO2, *READ_OUTS}
+        assert [shot.read(name) for name in READ_OUTS] == [1.0, 0.0, 0.0, ShotStatus.TRACKED]
+        assert shot.read(TORO2) == CHARGE
+        assert not np.any(shot.read(SUM["BPM1"]))
+
+    def test_without_it_a_shot_nobody_armed_for_is_not_tracked(self, line, monkeypatch):
+        calls = self._count(monkeypatch)
+        shot = line()
+        assert shot.shoot() == []
+        assert calls == []
+
+    def test_an_unarmed_shots_names_are_due_until_they_are_taken(self, line):
+        shot = line([*wiring(), *charges()])
+        shot.count += 1.0
+        shot._deliver(CHARGE)
+        assert engine.next_deadline(shot.model) == shot.t_s
+        engine.advance(shot.model, shot.t_s + 0.1)
+        assert engine.next_deadline(shot.model) == shot.t_s
+        assert TORO1 in engine.emitted(shot.model)
+        assert engine.next_deadline(shot.model) is None
+        assert shot.step() == []
+
+    def test_a_shot_no_monitor_reads_is_tracked_for_its_first_turn_alone(self, line, monkeypatch):
+        shot = line([*wiring(), *charges()], solve=RING, turns=4, **WIDE)
+        turns: list[int] = []
+        track = pyat_turns.track_shot
+
+        def counting(*args: Any, **kwargs: Any) -> Any:
+            turns.append(args[4])
+            return track(*args, **kwargs)
+
+        monkeypatch.setattr(pyat_turns, "track_shot", counting)
+        shot.arm()
+        shot.shoot()
+        shot.step()
+        read = [shot.read(TORO1), shot.read(TORO2)]
+        assert (turns, shot.read(TURNS_TRACKED)) == ([4], 4.0)
+        shot.shoot()
+        assert (turns, shot.read(TURNS_TRACKED)) == ([4, 1], 1.0)
+        assert [shot.read(TORO1), shot.read(TORO2)] == read
+        assert 0.0 < read[1] < read[0]
+
+    def test_a_monitor_armed_after_an_unarmed_shot_stays_armed(self, line):
+        shot = line([*wiring(), *charges()])
+        shot.count += 1.0
+        shot._deliver(CHARGE)
+        assert ARMED["BPM1"] in shot.write(ARM["BPM1"], 1.0)
+        assert shot.step() == []
+        assert shot.read(ARMED["BPM1"]) == 1.0
+
+    def test_an_unarmed_shot_leaves_a_pending_drop_alone(self, line):
+        shot = line([*wiring(), *charges()])
+        shot.arm("BPM1")
+        shot.count += 1.0
+        shot._deliver(CHARGE)
+        assert X["BPM1"] in shot.shoot(1.0)
+        assert shot.read(SUM["BPM1"])[TRIGGER] == pytest.approx(CHARGE)
+        assert shot.read(TORO1) == 1.0
+        assert shot.step() == [ARMED["BPM1"]]
+
+    def test_every_shot_publishes_it_also_at_the_same_value(self, line):
+        shot = line([*wiring(), *charges()])
+        for charge in (CHARGE, CHARGE, 0.0, 0.0):
+            assert {TORO1, TORO2} <= set(shot.shoot(charge))
+            assert shot.read(TORO1) == charge
+
+    @pytest.mark.parametrize(
+        ("error", "status"),
+        [
+            (pyat_turns.ShotSetupError("no bunch"), ShotStatus.NOT_SET_UP),
+            (RuntimeError("the tracking broke"), ShotStatus.ERROR),
+        ],
+    )
+    def test_an_untracked_shot_keeps_the_charge_and_publishes_none(
+        self, line, monkeypatch, error, status
+    ):
+        shot = line([*wiring(), *charges()])
+        shot.shoot(1.5)
+
+        def failing(*args: Any, **kwargs: Any) -> Any:
+            raise error
+
+        monkeypatch.setattr(pyat_turns, "track_shot", failing)
+        assert set(shot.shoot(1.0)) == set(READ_OUTS)
+        assert shot.read(SHOT_STATUS) == status
+        assert (shot.read(TORO1), shot.read(TORO2)) == (1.5, 1.5)
+
+    def test_reset_returns_it_to_zero(self, line):
+        shot = line([*wiring(), *charges()])
+        shot.shoot()
+        shot.model.reset()
+        assert (shot.read(TORO1), shot.read(TORO2)) == (0.0, 0.0)
+        assert engine.next_deadline(shot.model) is None
+
+    def test_a_write_to_it_is_refused(self, line):
+        with pytest.raises(Exception, match="read-only"):
+            line(charges()).model.set({TORO1: 1.0})
+
+
+class TestTheStatusWord:
+    """``armed_word`` is the monitor's armed flag as one bit of a word."""
+
+    @pytest.mark.parametrize(
+        ("words", "idle", "armed"),
+        [
+            ({"bit": 0}, 0, 1),
+            ({"bit": 5}, 0, 32),
+            ({"bit": 3, "background": 0b10010}, 0b10010, 0b11010),
+            ({"bit": 30, "background": 1}, 1, 2**30 + 1),
+        ],
+    )
+    def test_the_bit_follows_the_flag_over_the_background(self, line, words, idle, armed):
+        shot = line([*wiring(), word(**words)])
+        assert shot.read(WORD) == idle
+        assert shot.write(ARM["BPM1"], 1.0) == [ARMED["BPM1"], WORD]
+        assert (shot.read(WORD), shot.read(ARMED["BPM1"])) == (armed, 1.0)
+        assert WORD not in shot.shoot()
+        assert shot.read(WORD) == armed
+        assert shot.step() == [ARMED["BPM1"], WORD]
+        assert (shot.read(WORD), shot.read(ARMED["BPM1"])) == (idle, 0.0)
+
+    def test_another_monitor_does_not_move_it(self, line):
+        shot = line([*wiring(), word(bit=5)])
+        assert shot.write(ARM["BPM2"], 1.0) == [ARMED["BPM2"]]
+        assert shot.read(WORD) == 0
+
+    def test_reset_returns_it_to_its_background(self, line):
+        shot = line([*wiring(), word(bit=5, background=1)])
+        shot.arm("BPM1")
+        shot.model.reset()
+        assert shot.read(WORD) == 1
+
+
+class TestTheRecordCount:
+    """``record_count`` rises once per shot its monitor recorded, after the arrays."""
+
+    def test_it_rises_in_the_step_after_the_arrays(self, line):
+        shot = line([*wiring(), count()])
+        for recorded in (1, 2):
+            shot.arm("BPM1", "BPM2")
+            names = shot.shoot()
+            assert X["BPM1"] in names and STARTED not in names and COMPLETED not in names
+            assert shot.read(COMPLETED) == recorded - 1
+            assert set(shot.step()) == {STARTED, COMPLETED, ARMED["BPM1"], ARMED["BPM2"]}
+            assert (shot.read(STARTED), shot.read(COMPLETED)) == (recorded, recorded)
+            assert shot.step() == []
+
+    def test_a_shot_the_monitor_did_not_record_is_not_counted(self, line):
+        shot = line([*wiring(), *charges(), count()])
+        shot.arm("BPM2")
+        shot.shoot()
+        shot.step()
+        shot.shoot()
+        shot.step()
+        assert shot.read(COMPLETED) == 0
+
+    def test_a_shot_that_failed_is_a_record_of_zeros_and_counted(self, line, monkeypatch):
+        def failing(*args: Any, **kwargs: Any) -> Any:
+            raise RuntimeError("the tracking broke")
+
+        monkeypatch.setattr(pyat_turns, "track_shot", failing)
+        shot = line([*wiring(), count()])
+        shot.arm("BPM1")
+        shot.shoot()
+        shot.step()
+        assert (shot.read(SHOT_STATUS), shot.read(COMPLETED)) == (ShotStatus.ERROR, 1)
+
+    def test_a_monitor_disarmed_before_the_drop_counts_and_publishes_no_flag(self, line):
+        shot = line([*wiring(), count()])
+        shot.arm("BPM1")
+        shot.count += 1.0
+        shot._deliver(CHARGE)
+        assert ARMED["BPM1"] in shot.write(ARM["BPM1"], 0.0)
+        assert shot.step() == [STARTED, COMPLETED]
+        assert shot.read(COMPLETED) == 1
+
+    def test_reset_returns_it_to_zero(self, line):
+        shot = line([*wiring(), count()])
+        shot.arm("BPM1")
+        shot.shoot()
+        shot.step()
+        shot.model.reset()
+        assert shot.read(COMPLETED) == 0
+
+
+class TestTheChannelsTypes:
+    """A record reads as its channel holds it: a whole number, a float or a label."""
+
+    def test_a_whole_number_channel_reads_whole_numbers(self, line):
+        records = [
+            {**each, "reads": [{**entry, **INT} for entry in each["reads"]]}
+            if each["engine"]["signal"] in ("armed", *SHOT_SIGNALS)
+            else each
+            for each in wiring()
+        ]
+        shot = line([*records, word(bit=5), count()])
+        names = (ARMED["BPM1"], WORD, COMPLETED, *READ_OUTS)
+        for _ in range(2):
+            assert {type(shot.read(name)) for name in names} == {int}
+            shot.arm("BPM1")
+            assert shot.read(ARMED["BPM1"]) == 1
+            shot.shoot()
+        assert shot.read(WORD) & 1 << 5
+
+    def test_a_float_channel_reads_floats(self, line):
+        shot = line([*wiring(), word(None, bit=5), count(None)])
+        shot.arm("BPM1")
+        shot.shoot()
+        assert (type(shot.read(WORD)), shot.read(WORD)) == (float, 32.0)
+        shot.step()
+        assert (type(shot.read(COMPLETED)), shot.read(COMPLETED)) == (float, 1.0)
+
+    @pytest.mark.parametrize("value", ["Arm", True, 1, 1.0])
+    def test_a_switch_arms_by_label_boolean_or_number(self, line, value):
+        shot = line(switched())
+        assert shot.read(ARM["BPM1"]) == "Disarm"
+        assert shot.write(ARM["BPM1"], value) == [ARMED["BPM1"]]
+        assert shot.read(ARM["BPM1"]) == "Arm"
+        assert X["BPM1"] in shot.shoot()
+
+    @pytest.mark.parametrize("value", ["Disarm", False, 0, 0.0])
+    def test_a_switch_disarms_the_same_way(self, line, value):
+        shot = line(switched())
+        shot.write(ARM["BPM1"], "Arm")
+        assert shot.write(ARM["BPM1"], value) == [ARMED["BPM1"]]
+        assert shot.read(ARM["BPM1"]) == "Disarm"
+
+    def test_a_switch_without_labels_has_the_usual_ones(self, line):
+        shot = line(switched({"value_type": "bool"}))
+        shot.write(ARM["BPM1"], "TRUE")
+        assert shot.read(ARM["BPM1"]) == "TRUE"
+
+    @pytest.mark.parametrize("value", ["arm", "1", 2, 0.5, float("nan"), None])
+    def test_a_switch_refuses_any_other_value_and_keeps_its_own(self, line, value):
+        shot = line(switched())
+        shot.write(ARM["BPM1"], "Arm")
+        with pytest.raises(ValueError, match="not a valid bool"):
+            shot.model.set({ARM["BPM1"]: value})
+        assert shot.read(ARM["BPM1"]) == "Arm"
+
+    @pytest.mark.parametrize("value", ["Arm", True])
+    def test_a_float_arm_takes_no_label_and_no_boolean(self, line, value):
+        shot = line()
+        with pytest.raises(TypeError, match="to be of type float"):
+            shot.model.set({ARM["BPM1"]: value})
+
+    @pytest.mark.parametrize("value", ["Arm", True, 1])
+    def test_a_scenario_may_set_a_switch_and_arms_nothing(self, line, value):
+        shot = line(switched(), {ARM["BPM1"]: value})
+        assert shot.read(ARM["BPM1"]) == "Arm"
+        assert shot.read(ARMED["BPM1"]) == 0.0
+        shot.write(ARM["BPM1"], "Disarm")
+        shot.model.reset()
+        assert shot.read(ARM["BPM1"]) == "Arm"
+
+    def test_a_restored_switch_arms_nothing(self, line):
+        shot = line(switched())
+        shot.model.set({ARM["BPM1"]: "Arm"})
+        assert shot.read(ARM["BPM1"]) == "Arm"
+        assert shot.read(ARMED["BPM1"]) == 0.0

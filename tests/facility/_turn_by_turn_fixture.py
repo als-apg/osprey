@@ -23,6 +23,7 @@ without repeating the YAML.
 from __future__ import annotations
 
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -172,7 +173,7 @@ def build_turn_by_turn(facility_dir: Path) -> dict[str, Any]:
     return build_facility(facility_dir, project_name="turn-by-turn", extra_checks=FRAMEWORK_CHECKS)
 
 
-def turn_by_turn_view(root: Path) -> Path:
+def turn_by_turn_view(root: Path, edit: Callable[[Path], None] | None = None) -> Path:
     """Build and render the turn-by-turn fixture under ``root``.
 
     The tree is copied to ``root/facility``, built, and rendered into
@@ -181,6 +182,7 @@ def turn_by_turn_view(root: Path) -> Path:
 
     Args:
         root: A directory holding neither ``facility`` nor ``build``.
+        edit: Changes the copied tree, given its directory, before the build.
 
     Returns:
         The render's simulator view, ``root/build/data/simulator``.
@@ -189,6 +191,8 @@ def turn_by_turn_view(root: Path) -> Path:
     from tests.facility.served_tree import IN_PROCESS_RENDER_CONFIG
 
     facility_dir = turn_by_turn_tree(root)
+    if edit is not None:
+        edit(facility_dir)
     render_dir = root / "build"
     render_dir.mkdir(parents=True)
     document = build_turn_by_turn(facility_dir)

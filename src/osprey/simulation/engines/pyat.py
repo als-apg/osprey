@@ -683,7 +683,10 @@ def _setting_overrides(entry: Mapping[str, Any], active: Mapping[str, Any]) -> d
         overrides["value_range"] = tuple(entry["value_range"])
     address = str(entry["address"])
     if address in active:
-        overrides["default_value"] = float(active[address])
+        value = active[address]
+        if (labels := turn_settings.switch_labels(entry)) is not None:
+            value = turn_settings.switch_number(value, labels)
+        overrides["default_value"] = float(value)
     return overrides
 
 
@@ -944,7 +947,8 @@ def start_values(
             for a turn-by-turn record on a ring whose settings state no
             ``turn_by_turn`` block, a turn array that is not a waveform of
             shape ``[trigger_sample + turns]``, any other turn-by-turn record
-            that is not float, or a monitor signal whose element is not a
+            of a type :func:`pyat_turn_settings.value_types` does not name for
+            its signal, or a monitor signal whose element is not a
             monitor (an ``ElementStop`` when the deck does not hold it once);
             naming the model, for a ``turn_by_turn`` block
             :func:`pyat_turn_settings.normalise` refuses, or one whose
@@ -1039,7 +1043,9 @@ def start_values(
             )
         else:
             values[address] = values.get(pair, 0.0) if pair is not None else 0.0
-    values.update(_turn_start_values(loaded, deck, turn_records, settings, shapes or {}))
+    values.update(
+        _turn_start_values(loaded, deck, turn_records, settings, shapes or {}, value_types)
+    )
     return dict(sorted(values.items()))
 
 
@@ -1073,13 +1079,15 @@ def _check_turn_types(
                 f"{address} is {value_type}; a turn array is a waveform",
                 "wire the channel as a waveform of trigger_sample + turns samples",
             )
-        if signal not in turn_settings.ARRAY_SIGNALS and value_type != "float":
+        allowed = turn_settings.value_types(str(signal))
+        if value_type not in allowed:
             raise _stop(
                 deck,
                 record_id,
                 "wiring",
-                f"{address} is {value_type}; pyat drives float channels only",
-                "wire a float channel, or leave the channel unwired",
+                f"{address} is {value_type}; signal {signal} drives "
+                f"{' and '.join(allowed)} channels only",
+                f"wire a {' or '.join(allowed)} channel, or leave the channel unwired",
             )
 
 
@@ -1089,6 +1097,7 @@ def _turn_start_values(
     records: list[Any],
     settings: Any,
     shapes: Mapping[str, Iterable[int]],
+    value_types: Mapping[str, str],
 ) -> dict[str, float | list[float]]:
     """Each turn-by-turn record's start value, checking its monitor and its array length."""
     import at
@@ -1114,7 +1123,9 @@ def _turn_start_values(
                     f"{address} carries signal {signal}, but element {element} is not a monitor",
                     "name a monitor element of the deck",
                 )
-        elif signal == "stored" and field(record, "element") is not None:
+        elif signal in ("stored", turn_settings.ELEMENT_CHARGE) and (
+            field(record, "element") is not None
+        ):
             _element_index(loaded, deck, field(record, "element"), record_id, "wiring")
         elif signal == turn_settings.PULSED_KICK:
             from osprey.simulation.engines.pyat_turns import applies_kick_angle
@@ -1143,7 +1154,9 @@ def _turn_start_values(
                     + ("" if block.samples == block.trigger_sample + block.turns else " or more"),
                     f"declare the channel's shape as [{block.samples}]",
                 )
-        values[address] = turn_settings.start_value(signal, block, record)
+        values[address] = turn_settings.start_value(
+            signal, block, record, value_types.get(address, "float")
+        )
     read = {
         str(field(record, "element"))
         for record in records
@@ -1217,8 +1230,9 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
     described by :func:`pyat_turn_settings.describe_signal`: ``arm``,
     ``rf_switch``, ``pilot_tone``, ``stored`` and the injected beam's
     ``offset_<coordinate>`` and ``mismatch_<plane>`` are setpoints refreshing
-    ``pass``; ``armed``, ``turn_x``, ``turn_y``, ``turn_sum`` and the shot
-    read-outs (``turns_tracked``, ``turns_survived``, ``monitors_reached``,
+    ``pass``; ``armed``, ``armed_word``, ``record_count``, ``turn_x``,
+    ``turn_y``, ``turn_sum``, ``element_charge`` and the shot read-outs
+    (``turns_tracked``, ``turns_survived``, ``monitors_reached``,
     ``shot_status``) are outputs refreshing ``event``; none has a plane, and
     the kind is the signal.
 
@@ -1683,8 +1697,9 @@ def build(
       it starts on;
     * every other turn-by-turn record (an engine ``signal``, on a turn-by-turn
       ring only): ``arm``, ``pilot_tone`` and ``stored`` are settings that
-      hold what is written; ``armed``, the turn arrays and the shot
-      read-outs are read-only model state, read from the ring's turn state
+      hold what is written; ``armed``, a monitor's status word and record
+      count, the turn arrays, an element's charge and the shot read-outs are
+      read-only model state, read from the ring's turn state
       (:class:`~osprey.simulation.engines.pyat_turn_state.TurnState`), which
       a turn-by-turn ring is built to hold
       (:class:`~osprey.simulation.engines.pyat_turn_state.TurnByTurnModel`).
@@ -2060,10 +2075,10 @@ def response_matrix(
     magnet kicks that particle by its record's start value, so a ring whose
     launch needs the kick is answered at the state it starts in. Its rows
     are the monitors' turn-buffer records, the wiring signals ``turn_x`` and
-    ``turn_y``, in the order the bunch meets them and in the arrays' metres;
-    a monitor wiring neither has no row, and one wiring one of them has that
-    row alone. A ring wiring no such record at all is refused. A corrector
-    whose kicked particle is lost before a monitor is named in ``unsolved``
+    ``turn_y``, in the order the bunch meets them and in metres, whatever the
+    arrays' ``position_scale``; a monitor wiring neither has no row, and one
+    wiring one of them has that row alone. A ring wiring no such record at
+    all is refused. A corrector whose kicked particle is lost before a monitor is named in ``unsolved``
     with where it was lost. When the particle is lost with no corrector
     stepped, every corrector is named in ``unsolved`` with that loss and the
     matrix has no column; nothing raises.
