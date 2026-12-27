@@ -225,6 +225,9 @@ class OptimizationEngine:
             current_env_values = self.initial_point
             if current_env_values is None:
                 current_env_values = read_current_setpoints(env, list(all_vars.keys()))
+            # The knobs a pre-trained model holds stay at the setpoints the draft shows,
+            # which the start gate found unchanged and the authorization covers.
+            current_env_values = {**current_env_values, **(self.config.held_variables or {})}
 
             # Emit the start event now that the search space is resolved, so the
             # event carries the resolved [min, max] per variable (the VOCS bounds).

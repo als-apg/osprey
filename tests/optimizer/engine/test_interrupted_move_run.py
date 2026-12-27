@@ -509,12 +509,6 @@ def test_the_environment_is_held_to_the_window_and_to_the_held_value(snapshot, m
     assert {write["B:SP"] for write in machine.writes} == {2.0}
 
 
-@pytest.mark.xfail(
-    raises=ValueError,
-    strict=True,
-    reason="The run hands the engine the setpoints of its tuned knobs only, so a model "
-    "that also needs other knobs is refused before the first write.",
-)
 def test_a_run_whose_model_holds_knobs_reaches_its_first_write(
     run, draft, machine, tmp_path
 ) -> None:
@@ -527,7 +521,12 @@ def test_a_run_whose_model_holds_knobs_reaches_its_first_write(
     write_model_metadata(path, bundle)
 
     ended = run(
-        draft(algorithm="expected_improvement", model_file=str(path), n_initial_samples=None)
+        draft(
+            algorithm="expected_improvement",
+            model_file=str(path),
+            n_initial_samples=None,
+            held_variables={"b": machine.values["B:SP"]},
+        )
     )
     if ended.error is not None:
         raise ended.error
