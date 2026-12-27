@@ -97,7 +97,15 @@ SKIPPED_PROPS = frozenset({"actions", "macros", "rules", "hoverLabelLines"})
 #: loads, does or binds. A channel key counts too.
 RULE_REF_PROPS = frozenset({"file", "actions", "macros", "src", "onImage", "offImage"})
 _TARGET_SEPARATORS = re.compile(r"[.\[\]]+")
-WRITE_PV_ACTION = "write_pv"
+RESTORE_VALUES_ACTION = "restore_values"
+#: The action types that write, and the key that says what: a channel, a list of
+#: channels, the staging scope whose values it applies, or the plan it queues.
+WRITING_ACTIONS = {
+    "write_pv": "pvName",
+    RESTORE_VALUES_ACTION: "pvs",
+    "apply_staged": "scope",
+    "queue_plan": "plan",
+}
 OPEN_DISPLAY_ACTION = "open_display"
 EMBED_TYPE = "embedded-display"
 _MACRO = re.compile(r"\$[{(]")
@@ -208,15 +216,17 @@ class Settings:
 
 @dataclass(frozen=True)
 class Write:
-    """One channel a screen file can write, as the file spells it.
+    """One thing a screen file can write, as the file spells it.
 
+    ``target`` is a channel, or for the kind ``apply_staged`` the staging scope
+    and for ``queue_plan`` the plan: these two actions name no channel.
     ``file`` is empty for the proposed screen and names the carried screen
     otherwise, as its path below the proposed screen's folder.
     """
 
     node: str
     kind: str
-    channel: str
+    target: str
     file: str = ""
 
 
@@ -311,24 +321,51 @@ def _writing_props(node: Mapping[str, Any], props: Mapping[str, Any]) -> Mapping
     return {writer.written: props.get(writer.written)}
 
 
+def _action_writes(action: Mapping[str, Any]) -> Iterator[tuple[str, Any]]:
+    """``(kind, target)`` for what an action writes.
+
+    An action whose type still holds a macro may become any of
+    :data:`WRITING_ACTIONS`, so it counts as each one it names a target for.
+    """
+    atype = action.get("type")
+    if not isinstance(atype, str):
+        return
+    for kind in WRITING_ACTIONS if _is_macro(atype) else (atype.strip(),):
+        value = action.get(WRITING_ACTIONS.get(kind, ""))
+        if kind != RESTORE_VALUES_ACTION:
+            yield kind, value
+        elif isinstance(value, list):
+            yield from ((kind, name) for name in value)
+
+
+def _retargets(rule: Any) -> bool:
+    """Whether a rule targets a prop of :data:`RULE_REF_PROPS` or a channel key."""
+    target = rule.get("targetProperty") if isinstance(rule, dict) else None
+    if not isinstance(target, str):
+        return False
+    names = [name.strip() for name in _TARGET_SEPARATORS.split(target)]
+    return any(name in RULE_REF_PROPS or CHANNEL_KEY.fullmatch(name) for name in names)
+
+
 def find_writes(doc: Mapping[str, Any], file: str = "") -> tuple[list[Write], list[str], int]:
     """What this one file can write: ``(writes, screens referred to, rules that can retarget)``.
 
     A write is a channel of a write-capable widget (not a ``readbackPV``, which
     it only reads), a channel a widget of :data:`PROPS_WRITERS` writes with its
-    props or with a rule on them, or the ``pvName`` of a ``write_pv`` action (an action whose
-    type still holds a macro counts, as it may become one). Names are as written: macros are not substituted. The
-    screens this one embeds or opens are named and not opened here, and a rule
-    that targets a node's actions or a channel key is counted and not evaluated.
+    props or with a rule on them, or what an action of :data:`WRITING_ACTIONS`
+    names. Names are as written: macros are not substituted. The screens this
+    one embeds or opens are named and not opened here. A node's rule that
+    targets what the node loads, its actions or a channel key is counted and
+    not evaluated.
     """
     writes: list[Write] = []
     refs: list[str] = []
     rules = 0
     seen: set[Write] = set()
 
-    def add(node_id: str, kind: str, channel: Any) -> None:
-        if isinstance(channel, str) and channel.strip():
-            row = Write(node_id, kind, channel, file)
+    def add(node_id: str, kind: str, target: Any) -> None:
+        if isinstance(target, str) and target.strip():
+            row = Write(node_id, kind, target, file)
             if row not in seen:
                 seen.add(row)
                 writes.append(row)
@@ -341,27 +378,22 @@ def find_writes(doc: Mapping[str, Any], file: str = "") -> tuple[list[Write], li
         ntype = node.get("type")
         props = node.get("props")
         node_id = str(node.get("id", ""))
+        node_rules = node.get("rules")
+        if isinstance(node_rules, list):
+            rules += sum(map(_retargets, node_rules))
         if not isinstance(props, dict):
             continue
         if ntype == EMBED_TYPE:
             refer(props.get("file"))
-            continue
         for channel in _written(_writing_props(node, props)):
             add(node_id, str(ntype), channel)
         for action in props.get("actions") or []:
             if not isinstance(action, dict):
                 continue
-            atype = action.get("type")
-            if atype == OPEN_DISPLAY_ACTION:
+            if action.get("type") == OPEN_DISPLAY_ACTION:
                 refer(action.get("file"))
-            if atype == WRITE_PV_ACTION or (isinstance(atype, str) and _MACRO.search(atype)):
-                add(node_id, WRITE_PV_ACTION, action.get("pvName"))
-        for rule in props.get("rules") or []:
-            target = rule.get("targetProperty") if isinstance(rule, dict) else None
-            if isinstance(target, str):
-                names = [name.strip() for name in _TARGET_SEPARATORS.split(target)]
-                if any(n in RULE_REF_PROPS or CHANNEL_KEY.fullmatch(n) for n in names):
-                    rules += 1
+            for kind, target in _action_writes(action):
+                add(node_id, kind, target)
     return writes, refs, rules
 
 
@@ -715,14 +747,17 @@ def describe(
             lines.append(f"- and {len(others) - MAX_ROWS} more; read the files.")
         lines.append("")
     files = "these files" if proposal.parts else "this file"
-    lines += [f"**Channels {files} can write**", ""]
+    lines += [f"**What {files} can write**", ""]
     if proposal.writes:
-        lines.append("One line per binding: the channel as written, the kind, the node.")
+        lines.append(
+            "One line per binding: the channel (for `apply_staged` the staging scope, for "
+            "`queue_plan` the plan) as written, the kind, the node."
+        )
         lines.append("")
         for row in proposal.writes[:MAX_ROWS]:
             where = f", in {code(row.file, 120)}" if row.file else ""
             lines.append(
-                f"- {code(row.channel)} ({code(row.kind, 80)}, node {code(row.node, 80)}{where})"
+                f"- {code(row.target)} ({code(row.kind, 80)}, node {code(row.node, 80)}{where})"
             )
         if len(proposal.writes) > MAX_ROWS:
             lines.append("")
@@ -730,11 +765,12 @@ def describe(
             lines.append(f"and {len(proposal.writes) - MAX_ROWS} more; read {what}.")
     else:
         lines.append(f"None found in {files}.")
+    actions = ", ".join(code(kind) for kind in WRITING_ACTIONS)
     lines += [
         "",
         f"The list is read from {files} by CANOPY's rule (the channels of the write-capable "
-        "widgets and the `write_pv` actions), with macros as written, not substituted. The "
-        "library's report is the full record.",
+        f"widgets and what the {actions} actions name), with macros as written, not "
+        "substituted. The library's report is the full record.",
     ]
     if absent:
         lines += [
@@ -756,8 +792,9 @@ def describe(
     if proposal.retargeting_rules:
         lines += [
             "",
-            f"**{proposal.retargeting_rules} rule(s) target a node's actions or a channel.** Such a "
-            "rule can change what the screen writes at run time and was not evaluated.",
+            f"**{proposal.retargeting_rules} rule(s) target what a node loads, its actions or a "
+            "channel.** Such a rule can change what the screen writes at run time and was not "
+            "evaluated.",
         ]
     extra = [path for path in list(proposal.files)[1:] if path not in proposal.parts]
     if extra:
