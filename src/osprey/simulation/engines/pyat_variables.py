@@ -122,6 +122,7 @@ from osprey.simulation.engines.pyat_turn_settings import (
     SETTING_SIGNALS,
     SHOT_SIGNALS,
     SIGNALS,
+    check_held,
     is_whole,
     kick_start,
     kick_words,
@@ -1409,7 +1410,9 @@ class TurnSetpointVariable(PyATLatticeScalarVariable):
 
     ``arm``, ``pilot_tone``, ``stored``, and what every shot reads: the
     injected beam's ``offset_<coordinate>`` and ``mismatch_<plane>``, and a
-    pulsed magnet's ``pulsed_kick``.
+    pulsed magnet's ``pulsed_kick``. An element's ``shot_fault`` is one no
+    machine has, and takes no other value than those of
+    :class:`~osprey.simulation.engines.pyat_turn_settings.ShotFault`.
 
     An ``arm`` on a bool channel has the channel's labels. It takes a label, a
     boolean, 0 or 1, and reads a label; the model holds the number
@@ -1424,8 +1427,8 @@ class TurnSetpointVariable(PyATLatticeScalarVariable):
 
     Attributes:
         signal: The engine block's signal.
-        monitor: The element the record names -- a monitor, or a pulsed
-            kick's magnet -- or ``None`` for a record of the whole ring.
+        monitor: The element the record names -- a monitor, a pulsed
+            kick's magnet, or whatever a shot fault holds for -- or ``None`` for a record of the whole ring.
         plane: A pulsed kick's plane, 0 for horizontal and 1 for vertical.
         scale: The radians one unit of a pulsed kick's record is worth.
         pulse: The share of a pulsed kick the bunch meets on each turn.
@@ -1490,7 +1493,9 @@ class TurnSetpointVariable(PyATLatticeScalarVariable):
 
     def validate_value(self, value: Any, config: Any = None) -> None:
         """Check a value; one of a bool channel by the number it stands for."""
-        super().validate_value(value if self.labels is None else self.number(value), config)
+        number = value if self.labels is None else self.number(value)
+        check_held(self.signal, number)
+        super().validate_value(number, config)
 
     def snapshot_targets(self, simulator: PyATSimulator) -> list[SnapshotTarget]:  # noqa: ARG002
         """Nothing: a write touches no lattice quantity."""

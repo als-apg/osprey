@@ -42,7 +42,9 @@ from osprey.simulation.engines.pyat_turn_settings import (
     OFFSET_SIGNALS,
     PULSED_KICK,
     RECORD_COUNT,
+    SHOT_FAULT,
     SHOT_SIGNALS,
+    ShotFault,
 )
 from osprey.simulation.engines.pyat_variables import (
     TurnArrayVariable,
@@ -157,6 +159,8 @@ class TurnState:
             compared against what was held before it.
         spent: The monitors whose arrays hold a shot whose armed flag has
             not dropped yet; a new shot does not reach them.
+        silent: Those of them that delivered nothing: their flags drop and
+            their counts stay.
         shot_time: The epoch second of the advance that tracked the last
             shot; ``None`` before one.
         now: The latest epoch second an advance saw; ``None`` before one.
@@ -178,6 +182,7 @@ class TurnState:
     delivery_pending: bool = False
     baseline: bool = False
     spent: set[str] = field(default_factory=set)
+    silent: set[str] = field(default_factory=set)
     shot_time: float | None = None
     now: float | None = None
     emitted: dict[str, None] = field(default_factory=dict)
@@ -238,20 +243,23 @@ class TurnState:
     ) -> None:
         """Apply a pending drop: count the shot and unarm on every spent monitor.
 
-        Every count is emitted; an armed flag only where it changes, for a
-        client may have disarmed the monitor since the shot.
+        Every count is emitted but a silent monitor's, which stays; an armed
+        flag only where it changes, for a client may have disarmed the monitor
+        since the shot.
         """
         if not self.drop_pending:
             return
         self.drop_pending = False
         for name in sorted(self.spent):
             monitor = self.monitors[name]
-            monitor.records += 1
-            self.emit(count_names.get(name, ()))
+            if name not in self.silent:
+                monitor.records += 1
+                self.emit(count_names.get(name, ()))
             if monitor.armed:
                 monitor.armed = False
                 self.emit(armed_names.get(name, ()))
         self.spent = set()
+        self.silent = set()
 
     def emit(self, names: Iterable[str]) -> None:
         """Mark ``names`` changed, keeping the order they first changed in."""
@@ -332,7 +340,9 @@ class TurnByTurnModel(PyATLatticeModel):
         self.turn_state = TurnState.at_start(
             turn_settings, monitors, [str(variable.monitor) for variable in charges]
         )
-        self._charge_names: list[str] = [variable.name for variable in charges]
+        self._charge_names: dict[str, str] = {
+            variable.name: str(variable.monitor) for variable in charges
+        }
         self._turn_names: frozenset[str] = frozenset(
             variable.name
             for variable in channels
@@ -355,6 +365,11 @@ class TurnByTurnModel(PyATLatticeModel):
             for variable in channels
             if isinstance(variable, TurnSetpointVariable) and variable.signal == PULSED_KICK
         ]
+        self._fault_names: dict[str, str] = {
+            str(variable.monitor): variable.name
+            for variable in channels
+            if isinstance(variable, TurnSetpointVariable) and variable.signal == SHOT_FAULT
+        }
         for variable in channels:
             if isinstance(variable, (TurnStateVariable, TurnArrayVariable)):
                 variable.bind(self.turn_state)
@@ -414,7 +429,8 @@ class TurnByTurnModel(PyATLatticeModel):
 
         The drop of a drained shot comes first, so a shot in the same advance
         finds those monitors unarmed. A shot reaches only the monitors armed
-        and not still holding an undrained shot. With none it is tracked for
+        and not still holding an undrained shot, but for those whose shot
+        fault keeps the trigger from them. With none it is tracked for
         the elements whose charge is read, and consumed where there is none.
         One advance sees one delivery and tracks at most once.
         """
@@ -425,14 +441,25 @@ class TurnByTurnModel(PyATLatticeModel):
         shot = state.shot()
         if shot is None:
             return
+        faults = self._shot_faults()
         monitors = [
             name
             for name, turns in state.monitors.items()
-            if turns.armed and name not in state.spent
+            if turns.armed
+            and name not in state.spent
+            and faults.get(name) is not ShotFault.NO_TRIGGER
         ]
         if not monitors and not state.charges:
             return
-        self._take_shot(monitors, shot)
+        self._take_shot(monitors, shot, faults)
+
+    def _shot_faults(self) -> dict[str, ShotFault]:
+        """Each element whose shot fault is set -> the fault."""
+        held = self.get(list(self._fault_names.values())) if self._fault_names else {}
+        faults = {
+            name: ShotFault(int(held[address])) for name, address in self._fault_names.items()
+        }
+        return {name: fault for name, fault in faults.items() if fault is not ShotFault.NONE}
 
     def client_write(self, values: Mapping[str, Any], t_s: float) -> None:
         """Arm or disarm each monitor whose ``arm`` record ``values`` holds.
@@ -461,7 +488,7 @@ class TurnByTurnModel(PyATLatticeModel):
         """The event channels changed since the last call, in first-change order, cleared."""
         return self.turn_state.drain()
 
-    def _take_shot(self, monitors: list[str], shot: int) -> None:
+    def _take_shot(self, monitors: list[str], shot: int, faults: Mapping[str, ShotFault]) -> None:
         """Track ``shot``, write the monitors' arrays and the shot's read-outs, and emit them.
 
         The handshake completes whatever happens (CF-10), and the shot's
@@ -470,8 +497,11 @@ class TurnByTurnModel(PyATLatticeModel):
         defect, logged as an error with its traceback. Either leaves the
         monitors' arrays at their start values and the other read-outs at 0,
         and measured no charge: an element's charge keeps the value of the
-        shot before and is not emitted. A shot no monitor reads is tracked for
-        its first turn alone, the one an element's charge is read on.
+        shot before and is not emitted. The same holds, whatever the status,
+        for the charge of an element with a shot fault and for the arrays of a
+        monitor that delivers nothing, which the shot's read-outs count all
+        the same. A shot no monitor reads is tracked for its first turn alone,
+        the one an element's charge is read on.
         """
         from osprey.simulation.engines.pyat_turns import ShotSetupError
 
@@ -497,9 +527,15 @@ class TurnByTurnModel(PyATLatticeModel):
             turns = needed
             survived, reached = reading.turns_survived, reading.monitors_reached
             for name, share in zip(state.charges, reading.passed, strict=True):
-                state.charges[name] = charge * float(share)
-            state.emit(self._charge_names)
+                if name not in faults:
+                    state.charges[name] = charge * float(share)
+            state.emit(
+                name for name, element in self._charge_names.items() if element not in faults
+            )
+        silent = [name for name in monitors if name in faults]
         for name in monitors:
+            if name in silent:
+                continue
             turns_of = state.monitors[name]
             turns_of.x, turns_of.y, turns_of.sum = arrays[name]
             wired = self._array_names.get(name, {})
@@ -512,6 +548,7 @@ class TurnByTurnModel(PyATLatticeModel):
         state.shot_status = status
         state.emit(self._shot_names)
         state.spent.update(monitors)
+        state.silent.update(silent)
         state.emitted_pending = True
         state.shot_time = state.now
 

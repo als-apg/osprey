@@ -1056,9 +1056,12 @@ that does stops the build. Each wiring record's ``signal``:
 - ``pulsed_kick``: the setting of a pulsed magnet, which kicks a shot at
   its ``element`` on the first turns only. It starts at its ``start``, ``0``
   when it states none; see *Pulsed magnets* below.
+- ``shot_fault``: a setting no machine has, which makes its ``element`` miss
+  the next shots. It starts at ``0``; see *Rehearsing a missed shot* below.
 
 Declare ``arm``, ``rf_switch``, ``pilot_tone``, ``stored``, ``offset_*``,
-``mismatch_*`` and ``pulsed_kick`` channels ``role: setpoint``, and each array
+``mismatch_*``, ``pulsed_kick`` and ``shot_fault`` channels ``role: setpoint``,
+and each array
 ``value_type: waveform`` with ``shape: [<samples>]``, here
 ``[260]``. Every other record is a float, and some may have the type of the
 machine's own channel instead:
@@ -1685,6 +1688,35 @@ posts the shot's read-outs too, ``turns_survived`` and ``monitors_reached`` at
 and its element gets no error of its own from being read. A shot no monitor is
 armed for is tracked for its first turn alone, the turn the charge is read on.
 
+**Rehearsing a missed shot.** A ``shot_fault`` record exists in the simulator
+only; say so in the channel's description. It names a monitor, or an element
+whose ``element_charge`` is read, and every shot reads the value it holds then:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 45 45
+
+   * - Value
+     - An armed monitor
+     - An element's charge
+   * - ``0``
+     - Takes the shot.
+     - Takes the shot.
+   * - ``1``
+     - Is not triggered: it stays armed, is not in the shot, and no read-out
+       of the shot counts it.
+     - Keeps its value and is not posted.
+   * - ``2``
+     - Is triggered and delivers nothing: its flag and word clear as after any
+       shot, its arrays and its ``record_count`` stay, and the read-outs of the
+       shot count it.
+     - Keeps its value and is not posted.
+
+A write of any other value is refused. On a monitor whose charge is read too
+the fault holds for both. Other elements read the shot as without it, and a
+shot that triggers no monitor is tracked only if the model wires an
+``element_charge``.
+
 **The shot's outcome.** Four records of the ring, posted with the arrays, say
 what became of the last shot that was tracked. All are ``0`` at
 the start and after a reset.
@@ -1747,7 +1779,8 @@ first element, a turn record on a ring without the block, a monitor record
 without a monitor ``element``, a ring record naming one, a setting not wired
 for write, an array that is not a waveform of the block's samples, any other
 turn record of a type its signal does not take, a status word with no ``bit``
-or with a ``background`` that sets it, and an input whose
+or with a ``background`` that sets it, a second ``shot_fault`` on an element or
+one on an element no shot is read at, and an input whose
 ``engine`` is not one ``{signal: ...}`` the ring reads. The model fails to
 build, with the text in its status channel, when an ``rf_switch`` is wired
 over a deck with no RF cavity. The container refuses to start when an array

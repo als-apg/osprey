@@ -962,6 +962,7 @@ def start_values(
     turn_records = [record for record in records if turn_settings.signal_of(record) is not None]
     records = [record for record in records if turn_settings.signal_of(record) is None]
     _check_turn_types(deck, turn_records, settings, value_types)
+    _check_shot_faults(deck, turn_records)
     for record in records:
         address = field(record, "address")
         value_type = value_types.get(address, "float")
@@ -1089,6 +1090,42 @@ def _check_turn_types(
                 f"{' and '.join(allowed)} channels only",
                 f"wire a {' or '.join(allowed)} channel, or leave the channel unwired",
             )
+
+
+def _check_shot_faults(deck: Deck, records: list[Any]) -> None:
+    """Refuse a shot fault that would hold for nothing, or a second one on its element.
+
+    Raised before the deck is read, in record order.
+    """
+    reads = turn_settings.MONITOR_SIGNALS | {turn_settings.ELEMENT_CHARGE}
+    shot = {
+        field(record, "element") for record in records if turn_settings.signal_of(record) in reads
+    }
+    held: dict[Any, str] = {}
+    for record in records:
+        if turn_settings.signal_of(record) != turn_settings.SHOT_FAULT:
+            continue
+        address, element = str(field(record, "address")), field(record, "element")
+        record_id = str(field(record, "id") or address)
+        if element not in shot:
+            raise _stop(
+                deck,
+                record_id,
+                "wiring",
+                f"{address} carries signal {turn_settings.SHOT_FAULT} for {element}, which "
+                "neither a monitor record nor an element_charge record names",
+                "wire the monitor's records or the element's charge, or unwire the fault",
+            )
+        if element in held:
+            raise _stop(
+                deck,
+                record_id,
+                "wiring",
+                f"{held[element]} and {address} both carry signal {turn_settings.SHOT_FAULT} "
+                f"for {element}",
+                f"unwire {address}",
+            )
+        held[element] = address
 
 
 def _turn_start_values(

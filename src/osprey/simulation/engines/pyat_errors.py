@@ -574,6 +574,7 @@ def error_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, Er
     from osprey.simulation.engines.pyat_turn_settings import (
         ELEMENT_CHARGE,
         MONITOR_SIGNALS,
+        SHOT_FAULT,
         stated_counts,
     )
 
@@ -595,7 +596,7 @@ def error_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, Er
         if signal in MONITOR_SIGNALS:
             turn_monitors.add(element)
             continue
-        if signal == ELEMENT_CHARGE:
+        if signal in (ELEMENT_CHARGE, SHOT_FAULT):
             continue
         if not (attribute is None and axis in _AXES):
             polynomial = attribute in MULTIPOLE_PREFIXES.values()

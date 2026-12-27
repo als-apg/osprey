@@ -150,6 +150,16 @@ def count(channel: dict[str, Any] | None = INT) -> dict[str, Any]:
     return record("record_count", STARTED, COMPLETED, element="BPM1", channel=channel)
 
 
+FAULT = {name: f"SIM:{name}:FAULT" for name in (*MONITORS, "TORO1", "TORO2")}
+
+
+def faults(*elements: str) -> list[dict[str, Any]]:
+    """A shot fault per element, every monitor's and both charges' when none is named."""
+    return [
+        record("shot_fault", FAULT[name], element=name, write=True) for name in elements or FAULT
+    ]
+
+
 def switched(channel: dict[str, Any] = SWITCH) -> list[dict[str, Any]]:
     """The line's records with the first monitor's arm on a bool channel."""
     arm = record("arm", ARM["BPM1"], element="BPM1", write=True, channel=channel)
@@ -777,3 +787,150 @@ class TestTheChannelsTypes:
         shot.model.set({ARM["BPM1"]: "Arm"})
         assert shot.read(ARM["BPM1"]) == "Arm"
         assert shot.read(ARMED["BPM1"]) == 0.0
+
+
+class TestTheShotFault:
+    """``shot_fault`` makes one element miss a shot, and no other element."""
+
+    @staticmethod
+    def _arrays(shot: Line, name: str) -> list[np.ndarray]:
+        return [shot.read(address[name]) for address in (X, Y, SUM)]
+
+    def test_at_zero_a_shot_is_as_without_it(self, line):
+        plain, held = line([*wiring(), *charges()]), line([*wiring(), *charges(), *faults()])
+        for shot in (plain, held):
+            shot.arm()
+        assert plain.shoot() == held.shoot()
+        assert plain.step() == held.step()
+        for name in MONITORS:
+            for before, after in zip(
+                self._arrays(plain, name), self._arrays(held, name), strict=True
+            ):
+                np.testing.assert_array_equal(before, after)
+
+    def test_a_monitor_that_does_not_trigger_stays_armed_and_is_not_in_the_shot(self, line):
+        shot = line([*wiring(), *faults(), word(bit=5), count()])
+        shot.write(FAULT["BPM1"], 1.0)
+        shot.arm()
+        names = shot.shoot()
+        assert not {X["BPM1"], Y["BPM1"], SUM["BPM1"]} & set(names)
+        assert {X["BPM2"], X["BPM3"]} <= set(names)
+        assert set(shot.step()) == {ARMED["BPM2"], ARMED["BPM3"]}
+        assert (shot.read(ARMED["BPM1"]), shot.read(WORD), shot.read(COMPLETED)) == (1.0, 32, 0)
+        assert shot.read(MONITORS_REACHED) == 2.0
+        assert not np.any(shot.read(SUM["BPM1"]))
+        shot.write(FAULT["BPM1"], 0.0)
+        assert X["BPM1"] in shot.shoot()
+        assert set(shot.step()) == {ARMED["BPM1"], WORD, STARTED, COMPLETED}
+        assert shot.read(COMPLETED) == 1
+
+    def test_a_monitor_that_delivers_nothing_is_unarmed_and_keeps_its_arrays(self, line):
+        shot = line([*wiring(), *faults(), word(bit=5), count()])
+        shot.arm()
+        shot.shoot()
+        shot.step()
+        before = self._arrays(shot, "BPM1")
+        shot.write(FAULT["BPM1"], 2.0)
+        shot.arm()
+        names = shot.shoot(1.0)
+        assert not {X["BPM1"], Y["BPM1"], SUM["BPM1"]} & set(names)
+        assert shot.read(MONITORS_REACHED) == 3.0
+        assert shot.read(ARMED["BPM1"]) == 1.0
+        assert set(shot.step()) == {*ARMED.values(), WORD}
+        assert (shot.read(ARMED["BPM1"]), shot.read(WORD), shot.read(COMPLETED)) == (0.0, 0, 1)
+        for kept, now in zip(before, self._arrays(shot, "BPM1"), strict=True):
+            np.testing.assert_array_equal(kept, now)
+        assert shot.read(SUM["BPM2"])[TRIGGER] == pytest.approx(1.0)
+        shot.write(FAULT["BPM1"], 0.0)
+        shot.arm("BPM1")
+        shot.shoot()
+        shot.step()
+        assert shot.read(COMPLETED) == 2
+
+    def test_two_monitors_hold_two_faults(self, line):
+        shot = line([*wiring(), *faults()])
+        shot.write(FAULT["BPM1"], 1.0)
+        shot.write(FAULT["BPM3"], 2.0)
+        shot.arm()
+        assert {X["BPM1"], X["BPM2"], X["BPM3"]} & set(shot.shoot()) == {X["BPM2"]}
+        assert set(shot.step()) == {ARMED["BPM2"], ARMED["BPM3"]}
+        assert [shot.read(ARMED[name]) for name in MONITORS] == [1.0, 0.0, 0.0]
+        assert shot.read(MONITORS_REACHED) == 2.0
+
+    @pytest.mark.parametrize("fault", [1.0, 2.0])
+    def test_a_charge_keeps_its_value_and_is_not_posted(self, line, fault):
+        shot = line([*wiring(), *charges(), *faults()])
+        shot.shoot(1.5)
+        shot.write(FAULT["TORO1"], fault)
+        names = shot.shoot(1.0)
+        assert TORO1 not in names and TORO2 in names
+        assert (shot.read(TORO1), shot.read(TORO2)) == (1.5, 1.0)
+        shot.write(FAULT["TORO1"], 0.0)
+        assert TORO1 in shot.shoot(1.0)
+        assert shot.read(TORO1) == 1.0
+
+    @pytest.mark.parametrize("fault", [1.0, 2.0])
+    def test_on_a_monitor_whose_charge_is_read_it_holds_for_both(self, line, fault):
+        at_monitor = record("element_charge", TORO1, element="BPM1")
+        shot = line([*wiring(), at_monitor, *faults("BPM1")])
+        shot.write(FAULT["BPM1"], fault)
+        shot.arm("BPM1")
+        assert not {TORO1, X["BPM1"]} & set(shot.shoot())
+        assert shot.read(TORO1) == 0.0
+        shot.step()
+        assert shot.read(ARMED["BPM1"]) == (1.0 if fault == 1.0 else 0.0)
+
+    def test_a_shot_that_triggers_nobody_is_not_tracked(self, line, monkeypatch):
+        shot = line([*wiring(), *faults("BPM1", "BPM2", "BPM3")])
+        monkeypatch.setattr(pyat_turns, "track_shot", None)
+        for name in MONITORS:
+            shot.write(FAULT[name], 1.0)
+        shot.arm()
+        assert shot.shoot() == []
+        assert shot.read(SHOT_STATUS) == ShotStatus.NONE
+        assert [shot.read(ARMED[name]) for name in MONITORS] == [1.0, 1.0, 1.0]
+
+    @pytest.mark.parametrize("value", [-1.0, 0.5, 3.0, float("nan"), float("inf")])
+    def test_any_other_value_is_refused_and_the_old_one_kept(self, line, value):
+        shot = line([*wiring(), *faults()])
+        shot.write(FAULT["BPM1"], 2.0)
+        with pytest.raises(ValueError, match="shot_fault"):
+            shot.model.set({FAULT["BPM1"]: value})
+        assert shot.read(FAULT["BPM1"]) == 2.0
+
+    def test_a_scenario_may_set_it_and_no_other_value(self, line):
+        shot = line([*wiring(), *faults()], {FAULT["BPM1"]: 1})
+        shot.arm("BPM1")
+        assert shot.shoot() == []
+        shot.write(FAULT["BPM1"], 0.0)
+        shot.model.reset()
+        assert shot.read(FAULT["BPM1"]) == 1.0
+        with pytest.raises(ValueError, match="is no shot_fault"):
+            line([*wiring(), *faults()], {FAULT["BPM1"]: 3})
+
+    @staticmethod
+    def _starts(deck: Path, records: list[dict[str, Any]]) -> dict[str, Any]:
+        shapes = {address: [SAMPLES] for each in (X, Y, SUM) for address in each.values()}
+        types = dict.fromkeys(shapes, "waveform")
+        return engine.start_values(deck, records, settings(), value_types=types, shapes=shapes)
+
+    def test_it_starts_at_zero(self, deck):
+        values = self._starts(deck, [*wiring(), *charges(), *faults()])
+        assert {values[address] for address in FAULT.values()} == {0.0}
+
+    def test_a_second_one_on_an_element_is_refused(self, deck):
+        second = record("shot_fault", "SIM:AGAIN", element="BPM1", write=True)
+        with pytest.raises(FacilityBuildError) as caught:
+            self._starts(deck, [*wiring(), *charges(), *faults(), second])
+        assert f"{FAULT['BPM1']} and SIM:AGAIN both carry signal" in caught.value.detail
+        assert caught.value.remedy == "unwire SIM:AGAIN"
+
+    def test_one_on_an_element_no_shot_is_read_at_is_refused(self, deck):
+        with pytest.raises(FacilityBuildError) as caught:
+            self._starts(deck, [*wiring(), *faults("TORO1")])
+        assert "neither a monitor record nor an element_charge record" in caught.value.detail
+
+    def test_it_gives_its_element_no_error(self):
+        assert error_variables([*wiring(), *charges(), *faults()], settings()) == error_variables(
+            wiring(), settings()
+        )

@@ -607,6 +607,7 @@ class TestDescribe:
             "mismatch_x",
             "mismatch_y",
             "pulsed_kick",
+            "shot_fault",
         }
         assert turn.BEAM_SIGNALS <= turn.SETTING_SIGNALS & turn.RING_SIGNALS
         assert set(turn.SHOT_SIGNALS) <= turn.RING_SIGNALS - turn.SETTING_SIGNALS
@@ -631,6 +632,8 @@ class TestDescribe:
             (_record("record_count", "B1:COUNT", element="BPM1", write=True), "is read only"),
             (_record("element_charge", "T:CHARGE"), "signal element_charge names no element"),
             (_record("element_charge", "T:CHARGE", element="Q", write=True), "is read only"),
+            (_record("shot_fault", "F", write=True), "signal shot_fault names no element"),
+            (_record("shot_fault", "F", element="BPM1"), "is a setting; wire it under"),
             (_record("turns_tracked", "SR:TURNS", element="BPM1"), "names an element"),
             (_record("turns_survived", "SR:SURVIVED", element="BPM1"), "names an element"),
             (_record("monitors_reached", "SR:REACHED", element="BPM1"), "names an element"),
