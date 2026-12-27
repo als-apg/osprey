@@ -1644,9 +1644,15 @@ element.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">pulsed_kick</span></code>: the setting of a pulsed magnet, which kicks a shot at
 its <code class="docutils literal notranslate"><span class="pre">element</span></code> on the first turns only. It starts at its <code class="docutils literal notranslate"><span class="pre">start</span></code>, <code class="docutils literal notranslate"><span class="pre">0</span></code>
 when it states none; see <em>Pulsed magnets</em> below.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">shot_fault</span></code>: a setting no machine has, which makes its <code class="docutils literal notranslate"><span class="pre">element</span></code> miss
+the next shots. It starts at <code class="docutils literal notranslate"><span class="pre">0</span></code>; see <em>Rehearsing a missed shot</em> below.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">delivery_delay</span></code>: a setting no machine has, the seconds from a shot to its
+arrays, <code class="docutils literal notranslate"><span class="pre">0</span></code> to <code class="docutils literal notranslate"><span class="pre">60</span></code>. It starts at <code class="docutils literal notranslate"><span class="pre">0</span></code> and names no element; see
+<em>Rehearsing a late delivery</em> below.</p></li>
 </ul>
 <p>Declare <code class="docutils literal notranslate"><span class="pre">arm</span></code>, <code class="docutils literal notranslate"><span class="pre">rf_switch</span></code>, <code class="docutils literal notranslate"><span class="pre">pilot_tone</span></code>, <code class="docutils literal notranslate"><span class="pre">stored</span></code>, <code class="docutils literal notranslate"><span class="pre">offset_*</span></code>,
-<code class="docutils literal notranslate"><span class="pre">mismatch_*</span></code> and <code class="docutils literal notranslate"><span class="pre">pulsed_kick</span></code> channels <code class="docutils literal notranslate"><span class="pre">role:</span> <span class="pre">setpoint</span></code>, and each array
+<code class="docutils literal notranslate"><span class="pre">mismatch_*</span></code>, <code class="docutils literal notranslate"><span class="pre">pulsed_kick</span></code>, <code class="docutils literal notranslate"><span class="pre">shot_fault</span></code> and <code class="docutils literal notranslate"><span class="pre">delivery_delay</span></code> channels
+<code class="docutils literal notranslate"><span class="pre">role:</span> <span class="pre">setpoint</span></code>, and each array
 <code class="docutils literal notranslate"><span class="pre">value_type:</span> <span class="pre">waveform</span></code> with <code class="docutils literal notranslate"><span class="pre">shape:</span> <span class="pre">[&lt;samples&gt;]</span></code>, here
 <code class="docutils literal notranslate"><span class="pre">[260]</span></code>. Every other record is a float, and some may have the type of the
 machine’s own channel instead:</p>
@@ -2269,7 +2275,9 @@ a shot on <code class="docutils literal notranslate"><span class="pre">armed</sp
 its value alone: the client also checks the channel’s alarm, and takes no
 arrays at severity <code class="docutils literal notranslate"><span class="pre">3</span></code>, for a failed model may read <code class="docutils literal notranslate"><span class="pre">0</span></code> as well (<em>A
 failed model</em> above). A shot that arrives before the drop finds those
-monitors unarmed.</p></li>
+monitors unarmed. With a <code class="docutils literal notranslate"><span class="pre">delivery_delay</span></code> above <code class="docutils literal notranslate"><span class="pre">0</span></code> this does not
+hold, on purpose: <code class="docutils literal notranslate"><span class="pre">armed</span></code> at <code class="docutils literal notranslate"><span class="pre">0</span></code> then says the shot was captured, and the
+count alone that the arrays are served; see <em>Rehearsing a late delivery</em> below.</p></li>
 <li><p>A reset or a scenario change returns every monitor to unarmed, every array
 to zeros and every read-out of the shot to <code class="docutils literal notranslate"><span class="pre">0</span></code>, and is not mistaken for a
 shot.</p></li>
@@ -2300,6 +2308,68 @@ posts the shot’s read-outs too, <code class="docutils literal notranslate"><sp
 <code class="docutils literal notranslate"><span class="pre">0</span></code>, and changes no array. The record holds the shot’s charge without noise,
 and its element gets no error of its own from being read. A shot no monitor is
 armed for is tracked for its first turn alone, the turn the charge is read on.</p>
+<p><strong>Rehearsing a missed shot.</strong> A <code class="docutils literal notranslate"><span class="pre">shot_fault</span></code> record exists in the simulator
+only; say so in the channel’s description. It names a monitor, or an element
+whose <code class="docutils literal notranslate"><span class="pre">element_charge</span></code> is read, and every shot reads the value it holds then:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<colgroup>
+<col style="width: 10.0%" />
+<col style="width: 45.0%" />
+<col style="width: 45.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Value</p></th>
+<th class="head"><p>An armed monitor</p></th>
+<th class="head"><p>An element’s charge</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">0</span></code></p></td>
+<td><p>Takes the shot.</p></td>
+<td><p>Takes the shot.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">1</span></code></p></td>
+<td><p>Is not triggered: it stays armed, is not in the shot, and no read-out
+of the shot counts it.</p></td>
+<td><p>Keeps its value and is not posted.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">2</span></code></p></td>
+<td><p>Is triggered and delivers nothing: its flag and word clear as after any
+shot, its arrays and its <code class="docutils literal notranslate"><span class="pre">record_count</span></code> stay, and the read-outs of the
+shot count it.</p></td>
+<td><p>Keeps its value and is not posted.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A write of any other value is refused, and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> stops on a scenario
+that states one. On a monitor whose charge is read too the fault holds for
+both. Other elements read the shot as without it, and a shot that triggers no
+monitor is tracked only if the model wires an <code class="docutils literal notranslate"><span class="pre">element_charge</span></code>.</p>
+<p><strong>Rehearsing a late delivery.</strong> The <code class="docutils literal notranslate"><span class="pre">delivery_delay</span></code> record exists in the
+simulator only; say so in the channel’s description. Every shot reads the value
+it holds then. Above <code class="docutils literal notranslate"><span class="pre">0</span></code>, a shot goes in three steps, each posted before the
+next one:</p>
+<ol class="arabic simple">
+<li><p>At the shot, <code class="docutils literal notranslate"><span class="pre">armed</span></code> and <code class="docutils literal notranslate"><span class="pre">armed_word</span></code> clear, and the shot’s read-outs
+and every <code class="docutils literal notranslate"><span class="pre">element_charge</span></code> are posted. The arrays still hold the shot
+before.</p></li>
+<li><p>After the delay, the arrays are posted, with the time of their delivery and
+not of the shot.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">record_count</span></code> rises.</p></li>
+</ol>
+<p>The delay runs from the shot, and the first step is posted when the tracking
+is done, so a client sees the delay less the tracking time (<em>Cost</em> below).
+Choose it longer than that time; if it is shorter, the arrays follow at once,
+still in this order.</p>
+<p>A monitor may be armed again from the first step on, and stays armed. Until
+its count was posted it takes no new shot: one that arrives leaves it armed,
+passes it by and does not count it. A shot that could not be tracked delivers
+its zeros late too. A reset or a scenario change drops what waits. A write
+outside <code class="docutils literal notranslate"><span class="pre">0</span></code> to <code class="docutils literal notranslate"><span class="pre">60</span></code> is refused, and <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> stops on a scenario
+that states such a value. With a <code class="docutils literal notranslate"><span class="pre">shot_fault</span></code> of <code class="docutils literal notranslate"><span class="pre">2</span></code> nothing is ever
+delivered. At <code class="docutils literal notranslate"><span class="pre">0</span></code> a shot is served as <em>Arming</em> above says, and an <code class="docutils literal notranslate"><span class="pre">arm</span></code>
+written between the shot and the post of its arrays is lost.</p>
 <p><strong>The shot’s outcome.</strong> Four records of the ring, posted with the arrays, say
 what became of the last shot that was tracked. All are <code class="docutils literal notranslate"><span class="pre">0</span></code> at
 the start and after a reset.</p>
@@ -2372,7 +2442,9 @@ first element, a turn record on a ring without the block, a monitor record
 without a monitor <code class="docutils literal notranslate"><span class="pre">element</span></code>, a ring record naming one, a setting not wired
 for write, an array that is not a waveform of the block’s samples, any other
 turn record of a type its signal does not take, a status word with no <code class="docutils literal notranslate"><span class="pre">bit</span></code>
-or with a <code class="docutils literal notranslate"><span class="pre">background</span></code> that sets it, and an input whose
+or with a <code class="docutils literal notranslate"><span class="pre">background</span></code> that sets it, a second <code class="docutils literal notranslate"><span class="pre">delivery_delay</span></code>, a second
+<code class="docutils literal notranslate"><span class="pre">shot_fault</span></code> on an element or one on an element no shot is read at, and an
+input whose
 <code class="docutils literal notranslate"><span class="pre">engine</span></code> is not one <code class="docutils literal notranslate"><span class="pre">{signal:</span> <span class="pre">...}</span></code> the ring reads. The model fails to
 build, with the text in its status channel, when an <code class="docutils literal notranslate"><span class="pre">rf_switch</span></code> is wired
 over a deck with no RF cavity. The container refuses to start when an array
