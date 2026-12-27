@@ -876,6 +876,14 @@ class TestStartValues:
         assert values["SR:BUSY"] == 0.0
         assert values["B1:X"] == 0.0
 
+    def test_every_scalar_starts_as_a_float(self, deck: Path) -> None:
+        values = engine.start_values(
+            deck, _turn_wiring(), _settings(), value_types=_types(), shapes=_shapes()
+        )
+        scalars = [value for address, value in values.items() if address not in ARRAYS]
+        assert len(scalars) == 6
+        assert {type(value) for value in scalars} == {float}
+
     def test_default_length(self, deck: Path) -> None:
         settings = {"pyat": {turn.BLOCK_KEY: {"injection_element": "INJ"}}}
         length = turn.DEFAULT_TRIGGER_SAMPLE + turn.DEFAULT_TURNS

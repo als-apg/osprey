@@ -108,6 +108,27 @@ def view(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return turn_by_turn_view(tmp_path_factory.mktemp("turn_by_turn_shots"))
 
 
+def test_the_view_states_a_float_records_start_value_as_a_float_and_no_type(view: Path) -> None:
+    """A client's JSON tells 0 from 0.0, so the start value keeps its type in the view."""
+    document = json.loads((view / "variables.json").read_text())
+    (ring,) = [model for model in document["models"] if model["name"] == RING]
+    entries = {
+        entry["address"]: entry
+        for record in ring["wiring"]
+        for side in ("inputs", "reads")
+        for entry in record.get(side, [])
+    }
+    scalars = [
+        *ARMS.values(),
+        *ARMED.values(),
+        *(TURNS_TRACKED, TURNS_SURVIVED, MONITORS_REACHED, SHOT_STATUS, PILOT_TONE),
+    ]
+    for address in scalars:
+        entry = entries[address]
+        assert (type(entry["default"]), entry["default"]) == (float, 0.0), address
+        assert "value_type" not in entry and "options" not in entry, address
+
+
 class _Clock:
     def __init__(self) -> None:
         self.t_s = T0
