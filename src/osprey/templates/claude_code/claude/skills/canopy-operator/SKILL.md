@@ -68,10 +68,10 @@ prompt. Take them as the operator's own words.
 ## What the screen shows
 
 `get_workspace` names the open tabs, not what is on them. To answer what a
-screen shows (values, which widget holds which channel, the writes sent since
-it was opened), call `get_screen_record` with no arguments. It reads the
-screen on view in the active window and changes nothing. Read the record
-before any pixels.
+screen shows (values, which widget holds which channel, the writes sent
+since it was opened or last reloaded itself), call `get_screen_record` with
+no arguments. It reads the screen on view in the active window and changes
+nothing. Read the record before any pixels.
 
 The reply holds a `capture`, the record's `header` with `widgetCount`,
 `writeCount` and `channelCount`, and the first page of `channels`. Read the

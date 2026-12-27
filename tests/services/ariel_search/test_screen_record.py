@@ -82,6 +82,46 @@ def _record_of_size(size: int) -> bytes:
     return data
 
 
+_WRITE = {"at": "2026-12-21T16:01:00.000Z", "channel": "SR:TABLE:SP", "outcome": "confirmed"}
+_ARRAY = {"length": 500, "changed": [{"index": 3, "old": None, "new": 2.5}], "more": 0}
+
+
+@pytest.mark.parametrize(
+    ("write", "valid"),
+    [
+        ({"old": 1.5, "new": 2.5}, True),
+        ({"array": _ARRAY}, True),
+        ({"old": [1.5, 2], "new": [2.5, 2]}, False),
+        ({"old": 1.5, "new": 2.5, "array": _ARRAY}, False),
+        ({}, False),
+    ],
+    ids=["values", "array", "whole-arrays", "values-and-array", "neither"],
+)
+def test_a_write_holds_two_values_or_what_changed_in_an_array(write, valid):
+    record = parse_record(_bytes(_record(writes=[_WRITE | write])))
+
+    assert (record is not None) is valid
+
+
+@pytest.mark.parametrize(
+    ("key", "valid"),
+    [
+        ("/0:cav#volts", True),
+        ("/-:cav#volts", True),
+        ("/hover:cav#volts", True),
+        ("/0:cav/hover:lamp#volts", True),
+        ("/hover:cav/-:detail#volts", True),
+        ("/popup:cav#volts", False),
+        ("/0:cav/popup:lamp#volts", False),
+    ],
+)
+def test_a_widget_key_names_how_each_nested_screen_is_drawn(key, valid):
+    widget = _widget("volts", _channel("SR:CAV:VOLTS")) | {"key": key}
+    record = parse_record(_bytes(_record(widget)))
+
+    assert (record is not None) is valid
+
+
 def test_digest_of_a_record():
     widgets = [
         _widget(

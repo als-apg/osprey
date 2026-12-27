@@ -27,7 +27,7 @@ const DRAFT_CATEGORY = 'drafts';
 /** The terminal's panel that shows screens. */
 const SCREEN_PANEL = 'canopy';
 
-/** The most array elements a write's value shows. */
+/** The most changed elements an array write shows. */
 const MAX_ELEMENTS = 8;
 
 /**
@@ -102,9 +102,26 @@ export function renderScreenRecord(digest, total) {
  */
 function valueText(value) {
   if (value === null || value === undefined) return 'unknown';
-  if (!Array.isArray(value)) return value === '' ? '""' : String(value);
-  const shown = value.slice(0, MAX_ELEMENTS).join(', ');
-  return value.length > MAX_ELEMENTS ? `[${shown}, …] (${value.length} values)` : `[${shown}]`;
+  return value === '' ? '""' : String(value);
+}
+
+/**
+ * The old and new text of one write. A write of an array lists the elements it
+ * changed, each as `[index] value`, then how many more it changed and the
+ * array's length.
+ * @param {any} write
+ * @returns {{old: string, new: string}}
+ */
+function writeTexts(write) {
+  const array = write.array;
+  if (!array) return { old: valueText(write.old), new: valueText(write.new) };
+  const shown = array.changed.slice(0, MAX_ELEMENTS);
+  const more = array.changed.length - shown.length + array.more;
+  /** @param {'old' | 'new'} side */
+  const list = (side) =>
+    shown.map((/** @type {any} */ c) => `[${c.index}] ${valueText(c[side])}`).join(', ');
+  const size = `(${more > 0 ? `${more} more changed, ` : ''}${array.length} elements)`;
+  return { old: list('old'), new: `${list('new')} ${size}`.trim() };
 }
 
 /**
@@ -140,16 +157,17 @@ export function renderWrites(record) {
     return note || '<div class="screen-record-note">No writes recorded</div>';
   }
   const rows = writes
-    .map(
-      (/** @type {any} */ w) => `
+    .map((/** @type {any} */ w) => {
+      const texts = writeTexts(w);
+      return `
         <tr>
           <td class="screen-record-nowrap">${escapeHtml(writeTime(w.at))}</td>
           <td class="font-mono">${escapeHtml(w.channel)}</td>
-          <td class="font-mono">${escapeHtml(valueText(w.old))}</td>
-          <td class="font-mono">${escapeHtml(valueText(w.new))}</td>
+          <td class="font-mono">${escapeHtml(texts.old)}</td>
+          <td class="font-mono">${escapeHtml(texts.new)}</td>
           <td class="screen-record-nowrap">${escapeHtml(String(w.outcome ?? '').replaceAll('_', ' '))}</td>
-        </tr>`
-    )
+        </tr>`;
+    })
     .join('');
   return `${note}
     <div class="screen-record-writes">

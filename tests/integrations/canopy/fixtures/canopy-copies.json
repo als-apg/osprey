@@ -1,10 +1,10 @@
 {
-  "canopy": "9014ccc5b104a6fffc6ca73913db06dca680e048",
+  "canopy": "9aebbee3c20e5ff690a0057f78b21869a172cb6e",
   "copies": [
     {
       "canopy_path": "tests/canopy_mcp/fixtures/ir-map.json",
       "osprey_path": "tests/integrations/canopy/fixtures/ir-map.json",
-      "blob": "a657596d90f8bae814408141b2abb4caca24347a"
+      "blob": "b06f3bb6e01db139eaa276e9b45946a01c1ad7f8"
     },
     {
       "canopy_path": "tests/canopy_mcp/fixtures/grammar-vectors.json",
@@ -24,17 +24,17 @@
     {
       "canopy_path": "src/canopy_mcp/skill/SKILL.md",
       "osprey_path": "src/osprey/templates/claude_code/claude/skills/canopy-panel-builder/SKILL.md",
-      "blob": "0d0fb67da4abc906ba05441ee55f3c6631c7d9aa"
+      "blob": "194b6346271b66b0f6cfda70d9bb937fdffc0464"
     },
     {
       "canopy_path": "src/canopy_mcp/skill/operator/SKILL.md",
       "osprey_path": "src/osprey/templates/claude_code/claude/skills/canopy-operator/SKILL.md",
-      "blob": "1713d8fe41a937471a488f5204b4338607046121"
+      "blob": "4cd5fffc7e17bd1625697d5a2c87886f69e71145"
     },
     {
       "canopy_path": "src/canopy_mcp/data/screen-record.schema.json",
       "osprey_path": "src/osprey/services/ariel_search/screen-record.schema.json",
-      "blob": "b58fa2bf767ef966e11d0bb5f6b70a256eaa7c36"
+      "blob": "0160c51591e95df5d2d351c04ced2cf193ae8c61"
     }
   ]
 }

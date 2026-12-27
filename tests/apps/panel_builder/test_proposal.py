@@ -438,6 +438,54 @@ def test_a_scrollbar_writes() -> None:
     assert [(w.node, w.kind, w.channel) for w in writes] == [("s", "pv-scrollbar", "SR:POS")]
 
 
+def test_a_tab_container_and_a_list_of_channels_write() -> None:
+    doc = screen(
+        [
+            {"id": "t", "type": "pv-tabs", "props": {"pv": "SR:PAGE"}},
+            {"id": "b", "type": "pv-button", "props": {"channels": ["SR:A", "SR:B"]}},
+        ]
+    )
+    writes, _, _ = pp.find_writes(doc)
+    assert [(w.node, w.kind, w.channel) for w in writes] == [
+        ("t", "pv-tabs", "SR:PAGE"),
+        ("b", "pv-button", "SR:A"),
+        ("b", "pv-button", "SR:B"),
+    ]
+
+
+_ROI = ["SR:CAM:X", "SR:CAM:Y"]
+
+
+@pytest.mark.parametrize(
+    ("ntype", "props", "rules", "written"),
+    [
+        ("waveform-table", {"pv": "SR:TBL"}, [], []),
+        ("waveform-table", {"pv": "SR:TBL", "editable": False}, [], []),
+        ("waveform-table", {"pv": "SR:TBL", "countPV": "SR:N", "editable": True}, [], ["SR:TBL"]),
+        ("waveform-table", {"pv": "SR:TBL", "editable": "${EDIT}"}, [], ["SR:TBL"]),
+        ("waveform-table", {"pv": "SR:TBL"}, ["editable"], ["SR:TBL"]),
+        ("waveform-table", {"pv": "SR:TBL"}, ["style.color"], []),
+        ("live-image", {"pv": "SR:CAM", "roiWriteChannels": _ROI}, [], []),
+        ("live-image", {"roiWriteType": "none", "roiWriteChannels": _ROI}, [], []),
+        ("live-image", {"pv": "SR:CAM", "roiWriteType": "xy", "roiWriteChannels": _ROI}, [], _ROI),
+        (
+            "live-image",
+            {"roiWriteType": "xy", "simpleView": True, "roiWriteChannels": _ROI},
+            [],
+            [],
+        ),
+        ("live-image", {"roiWriteChannels": _ROI}, ["roiWriteType"], _ROI),
+    ],
+)
+def test_a_table_and_an_image_write_only_when_their_props_say_so(
+    ntype, props, rules, written
+) -> None:
+    node = {"id": "n", "type": ntype, "props": props}
+    node["rules"] = [{"targetProperty": target} for target in rules]
+    writes, _, _ = pp.find_writes(screen([node]))
+    assert [w.channel for w in writes] == written
+
+
 def test_the_description_lists_the_writes_and_says_what_was_not_read() -> None:
     doc = screen(
         [
