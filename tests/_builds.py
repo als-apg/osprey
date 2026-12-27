@@ -42,12 +42,13 @@ from click.testing import CliRunner, Result
 
 from osprey import repo_layout
 from osprey.registry.scenario_servers import check_scenario_servers
+from osprey.simulation.scenario_settings import check_scenario_settings
 from tests._scoped_temp import shared_dir
 
 #: The checks a framework build passes the description's ``extra_checks``: what
 #: ``osprey build`` and ``osprey facility validate`` pass, so a test build stops
 #: where theirs do.
-FRAMEWORK_CHECKS = (check_scenario_servers,)
+FRAMEWORK_CHECKS = (check_scenario_servers, check_scenario_settings)
 
 
 def build(facility_dir: Path, **kw: Any) -> dict[str, Any]:

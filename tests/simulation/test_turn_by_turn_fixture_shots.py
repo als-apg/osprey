@@ -33,6 +33,7 @@ from osprey.simulation.engines.pyat_turn_state import ShotStatus, TurnByTurnMode
 from osprey_connectors.simulation import engine_proxy
 from osprey_connectors.simulation.composite import Composite
 from osprey_connectors.simulation.engine_runtime import EngineRoute, engine_route, parse_inventory
+from osprey_facility.errors import FacilityBuildError
 from tests.facility._turn_by_turn_fixture import (
     ARMED,
     ARMS,
@@ -716,6 +717,29 @@ def test_a_delayed_delivery_is_a_deadline_of_the_simulator(real_view: Path) -> N
             steps.append((ring.clock.t_s, names))
     arrays = {each["BPM01"] for each in (TURN_X, TURN_Y, TURN_SUM)}
     assert steps == [(pytest.approx(due), arrays), (pytest.approx(due), {STARTED, COMPLETED})]
+
+
+@pytest.mark.parametrize("value", [-1.0, 60.5])
+def test_the_build_stops_on_a_scenario_whose_delay_no_model_takes(
+    tmp_path: Path, value: float
+) -> None:
+    """Limits that allow the value do not help: the active scenario would fail the ring."""
+
+    def edit(facility_dir: Path) -> None:
+        _with_real_channels(facility_dir)
+        limits_file = facility_dir / "limits.yaml"
+        limits = yaml.safe_load(limits_file.read_text())
+        limits["records"][-1].update(min_value=-100.0, max_value=100.0)
+        limits_file.write_text(yaml.safe_dump(limits, sort_keys=False))
+        scenario = {"description": "Late.", "overrides": {DELAY: value}}
+        (facility_dir / "simulation" / "scenarios" / "late.yaml").write_text(
+            yaml.safe_dump(scenario)
+        )
+
+    with pytest.raises(FacilityBuildError) as caught:
+        turn_by_turn_view(tmp_path, edit)
+    assert (caught.value.record_id, caught.value.record_kind) == ("late", "scenario")
+    assert f"`overrides.{DELAY}`: {value} is no delivery_delay" in caught.value.detail
 
 
 def test_a_scenario_change_drops_a_delivery_to_come(real_view: Path, tmp_path: Path) -> None:

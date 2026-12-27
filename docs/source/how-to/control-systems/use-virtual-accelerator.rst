@@ -1717,10 +1717,10 @@ whose ``element_charge`` is read, and every shot reads the value it holds then:
        shot count it.
      - Keeps its value and is not posted.
 
-A write of any other value is refused. On a monitor whose charge is read too
-the fault holds for both. Other elements read the shot as without it, and a
-shot that triggers no monitor is tracked only if the model wires an
-``element_charge``.
+A write of any other value is refused, and ``osprey build`` stops on a scenario
+that states one. On a monitor whose charge is read too the fault holds for
+both. Other elements read the shot as without it, and a shot that triggers no
+monitor is tracked only if the model wires an ``element_charge``.
 
 **Rehearsing a late delivery.** The ``delivery_delay`` record exists in the
 simulator only; say so in the channel's description. Every shot reads the value
@@ -1741,11 +1741,12 @@ still in this order.
 
 A monitor may be armed again from the first step on, and stays armed. Until
 its count was posted it takes no new shot: one that arrives leaves it armed,
-passes it by and does not count it. A shot that could not be tracked delivers its
-zeros late too. A reset or a scenario change drops what waits, and a write
-outside ``0`` to ``60`` is refused. With a ``shot_fault`` of ``2`` nothing is
-ever delivered. At ``0`` a shot is served as *Arming* above says, and an
-``arm`` written between the shot and the post of its arrays is lost.
+passes it by and does not count it. A shot that could not be tracked delivers
+its zeros late too. A reset or a scenario change drops what waits. A write
+outside ``0`` to ``60`` is refused, and ``osprey build`` stops on a scenario
+that states such a value. With a ``shot_fault`` of ``2`` nothing is ever
+delivered. At ``0`` a shot is served as *Arming* above says, and an ``arm``
+written between the shot and the post of its arrays is lost.
 
 **The shot's outcome.** Four records of the ring, posted with the arrays, say
 what became of the last shot that was tracked. All are ``0`` at
