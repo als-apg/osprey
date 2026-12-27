@@ -10,7 +10,7 @@
 import { afterEach, describe, test, expect } from 'vitest';
 
 import { FACILITY_ZONE, stampFacilityZone } from '../_support/facility-zone.mjs';
-import { runningJob, storedConfig } from './_fixtures.mjs';
+import { envDetails, runningJob, storedConfig } from './_fixtures.mjs';
 import {
   awaiting,
   granted,
@@ -52,6 +52,18 @@ const valueOf = (facts, key) => facts.find((f) => f.key === key)?.value ?? null;
 const labels = (rows) => rows.map(([label]) => label);
 
 const cancelling = () => runAt({ status: 'cancelling', write_authorization: granted() });
+
+/** A run of the simulator that stopped on the way of phase_a. */
+const REPORT = {
+  known: true,
+  between_points: true,
+  cause: 'cancelled',
+  knobs: [
+    { name: 'phase_a', last_written: 3.96, uncertain: false },
+    { name: 'sol_b', last_written: null, uncertain: false },
+  ],
+  detail: 'The move stopped with the knobs between the two points: cancelled.',
+};
 
 describe('the kind of a run screen', () => {
   test('waiting, running, paused, and cancelling while a cancel is under way', () => {
@@ -258,11 +270,29 @@ describe('the facts', () => {
 describe('where the knobs are', () => {
   test('nothing written while waiting; the last evaluation recorded while running; what a pause holds while paused', () => {
     expect(machineNow(waiting().screen)).not.toBe(machineNow(running().screen));
-    expect(machineNow(running().screen)).toMatch(/\b3\b/);
+    expect(machineNow(running().screen).join(' ')).toMatch(/\b3\b/);
     const held = pausedAfter(5).screen;
-    expect(machineNow(held).endsWith(pauseWords(held).held)).toBe(true);
-    expect(machineNow(cancelling().screen)).toBe(STOP_WORDS.now);
-    expect(machineNow(starting().screen)).toBe(machineNow(waiting().screen));
+    expect(machineNow(held).at(-1)).toBe(pauseWords(held).held);
+    expect(machineNow(cancelling().screen)).toEqual([STOP_WORDS.now]);
+    expect(machineNow(starting().screen)).toEqual(machineNow(waiting().screen));
+  });
+
+  test('a run that stopped inside a move says where it left each knob, one line each', () => {
+    for (const status of ['cancelling', 'running']) {
+      const { screen } = runAt({
+        status,
+        write_authorization: granted(),
+        interrupted_move: REPORT,
+      });
+      const lines = machineNow(screen, envDetails().variables);
+      expect(lines).toContain('The run left the knobs between two points.');
+      expect(
+        lines.filter((l) => /^Buncher phase: last written 3\.96\sdeg\.$/.test(l))
+      ).toHaveLength(1);
+      expect(lines.filter((l) => l.startsWith('sol_b: '))).toHaveLength(1);
+      expect(methodLine(screen)).toMatch(/between two points/);
+      expect(methodLine(screen)).not.toContain(STOP_WORDS.now);
+    }
   });
 });
 

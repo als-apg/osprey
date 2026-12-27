@@ -5,7 +5,7 @@
 
 import { describe, test, expect } from 'vitest';
 
-import { runningJob, storedConfig } from './_fixtures.mjs';
+import { envDetails, runningJob, storedConfig } from './_fixtures.mjs';
 import {
   endReasons,
   knobChanges,
@@ -80,7 +80,7 @@ describe('what a completed run left on the machine', () => {
 });
 
 describe('what a stopped run left on the machine', () => {
-  test('cancelled: the last point written, nothing restored, the best not applied', () => {
+  test('cancelled: the last setpoints written, nothing restored, the best not applied', () => {
     const m = machine('cancelled');
     expect(m.text).toContain(STOP_WORDS.after);
     expect(m.text).toMatch(/best point \(evaluation 2\) was not applied/);
@@ -106,6 +106,84 @@ describe('what a stopped run left on the machine', () => {
     const m = machine('cancelled', {}, { data: [] });
     expect(m.text).toMatch(/No evaluation was recorded/);
     expect(m.values).toBeNull();
+  });
+});
+
+/** A run of the simulator that stopped on the way of phase_a. */
+const REPORT = {
+  known: true,
+  between_points: true,
+  cause: 'cancelled',
+  knobs: [
+    { name: 'phase_a', last_written: 3.96, uncertain: false },
+    { name: 'sol_b', last_written: null, uncertain: false },
+  ],
+  detail: 'The move stopped with the knobs between the two points: cancelled.',
+};
+
+/** The service's report of a run whose worker ended without an outcome. */
+const LOST = { known: false, between_points: false, cause: 'worker_ended', knobs: [], detail: '' };
+
+describe('a run that stopped inside a move', () => {
+  /** @param {string|null} status @param {any} report @param {Record<string, unknown>} [config] @param {Record<string, unknown>} [job] */
+  function stopped(status, report, config = {}, job = {}) {
+    const j = ended(status ?? 'cancelled', { interrupted_move: report, ...job });
+    const c = storedConfig({ objective_direction: 'MAXIMIZE', ...config });
+    const figures = jobFigures(j, c);
+    return status
+      ? outcomeOf({ status, job: j, config: c, figures, knobMeta: envDetails().variables })
+      : outcomeOf({
+          status,
+          job: null,
+          config: c,
+          figures,
+          details: { interrupted_move: report },
+          knobMeta: envDetails().variables,
+        });
+  }
+
+  test('says so for every end action and with no evaluation recorded, in place of the usual words', () => {
+    for (const [status, config, job] of /** @type {[string, any, any][]} */ ([
+      ['cancelled', {}, {}],
+      ['error', { on_complete: 'restore' }, {}],
+      ['cancelled', {}, { data: [] }],
+    ])) {
+      const out = stopped(status, REPORT, config, job);
+      expect(out.machine.text).toMatch(/left the knobs between two points/);
+      expect(out.machine.text).not.toContain(STOP_WORDS.after);
+      expect(out.machine.values).toBeNull();
+      expect(out.knobsLeft).toHaveLength(2);
+      expect(out.knobsLeft[0]).toMatch(/^Buncher phase: last written 3\.96\sdeg\.$/);
+    }
+  });
+
+  test('the best point is said not to be applied only when the knobs stand between two points', () => {
+    expect(stopped('cancelled', REPORT).machine.unapplied).toBe(2);
+    // The cancel can have come after the write that applied it.
+    const arrived = stopped('cancelled', { ...REPORT, between_points: false });
+    expect(arrived.machine.unapplied).toBeNull();
+    expect(arrived.machine.text).not.toMatch(/between|not applied/);
+  });
+
+  test('a stored run the service no longer holds a job of takes it from its results', () => {
+    const out = stopped(null, REPORT);
+    expect(out.kind).toBe('unknown');
+    expect(out.machine.text).toMatch(/no longer holds the status/);
+    expect(out.machine.text).toMatch(/between two points/);
+    expect(out.knobsLeft[0]).toMatch(/3\.96/);
+    expect(out.tone).toBe('warn');
+  });
+
+  test('a report that does not know: no setpoint, and to check the machine', () => {
+    const out = stopped('error', LOST);
+    expect(out.machine.text).toMatch(/Check the machine/);
+    expect(out.machine.text).not.toMatch(/last setpoints|between/);
+    expect(out.machine.written).toBeNull();
+    expect(out.knobsLeft).toEqual([]);
+  });
+
+  test('a run with no report has no line per knob', () => {
+    expect(stopped('cancelled', null).knobsLeft).toEqual([]);
   });
 });
 

@@ -16,6 +16,8 @@ import {
   ENDINGS,
   SCREEN_STATUS,
   STOP_WORDS,
+  knobSentences,
+  stoppedMove,
   changeText,
   directionWord,
   directionWords,
@@ -60,8 +62,75 @@ describe('methods and end actions', () => {
   test('what a stop leaves is said before, during and after it, in different tenses', () => {
     const said = [STOP_WORDS.ahead, STOP_WORDS.now, STOP_WORDS.after];
     expect(new Set(said).size).toBe(3);
+    // Before any report, a stop can still land inside a move of several writes.
+    expect(STOP_WORDS.ahead).toMatch(/can lie between two points/);
+    expect(STOP_WORDS.now).toMatch(/can lie between two points/);
     // A stop restores nothing, and a run writes only once it holds an authorization.
     expect(BEFORE_A_WRITE).not.toBe('');
+  });
+});
+
+describe('where a stopped move left the knobs', () => {
+  /** @param {Record<string, unknown>} [over] */
+  const report = (over = {}) => ({
+    known: true,
+    between_points: false,
+    cause: 'cancelled',
+    knobs: [{ name: 'phase_a', last_written: 3.96, uncertain: false }],
+    detail: 'The move stopped.',
+    ...over,
+  });
+  /** @param {any} over @param {any} [variables] */
+  const said = (over, variables) => {
+    const move = stoppedMove(report(over), variables);
+    return move ? [...move.lines, ...knobSentences(move)].join('\n') : '';
+  };
+
+  test('no report says nothing', () => {
+    expect(stoppedMove(null)).toBeNull();
+    expect(stoppedMove(undefined)).toBeNull();
+  });
+
+  test('"between two points" only when the report says so, as a possibility when a write is uncertain', () => {
+    expect(said({})).not.toMatch(/between/);
+    expect(said({ between_points: true })).toMatch(/left the knobs between two points/);
+    const knobs = [{ name: 'phase_a', last_written: 3.96, uncertain: true }];
+    expect(said({ between_points: true, knobs })).toMatch(/may have left .* between two points/);
+    expect(said({ knobs })).not.toMatch(/between/);
+  });
+
+  test('each knob has its last setpoint known to be written, with its name and units', () => {
+    const variables = { phase_a: { description: 'Buncher phase', units: 'deg' } };
+    expect(said({}, variables)).toMatch(/^Buncher phase: last written 3\.96\sdeg\.$/m);
+    expect(said({})).toMatch(/^phase_a: last written 3\.96\.$/m);
+  });
+
+  test('only a knob whose write may not have landed is marked; a knob not written names no setpoint', () => {
+    const move = stoppedMove(
+      report({
+        knobs: [
+          { name: 'a', last_written: 1, uncertain: false },
+          { name: 'b', last_written: 2, uncertain: true },
+          { name: 'c', last_written: null, uncertain: true },
+          { name: 'd', last_written: null, uncertain: false },
+        ],
+      })
+    );
+    const left = Object.fromEntries(move?.knobs ?? []);
+    const mark = /may or may not have landed/;
+    expect(left.a).not.toMatch(mark);
+    expect(left.b).toMatch(/last written 2; .*may or may not have landed/);
+    expect(left.c).toMatch(mark);
+    expect(left.d).not.toMatch(mark);
+    expect(left.c + left.d).not.toMatch(/\d/);
+  });
+
+  test('a report that does not know names no setpoint and says to check the machine', () => {
+    // Even if the other fields were filled.
+    const text = said({ known: false, between_points: true });
+    expect(text).toMatch(/not known/);
+    expect(text).toMatch(/Check the machine/);
+    expect(text).not.toMatch(/\d|between|phase_a/);
   });
 });
 

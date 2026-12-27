@@ -12,7 +12,7 @@
  *
  * Cancel has two steps. The first click arms the cancel (`requestCancel`)
  * and the confirmation opens below Cancel; it says that the machine keeps the
- * last point written and that nothing is restored. Only its own confirm
+ * last setpoints written and that nothing is restored. Only its own confirm
  * sends the cancel (`confirmCancel`); "keep", Escape, a click elsewhere or a
  * second click on Cancel disarm it (`dismissCancel`).
  *
