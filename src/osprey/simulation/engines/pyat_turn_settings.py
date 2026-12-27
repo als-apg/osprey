@@ -67,7 +67,11 @@ metres times ``position_scale``, its sum in the block's sum units -- so it state
 an input's engine block names one of :data:`INPUT_SIGNALS`. The
 :data:`BEAM_SIGNALS` are the injected beam's settings a client or a scenario
 moves: ``offset_<coordinate>`` is added to the launch, and ``mismatch_x`` and
-``mismatch_y`` replace the block's factors. A :data:`PULSED_KICK` record is
+``mismatch_y`` replace the block's factors. An :data:`ELEMENT_CHARGE` record
+reads the charge the last shot brought to its element, any element of the
+deck: the shot's charge times the share of the bunch alive at the element's
+entrance on the first turn. A model that wires one tracks every shot, also one
+no monitor is armed for. A :data:`PULSED_KICK` record is
 the setting of a pulsed magnet: its engine block states the ``plane`` (``x`` or
 ``y``) beside the signal, and may state a ``scale``, the radians one unit of
 the record is worth (1 by default), and a ``pulse``, the share of the kick the
@@ -103,6 +107,7 @@ __all__ = [
     "BEAM_SIGNALS",
     "BLOCK_KEY",
     "ELEMENTS_KEY",
+    "ELEMENT_CHARGE",
     "ElementAperture",
     "INPUT_SIGNALS",
     "LAUNCH_KEYS",
@@ -221,6 +226,8 @@ OFFSET_SIGNALS: tuple[str, ...] = tuple(f"offset_{key}" for key in LAUNCH_KEYS)
 MISMATCH_SIGNALS: tuple[str, ...] = tuple(f"mismatch_{plane}" for plane in PLANES)
 #: The injected beam's settings: every shot reads the values they hold.
 BEAM_SIGNALS: frozenset[str] = frozenset({*OFFSET_SIGNALS, *MISMATCH_SIGNALS})
+#: The signal of the charge a shot brings to an element, a monitor or not.
+ELEMENT_CHARGE = "element_charge"
 #: The signal of a pulsed magnet's setting: a kick on a shot's first turns.
 PULSED_KICK = "pulsed_kick"
 #: The words a :data:`PULSED_KICK` record's engine block may state beside the signal.
@@ -249,6 +256,7 @@ SIGNALS: dict[str, float] = {
     "turn_y": 0.0,
     "turn_sum": 0.0,
     **dict.fromkeys(SHOT_SIGNALS, 0.0),
+    ELEMENT_CHARGE: 0.0,
     "rf_switch": 1.0,
     "pilot_tone": 0.0,
     "stored": 0.0,
@@ -954,8 +962,8 @@ def describe_signal(record: Any) -> Mapping[str, Any]:
     A setting signal (``arm``, ``rf_switch``, ``pilot_tone``, ``stored``,
     :data:`PULSED_KICK` and the injected beam's :data:`BEAM_SIGNALS`) is a
     ``setpoint`` refreshing
-    ``pass``; the rest (``armed``, the turn arrays and the shot read-outs
-    :data:`SHOT_SIGNALS`) are ``output`` refreshing ``event``. No signal has a
+    ``pass``; the rest (``armed``, the turn arrays, :data:`ELEMENT_CHARGE` and
+    the shot read-outs :data:`SHOT_SIGNALS`) are ``output`` refreshing ``event``. No signal has a
     plane, so none is taken for an orbit monitor or corrector. The ``kind`` is
     the signal. ``arm`` carries the ``command`` mark: a write to it starts one
     acquisition and holds no value.
@@ -965,8 +973,8 @@ def describe_signal(record: Any) -> Mapping[str, Any]:
             beside ``signal``, but a pulsed kick's :data:`KICK_WORDS`; a
             ``calibration``, which no turn-by-turn record is read or written
             through; a setting not wired ``direction: write``, or another signal that
-            is; a monitor signal or a pulsed kick naming no single
-            ``element``; a ring signal naming an element; whatever
+            is; a monitor signal, an element's charge or a pulsed kick naming
+            no single ``element``; a ring signal naming an element; whatever
             :func:`kick_words` or :func:`kick_start` refuses.
     """
     address = field(record, "address")
@@ -1003,9 +1011,9 @@ def describe_signal(record: Any) -> Mapping[str, Any]:
     element = field(record, "element")
     if signal in MONITOR_SIGNALS and (element is None or field(record, "slices")):
         raise ValueError(f"{address}: signal {signal} names no monitor element")
+    if signal in (ELEMENT_CHARGE, PULSED_KICK) and (element is None or field(record, "slices")):
+        raise ValueError(f"{address}: signal {signal} names no element")
     if signal == PULSED_KICK:
-        if element is None or field(record, "slices"):
-            raise ValueError(f"{address}: signal {signal} names no element")
         kick_words(record)
         kick_start(record)
     if signal in RING_SIGNALS and (element is not None or field(record, "slices")):

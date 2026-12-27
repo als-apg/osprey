@@ -1114,7 +1114,9 @@ def _turn_start_values(
                     f"{address} carries signal {signal}, but element {element} is not a monitor",
                     "name a monitor element of the deck",
                 )
-        elif signal == "stored" and field(record, "element") is not None:
+        elif signal in ("stored", turn_settings.ELEMENT_CHARGE) and (
+            field(record, "element") is not None
+        ):
             _element_index(loaded, deck, field(record, "element"), record_id, "wiring")
         elif signal == turn_settings.PULSED_KICK:
             from osprey.simulation.engines.pyat_turns import applies_kick_angle
@@ -1217,8 +1219,8 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
     described by :func:`pyat_turn_settings.describe_signal`: ``arm``,
     ``rf_switch``, ``pilot_tone``, ``stored`` and the injected beam's
     ``offset_<coordinate>`` and ``mismatch_<plane>`` are setpoints refreshing
-    ``pass``; ``armed``, ``turn_x``, ``turn_y``, ``turn_sum`` and the shot
-    read-outs (``turns_tracked``, ``turns_survived``, ``monitors_reached``,
+    ``pass``; ``armed``, ``turn_x``, ``turn_y``, ``turn_sum``,
+    ``element_charge`` and the shot read-outs (``turns_tracked``, ``turns_survived``, ``monitors_reached``,
     ``shot_status``) are outputs refreshing ``event``; none has a plane, and
     the kind is the signal.
 
@@ -1683,8 +1685,8 @@ def build(
       it starts on;
     * every other turn-by-turn record (an engine ``signal``, on a turn-by-turn
       ring only): ``arm``, ``pilot_tone`` and ``stored`` are settings that
-      hold what is written; ``armed``, the turn arrays and the shot
-      read-outs are read-only model state, read from the ring's turn state
+      hold what is written; ``armed``, the turn arrays, an element's charge
+      and the shot read-outs are read-only model state, read from the ring's turn state
       (:class:`~osprey.simulation.engines.pyat_turn_state.TurnState`), which
       a turn-by-turn ring is built to hold
       (:class:`~osprey.simulation.engines.pyat_turn_state.TurnByTurnModel`).

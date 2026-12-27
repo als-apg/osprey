@@ -244,7 +244,8 @@ inputs. Declaring one is in :ref:`va-state-ladder`.
 A ``pyat`` ring whose settings state a ``turn_by_turn`` block is time-driven
 too. It reads a chain's shot counter, charge and stored current as model
 inputs; a rise of the counter outside a baseline is a shot, which the next
-advance tracks through the deck for the monitors a client write armed. The
+advance tracks through the deck for the monitors a client write armed. A
+model that wires the charge at an element tracks every shot, armed or not. The
 arrays and the shot's read-outs (the turns tracked, the turns survived, the
 monitors reached and the shot's status) are emitted in one advance and
 ``armed`` drops in a later one, so a client sees the arrays before ``armed``

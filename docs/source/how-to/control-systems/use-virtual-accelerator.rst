@@ -1025,6 +1025,12 @@ that does stops the build. Each wiring record's ``signal``:
 - ``turns_tracked``, ``turns_survived``, ``monitors_reached``,
   ``shot_status``: the ring's read-outs of its last shot, each optional; see
   *The shot's outcome* below. They name no element.
+- ``element_charge``: the charge the last shot brought to its ``element``, as
+  a charge monitor or a toroid reads it: the shot's charge times the share of
+  the bunch alive at the element's entrance on the first turn, in the unit of
+  the ``charge`` input. The element is any the deck holds exactly once, a
+  marker for one, and several records may name one. It starts at ``0``; see
+  *Charge along the way* below.
 - ``rf_switch``: ``0`` sets every cavity's voltage to zero, anything else
   restores the voltages the cavities had, or the one a voltage setpoint
   (:ref:`va-rf-setpoints`) commanded meanwhile. It starts at ``1`` and names
@@ -1610,7 +1616,8 @@ same in every run.
   ``disconnected`` fault holds never arm.
 - A shot reaches the armed monitors only. Their arrays and the shot's
   read-outs are posted, then their ``armed`` drops to ``0``; every other monitor keeps
-  its arrays. A shot with no monitor armed changes nothing.
+  its arrays. A shot with no monitor armed changes nothing, unless the model
+  wires an ``element_charge``; see *Charge along the way* below.
 - ``armed`` at ``0`` guarantees the shot's arrays are already served, on
   Channel Access and PVAccess both, so a client may time a shot on ``armed``
   alone. A shot that arrives before the drop finds those monitors unarmed.
@@ -1634,8 +1641,19 @@ same in every run.
   apertures is lost within some hundred turns. On a radiating ring
   (:ref:`va-radiation`) it also loses energy every turn.
 
+**Charge along the way.** A model that wires an ``element_charge`` record
+tracks every shot, also one no monitor is armed for, because a charge monitor
+needs no arming. Every tracked shot posts each of these records, also at an
+unchanged value, so a client can tell a new shot by the time stamp. A shot
+that could not be tracked, ``shot_status`` ``2`` or ``3``, measured nothing:
+the record keeps its value and is not posted. A shot no monitor is armed for
+posts the shot's read-outs too, ``turns_survived`` and ``monitors_reached`` at
+``0``, and changes no array. The record holds the shot's charge without noise,
+and its element gets no error of its own from being read. On a ring each shot
+then costs its tracking, armed or not.
+
 **The shot's outcome.** Four records of the ring, posted with the arrays, say
-what became of the last shot that reached an armed monitor. All are ``0`` at
+what became of the last shot that was tracked. All are ``0`` at
 the start and after a reset.
 
 - ``turns_tracked``: the turns the shot was tracked for: the block's

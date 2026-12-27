@@ -115,6 +115,7 @@ from pydantic import ConfigDict, Field, PrivateAttr, model_validator
 from osprey.simulation.engines.pyat_errors import magnet_cal, multipole_error, supply_calibration
 from osprey.simulation.engines.pyat_turn_settings import (
     ARRAY_SIGNALS,
+    ELEMENT_CHARGE,
     PULSED_KICK,
     SETTING_SIGNALS,
     SHOT_SIGNALS,
@@ -1517,26 +1518,33 @@ class InputVariable(PyATLatticeScalarVariable):
         raise NotImplementedError(f"{self.name!r} holds what is written; read it from the model")
 
 
-#: The signals a :class:`TurnStateVariable` reads: ``armed`` and the shot read-outs.
+#: The signals a :class:`TurnStateVariable` reads: ``armed``, the shot
+#: read-outs and an element's charge.
 _TurnStateSignal = Literal[
-    "armed", "turns_tracked", "turns_survived", "monitors_reached", "shot_status"
+    "armed",
+    "turns_tracked",
+    "turns_survived",
+    "monitors_reached",
+    "shot_status",
+    "element_charge",
 ]
 
 
 class TurnStateVariable(ReadOnlyActionMixin[PyATSimulator], ScalarVariable):
-    """A scalar of a turn-by-turn ring's turn state: ``armed`` or a read-out of the last shot.
+    """A scalar of a turn-by-turn ring's turn state: ``armed`` or what the last shot left.
 
     Model state, not a setting: it is read-only, so a write is refused and
     neither ``reset`` nor a restore touches it. It reads the turn state the
     model binds it to (:meth:`bind`) on every read, never a solve: ``armed``
-    is ``1.0`` while its monitor is armed; each of the shot read-outs
+    is ``1.0`` while its monitor is armed; ``element_charge`` is the charge the
+    last shot brought to its element; each of the shot read-outs
     (:data:`~osprey.simulation.engines.pyat_turn_settings.SHOT_SIGNALS`) is
     the turn state's field of that name.
 
     Attributes:
         signal: The engine block's signal.
-        monitor: The monitor element, for ``armed``; ``None`` for a shot
-            read-out.
+        monitor: The element the record names -- a monitor for ``armed``, any
+            element for its charge; ``None`` for a shot read-out.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -1560,6 +1568,8 @@ class TurnStateVariable(ReadOnlyActionMixin[PyATSimulator], ScalarVariable):
         state = _bound(self.name, self._state)
         if self.signal == "armed":
             return 1.0 if state.monitors[str(self.monitor)].armed else 0.0
+        if self.signal == ELEMENT_CHARGE:
+            return state.charges[str(self.monitor)]
         return float(getattr(state, self.signal))
 
 
@@ -1623,7 +1633,7 @@ def turn_variable_from_wiring(record: Any, *, samples: int, **scalar_fields: Any
 
     Raises:
         ValueError: the signal is not a turn-by-turn signal, or a monitor
-            signal names no element.
+            signal or an element's charge names no element.
     """
     signal = str(field(field(record, "engine"), "signal"))
     address = str(field(record, "address"))
@@ -1641,9 +1651,9 @@ def turn_variable_from_wiring(record: Any, *, samples: int, **scalar_fields: Any
             shape=(samples,),
             unit=field(record, "unit"),
         )
-    if signal == "armed" or signal in SHOT_SIGNALS:
-        if signal == "armed" and monitor is None:
-            raise ValueError(f"wiring {_record_id(record)}: signal armed names no monitor")
+    if signal in ("armed", ELEMENT_CHARGE) or signal in SHOT_SIGNALS:
+        if signal not in SHOT_SIGNALS and monitor is None:
+            raise ValueError(f"wiring {_record_id(record)}: signal {signal} names no element")
         return TurnStateVariable(
             name=address,
             signal=cast("_TurnStateSignal", signal),

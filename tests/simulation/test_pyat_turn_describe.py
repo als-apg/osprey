@@ -543,6 +543,10 @@ class TestDescribe:
             (_record("turns_survived", "SR:SURVIVED"), ("output", "event", "turns_survived")),
             (_record("monitors_reached", "SR:REACHED"), ("output", "event", "monitors_reached")),
             (_record("shot_status", "SR:STATUS"), ("output", "event", "shot_status")),
+            (
+                _record("element_charge", "T:CHARGE", element="Q"),
+                ("output", "event", "element_charge"),
+            ),
             (_record("rf_switch", "SR:RF", write=True), ("setpoint", "pass", "rf_switch")),
             (_record("offset_x", "SR:INJ:DX", write=True), ("setpoint", "pass", "offset_x")),
             (_record("offset_ct", "SR:INJ:DCT", write=True), ("setpoint", "pass", "offset_ct")),
@@ -583,6 +587,7 @@ class TestDescribe:
             "turns_survived",
             "monitors_reached",
             "shot_status",
+            "element_charge",
             "rf_switch",
             "pilot_tone",
             "stored",
@@ -609,6 +614,8 @@ class TestDescribe:
             (_record("arm", "B1:ARM", write=True), "names no monitor element"),
             (_record("armed", "B1:ARMED"), "names no monitor element"),
             (_record("turn_sum", "B1:TBT:S"), "names no monitor element"),
+            (_record("element_charge", "T:CHARGE"), "signal element_charge names no element"),
+            (_record("element_charge", "T:CHARGE", element="Q", write=True), "is read only"),
             (_record("turns_tracked", "SR:TURNS", element="BPM1"), "names an element"),
             (_record("turns_survived", "SR:SURVIVED", element="BPM1"), "names an element"),
             (_record("monitors_reached", "SR:REACHED", element="BPM1"), "names an element"),
@@ -973,6 +980,15 @@ class TestStartValues:
             deck, [_record("stored", "Q:MODE", element="Q", write=True)], _settings()
         )
         assert values == {"Q:MODE": 0.0}
+
+    def test_a_charge_may_name_any_element_the_deck_holds_once(self, deck: Path) -> None:
+        record = _record("element_charge", "T:CHARGE", element="Q")
+        assert engine.start_values(deck, [record], _settings()) == {"T:CHARGE": 0.0}
+        for element, count in (("NOPE", 0), ("D", 2)):
+            record = _record("element_charge", "T:CHARGE", element=element)
+            with pytest.raises(engine.ElementStop) as caught:
+                engine.start_values(deck, [record], _settings())
+            assert caught.value.count == count
 
     def test_a_pulsed_kick_starts_at_zero(self, deck: Path) -> None:
         values = engine.start_values(deck, [_kick("K:KICK", plane="x")], _settings())

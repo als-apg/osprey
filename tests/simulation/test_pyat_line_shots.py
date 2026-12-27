@@ -17,6 +17,9 @@ import numpy as np
 import pytest
 
 from osprey.simulation.engines import pyat as engine
+from osprey.simulation.engines import pyat_turns
+from osprey.simulation.engines.pyat_errors import error_variables
+from osprey.simulation.engines.pyat_turn_state import ShotStatus
 
 MODEL = "LINE"
 TRIGGER = 40
@@ -39,6 +42,9 @@ TURNS_SURVIVED = "LINE:TBT:SURVIVED"
 MONITORS_REACHED = "LINE:TBT:REACHED"
 SHOT_STATUS = "LINE:TBT:STATUS"
 READ_OUTS = [TURNS_TRACKED, TURNS_SURVIVED, MONITORS_REACHED, SHOT_STATUS]
+
+TORO1 = "LINE:TORO1:CHARGE"
+TORO2 = "LINE:TORO2:CHARGE"
 
 PICKUP: dict[str, Any] = {
     "shape": "round",
@@ -107,6 +113,14 @@ def wiring() -> list[dict[str, Any]]:
     signals = ("turns_tracked", "turns_survived", "monitors_reached", "shot_status")
     return records + [
         record(signal, address) for signal, address in zip(signals, READ_OUTS, strict=True)
+    ]
+
+
+def charges() -> list[dict[str, Any]]:
+    """A charge record at each of the line's two markers."""
+    return [
+        record("element_charge", TORO1, element="TORO1"),
+        record("element_charge", TORO2, element="TORO2"),
     ]
 
 
@@ -284,3 +298,179 @@ class TestThePositionScale:
         plain = response()
         assert np.any(plain != 0.0)
         np.testing.assert_array_equal(response(position_scale=1.0e9), plain)
+
+
+#: A bunch about 3 mm wide, and a chamber at the second quadrupole that cuts it.
+WIDE: dict[str, Any] = {
+    "particles": 16,
+    "emittance_x": 1.0e-6,
+    "apertures": [{"element": "Q2", "x": 2.0e-3, "y": 0.05}],
+}
+
+
+class TestTheChargeAtAnElement:
+    """``element_charge`` reads the charge a shot brings to its element."""
+
+    @staticmethod
+    def _count(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+        calls: list[int] = []
+        track = pyat_turns.track_shot
+
+        def counting(*args: Any, **kwargs: Any) -> Any:
+            calls.append(kwargs["shot"])
+            return track(*args, **kwargs)
+
+        monkeypatch.setattr(pyat_turns, "track_shot", counting)
+        return calls
+
+    def test_it_reads_the_shots_charge_where_nothing_is_lost(self, line):
+        shot = line([*wiring(), *charges()])
+        assert (shot.read(TORO1), shot.read(TORO2)) == (0.0, 0.0)
+        shot.arm()
+        names = shot.shoot(1.5)
+        assert (shot.read(TORO1), shot.read(TORO2)) == (1.5, 1.5)
+        assert {TORO1, TORO2} <= set(names)
+
+    def test_what_is_lost_between_two_elements_is_the_difference(self, line):
+        shot = line([*wiring(), *charges()], **WIDE)
+        shot.arm()
+        shot.shoot()
+        before, after = shot.read(TORO1), shot.read(TORO2)
+        assert before == CHARGE
+        assert 0.0 < after < before
+        # The next monitor downstream sees the same loss.
+        assert shot.read(SUM["BPM3"])[TRIGGER] == pytest.approx(after)
+
+    def test_behind_the_loss_of_the_whole_beam_it_reads_zero(self, line):
+        cut = [{"element": "Q2", "x": LAUNCH_X / 2, "y": 0.05}]
+        shot = line([*wiring(), *charges()], apertures=cut)
+        shot.shoot()
+        assert (shot.read(TORO1), shot.read(TORO2)) == (CHARGE, 0.0)
+
+    def test_it_reads_the_first_turn(self, line):
+        shot = line([*wiring(), *charges()], turns=2, launch={"x": LAUNCH_X, "px": 1.0e-3})
+        cut = [{"element": "D1", "x": 5.0e-3, "y": 0.05}]
+        lossy = line(
+            [*wiring(), *charges()],
+            turns=2,
+            launch={"x": LAUNCH_X, "px": 1.0e-3},
+            apertures=cut,
+        )
+        for each in (shot, lossy):
+            each.arm("BPM1")
+            each.shoot()
+        # On its second pass the drifted bunch meets the narrow first drift.
+        assert shot.read(TURNS_SURVIVED) == 2.0
+        assert lossy.read(TURNS_SURVIVED) == 1.0
+        assert lossy.read(TORO1) == CHARGE
+
+    def test_any_element_may_be_read_a_monitor_and_one_twice_included(self, line):
+        again, start, monitor = "LINE:TORO2:AGAIN", "LINE:START:CHARGE", "LINE:BPM2:CHARGE"
+        records = [
+            *wiring(),
+            *charges(),
+            record("element_charge", again, element="TORO2"),
+            record("element_charge", start, element="START"),
+            record("element_charge", monitor, element="BPM2"),
+        ]
+        shot = line(records, **WIDE)
+        shot.arm()
+        shot.shoot()
+        assert shot.read(start) == shot.read(monitor) == CHARGE
+        assert shot.read(again) == shot.read(TORO2) < CHARGE
+        assert shot.read(MONITORS_REACHED) == 3.0
+
+    def test_the_monitors_read_the_same_with_and_without_it(self, line):
+        plain, watched = line(**WIDE), line([*wiring(), *charges()], **WIDE)
+        for shot in (plain, watched):
+            shot.arm("BPM1", "BPM3")
+            shot.shoot()
+        for name in (*X.values(), *Y.values(), *SUM.values(), *ARMED.values(), *READ_OUTS):
+            np.testing.assert_array_equal(watched.read(name), plain.read(name))
+        assert watched.step() == plain.step() == [ARMED["BPM1"], ARMED["BPM3"]]
+
+    def test_it_gives_its_element_no_error(self):
+        assert error_variables([*wiring(), *charges()], settings()) == error_variables(
+            wiring(), settings()
+        )
+
+    def test_a_shot_nobody_armed_for_is_tracked_for_it(self, line):
+        shot = line([*wiring(), *charges()])
+        names = shot.shoot()
+        assert set(names) == {TORO1, TORO2, *READ_OUTS}
+        assert [shot.read(name) for name in READ_OUTS] == [1.0, 0.0, 0.0, ShotStatus.TRACKED]
+        assert shot.read(TORO2) == CHARGE
+        assert not np.any(shot.read(SUM["BPM1"]))
+
+    def test_without_it_a_shot_nobody_armed_for_is_not_tracked(self, line, monkeypatch):
+        calls = self._count(monkeypatch)
+        shot = line()
+        assert shot.shoot() == []
+        assert calls == []
+
+    def test_an_unarmed_shots_names_are_due_until_they_are_taken(self, line):
+        shot = line([*wiring(), *charges()])
+        shot.count += 1.0
+        shot._deliver(CHARGE)
+        assert engine.next_deadline(shot.model) == shot.t_s
+        engine.advance(shot.model, shot.t_s + 0.1)
+        assert engine.next_deadline(shot.model) == shot.t_s
+        assert TORO1 in engine.emitted(shot.model)
+        assert engine.next_deadline(shot.model) is None
+        assert shot.step() == []
+
+    def test_a_monitor_armed_after_an_unarmed_shot_stays_armed(self, line):
+        shot = line([*wiring(), *charges()])
+        shot.count += 1.0
+        shot._deliver(CHARGE)
+        assert ARMED["BPM1"] in shot.write(ARM["BPM1"], 1.0)
+        assert shot.step() == []
+        assert shot.read(ARMED["BPM1"]) == 1.0
+
+    def test_an_unarmed_shot_leaves_a_pending_drop_alone(self, line):
+        shot = line([*wiring(), *charges()])
+        shot.arm("BPM1")
+        shot.count += 1.0
+        shot._deliver(CHARGE)
+        assert X["BPM1"] in shot.shoot(1.0)
+        assert shot.read(SUM["BPM1"])[TRIGGER] == pytest.approx(CHARGE)
+        assert shot.read(TORO1) == 1.0
+        assert shot.step() == [ARMED["BPM1"]]
+
+    def test_every_shot_publishes_it_also_at_the_same_value(self, line):
+        shot = line([*wiring(), *charges()])
+        for charge in (CHARGE, CHARGE, 0.0, 0.0):
+            assert {TORO1, TORO2} <= set(shot.shoot(charge))
+            assert shot.read(TORO1) == charge
+
+    @pytest.mark.parametrize(
+        ("error", "status"),
+        [
+            (pyat_turns.ShotSetupError("no bunch"), ShotStatus.NOT_SET_UP),
+            (RuntimeError("the tracking broke"), ShotStatus.ERROR),
+        ],
+    )
+    def test_an_untracked_shot_keeps_the_charge_and_publishes_none(
+        self, line, monkeypatch, error, status
+    ):
+        shot = line([*wiring(), *charges()])
+        shot.shoot(1.5)
+
+        def failing(*args: Any, **kwargs: Any) -> Any:
+            raise error
+
+        monkeypatch.setattr(pyat_turns, "track_shot", failing)
+        assert set(shot.shoot(1.0)) == set(READ_OUTS)
+        assert shot.read(SHOT_STATUS) == status
+        assert (shot.read(TORO1), shot.read(TORO2)) == (1.5, 1.5)
+
+    def test_reset_returns_it_to_zero(self, line):
+        shot = line([*wiring(), *charges()])
+        shot.shoot()
+        shot.model.reset()
+        assert (shot.read(TORO1), shot.read(TORO2)) == (0.0, 0.0)
+        assert engine.next_deadline(shot.model) is None
+
+    def test_a_write_to_it_is_refused(self, line):
+        with pytest.raises(Exception, match="read-only"):
+            line(charges()).model.set({TORO1: 1.0})
