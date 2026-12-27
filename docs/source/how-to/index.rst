@@ -165,6 +165,13 @@ Integrations
       chromaticity responses through the agent, and add measurement kinds
       of your own.
 
+   .. grid-item-card:: Optimizer
+      :link: optimizer/index
+      :link-type: doc
+
+      Machine tuning with an online optimizer: you or the agent compose a
+      run, a person approves it, and it searches inside the ranges you set.
+
 .. toctree::
    :hidden:
    :caption: Build & deploy
@@ -203,3 +210,4 @@ Integrations
    bluesky/index
    OSPREY Apps <apps/index>
    pyaml/index
+   Optimizer <optimizer/index>

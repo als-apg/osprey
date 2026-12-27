@@ -18,35 +18,35 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from osprey_optimizer.api.dependencies import get_environment_registry, get_job_tracker
+from osprey_optimizer.api.dependencies import get_job_tracker
 from osprey_optimizer.api.job_tracker import JobTracker
 from osprey_optimizer.api.main import app
 from osprey_optimizer.api.routers import results as results_mod
 from osprey_optimizer.models.api import ResultInfo
 
-from .conftest import make_run_dir, recording_registry
+from .conftest import deploy_without_limits, make_run_dir, recording_machine
 
 
 @contextmanager
 def restore_overrides(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, env_name: str, *, with_initial: bool = True
 ) -> Generator[tuple[TestClient, str, dict[str, float]], None, None]:
-    """Install the registry + tracker overrides shared by the restore-flow tests.
+    """Install the machine + tracker stand-ins shared by the restore-flow tests.
 
     Writes a run dir under ``tmp_path`` for ``env_name`` (complete unless
     ``with_initial=False``, which omits the initial snapshot). The run records the
     virtual accelerator as its target when ``env_name`` ends in ``_sim`` and the
     live machine otherwise, keeping these tests' sim/real cases. Yields
-    ``(client, run_id, recorded)`` where ``recorded`` accumulates ``set_variables``
-    writes. Clears the dependency overrides on exit.
+    ``(client, run_id, recorded)`` where ``recorded`` accumulates the writes
+    by channel. Clears the dependency overrides on exit.
     """
     monkeypatch.chdir(tmp_path)
     target = "va" if env_name.endswith("_sim") else "live"
     run_id = make_run_dir(tmp_path, env_name=env_name, with_initial=with_initial, target=target)
-    registry, recorded = recording_registry()
+    deploy_without_limits(tmp_path, monkeypatch)
+    recorded = recording_machine(monkeypatch)
     tracker = MagicMock(spec=JobTracker)
     tracker.get_active_job.return_value = None
-    app.dependency_overrides[get_environment_registry] = lambda: registry
     app.dependency_overrides[get_job_tracker] = lambda: tracker
     try:
         with TestClient(app) as client:
@@ -84,6 +84,7 @@ class TestListResultsEndpoint:
             {
                 "run_id": "env/2024-01-01_00-00-00",
                 "environment": "env",
+                "environment_id": None,
                 "timestamp": "2024-01-01_00-00-00",
                 "objective_name": "obj",
                 "has_model": False,
@@ -92,6 +93,7 @@ class TestListResultsEndpoint:
             {
                 "run_id": "env/2024-01-02_00-00-00",
                 "environment": "env",
+                "environment_id": None,
                 "timestamp": "2024-01-02_00-00-00",
                 "objective_name": None,
                 "has_model": True,
@@ -160,7 +162,7 @@ def test_restore_sim_env_proceeds_without_token(
     assert body["environment"] == "als_injector_sim"
     assert body["restored"] == {"v1": 1.5, "v2": 3.0}  # objective dropped
     assert body["count"] == 2
-    assert recorded == {"v1": 1.5, "v2": 3.0}
+    assert recorded == {"V1:SP": 1.5, "V2:SP": 3.0}
 
 
 @pytest.mark.parametrize(
@@ -195,7 +197,7 @@ def test_restore_real_env_matching_token_proceeds(
         resp = client.post(f"/results/{run_id}/restore?confirm_token={token}")
     assert resp.status_code == 200
     assert resp.json()["restored"] == {"v1": 1.5, "v2": 3.0}
-    assert recorded == {"v1": 1.5, "v2": 3.0}  # guard passed, write occurred (mocked env)
+    assert recorded == {"V1:SP": 1.5, "V2:SP": 3.0}  # guard passed, write occurred (mocked env)
 
 
 def test_restore_real_env_stale_token_rejected(
@@ -208,7 +210,7 @@ def test_restore_real_env_stale_token_rejected(
         preview = client.get(f"/results/{run_id}/restore-preview")
         assert preview.status_code == 200
         stale_token = preview.json()["preview_token"]
-        # Mutate the persisted snapshot so _resolve_restore_values now returns a
+        # Mutate the persisted snapshot so _resolve_restore now returns a
         # different value-set; the previously captured token no longer matches.
         run_dir = tmp_path / "results" / "als_injector" / "2025-01-15_10-30-00"
         (run_dir / "initial_point.json").write_text(
@@ -337,8 +339,6 @@ def test_restore_preview_returns_tuned_values_without_writing(
     assert body["control_target"] == "va"
     assert body["values"] == {"v1": 1.5, "v2": 3.0}  # objective dropped
     assert body["count"] == 2
-    # The GET endpoint has no environment-registry dependency, so it cannot
-    # write to the machine — the no-write guarantee is structural.
 
 
 def test_restore_preview_unknown_run_returns_404(
@@ -387,8 +387,8 @@ def test_restore_preview_incomplete_snapshot_returns_409(
     "call",
     [
         pytest.param(
-            lambda: results_mod._resolve_restore_values("../../etc/passwd"),
-            id="resolve_restore_values",
+            lambda: results_mod._resolve_restore("../../etc/passwd"),
+            id="resolve_restore",
         ),
         pytest.param(
             lambda: results_mod.get_result_details(env="..", timestamp=".."),
@@ -409,13 +409,13 @@ def test_path_traversal_rejected_before_any_read(call: Any) -> None:
     load.assert_not_called()
 
 
-def test_resolve_restore_values_missing_env_or_vars_409() -> None:
+def test_resolve_restore_missing_env_or_vars_409() -> None:
     """A run with an initial snapshot but no environment/variables -> 409."""
     cfg = {"snapshots": {"initial": {"v1": 1.0}}, "environment_name": None, "variables": None}
     with (
         patch.object(results_mod, "load_results", return_value=(None, None, cfg)),
         pytest.raises(HTTPException) as ei,
     ):
-        results_mod._resolve_restore_values("env/run")
+        results_mod._resolve_restore("env/run")
     assert ei.value.status_code == 409
     assert "missing environment or variables" in ei.value.detail

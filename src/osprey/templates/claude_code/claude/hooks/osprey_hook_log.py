@@ -84,12 +84,14 @@ _TWO_COLUMNS = """
 """
 #: What a wrap never breaks: a character, or one spelled out.
 _UNIT = re.compile(r"\\x(?:[0-9a-f]{2}|\{[0-9a-f]+\})|.")
-#: Blanks enough to push what follows them out of sight, and text that reads as
-#: the count which stands in for them.
-_BLANK_RUN = re.compile(r"(?<=\S) {20,}")
+#: Blanks enough to push what follows them out of sight, more of them where they
+#: indent a line, and text that reads as the count which stands in for them.
+_BLANK_RUN = re.compile(r"(?<=\S) {20,}|^ {60,}")
 _BLANK_COUNT = re.compile(r"\[(?=[0-9]+ blanks\])")
-#: A line's parts between commas, and what makes one a value with its name.
-_CLAUSE = re.compile(r".+?(?:, +|$)")
+#: A line's parts up to a comma, its words, each with the blanks before it, and
+#: what makes a part a value with its name.
+_CLAUSE = re.compile(r" *.+?(?:,(?= )|$)")
+_WORD = re.compile(r" *[^ ]+")
 _PAIR = re.compile(r"\S=\S|\S: ")
 
 
@@ -119,9 +121,14 @@ def _widths() -> dict[str, int]:
 
 
 def _visible(line: str) -> str:
-    """*line* with its long gaps counted out and every character not swept spelled out."""
+    """*line* with its long gaps counted out and every character not swept spelled out.
+
+    A blank that ends the line is spelled out too, as nobody would see it.
+    """
     widths = _widths()
     shown = "".join(c if c in widths else spelled_out(c) for c in line)
+    if shown.endswith(" "):
+        shown = f"{shown[:-1]}{spelled_out(' ')}"
     shown = _BLANK_COUNT.sub(lambda bracket: spelled_out(bracket[0]), shown)
     return _BLANK_RUN.sub(lambda run: f" [{len(run[0])} blanks] ", shown)
 
@@ -135,23 +142,27 @@ def _columns(text: str) -> int:
 def _parts(line: str, columns: int) -> Iterable[str]:
     """What *line* is wrapped between: its words, or a value with its name where that fits."""
     for clause in _CLAUSE.findall(line):
-        if _PAIR.search(clause) and _columns(clause.rstrip()) <= columns:
+        if _PAIR.search(clause) and _columns(clause) <= columns:
             yield clause
         else:
-            yield from re.findall(r" +|[^ ]+", clause)
+            yield from _WORD.findall(clause)
 
 
 def _wrapped(line: str) -> Iterable[str]:
-    """*line* as rows none wider than the dialog's, each but the first marked as going on."""
+    """*line* as rows none wider than the dialog's, each but the first marked as going on.
+
+    The blanks a line is broken at start the next row, so none is lost and names
+    that differ in them stay apart.
+    """
     row, room = "", _DIALOG_COLUMNS - len(_DETAIL_MARK)
     whole = room - len(_WRAP_MARK)
     for part in _parts(line, whole):
-        columns = _columns(part.rstrip())
+        columns = _columns(part)
         if columns > room and row.strip(_WRAP_MARK):
             yield row
             row, room = _WRAP_MARK, whole
         for piece in [part] if columns <= room else _UNIT.findall(part):
-            if _columns(piece.rstrip()) > room:
+            if _columns(piece) > room:
                 yield row
                 row, room = _WRAP_MARK, whole
             row += piece
@@ -162,7 +173,7 @@ def _wrapped(line: str) -> Iterable[str]:
 def _detail_rows(detail: str) -> list[str]:
     """*detail* as the rows a person sees, each marked."""
     return [
-        f"{_DETAIL_MARK}{row}".rstrip()
+        f"{_DETAIL_MARK}{row}" if row else _DETAIL_MARK.rstrip()
         for line in detail.replace("\r\n", "\n").split("\n")
         for row in _wrapped(_visible(line))
     ]

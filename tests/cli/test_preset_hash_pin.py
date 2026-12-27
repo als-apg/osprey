@@ -55,7 +55,7 @@ PINNED_PRESET_HASHES: dict[str, str] = {
 # preset is: moving its digest reports every copy in a deployment as drifted.
 PINNED_APP_TREE_DIGESTS: dict[str, str] = {
     "lattice": ("sha256:5f286571b1cef035bc2e0b66e75cf5f254c961cdd30cf5bee350c76983c71928"),
-    "panel-builder": ("sha256:1393b8cf6fef34978556f7db013b6beb75cc5cd74c31b421c1ee4d53bd3f0169"),
+    "panel-builder": ("sha256:2755539eb250d91d268819dca4618386b0a57ea9881a3906ce0aac66d435cf85"),
 }
 
 

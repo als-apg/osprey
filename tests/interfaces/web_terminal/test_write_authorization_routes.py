@@ -13,6 +13,10 @@ What the tests below pin:
   outside the limits database, a channel that is not numeric (by the database
   or by its current value), a request that is missing or names another login;
   a grant file beside it that cannot be read is no veto.
+* **A channel is judged as the target's connector would judge a write to it**:
+  one the database does not list is approvable, and marked, where the connector
+  writes it, and refused with the connector's reason where it does not; limits
+  that cannot be read refuse every approval.
 * **The chip shows a machine an authorization holds**, its switch off
   beside it, and its off control revokes it: the next write refuses. One whose
   holder's ledger shows its steps spent or its lease lapsed is not shown held.
@@ -61,15 +65,34 @@ LIMITS = {
     "SR:B": {"writable": True, "min_value": -5.0, "max_value": 5.0},
     "SR:ENUM": {"writable": True},
     "SR:RO": {"writable": False, "min_value": 0.0, "max_value": 1.0},
+    "SR:LOW": {"writable": True, "min_value": 0.0},
+    "SR:HIGH": {"writable": True, "max_value": 10.0},
+    "SR:STEP": {"writable": True, "max_step": 1.0},
 }
 
+EXCLUSIVE = {"enabled": True, "mode": "exclusive"}
+OPTIONAL = {"enabled": True, "mode": "optional"}
+OFF = {"enabled": False, "mode": "exclusive"}
 
-def render(tmp_path: Path, *, writes: str = "allowed", limits: Any = LIMITS) -> Path:
+
+def render(
+    tmp_path: Path,
+    *,
+    writes: str = "allowed",
+    limits: Any = LIMITS,
+    checking: dict[str, Any] = EXCLUSIVE,
+    connectors: dict[str, dict[str, Any]] | None = None,
+) -> Path:
+    """A render of the stand-in, the virtual accelerator and, where *connectors* has it, ``epics``.
+
+    *limits* is the database's content, text for one that is not JSON, and
+    ``None`` for none configured. *connectors* adds to a connector's own block.
+    """
     gateway = {"address": "localhost", "port": 5074, "use_name_server": True}
     section: dict[str, Any] = {
         "type": "standin",
         "writes": writes,
-        "limits_checking": {"enabled": True, "mode": "exclusive"},
+        "limits_checking": dict(checking),
         "connector": {
             "standin": {
                 "probe_channel": "SR:PROBE",
@@ -78,9 +101,12 @@ def render(tmp_path: Path, *, writes: str = "allowed", limits: Any = LIMITS) -> 
             "virtual_accelerator": {"gateways": {"read_only": dict(gateway)}},
         },
     }
+    for name, block in (connectors or {}).items():
+        section["connector"].setdefault(name, {}).update(block)
     if limits is not None:
         database = tmp_path / "channel_limits.json"
-        database.write_text(json.dumps(limits), encoding="utf-8")
+        text = limits if isinstance(limits, str) else json.dumps(limits)
+        database.write_text(text, encoding="utf-8")
         section["limits_checking"]["database_path"] = str(database)
     path = tmp_path / "config.yml"
     path.write_text(
@@ -229,6 +255,7 @@ class TestTheCard:
             "max": 9.0,
             "limit_min": 0.0,
             "limit_max": 10.0,
+            "limits_state": "known",
             "problem": None,
             "current": 4.5,
         }
@@ -291,7 +318,7 @@ class TestApproval:
         ("channels", "reason"),
         [
             ({"SR:A": {"min": 0.0, "max": 11.0}}, "outside_limits"),
-            ({"SR:NOPE": {"min": 0.0, "max": 1.0}}, "not_in_limits"),
+            ({"SR:NOPE": {"min": 0.0, "max": 1.0}}, "writes_refused"),
             ({"SR:ENUM": {"min": 0.0, "max": 1.0}}, "not_numeric"),
             ({"SR:RO": {"min": 0.0, "max": 1.0}}, "not_writable"),
         ],
@@ -356,6 +383,201 @@ class TestApproval:
             400,
             "unknown_target",
         )
+
+
+#: A request as each program files it: an optimizer run, and a queued Bluesky plan.
+PROGRAMS = {
+    "optimizer": {"holder": "optimizer", "label": "run-42", "completion": "apply_best"},
+    "bluesky": {"holder": "bluesky", "label": "bluesky orm", "completion": "none"},
+}
+
+UNLISTED = {"SR:NOPE": {"min": 0.0, "max": 1.0}}
+
+
+def card_of(client, request: wa.WriteRequest) -> dict[str, Any]:
+    return client.get(f"/api/terminal/write-authorizations/requests/{request.id}").json()
+
+
+@pytest.mark.parametrize("program", PROGRAMS)
+@pytest.mark.parametrize("target", ["standin", "va"])
+class TestLimitsPerModeAndTarget:
+    """What the limits say of a channel, for every program and target alike."""
+
+    def test_an_unlisted_channel_is_approvable_and_marked_where_the_mode_is_optional(
+        self, make_client, requests_dir, tmp_path, program, target
+    ):
+        channels = UNLISTED | {"SR:A": {"min": 1.0, "max": 9.0}}
+        request = put_request(requests_dir, target=target, channels=channels, **PROGRAMS[program])
+        with make_client(render(tmp_path, checking=OPTIONAL)) as client:
+            card = card_of(client, request)
+            response = approve(client, request.id)
+        assert card["approvable"] is True and card["refusal"] is None
+        assert [(c["address"], c["limits_state"], c["problem"]) for c in card["channels"]] == [
+            ("SR:NOPE", "none", None),
+            ("SR:A", "known", None),
+        ]
+        assert (card["channels"][0]["limit_min"], card["channels"][0]["limit_max"]) == (None, None)
+        assert response.status_code == 200, response.text
+        (grant,) = own_grants()
+        assert (grant.target, sorted(grant.channels)) == (target, ["SR:A", "SR:NOPE"])
+
+    def test_an_unlisted_channel_is_refused_naming_the_mode_where_it_is_exclusive(
+        self, make_client, requests_dir, tmp_path, program, target
+    ):
+        request = put_request(requests_dir, target=target, channels=UNLISTED, **PROGRAMS[program])
+        with make_client(render(tmp_path, checking=EXCLUSIVE)) as client:
+            card = card_of(client, request)
+            response = approve(client, request.id)
+        assert card["approvable"] is False
+        assert card["channels"][0]["limits_state"] == "refused"
+        assert response.status_code == 422
+        assert response.json()["detail"] == card["refusal"]
+        assert card["refusal"]["reason"] == "writes_refused"
+        assert "SR:NOPE" in card["refusal"]["phrase"]
+        assert "control_system.limits_checking.mode" in card["refusal"]["phrase"]
+        assert own_grants() == ()
+
+    @pytest.mark.parametrize("checking", [EXCLUSIVE, OPTIONAL, OFF], ids=["excl", "opt", "off"])
+    @pytest.mark.parametrize("address", ["SR:A", "SR:NOPE"])
+    def test_limits_that_cannot_be_read_refuse_every_approval(
+        self, make_client, requests_dir, tmp_path, program, target, checking, address
+    ):
+        channels = {address: {"min": 1.0, "max": 2.0}}
+        request = put_request(requests_dir, target=target, channels=channels, **PROGRAMS[program])
+        with make_client(render(tmp_path, limits="{ not json", checking=checking)) as client:
+            card = card_of(client, request)
+            response = approve(client, request.id)
+        assert card["approvable"] is False
+        assert card["channels"][0]["limits_state"] == "unreadable"
+        assert card["refusal"]["reason"] == "limits_unavailable"
+        assert response.status_code == 503
+        assert response.json()["detail"] == card["refusal"]
+        assert own_grants() == ()
+
+    @pytest.mark.parametrize(
+        ("channels", "reason"),
+        [
+            ({"SR:A": {"min": 0.0, "max": 11.0}}, "outside_limits"),
+            ({"SR:RO": {"min": 0.0, "max": 1.0}}, "not_writable"),
+            ({"SR:ENUM": {"min": 0.0, "max": 1.0}}, "not_numeric"),
+            ({"SR:STEP": {"min": 0.0, "max": 1.0}}, "not_numeric"),
+            (UNLISTED, None),
+        ],
+    )
+    def test_with_checking_off_the_limits_of_a_listed_channel_still_bind(
+        self, make_client, requests_dir, tmp_path, program, target, channels, reason
+    ):
+        request = put_request(requests_dir, target=target, channels=channels, **PROGRAMS[program])
+        with make_client(render(tmp_path, checking=OFF)) as client:
+            response = approve(client, request.id)
+        if reason is None:
+            assert response.status_code == 200, response.text
+        else:
+            assert (response.status_code, response.json()["detail"]["reason"]) == (422, reason)
+
+
+class TestLimitsOfAChannel:
+    def test_each_target_is_judged_by_its_own_mode(self, make_client, requests_dir, tmp_path):
+        config = render(
+            tmp_path, connectors={"virtual_accelerator": {"limits_checking": dict(OPTIONAL)}}
+        )
+        with make_client(config) as client:
+            on_va = approve(client, put_request(requests_dir, target="va", channels=UNLISTED).id)
+            on_standin = approve(client, put_request(requests_dir, channels=UNLISTED).id)
+        assert on_va.status_code == 200, on_va.text
+        assert on_standin.status_code == 422
+        assert "limits_checking.mode" in on_standin.json()["detail"]["phrase"]
+
+    @pytest.mark.parametrize(
+        ("checking", "status"), [(OPTIONAL, 200), (OFF, 200), (EXCLUSIVE, 503)]
+    )
+    def test_no_limits_database_configured(
+        self, make_client, requests_dir, tmp_path, checking, status
+    ):
+        with make_client(render(tmp_path, limits=None, checking=checking)) as client:
+            response = approve(client, put_request(requests_dir, channels=UNLISTED).id)
+        assert response.status_code == status, response.text
+
+    def test_a_render_that_cannot_be_read_refuses(self, make_client, requests_dir, tmp_path):
+        config = tmp_path / "broken.yml"
+        config.write_text("control_system: [", encoding="utf-8")
+        with make_client(config) as client:
+            response = approve(client, put_request(requests_dir).id)
+        assert response.status_code != 200
+        assert own_grants() == ()
+
+    @pytest.mark.parametrize(
+        ("address", "low", "high", "problem"),
+        [
+            ("SR:LOW", 1.0, 1e6, None),
+            ("SR:LOW", -1.0, 5.0, "outside_limits"),
+            ("SR:HIGH", -1e6, 10.0, None),
+            ("SR:HIGH", 0.0, 11.0, "outside_limits"),
+        ],
+    )
+    def test_a_limit_on_one_side_binds_on_that_side(
+        self, client, requests_dir, address, low, high, problem
+    ):
+        request = put_request(requests_dir, channels={address: {"min": low, "max": high}})
+        (channel,) = card_of(client, request)["channels"]
+        assert (channel["limits_state"], channel["problem"]) == ("known", problem)
+        limits = (channel["limit_min"], channel["limit_max"])
+        assert limits == ((0.0, None) if address == "SR:LOW" else (None, 10.0))
+        assert approve(client, request.id).status_code == (200 if problem is None else 422)
+
+    def test_the_value_field_reads_as_its_record_and_keeps_the_name_asked_for(
+        self, client, requests_dir
+    ):
+        inside = put_request(requests_dir, channels={"SR:A.VAL": {"min": 1.0, "max": 9.0}})
+        outside = put_request(requests_dir, channels={"SR:A.VAL": {"min": 1.0, "max": 11.0}})
+        (channel,) = card_of(client, inside)["channels"]
+        assert (channel["address"], channel["limit_min"], channel["limit_max"]) == (
+            "SR:A.VAL",
+            0.0,
+            10.0,
+        )
+        assert approve(client, outside.id).json()["detail"]["reason"] == "outside_limits"
+        assert approve(client, inside.id).status_code == 200
+        (grant,) = own_grants()
+        assert list(grant.channels) == ["SR:A.VAL"]
+
+    def test_a_channel_the_connector_never_writes_is_refused_with_its_reason(
+        self, make_client, requests_dir, tmp_path
+    ):
+        config = render(
+            tmp_path, checking=OPTIONAL, connectors={"standin": {"pva_channels": ["PVA:*"]}}
+        )
+        channels = {"PVA:IMAGE": {"min": 0.0, "max": 1.0}}
+        with make_client(config) as client:
+            response = approve(client, put_request(requests_dir, channels=channels).id)
+        assert (response.status_code, response.json()["detail"]["reason"]) == (
+            422,
+            "writes_refused",
+        )
+        phrase = response.json()["detail"]["phrase"]
+        assert phrase.startswith("PVA:IMAGE: PVAccess writes are not supported.")
+        assert not phrase.endswith("..")
+
+    def test_an_unlisted_channel_whose_value_is_not_a_number_is_refused(
+        self, make_client, requests_dir, tmp_path, values
+    ):
+        values["SR:NOPE"] = "OPEN"
+        with make_client(render(tmp_path, checking=OPTIONAL)) as client:
+            request = put_request(requests_dir, channels=UNLISTED)
+            card = card_of(client, request)
+            response = approve(client, request.id)
+        assert card["channels"][0]["limits_state"] == "none"
+        assert (response.status_code, response.json()["detail"]["reason"]) == (422, "not_numeric")
+        assert response.json()["detail"]["phrase"] == (
+            "SR:NOPE: the current value is not a number."
+        )
+
+    def test_a_reason_channels_share_is_said_once(self, client, requests_dir):
+        channels = {name: {"min": 0.0, "max": 1.0} for name in ("SR:X", "SR:RO", "SR:Y")}
+        phrase = card_of(client, put_request(requests_dir, channels=channels))["refusal"]["phrase"]
+        assert phrase.startswith("SR:X, SR:Y: ")
+        assert phrase.count("does not list") == 1
+        assert "SR:RO: " in phrase
 
 
 class TestDecline:

@@ -32,7 +32,7 @@ import {
 } from '/design-system/js/facility-time.js';
 import { icon } from '/design-system/js/icons.js';
 import { h } from './hyperscript.js';
-import { TERMINAL_STATUSES } from './approval-model.js';
+import { TERMINAL_STATUSES, recordedEnvironmentId, runEnvironmentId } from './approval-model.js';
 import { jobFigures } from './run-model.js';
 import { currentScreen, presentScreen, runJob } from './store.js';
 import { SCREEN_STATUS, endedDot, endingOf, instantText } from './words.js';
@@ -188,6 +188,66 @@ function envDetails(state, name) {
 }
 
 /**
+ * The details of the environment with this id, when the panel has read them.
+ *
+ * @param {State} state
+ * @param {string|null} id
+ */
+export function environmentById(state, id) {
+  const held = [...Object.values(state.envs).map((e) => e.details), state.approvalEnv.details];
+  return (id && held.find((d) => d?.id === id)) || null;
+}
+
+/**
+ * The listed environment a screen is about: the one picked in a set-up, else
+ * the one its run or draft was made from. Null when that one is not listed or
+ * not known, also when another environment has its name now.
+ *
+ * @param {State} state
+ * @param {import('./store.js').Screen} screen
+ */
+export function screenEnvironment(state, { id: screen, subject, past, config }) {
+  const list = state.environments.list || [];
+  if (screen.startsWith('setup')) return list.find((e) => e.name === subject.environment) || null;
+  const id = runEnvironmentId(past?.info, config);
+  return (id && list.find((e) => e.id === id)) || null;
+}
+
+/**
+ * The display name of the environment with this id; `recorded`, the name a
+ * run or a draft gave it, when it is not listed. The name alone is no reason
+ * to take the label of the environment that has it now.
+ *
+ * @param {State} state
+ * @param {string|null} id
+ * @param {string|null|undefined} recorded
+ * @returns {string}
+ */
+export function environmentLabelById(state, id, recorded) {
+  const listed = id ? (state.environments.list || []).find((e) => e.id === id) : null;
+  return listed?.display_name || recorded || '';
+}
+
+/**
+ * The names a run shows: of the environment it was made from, by its
+ * id. When that one is not listed or not read, the names the run recorded,
+ * never those of another environment that has its name now.
+ *
+ * @param {State} state
+ * @param {any} run  a `GET results` entry, or the same fields of a job
+ * @returns {{ environment: string, objective: string }}
+ */
+export function runLabels(state, run) {
+  const id = recordedEnvironmentId(run.environment_id, run.environment);
+  const objective = run.objective_name || '';
+  const known = environmentById(state, id)?.observables?.[objective];
+  return {
+    environment: environmentLabelById(state, id, run.environment),
+    objective: known?.display_name || objective,
+  };
+}
+
+/**
  * An environment's display name; its identifier when it has none.
  *
  * @param {State} state
@@ -228,12 +288,11 @@ function jobRow(state, job, id, isNow) {
   let config = null;
   if (job.job_id === state.activeJob?.job_id) config = state.activeConfig;
   else if (approval.jobId === job.job_id) config = approval.config;
-  const environment = config?.environment_name || job.environment_name;
-  const objective = objectiveLabel(
-    state,
-    environment,
-    config?.objective_name || job.objective_name
-  );
+  const { objective } = runLabels(state, {
+    environment_id: config?.environment_id,
+    environment: config?.environment_name,
+    objective_name: config?.objective_name || job.objective_name,
+  });
   const draft = id.startsWith('review');
   const chip = setup?.jobId === job.job_id ? { tone: 'pending', label: 'editing' } : screenChip(id);
   const knobs = config?.variables?.length;
@@ -327,14 +386,7 @@ export function pastRuns(state) {
   const query = state.filter.trim().toLowerCase();
   if (!query) return all;
   return all.filter((r) =>
-    [
-      objectiveLabel(state, r.environment, r.objective_name),
-      r.objective_name,
-      environmentLabel(state, r.environment),
-      r.environment,
-      r.timestamp,
-      r.job_id,
-    ]
+    [...Object.values(runLabels(state, r)), r.objective_name, r.environment, r.timestamp, r.job_id]
       .join(' ')
       .toLowerCase()
       .includes(query)
@@ -372,8 +424,7 @@ export function runsModel(state, now) {
   /** @type {{ label: string, rows: Row[] }[]} */
   const past = [];
   for (const r of shownRuns) {
-    const title = objectiveLabel(state, r.environment, r.objective_name);
-    const envLabel = environmentLabel(state, r.environment);
+    const { objective: title, environment: envLabel } = runLabels(state, r);
     const when = runTime(r.timestamp);
     const label = when ? dayLabel(when.day, now) : 'Undated';
     if (past[past.length - 1]?.label !== label) past.push({ label, rows: [] });

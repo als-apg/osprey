@@ -44,7 +44,8 @@ first and the last:
    is always asked. Stopping a plan is never refused.
 
 2. **Is the value within limits?** (``osprey_limits``) --- checks a channel write against the
-   limits database: that the channel is in it, that it may be written, and the allowed range.
+   limits database: that it may be written, and the allowed range. A channel the database does
+   not list is refused unless ``limits_checking.mode`` is ``optional``.
    The step size is left to the connector, the only layer that can read the channel first.
    Channel writes only.
 
@@ -250,8 +251,8 @@ or a chromaticity routine; pyAML, the Python accelerator middle layer, calls the
 its own Python and queues plans for that. It is the one path on which the executor runs code
 OSPREY ships rather than code the agent wrote: the pyAML view the build rendered from the
 facility description, with the tool's settings from ``facility/simulation/measurement/``. The call
-passes the write verdict and the approval prompt. The prompt lists the model, the kind, the
-digest of the view the tool runs on and every setpoint the call steps; a call that would step
+passes the write verdict and the approval prompt. The prompt lists the model, the kind,
+every setpoint the call steps and the digest of the view the tool runs on; a call that would step
 more setpoints than a prompt can list is refused without asking. A measurement that writes
 the shared supplies of a magnet runs on a preview record, and the prompt shows each supply's
 setpoint before and after the first step. The tool then runs in the

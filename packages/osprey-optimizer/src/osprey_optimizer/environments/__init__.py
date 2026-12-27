@@ -1,1 +1,1 @@
-"""Environments the optimizer can drive: environment files over OSPREY connectors."""
+"""Environments the optimizer can drive: declared in YAML or in the panel, over OSPREY connectors."""

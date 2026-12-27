@@ -116,6 +116,13 @@ def test_macros_and_view_are_encoded_as_the_viewer_reads_them(client) -> None:
         assert query == macros
 
 
+def test_the_view_keeps_the_tabs_of_screens_drawn_by_a_rule_or_on_hover(client) -> None:
+    view = {"tabs": {"/-:detail#tabs": 1, "/0:cav/hover:lamp#tabs": 2}}
+    client.log(_record(_channel("A"), view=view))
+
+    assert json.loads(dict(_query(_ask(client)["restoreUrl"]))["_canopyView"]) == view
+
+
 def test_a_macro_cannot_stand_in_for_the_viewers_own_parameters(client) -> None:
     macros = {"_canopyRestore": "9-other", "_canopyView": "{}", "_canopyChrome": "0", "S": "4"}
     client.log(_record(_channel("A"), screen=_screen() | {"macros": macros}))

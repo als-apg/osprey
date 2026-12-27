@@ -1,6 +1,6 @@
-"""The deployment's gate: the launch token on the routes that move hardware or
-accept code. Drafts are open; a start names the draft revision it runs
-(``test_jobs_api.py``).
+"""The deployment's gate: the launch token on the routes that move hardware,
+change an environment or accept code. Drafts are open; a start names the draft
+revision it runs (``test_jobs_api.py``).
 
 It is a deployment credential rather than route behaviour, so the rest of the
 suite runs past a stand-in for the token (``conftest._launch_token_armed``);
@@ -41,6 +41,10 @@ GATED = [
         {"json": {"variables": {}, "observables": []}},
         id="evaluate",
     ),
+    pytest.param("post", "/environments?target=va", {"json": {}}, id="create_environment"),
+    pytest.param("put", "/environments/nope?target=va", {"json": {}}, id="change_environment"),
+    pytest.param("delete", "/environments/nope", {}, id="delete_environment"),
+    pytest.param("post", "/environments/nope/copy", {"json": {"name": "x"}}, id="copy_environment"),
     pytest.param("post", "/jobs/nope/start", {}, id="start"),
     pytest.param("post", "/jobs/nope/resume", {}, id="resume"),
     pytest.param("post", "/results/env/ts/restore", {}, id="restore"),

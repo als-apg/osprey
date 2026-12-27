@@ -13,6 +13,11 @@
     "metadata": { "$ref": "#/$defs/ScreenMetadata" },
     "macros": { "type": "array", "items": { "$ref": "#/$defs/MacroDeclaration" } },
     "formulas": { "type": "array", "items": { "$ref": "#/$defs/FormulaDeclaration" } },
+    "localChannels": {
+      "description": "loc:// channels the viewer declares when the screen starts, in the loc://<name>?type=<type>&init=<value> grammar, optionally followed by &precision=<n>, so each one's initial value holds before, and whether or not, any widget naming it is drawn.",
+      "type": "array",
+      "items": { "type": "string", "pattern": "^loc://" }
+    },
     "root": { "$ref": "#/$defs/WidgetNode" }
   },
   "$defs": {
@@ -25,7 +30,11 @@
         "source": { "$ref": "#/$defs/ScreenSource" },
         "size": { "$ref": "#/$defs/ScreenSize" },
         "description": { "type": "string" },
-        "author": { "type": "string" }
+        "author": { "type": "string" },
+        "colorMode": {
+          "description": "light: the screen, and every colour it doesn't state, draws in the light mode of its colours whatever the viewer theme; the viewer chrome still follows the theme. An embedded screen's own colorMode governs its subtree. Absent: the screen follows the viewer theme.",
+          "enum": ["light"]
+        }
       }
     },
     "ScreenSize": {
@@ -56,7 +65,22 @@
       "properties": {
         "name": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*$" },
         "default": { "type": "string" },
-        "description": { "type": "string" }
+        "description": { "type": "string" },
+        "hostValue": {
+          "description": "The viewer fills the macro at run time, ignoring any value passed for its name: file-name, file-path and file are the base name, the directory and the whole of metadata.source.sourceFile; start-time and start-date are when the screen was opened, in caQtDM's formats. With sourceFile absent, default is used.",
+          "enum": ["file-name", "file-path", "file", "start-time", "start-date"]
+        },
+        "derivedFrom": {
+          "description": "The macro's value is the value passed for macro with every non-overlapping match of pattern (an ECMAScript regex) replaced by replacement, as Qt's QString::replace does; in replacement, \\N is a back-reference and every other character is literal. When macro has no value, or pattern doesn't compile, default is used.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["macro", "pattern", "replacement"],
+          "properties": {
+            "macro": { "type": "string" },
+            "pattern": { "type": "string" },
+            "replacement": { "type": "string" }
+          }
+        }
       }
     },
     "FormulaDeclaration": {
@@ -69,8 +93,19 @@
         "kind": { "enum": ["scalar", "timeseries", "waveform"] },
         "expression": { "type": "string" },
         "bindings": {
+          "description": "The formula's inputs, token name to channel. The token {prev} is reserved for the formula's own previous answer, so no binding is named prev.",
           "type": "object",
+          "propertyNames": { "not": { "const": "prev" } },
           "additionalProperties": { "type": "string" }
+        },
+        "initialValue": {
+          "description": "The formula channel's value from the first frame until its first answer of any kind in this screen instance: a result, a no-value, or an input without a value (the formula then has no current result, and its readers show the disconnected cue); never again once it has gone. Another error before the first answer keeps it; see the README. It isn't an answer for write safety, and not a fallback for a lost input. In an expression that reads {prev}, it is also {prev} until the first answer.",
+          "type": ["number", "string"]
+        },
+        "periodMs": {
+          "description": "The formula is evaluated again every periodMs milliseconds from the screen's start, besides on each binding update; see the README. Absent: only binding updates evaluate it.",
+          "type": "integer",
+          "minimum": 100
         }
       }
     },
@@ -118,6 +153,25 @@
                 { "$ref": "#/$defs/MacroString" }
               ]
             },
+            "hoverText": {
+              "description": "Authored hover text (a Qt toolTip, a Phoebus tooltip), shown on hover even in a viewer whose hover details are switched off. Separate from hoverLabel. Macros expand.",
+              "type": "string"
+            },
+            "hoverShowsChannels": {
+              "description": "true: on hover the widget shows the macro-expanded names of the channels it reads, its channel props and the channels its visible rule reads, one per line, with hoverText (when set) after them. Follows the viewer's hover-details switch. Default false.",
+              "type": "boolean"
+            },
+            "hoverDisplay": {
+              "description": "While the pointer is over the widget, the screen file (resolved as an embedded screen's file is) is drawn next to the pointer with macros, after delayMs (absent or 0: at once). It follows the pointer, goes away when the pointer leaves, and takes no input.",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["file"],
+              "properties": {
+                "file": { "type": "string" },
+                "macros": { "type": "object", "additionalProperties": { "type": "string" } },
+                "delayMs": { "type": "number", "minimum": 0 }
+              }
+            },
             "outlineColor": {
               "description": "A resting outline drawn just inside the widget's box: a CSS color or a ColorRole. A rule targeting outlineColor binds it to live data.",
               "anyOf": [{ "type": "string" }, { "$ref": "#/$defs/ColorRole" }]
@@ -125,6 +179,10 @@
             "outlineWidth": {
               "description": "Width of the resting outline in authored px (default 2; 0 draws none), or a macro string that expands to one.",
               "anyOf": [{ "type": "number", "minimum": 0 }, { "$ref": "#/$defs/MacroString" }]
+            },
+            "outlineStyle": {
+              "description": "How the resting outline is drawn. solid (the default): in one colour. outset on a pv-button, regular-button, related-display-button or shell-command-button: as a Qt style-sheet outset border, the top and left edges in the outline colour lightened (150%) and the bottom and right edges in the outline colour, so the button looks raised. outset on any other widget: as caQtDM's caLineEdit frame, the top and left edges darkened (200%) and the bottom and right edges lightened (150%). A colour that can't be resolved draws solid. See the README.",
+              "enum": ["solid", "outset"]
             },
             "actionsOn": {
               "description": "Where the widget offers its props.actions list. click (the default): a click runs the list. menu: each action is a row at the top of the widget's right-click menu, and a click runs nothing.",
@@ -155,12 +213,16 @@
               "$ref": "#/$defs/WritePasswordHash"
             },
             "visible": {
-              "description": "false hides the widget and everything in it: it isn't drawn and takes no input. A string, after macro expansion, is read as Phoebus reads a boolean: false, no (either case) and 0 hide, after trimming spaces; any other text, the empty one included, shows. Default true. A rule targeting visible binds it to live data.",
+              "description": "false hides the widget and everything in it: it isn't drawn and takes no input. A string, after macro expansion, is read as Phoebus reads a boolean: false, no (either case) and 0 hide, after trimming spaces; any other text, the empty one included, shows. Default true. A rule targeting visible binds it to live data, and a string the rule gives is read in the same way. While such a rule has no answer, the widget is drawn as an outline only: nothing in it is drawn or takes input, and its box is drawn with an outline of its own, not the cue a lost channel draws, with the reason on hover. A rule has no answer while its input channel is lost or has never connected, while its formula reports a missing input, when the evaluator refuses it or fails on it, and before its first answer after the screen opens; for a short wait after the screen opens a viewer may draw nothing instead of the outline. When the answer comes, the widget is shown or hidden as the rule says; another rule on visible that has answered false hides it all the same.",
               "type": ["boolean", "string"]
             },
             "opacity": {
-              "description": "How transparent the widget is drawn, in percent: 0 (the default) is opaque, 100 invisible (an EDM object's invisible). A value outside 0 to 100 is clamped.",
-              "type": "number"
+              "description": "How transparent the widget is drawn, in percent: 0 (the default) is opaque, 100 invisible (an EDM object's invisible). A macro string is expanded first. A value outside 0 to 100 is clamped.",
+              "anyOf": [{ "type": "number" }, { "$ref": "#/$defs/MacroString" }]
+            },
+            "writesBlockedReason": {
+              "description": "The widget refuses every write, on any channel including loc://, with this sentence, ahead of any other reason (writes switched off, a password) and before any password prompt. It is drawn inert with the sentence as its hover text, stages nothing, and its write actions are refused with the same sentence. A selectsPage still selects its page.",
+              "type": "string"
             }
           },
           "additionalProperties": { "$ref": "#/$defs/PropertyValue" }

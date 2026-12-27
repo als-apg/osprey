@@ -122,7 +122,7 @@ _CARD = "\U0001f0a1"  # one column, two UTF-16 units
 
 def test_a_text_the_terminal_cuts_by_its_length_says_long(hook_log):
     """Eleven rows, and the terminal still drops the last write: too many UTF-16 units."""
-    channel = f"{_CARD * 118}{f' {_CARD * 128}' * 6} {_CARD * 100}"
+    channel = f"{_CARD * 118}{f' {_CARD * 127}' * 6} {_CARD * 100}"
     rows = _rows(hook_log, f"Channels: {channel}=0, RING:QF:SP=99")
     assert len(rows) == 12
     assert _units(rows) > MEASURED["text_units"]
@@ -155,7 +155,7 @@ def test_the_long_row_stays_one_row_for_any_length(hook_log):
 def test_a_line_wraps_between_words_and_says_that_it_goes_on(hook_log):
     assert _rows(hook_log, " ".join(["w" * 90] * 2 + ["end"]))[2:-1] == [
         "> " + "w" * 90,
-        "> ↳ " + "w" * 90 + " end",
+        "> ↳  " + "w" * 90 + " end",
     ]
 
 
@@ -189,8 +189,8 @@ def test_a_listed_value_that_goes_on_never_reads_as_a_listed_entry(hook_log):
         "> Set (input.values, listed below)",
         "> input.values (1):",
         ">   - name: RING:QF:SP, after: 5,",
-        f'> ↳ note: "{"x" * 90} - name: RING:QD:SP,',
-        f'> ↳ after: 0.1, note: ok {"y" * 85}"',
+        f'> ↳  note: "{"x" * 90} - name: RING:QD:SP,',
+        f'> ↳  after: 0.1, note: ok {"y" * 85}"',
     ]
 
 
@@ -203,7 +203,7 @@ def test_the_mark_of_a_row_that_goes_on_is_never_text_of_the_call(hook_log, lead
 def test_a_number_broken_over_two_rows_says_that_it_goes_on(hook_log):
     name = "N" * 125
     rows = _rows(hook_log, f"Channels: A=1, {name}=12345.678")[2:-1]
-    assert rows == ["> Channels: A=1,", f"> ↳ {name}=12", "> ↳ 345.678"]
+    assert rows == ["> Channels: A=1,", f"> ↳  {name}=1", "> ↳ 2345.678"]
 
 
 @pytest.mark.parametrize(
@@ -212,7 +212,7 @@ def test_a_number_broken_over_two_rows_says_that_it_goes_on(hook_log):
 )
 def test_a_value_stays_on_the_row_of_its_name_where_both_fit(hook_log, pair, rest):
     rows = _rows(hook_log, f"first: {'w' * 112}, {pair}{rest}")[2:-1]
-    assert rows == [f"> first: {'w' * 112},", f"> ↳ {pair}{rest}"]
+    assert rows == [f"> first: {'w' * 112},", f"> ↳  {pair}{rest}"]
 
 
 def test_a_value_too_long_for_one_row_starts_beside_its_name(hook_log):
@@ -287,6 +287,44 @@ def test_a_windows_line_end_is_one_line_break(hook_log):
     assert _rows(hook_log, "a\r\nb\rc\r\n")[2:-1] == ["> a", "> b\\x0dc", ">"]
 
 
+@pytest.mark.parametrize("blanks", [0, 1, 2, 15, 19])
+def test_the_blanks_a_line_is_broken_at_start_the_next_row(hook_log, blanks):
+    name = "A" * 110 + " " * blanks + "B" + "C" * 30
+    rows = _rows(hook_log, name)[2:-1]
+    if blanks:
+        assert rows == ["> " + "A" * 110, "> ↳ " + " " * blanks + "B" + "C" * 30]
+    else:
+        assert rows == ["> " + "A" * 110 + "B" + "C" * 19, "> ↳ " + "C" * 11]
+
+
+@pytest.mark.parametrize(
+    ("line", "shown"),
+    [
+        ("RING:QF:SP ", "RING:QF:SP\\x20"),
+        ("RING:QF:SP   ", "RING:QF:SP  \\x20"),
+        ("   ", "  \\x20"),
+        ("a" + " " * 40, "a [39 blanks] \\x20"),
+        (" " * 24 + "deep", " " * 24 + "deep"),
+        (" " * 300 + "far", " [300 blanks] far"),
+    ],
+)
+def test_the_blanks_at_the_ends_of_a_line_are_seen(hook_log, line, shown):
+    assert _rows(hook_log, line)[2] == f"> {shown}"
+
+
+def test_the_rows_of_a_line_hold_all_of_it(hook_log):
+    """Joined again, the rows are the line as it is shown, so two lines never share theirs."""
+    pick = random.Random(3569)
+    pieces = [" ", "  ", " " * 7, " " * 19, " " * 70, "A", "B:", "C=1", ",", "w" * 60, "値" * 30]
+    for _ in range(3000):
+        line = "".join(pick.choices(pieces, k=pick.randint(1, 14)))
+        rows = _rows(hook_log, line)
+        rows = [row for row in rows if row.startswith(">")]
+        assert not any(row.endswith(" ") for row in rows)
+        joined = rows[0].removeprefix("> ") + "".join(row.removeprefix("> ↳ ") for row in rows[1:])
+        assert joined == hook_log._visible(line)
+
+
 def test_a_run_of_blanks_is_counted_out_and_an_aligned_column_is_kept(hook_log):
     assert _rows(hook_log, "0" + " " * 130 + "x\nM1" + " " * 10 + "1.0")[2:4] == [
         "> 0 [130 blanks] x",
@@ -320,6 +358,8 @@ _ALIKE = [
     ("a\u3000b", "a\u2003b"),
     ("a\tb", "a    b"),
     ("a\u2600\ufe0fb", "a\u2600b"),
+    ("a ", "a"),
+    ("a ", "a\\x20"),
 ]
 
 

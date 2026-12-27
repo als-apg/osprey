@@ -199,7 +199,7 @@ export function methodLine(screen) {
   if (total !== null && done >= total) return endWords(config.on_complete).sentence || null;
   const at = done + 1;
   const first = firstTries(screen.figures, config);
-  if (at === 1) return 'First try: the setpoints as found.';
+  if (at === 1) return 'First try: the setpoints as found, moved onto the step grid.';
   if (first !== null && at <= first) {
     return `First tries: random settings inside the search windows (${at} of ${first}).`;
   }
@@ -331,7 +331,7 @@ export function machineNow(screen) {
   if (kind === 'cancelling') return STOP_WORDS.now;
   const last = done
     ? `Evaluation ${done} is the last one recorded.`
-    : 'No evaluation is recorded yet; the first one writes the setpoints as found.';
+    : 'No evaluation is recorded yet; the first one writes the setpoints as found, moved onto the step grid.';
   if (kind === 'paused') return `${last} ${pauseWords(screen).held}`;
   return `${last} The knobs can already be at the next point: the run writes it before its reading is recorded.`;
 }

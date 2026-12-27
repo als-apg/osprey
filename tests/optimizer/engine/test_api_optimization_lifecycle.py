@@ -10,7 +10,7 @@ from osprey_optimizer.api import optimization_lifecycle as ol
 from osprey_optimizer.api.job_tracker import JobTracker
 from osprey_optimizer.api.optimization_lifecycle import _prepare_draft as prepare_draft
 from osprey_optimizer.api.optimization_lifecycle import read_optimization_config
-from osprey_optimizer.models.api import JobResponse
+from osprey_optimizer.models.api import EnvironmentInfo, JobResponse
 from osprey_optimizer.models.config import (
     ConstraintSpec,
     OptimizationConfig,
@@ -31,12 +31,14 @@ from osprey_optimizer.utils.job_keys import config_key, meta_key
 from osprey_optimizer.utils.redis_state_store import CREATED_STATE_TTL_SECONDS
 
 from ._injector_data import VARIABLES
-from .conftest import make_disconnected_env
+from .conftest import make_disconnected_env, make_snapshot
 
 _OL = "osprey_optimizer.api.optimization_lifecycle"
 # The config write + TTL normalization lives in job_control.store_created_config,
 # which optimization_lifecycle calls; patch the Redis seam where it is used.
 _JC = "osprey_optimizer.api.job_control"
+
+pytestmark = pytest.mark.usefixtures("no_channel_limits")
 
 
 @pytest.fixture
@@ -55,12 +57,14 @@ def _config() -> OptimizationConfig:
     return OptimizationConfig(environment_name="sim", control_target="va", objective_name="obj")
 
 
+_SIM = EnvironmentInfo(id="sim-id", name="sim", display_name="Sim")
+
+
 def _registry_with_sim() -> MagicMock:
     registry = MagicMock()
-    env = MagicMock()
-    env.name = "sim"
-    registry.list_environments.return_value = [env]
-    # lookup_environment -> registry.load_environment(...).observables.get(obj):
+    registry.list_environments.return_value = [_SIM]
+    registry.get_revision.return_value = "r1"
+    # the draft's direction comes from the loaded environment's observables.get(obj):
     # the 'obj' observable maximizes, so direction materialization records MAXIMIZE.
     observable = MagicMock()
     observable.direction = Direction.MAXIMIZE
@@ -76,9 +80,8 @@ def _registry_with_sim() -> MagicMock:
 
 def _registry_with_disconnected_env() -> MagicMock:
     registry = MagicMock()
-    env = MagicMock()
-    env.name = "sim"
-    registry.list_environments.return_value = [env]
+    registry.list_environments.return_value = [_SIM]
+    registry.get_revision.return_value = "r1"
     registry.load_environment.return_value = make_disconnected_env()
     return registry
 
@@ -212,22 +215,18 @@ def test_create_leaves_direction_unset_for_unknown_objective(seam_redis_mock: Ma
     assert persisted.objective_direction is None
 
 
-def test_create_survives_direction_lookup_failure(seam_redis_mock: MagicMock) -> None:
-    """A failing direction lookup never aborts create; direction is left unset.
-
-    Only the observables lookup fails here (not the environment load itself):
-    draft resolution now also depends on a loadable env, so a fully-broken
-    ``load_environment`` would legitimately 422 instead of exercising the
-    best-effort direction path this test targets.
-    """
+def test_create_refuses_an_environment_whose_observables_cannot_be_read(
+    seam_redis_mock: MagicMock,
+) -> None:
+    """The direction comes from the environment the draft is resolved against, so
+    one that cannot tell its observables is refused with the reason."""
     registry = _registry_with_sim()
     registry.load_environment.return_value.observables = MagicMock()
     registry.load_environment.return_value.observables.get.side_effect = RuntimeError("boom")
-    with patch(f"{_OL}.get_optimization_writer"):
-        job_id = ol.create_optimization_job(_config(), MagicMock(), registry)
-    assert job_id
-    persisted = OptimizationConfig.model_validate_json(_stored(seam_redis_mock))
-    assert persisted.objective_direction is None
+    with pytest.raises(HTTPException) as exc:
+        ol.create_optimization_job(_config(), MagicMock(), registry)
+    assert (exc.value.status_code, "boom" in exc.value.detail) == (422, True)
+    seam_redis_mock.register_script.return_value.assert_not_called()
 
 
 @pytest.mark.usefixtures("seam_redis_mock")
@@ -278,7 +277,9 @@ def test_start_rejects_job_not_in_created_state(stored_status: JobStatus | None)
     with patch(f"{_OL}.get_optimization_reader") as reader_f:
         reader_f.return_value.get_status.return_value = stored_status
         with pytest.raises(HTTPException) as exc:
-            ol.start_optimization_job("job-1", MagicMock(), _config(), "{}")
+            ol.start_optimization_job(
+                "job-1", MagicMock(), _config(), "{}", environment=make_snapshot()
+            )
     assert exc.value.status_code == 409
 
 
@@ -294,7 +295,9 @@ def test_start_launches_when_created(seam_redis_mock: MagicMock) -> None:
         read_f.return_value = JobResponse(
             job_id="job-1", job_type=JobType.OPTIMIZATION, status=JobStatus.RUNNING
         )
-        resp = ol.start_optimization_job("job-1", tracker, _config(), "stored-json")
+        resp = ol.start_optimization_job(
+            "job-1", tracker, _config(), "stored-json", environment=make_snapshot()
+        )
 
     assert resp.status is JobStatus.RUNNING
     assert resp.job_id == "job-1"
@@ -320,7 +323,9 @@ def test_start_registers_results_path_after_successful_launch() -> None:
         recorder.attach_mock(launch_f, "launch")
         recorder.attach_mock(writer_f.return_value.set_last_results_path, "set_path")
         launch_f.return_value = 4321
-        ol.start_optimization_job("job-1", MagicMock(), _config(), "{}")
+        ol.start_optimization_job(
+            "job-1", MagicMock(), _config(), "{}", environment=make_snapshot()
+        )
 
     # The path is registered only once the launch succeeded (never for a
     # 409'd draft), hence launch strictly before set_path.
@@ -337,7 +342,9 @@ def test_start_does_not_register_results_path_when_launch_fails() -> None:
     ):
         reader_f.return_value.get_status.return_value = JobStatus.CREATED
         with pytest.raises(HTTPException):
-            ol.start_optimization_job("job-1", MagicMock(), _config(), "{}")
+            ol.start_optimization_job(
+                "job-1", MagicMock(), _config(), "{}", environment=make_snapshot()
+            )
 
     writer_f.return_value.set_last_results_path.assert_not_called()
 
@@ -349,7 +356,9 @@ def test_start_results_dir_failure_returns_500() -> None:
     ):
         reader_f.return_value.get_status.return_value = JobStatus.CREATED
         with pytest.raises(HTTPException) as exc:
-            ol.start_optimization_job("job-1", MagicMock(), _config(), "{}")
+            ol.start_optimization_job(
+                "job-1", MagicMock(), _config(), "{}", environment=make_snapshot()
+            )
     assert exc.value.status_code == 500
 
 
@@ -506,6 +515,8 @@ def test_update_config_writes_only_while_the_draft_is_created(
 #: A changed value for every top-level config field.
 _CHANGED_FIELDS = {
     "environment_name": "other",
+    "environment_id": "other-id",
+    "environment_revision": "r2",
     "environment_config": {"seed": 7},
     "preset": "wide",
     "control_target": "standin",
@@ -518,6 +529,7 @@ _CHANGED_FIELDS = {
     "n_initial_samples": 3,
     "variables": ["var1", "var2"],
     "variable_overrides": {"var1": VariableOverride(min=0.0, max=5.0, step_size=0.1)},
+    "held_variables": {"var2": 1.5},
     "surrogate_model": SurrogateModelType.GAUSSIAN_PROCESS,
     "model_file": "env/model.joblib",
     "algorithm_params": {"beta": 2.0},

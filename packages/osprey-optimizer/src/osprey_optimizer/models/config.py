@@ -143,6 +143,20 @@ class OptimizationConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     environment_name: str | None = None
+    environment_id: str | None = Field(
+        default=None,
+        description=(
+            "The id of the environment the draft was made from. Set by the service, "
+            "which replaces any value sent."
+        ),
+    )
+    environment_revision: str | None = Field(
+        default=None,
+        description=(
+            "The revision of the environment the draft was made from. Set by the service, "
+            "which replaces any value sent."
+        ),
+    )
     environment_config: dict[str, Any] | None = None
     preset: str | None = Field(
         default=None,
@@ -182,6 +196,14 @@ class OptimizationConfig(BaseModel):
     n_initial_samples: int | None = Field(default=None, ge=1)
     variables: list[str] | None = None
     variable_overrides: dict[str, VariableOverride] | None = None
+    held_variables: dict[str, float] | None = Field(
+        default=None,
+        description=(
+            "Variables the pre-trained model needs besides the tuned ones, each with the setpoint "
+            "it had when the draft was made. The run writes each at its setpoint with every point. "
+            "Set by the service, which replaces any value sent."
+        ),
+    )
     surrogate_model: SurrogateModelType = SurrogateModelType.DEFAULT
     model_file: str | None = None
     algorithm_params: dict[str, Any] | None = Field(
