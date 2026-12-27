@@ -19,7 +19,7 @@ import pytest
 
 from osprey.facility.views.simulator import simulator_wiring
 from osprey.simulation.engines import pyat as engine
-from osprey.simulation.engines import pyat_turns
+from osprey.simulation.engines import pyat_turn_readout, pyat_turns
 from osprey.simulation.engines.pyat_turn_state import ShotStatus, turn_state_of
 from osprey_facility.records import FacilityRecords
 
@@ -717,6 +717,159 @@ class TestHandshake:
         engine.advance(ring, 2.5)
         assert engine.emitted(ring) == [ARMED_1]
         assert _value(ring, ARMED_1) == 0.0
+
+
+class TestTheSequence:
+    """The names, in order, and the deadline after each step of a shot's life.
+
+    The set-based cases above say what is published; these say in which step,
+    in which order and until when the ring asks to be advanced.
+    """
+
+    #: The read-outs in the order they are wired, which is the order they leave in.
+    READ_OUTS = [TURNS_TRACKED, TURNS_SURVIVED, MONITORS_REACHED, SHOT_STATUS]
+    #: What a shot both monitors record publishes.
+    BOTH = [X_1, Y_1, SUM_1, X_2, *READ_OUTS]
+
+    @staticmethod
+    def _step(model: Any, t_s: float) -> tuple[list[str], float | None]:
+        """Advance to ``t_s`` and take the names: them, and the deadline after."""
+        engine.advance(model, t_s)
+        return engine.emitted(model), engine.next_deadline(model)
+
+    @staticmethod
+    def _shoot(model: Any, shot: float, t_s: float) -> tuple[list[str], float | None]:
+        """Deliver a shot and take the names: them, and the deadline before they were taken."""
+        _deliver(model, shot, t_s=t_s)
+        deadline = engine.next_deadline(model)
+        return engine.emitted(model), deadline
+
+    def test_a_shot_two_monitors_record(self, ring):
+        _baselined(ring)
+        assert _arm(ring, ARM_1) == [ARMED_1]
+        assert _arm(ring, ARM_2) == [ARMED_2]
+        assert engine.next_deadline(ring) is None
+        assert self._shoot(ring, 11.0, 1.0) == (self.BOTH, 1.0)
+        assert engine.next_deadline(ring) == 1.0
+        assert self._step(ring, 1.5) == ([ARMED_1, ARMED_2], None)
+        assert self._step(ring, 2.0) == ([], None)
+
+    def test_a_shot_one_monitor_records_then_one_nobody_does(self, ring):
+        _baselined(ring)
+        _arm(ring, ARM_2)
+        assert self._shoot(ring, 11.0, 1.0) == ([X_2, *self.READ_OUTS], 1.0)
+        assert self._step(ring, 1.5) == ([ARMED_2], None)
+        assert self._shoot(ring, 12.0, 2.0) == ([], None)
+
+    def test_a_second_shot_before_the_drop_reaches_the_other_monitor_alone(self, ring):
+        _baselined(ring)
+        _arm(ring, ARM_1)
+        _deliver(ring, 11.0, t_s=1.0)
+        assert _arm(ring, ARM_2, t_s=1.1) == [X_1, Y_1, SUM_1, *self.READ_OUTS, ARMED_2]
+        # The names are taken, so the next advance drops the first monitor and
+        # then finds the second one armed for the shot it brings.
+        assert self._shoot(ring, 12.0, 1.2) == ([ARMED_1, X_2, *self.READ_OUTS], 1.2)
+        assert self._step(ring, 1.5) == ([ARMED_2], None)
+
+    def test_a_failed_shot(self, ring, monkeypatch):
+        def broken(*args, **kwargs):
+            raise RuntimeError("the tracking broke")
+
+        monkeypatch.setattr(pyat_turns, "track_shot", broken)
+        _baselined(ring)
+        _arm(ring, ARM_1)
+        assert self._shoot(ring, 11.0, 1.0) == ([X_1, Y_1, SUM_1, *self.READ_OUTS], 1.0)
+        assert self._step(ring, 1.5) == ([ARMED_1], None)
+
+    def test_a_reset_takes_what_was_pending_with_it(self, ring):
+        _baselined(ring)
+        _arm(ring, ARM_1)
+        _deliver(ring, 11.0, t_s=1.0)
+        ring.reset()
+        assert engine.next_deadline(ring) is None
+        assert self._step(ring, 1.5) == ([], None)
+
+    def test_a_monitor_disarmed_before_the_drop_publishes_armed_once(self, ring):
+        _baselined(ring)
+        _arm(ring, ARM_1)
+        _deliver(ring, 11.0, t_s=1.0)
+        names = _arm(ring, ARM_1, 0.0, t_s=1.1)
+        assert names == [X_1, Y_1, SUM_1, *self.READ_OUTS, ARMED_1]
+        assert self._step(ring, 1.5) == ([], None)
+
+    def test_an_arm_written_before_the_shots_names_are_taken_is_lost(self, ring):
+        _baselined(ring)
+        _arm(ring, ARM_1)
+        _deliver(ring, 11.0, t_s=1.0)
+        assert _arm(ring, ARM_1, t_s=1.1) == [X_1, Y_1, SUM_1, *self.READ_OUTS]
+        assert self._step(ring, 1.5) == ([ARMED_1], None)
+        assert _value(ring, ARMED_1) == 0.0
+
+    def test_every_scalar_reads_as_a_float(self, ring):
+        scalars = (ARM_1, ARMED_1, *self.READ_OUTS)
+        assert {type(_value(ring, name)) for name in scalars} == {float}
+        _baselined(ring)
+        _arm(ring, ARM_1)
+        _deliver(ring, 11.0)
+        assert {type(_value(ring, name)) for name in scalars} == {float}
+
+    def test_what_the_tracking_and_the_read_out_are_handed(self, ring, monkeypatch):
+        tracked, read = [], []
+        track, readout = pyat_turns.track_shot, pyat_turn_readout.monitor_turn_arrays
+
+        def tracking(*args, **kwargs):
+            tracked.append((args, kwargs))
+            return track(*args, **kwargs)
+
+        def reading(**kwargs):
+            read.append(kwargs)
+            return readout(**kwargs)
+
+        monkeypatch.setattr(pyat_turns, "track_shot", tracking)
+        monkeypatch.setattr(pyat_turn_readout, "monitor_turn_arrays", reading)
+        _baselined(ring, stored=2.0)
+        _arm(ring, ARM_1)
+        _arm(ring, ARM_2)
+        _deliver(ring, 11.0, charge=1.5, stored=3.0)
+
+        settings = turn_state_of(ring).settings
+        ((args, kwargs),) = tracked
+        assert args[1:] == (
+            settings.injection_index,
+            [ring.element_index("BPM01"), ring.element_index("BPM02")],
+            settings.launch,
+            TURNS,
+        )
+        assert kwargs["shape"].shape == (6, 2)
+        expected = {
+            "key": MODEL,
+            "shot": 11,
+            "jitter": settings.jitter,
+            "offset": [0.0] * 6,
+            "pulsed": [],
+            "processes": 1,
+        }
+        assert {key: kwargs[key] for key in expected} == expected
+
+        expected = {
+            "trigger_sample": TRIGGER,
+            "samples": SAMPLES,
+            "charge": 1.5,
+            "stored_current": 2.0,
+            "rf_on": True,
+            "tone_on": False,
+            "shot": 11,
+            "readout": settings.readout,
+            "sum_gain": 1.0,
+            "pickup": None,
+            "button_gains": None,
+        }
+        assert [{key: call[key] for key in expected} for call in read] == [expected] * 2
+        assert [call["addresses"] for call in read] == [
+            (X_1, Y_1, SUM_1),
+            (X_2, f"{MODEL}/BPM02/turn_y", f"{MODEL}/BPM02/turn_sum"),
+        ]
+        assert all(call["alive"].shape == (TURNS,) for call in read)
 
 
 class TestReset:
