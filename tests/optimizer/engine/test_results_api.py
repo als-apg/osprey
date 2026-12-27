@@ -22,7 +22,10 @@ from osprey_optimizer.api.dependencies import get_job_tracker
 from osprey_optimizer.api.job_tracker import JobTracker
 from osprey_optimizer.api.main import app
 from osprey_optimizer.api.routers import results as results_mod
+from osprey_optimizer.environments.connector_env import ConnectorEnvironment
 from osprey_optimizer.models.api import ResultInfo
+from osprey_optimizer.models.exceptions import EvaluationError, MoveInterrupted
+from osprey_optimizer.models.state import KnobLeft, MoveReport
 
 from .conftest import deploy_without_limits, make_run_dir, recording_machine
 
@@ -219,6 +222,30 @@ def test_restore_real_env_stale_token_rejected(
         resp = client.post(f"/results/{run_id}/restore?confirm_token={stale_token}")
     assert resp.status_code == 428
     assert recorded == {}  # no write happened
+
+
+def test_a_restore_that_stops_on_its_way_says_where_it_left_the_knobs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    report = MoveReport(
+        known=True,
+        between_points=True,
+        cause="readback_missing",
+        knobs=[KnobLeft(name="v1", last_written=0.7, uncertain=False)],
+        detail="The move stopped with the knobs between the two points: a reason.",
+    )
+
+    def stop(*_: Any, **__: Any) -> None:
+        raise MoveInterrupted(report) from EvaluationError("a reason")
+
+    monkeypatch.setattr(ConnectorEnvironment, "set_variables", stop)
+    with restore_overrides(monkeypatch, tmp_path, "als_injector_sim") as (client, run_id, _):
+        resp = client.post(f"/results/{run_id}/restore")
+    assert resp.status_code == 500
+    assert resp.json()["detail"] == {
+        "message": report.detail,
+        "interrupted_move": report.model_dump(mode="json"),
+    }
 
 
 def test_restore_unknown_run_returns_404(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
