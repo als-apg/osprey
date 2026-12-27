@@ -5,7 +5,9 @@ A pyat model whose ``pyat`` settings carry the :data:`BLOCK_KEY` block is a
 ring without the block is the ring it always was. The block states, every key
 but ``injection_element`` defaulted:
 
-* ``injection_element`` -- the deck element a shot is launched at;
+* ``injection_element`` -- the deck element a shot is launched at; on a line
+  the deck's first, for a bunch launched further on would wrap around from the
+  line's end to the elements upstream;
 * ``turns`` and ``trigger_sample`` -- a shot tracks ``turns`` turns, and every
   turn array holds ``trigger_sample + turns`` samples, injected turn 1 at index
   ``trigger_sample``. A line, which is a model stating ``solve: single_pass``,
@@ -574,7 +576,8 @@ def normalise(
         FacilityBuildError: ``engine-invalid`` naming the model for a block
             that is not a map, carries an unknown key, lacks or misstates
             ``injection_element``, states a value of the wrong type or range,
-            states more than one turn on a ``single_pass`` model,
+            states more than one turn on a ``single_pass`` model, or an
+            ``injection_element`` there that is not the deck's first element,
             states an ``apertures`` item that selects no element, or states a
             pickup that
             :func:`~osprey.simulation.engines.pyat_pickup.parse` refuses or
@@ -899,9 +902,17 @@ def normalise(
         )
     sizes = {key: number(block, key, 0.0, key) for key in _SIZE_KEYS}
     readout = {key: number(block, key, default, key) for key, default in _READOUT_DEFAULTS.items()}
+    injection = index_of(element)
+    if line and injection != 0:
+        raise stop(
+            f"{where}.injection_element {element} is not the first element of a single_pass "
+            "model's deck; the bunch would wrap around from the line's end to the monitors "
+            "upstream of it",
+            f"name the deck's first element, or cut the deck to start at {element}",
+        )
     return TurnSettings(
         injection_element=element,
-        injection_index=index_of(element),
+        injection_index=injection,
         turns=turns,
         trigger_sample=trigger_sample,
         samples=samples,

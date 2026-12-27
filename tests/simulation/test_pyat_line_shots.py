@@ -285,6 +285,27 @@ class TestTheTurnsOfALine:
         assert block.turns == turns
 
 
+class TestTheStartOfALine:
+    """A shot starts at a line's first element; on a ring it starts at any."""
+
+    @pytest.mark.parametrize("element", ["COR1", "TORO1", "BPM3"])
+    def test_a_line_refuses_any_other_element(self, line, element):
+        with pytest.raises(FacilityBuildError) as caught:
+            line(injection_element=element)
+        assert caught.value.record_id == MODEL
+        assert f"injection_element {element} is not the first element" in caught.value.detail
+        assert "wrap around from the line's end to the monitors upstream" in caught.value.detail
+        assert f"cut the deck to start at {element}" in caught.value.remedy
+
+    @pytest.mark.parametrize("solve", [RING, {}], ids=["ring", "unstated"])
+    def test_a_ring_starts_anywhere_and_reads_the_monitors_upstream(self, line, solve):
+        shot = line(solve=solve, injection_element="TORO1")
+        shot.arm()
+        shot.shoot()
+        assert shot.read(MONITORS_REACHED) == 3.0
+        assert shot.read(SUM["BPM1"])[TRIGGER] == pytest.approx(CHARGE, rel=1e-3)
+
+
 class TestTheRecordAfterTheBunch:
     """A line's record shows the bunch on the turns tracked and nowhere else."""
 
