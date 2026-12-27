@@ -10,8 +10,8 @@ state directory.
 
 * ``approve <request>`` — a request file, or a request id looked up in the
   holders' request directory. The request is checked as the card checks it
-  (a configured control target, the owner's ceiling, the limits database,
-  overlap with the owner's grants and the programs' self-issued ones), shown,
+  (a configured control target, the owner's ceiling, each channel's limits on
+  that target, overlap with the owner's grants and the programs' self-issued ones), shown,
   confirmed, and the grant issued under the
   owner's record lock with ``approver.identity`` this process's acting identity
   and ``surface: "cli"``.
@@ -279,6 +279,25 @@ def _no_request(scope: _Scope, request: str, path: Path, logins: list[str]) -> s
     )
 
 
+#: The Limits cell of a channel with no limits to show, by what is known of them.
+_NO_LIMITS_WORDS = {
+    "none": "no known limits",
+    "refused": "writes refused",
+    "unreadable": "cannot be read",
+}
+
+
+def _limits_text(channel: dict[str, Any]) -> str:
+    """A channel's limits as the card shows them; a side without one is open."""
+    words = _NO_LIMITS_WORDS.get(channel["limits_state"])
+    if words is not None:
+        return words
+    low, high = channel["limit_min"], channel["limit_max"]
+    if low is None and high is None:
+        return "no numeric limits"
+    return f"[{'−∞' if low is None else low}, {'+∞' if high is None else high}]"
+
+
 def _show_card(card: dict[str, Any]) -> None:
     from osprey.write_authorization import LIMITS_COST_SENTENCE
 
@@ -292,12 +311,10 @@ def _show_card(card: dict[str, Any]) -> None:
     grid.add_column("Limits", style=Styles.INFO)
     grid.add_column("Problem", style=Styles.WARNING)
     for channel in card["channels"]:
-        low, high = channel["limit_min"], channel["limit_max"]
-        limits = "none" if low is None and high is None else f"[{low}, {high}]"
         grid.add_row(
             channel["address"],
             f"[{channel['min']}, {channel['max']}]",
-            limits,
+            _limits_text(channel),
             channel["problem"] or "",
         )
     table(grid)
@@ -370,7 +387,7 @@ def approve(
         raise click.ClickException(
             f"{login}'s write tier is {ceiling}: no write authorization can be approved for it."
         )
-    if scope.config is None:
+    if scope.config is None or scope.config_path is None:
         raise click.ClickException(
             f"No config to read the limits database from at {scope.config_path}; pass --config."
         )
@@ -380,11 +397,7 @@ def approve(
             f"The request names {wanted.target!r}, which is not a control target of this "
             f"deployment ({', '.join(configured) or 'none configured'}); nothing was approved."
         )
-    try:
-        limits = approval.load_limits(scope.config, scope.config_path)
-    except approval.ApprovalRefused as refused:
-        raise click.ClickException(refused.detail) from None
-    checks = approval.check_channels(wanted, limits)
+    checks = approval.check_channels(wanted, config=scope.config, config_path=scope.config_path)
     _show_card(approval.card(wanted, checks))
     problem = approval.refusal(checks)
     if problem is not None:

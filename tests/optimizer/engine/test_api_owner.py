@@ -24,6 +24,8 @@ from osprey_optimizer.models.api import JobResponse
 from osprey_optimizer.models.enums import JobStatus, JobType
 from tests.optimizer.engine.test_jobs_api import job_meta, make_gate_config
 
+from .conftest import make_snapshot
+
 _JOBS = "osprey_optimizer.api.routers.jobs"
 
 #: Header values and whether each names an owner. Every shape the framework's
@@ -102,7 +104,7 @@ def test_the_worker_stamps_its_owner_before_it_builds_the_run(
         patch("osprey_optimizer.api.runner.OptimizationConfig"),
         patch("osprey_optimizer.api.runner.ExecutionService", side_effect=service),
     ):
-        run_optimization_process("job-1", {}, None, owner)
+        run_optimization_process("job-1", {}, None, owner, make_snapshot().model_dump())
     assert observed == [seen]
 
 
@@ -115,7 +117,14 @@ def test_the_start_hands_its_owner_to_the_worker() -> None:
         patch(f"{ol.__name__}.read_job_status"),
     ):
         reader.return_value.get_status.return_value = JobStatus.CREATED
-        ol.start_optimization_job("job-1", MagicMock(), make_gate_config(), "{}", owner="alice")
+        ol.start_optimization_job(
+            "job-1",
+            MagicMock(),
+            make_gate_config(),
+            "{}",
+            environment=make_snapshot(),
+            owner="alice",
+        )
     assert launch.call_args.kwargs["spawn_target"] is run_optimization_process
     assert launch.call_args.kwargs["spawn_args"][3] == "alice"
 
@@ -138,7 +147,7 @@ def test_the_start_route_reads_the_owner_from_the_header(
     config = make_gate_config()
     with (
         patch(f"{_JOBS}.read_optimization_draft", return_value=(config, config.model_dump_json())),
-        patch(f"{_JOBS}.load_environment"),
+        patch(f"{_JOBS}.load_run_environment"),
         patch(f"{_JOBS}.run_start_gates"),
         patch(
             f"{_JOBS}.start_optimization_job",

@@ -30,12 +30,23 @@ FAR_FUTURE_NS = time.time_ns() + 12 * 3600 * 10**9
 LIMITS = {
     "SR:A": {"writable": True, "min_value": 0.0, "max_value": 10.0},
     "SR:ENUM": {"writable": True},
+    "SR:RO": {"writable": False, "min_value": 0.0, "max_value": 1.0},
+    "SR:LOW": {"writable": True, "min_value": 0.0},
 }
 
 
-def _config(directory: Path, *, writes: str = "allowed") -> Path:
+def _config(
+    directory: Path,
+    *,
+    writes: str = "allowed",
+    mode: str = "exclusive",
+    enabled: bool = True,
+    limits: str | None = None,
+) -> Path:
+    """A config of the live machine and the virtual accelerator; *limits* is the database's text."""
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / "channel_limits.json").write_text(json.dumps(LIMITS), encoding="utf-8")
+    text = json.dumps(LIMITS) if limits is None else limits
+    (directory / "channel_limits.json").write_text(text, encoding="utf-8")
     path = directory / "config.yml"
     path.write_text(
         yaml.safe_dump(
@@ -44,6 +55,11 @@ def _config(directory: Path, *, writes: str = "allowed") -> Path:
                     "type": "epics",
                     "writes": writes,
                     "connector": {
+                        "epics": {
+                            "gateways": {
+                                "read_only": {"address": "localhost", "port": 5064},
+                            },
+                        },
                         "virtual_accelerator": {
                             "gateways": {
                                 "read_only": {"address": "localhost", "port": 5074},
@@ -51,8 +67,8 @@ def _config(directory: Path, *, writes: str = "allowed") -> Path:
                         },
                     },
                     "limits_checking": {
-                        "enabled": True,
-                        "mode": "exclusive",
+                        "enabled": enabled,
+                        "mode": mode,
                         "database_path": "channel_limits.json",
                     },
                 }
@@ -95,7 +111,7 @@ def ask(**fields: Any) -> wa.WriteRequest:
     }
     values.update(fields)
     channels = values.pop("channels", {"SR:A": (1.0, 9.0)})
-    return wa.write_request("va", channels, **values)
+    return wa.write_request(values.pop("target", "va"), channels, **values)
 
 
 @pytest.mark.usefixtures("laptop")
@@ -147,6 +163,75 @@ class TestLaptop:
         assert result.exit_code != 0
         assert reason in result.output
         assert wa.approved_grant(request.id) is None
+
+    @pytest.mark.parametrize("target", ["live", "va"])
+    @pytest.mark.parametrize(
+        "program",
+        [
+            {"label": "run-1", "completion": "restore"},
+            {"label": "bluesky orm", "completion": "none"},
+        ],
+        ids=["optimizer", "bluesky"],
+    )
+    def test_an_unlisted_channel_is_approved_as_the_mode_says(
+        self, tmp_path, monkeypatch, target, program
+    ):
+        unlisted = {"SR:NOPE": (0.0, 1.0)}
+        request = ask(target=target, channels=unlisted, **program)
+        result = run("approve", request.id, "--yes")
+        assert result.exit_code != 0
+        assert "writes_refused" in result.output
+        assert "control_system.limits_checking.mode" in " ".join(result.output.split())
+        assert wa.approved_grant(request.id) is None
+
+        config = _config(tmp_path / "optional", mode="optional")
+        monkeypatch.setenv("OSPREY_CONFIG", str(config))
+        result = run("approve", request.id, "--yes")
+        assert result.exit_code == 0, result.output
+        assert "no known limits" in result.output
+        assert wa.approved_grant(request.id) is not None
+
+    @pytest.mark.parametrize("target", ["live", "va"])
+    @pytest.mark.parametrize("mode", ["exclusive", "optional"])
+    @pytest.mark.parametrize("enabled", [True, False])
+    def test_limits_that_cannot_be_read_refuse_every_approval(
+        self, tmp_path, monkeypatch, target, mode, enabled
+    ):
+        config = _config(tmp_path / "broken", mode=mode, enabled=enabled, limits="{ not json")
+        monkeypatch.setenv("OSPREY_CONFIG", str(config))
+        for address in ("SR:A", "SR:NOPE"):
+            request = ask(target=target, channels={address: (1.0, 2.0)})
+            result = run("approve", request.id, "--yes")
+            assert result.exit_code != 0
+            assert "limits_unavailable" in result.output
+            assert wa.approved_grant(request.id) is None
+
+    @pytest.mark.parametrize(
+        ("channels", "reason"),
+        [
+            ({"SR:A": (0.0, 11.0)}, "outside_limits"),
+            ({"SR:RO": (0.0, 1.0)}, "not_writable"),
+            ({"SR:ENUM": (0.0, 1.0)}, "not_numeric"),
+        ],
+    )
+    def test_with_checking_off_the_limits_of_a_listed_channel_still_bind(
+        self, tmp_path, monkeypatch, channels, reason
+    ):
+        monkeypatch.setenv("OSPREY_CONFIG", str(_config(tmp_path / "off", enabled=False)))
+        request = ask(channels=channels)
+        result = run("approve", request.id, "--yes")
+        assert result.exit_code != 0
+        assert reason in result.output
+        assert wa.approved_grant(request.id) is None
+
+    def test_a_limit_on_one_side_binds_and_is_shown_on_that_side(self):
+        request = ask(channels={"SR:LOW": (1.0, 20.0)})
+        result = run("approve", request.id, "--yes")
+        assert result.exit_code == 0, result.output
+        assert "[0.0, +∞]" in result.output
+        below = ask(channels={"SR:LOW": (-1.0, 20.0)})
+        result = run("approve", below.id, "--yes")
+        assert result.exit_code != 0 and "outside_limits" in result.output
 
     def test_a_never_tier_is_refused(self, tmp_path, monkeypatch):
         monkeypatch.setenv("OSPREY_CONFIG", str(_config(tmp_path / "never", writes="never")))
@@ -465,6 +550,7 @@ def test_the_card_prints_a_channel_name_as_written(capsys) -> None:
                     "max": 60.0,
                     "limit_min": 0.0,
                     "limit_max": 300.0,
+                    "limits_state": "known",
                     "problem": None,
                 }
             ],

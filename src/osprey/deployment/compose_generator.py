@@ -6643,17 +6643,21 @@ def ensure_live_switches_dirs(repo_root, admins=(), relative_to=None):
     return gid
 
 
-def live_switch_admins(config, repo_root):
-    """The roster logins whose terminal binds its own live-switch directory.
+def roster_admins(config, repo_root, layer_root=None):
+    """The roster logins that are settings admins.
 
     Every card whose render is a settings admin's
     (:func:`osprey.deployment.web_terminals.artifacts.settings_admin_renders`),
-    the same set the web-terminal render binds; empty with no roster.
+    the same set whose terminals the web-terminal render binds the live-switch
+    directories into; empty with no roster.
 
     :param config: The deployment configuration
     :type config: dict
     :param repo_root: The deployment repo root
     :type repo_root: str | pathlib.Path
+    :param layer_root: Where a build in flight has rendered its renders;
+        ``None`` reads the published build zone
+    :type layer_root: str or None
     :return: Admin logins, in roster order
     :rtype: list[str]
     """
@@ -6664,8 +6668,57 @@ def live_switch_admins(config, repo_root):
     cards = resolve_cards(web_terminals, config.get("registry") or {}, strict=False)
     if not cards:
         return []
-    admin_renders = settings_admin_renders(config, Path(repo_root))
+    admin_renders = settings_admin_renders(config, Path(repo_root), layer_root)
     return [card["name"] for card in cards if card.get("render") in admin_renders]
+
+
+#: The services that admit admins only, through the shared check
+#: (:func:`osprey.interfaces.common_middleware.admin_owner`).
+_ADMIN_GATED_SERVICES = frozenset({"optimizer_web", "live_switches", "change_proposals"})
+
+
+def settings_admins(config, service_key, layer_root=None):
+    """The logins an admin-gated service admits: its ``OSPREY_SETTINGS_ADMINS``.
+
+    One answer for every service in :data:`_ADMIN_GATED_SERVICES`, whichever
+    logins its panel is shown to:
+
+    * on a roster, the admin logins (:func:`roster_admins`), read from the
+      renders of the build in progress;
+    * with no roster, the single user while the deployment is reachable from
+      its own machine only: ``deployment.bind_address``, where the services are
+      published, and ``web_terminal.host``, where ``osprey web`` listens, are
+      both loopback. Nobody when either is a network interface: the
+      deployment-wide secret then no longer shows that the caller is at this
+      machine. An address given to ``osprey web --host`` is not known here.
+
+    An empty list admits nobody.
+
+    :param config: The deployment configuration
+    :type config: dict
+    :param service_key: The service being rendered (``services.<k>``)
+    :type service_key: str
+    :param layer_root: Where a build in flight has rendered its renders;
+        ``None`` reads the published build zone
+    :type layer_root: str or None
+    :return: Admin logins, in roster order; empty for every other service
+    :rtype: list[str]
+    """
+    from osprey.deployment.qmd_service import is_loopback_bind, resolve_bind_address
+    from osprey.deployment.web_terminals.roster import as_dict, has_web_terminal_roster
+
+    if service_key not in _ADMIN_GATED_SERVICES:
+        return []
+    repo_root = resolve_repo_root(config)
+    if has_web_terminal_roster(config):
+        return roster_admins(config, repo_root, layer_root)
+    if not is_loopback_bind(resolve_bind_address(config)):
+        return []
+    terminal_host = as_dict(config.get("web_terminal")).get("host")
+    if terminal_host and not is_loopback_bind(str(terminal_host)):
+        return []
+    account = _control_tree_build_account(config, repo_root)
+    return [account] if account else []
 
 
 def provision_live_switches(config, repo_root):
@@ -6683,7 +6736,7 @@ def provision_live_switches(config, repo_root):
     :return: The admin logins provisioned
     :rtype: list[str]
     """
-    admins = live_switch_admins(config, repo_root)
+    admins = roster_admins(config, repo_root)
     deployed = {str(name) for name in config.get("deployed_services") or []}
     if admins or "live_switches" in deployed:
         ensure_live_switches_dirs(repo_root, admins, relative_to=repo_root)
@@ -6875,11 +6928,12 @@ def _ensure_agent_data_structure(config):
     logger.debug(f"Ensured agent data structure exists at: {agent_data_path}")
 
 
-#: Basename of the one service directory whose build context carries the
-#: channel snapshot: the bluesky_web sidecar's /channels route serves it to its
-#: plan form. The per-user CANOPY panel reads its own copy, the one
-#: :func:`stage_web_terminal_channel_snapshot` writes for the web terminals.
-_CHANNEL_SNAPSHOT_SERVICE = "bluesky_web"
+#: Basenames of the service directories whose build context carries the channel
+#: snapshot: each of these sidecars serves it at /channels, to the plan form and
+#: to the optimizer's environment form. The per-user CANOPY panel reads its own
+#: copy, the one :func:`stage_web_terminal_channel_snapshot` writes for the web
+#: terminals.
+_CHANNEL_SNAPSHOT_SERVICES = frozenset({"bluesky_web", "optimizer_web"})
 
 #: Basename of the archiver recorder's service directory.
 ARCHIVER_RECORDER_SERVICE = "archiver_recorder"
@@ -6957,7 +7011,7 @@ def stage_web_terminal_channel_snapshot(config, build_dir):
 def _stage_channel_snapshot(config, source_dir, out_dir):
     """Write the channel snapshot into a serving service's build context; report success.
 
-    Only ``_CHANNEL_SNAPSHOT_SERVICE`` serves the snapshot, so
+    Only ``_CHANNEL_SNAPSHOT_SERVICES`` serve the snapshot, so
     every other service render skips the database load entirely and reports
     False. The boolean
     return is the value the render context's ``channel_snapshot`` key carries —
@@ -6975,7 +7029,7 @@ def _stage_channel_snapshot(config, source_dir, out_dir):
     :return: True iff a snapshot was successfully written into ``out_dir``
     :rtype: bool
     """
-    if os.path.basename(source_dir) != _CHANNEL_SNAPSHOT_SERVICE:
+    if os.path.basename(source_dir) not in _CHANNEL_SNAPSHOT_SERVICES:
         return False
 
     return _write_channel_snapshot(config, os.path.join(out_dir, CHANNEL_SNAPSHOT_FILENAME))
@@ -7339,6 +7393,8 @@ def service_render_context(
     * ``panel_grant`` — ``{credentials}`` for the service holding a panel's
       roster grant, no credentials elsewhere (:func:`_panel_grant`); a template
       renders it through ``services/_panel_grant.j2``;
+    * ``settings_admins`` — the logins an admin-gated service admits, empty
+      elsewhere (:func:`settings_admins`);
     * the staged-file flags (``channel_snapshot``, ``bluesky_devices``,
       ``control_identity_staged``), each True only when its file landed in
       *out_dir*, so a mount the fragment declares and the file it points at
@@ -7373,6 +7429,7 @@ def service_render_context(
         # `corpus_mounts`) are part of what the service's template reads.
         "service": as_dict(as_dict(_inject_project_metadata(config).get("services")).get(key)),
         "panel_grant": _panel_grant(config, key, layer_root),
+        "settings_admins": settings_admins(config, key, layer_root),
         "dev_mode": dev_mode,
         "site_image_build_args": site_image_build_args or {},
         "channel_snapshot": _stage_channel_snapshot(config, source_dir, out_dir),
@@ -8323,7 +8380,7 @@ def prepare_compose_files(
 
     # Handle network exposure setting
     # Default to localhost-only binding for security (Issue #126)
-    if "deployment" not in config:
+    if config.get("deployment") is None:
         config["deployment"] = {}
     if expose_network:
         config["deployment"]["bind_address"] = "0.0.0.0"
@@ -8331,9 +8388,13 @@ def prepare_compose_files(
             "Network exposure enabled: services will bind to 0.0.0.0 (all interfaces). "
             "Ensure proper authentication is configured!"
         )
-    elif "bind_address" not in config.get("deployment", {}):
-        config["deployment"]["bind_address"] = "127.0.0.1"
-        _report_fact("services bound to localhost only (127.0.0.1)")
+    else:
+        # The templates publish on this value as written, and compose reads a
+        # blank one as every interface; the resolved address is what every
+        # other reader of the key goes by.
+        if not config["deployment"].get("bind_address"):
+            _report_fact("services bound to localhost only (127.0.0.1)")
+        config["deployment"]["bind_address"] = resolve_bind_address(config)
 
     # Get deployed services list
     deployed_services = config.get("deployed_services", [])

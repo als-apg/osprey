@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from osprey_optimizer.environments.connector_env import deployment_limits
 from osprey_optimizer.events import (
     EventBus,
     EventType,
@@ -240,7 +239,6 @@ class OptimizationEngine:
                         # an operator finds the job it belongs to.
                         label=f"{environment_name} optimization"
                         + (f" ({self.job_id})" if self.job_id else ""),
-                        limits=deployment_limits(self.config.control_target),
                     )
                 )
 

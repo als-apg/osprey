@@ -74,6 +74,25 @@ describe('the card', () => {
     expect(expires?.title).toBe('2026-11-03T08:00:00+00:00');
   });
 
+  test('marks a channel with no known limits, which can be approved', () => {
+    const channels = [
+      {
+        address: 'SR:NOPE',
+        min: 0,
+        max: 1,
+        limit_min: null,
+        limit_max: null,
+        limits_state: 'none',
+        problem: null,
+        current: 0.5,
+      },
+    ];
+    const node = renderRequestCard(/** @type {any} */ (cardOf({ channels })));
+    expect(node.querySelector('.wa-limits')?.textContent).toBe('no known limits');
+    expect(node.querySelector('.wa-channel')?.hasAttribute('data-problem')).toBe(false);
+    expect(node.querySelector('.wa-refusal')).toBeNull();
+  });
+
   test('has no buttons: the dialog around it answers', () => {
     expect(renderRequestCard(/** @type {any} */ (cardOf())).querySelector('button')).toBeNull();
   });
@@ -128,13 +147,25 @@ describe('the words', () => {
     );
   });
 
-  test('a channel the limits database rules out says why, not that it has no limits', () => {
+  test('a limit on one side shows the other side as open', () => {
+    const channel = { address: 'x', min: 0, max: 1, limits_state: 'known' };
+    expect(limitsText({ ...channel, limit_min: null, limit_max: 10 })).toBe('[−∞, 10]');
+    expect(limitsText({ ...channel, limit_min: 0, limit_max: null })).toBe('[0, +∞]');
+  });
+
+  test('a channel without a range says why: unlisted, refused or unreadable', () => {
+    const channel = { address: 'x', min: 0, max: 1, limit_min: null, limit_max: null };
+    expect(limitsText({ ...channel, limits_state: 'none' })).toBe('no known limits');
+    expect(limitsText({ ...channel, limits_state: 'refused' })).toBe('writes refused');
+    expect(limitsText({ ...channel, limits_state: 'unreadable' })).toBe('cannot be read');
+    expect(limitsText({ ...channel, limits_state: 'known' })).toBe('no numeric limits');
+  });
+
+  test('a channel marked not writable says so in place of its range', () => {
     const channel = { address: 'x', min: 0, max: 1, limit_min: 0, limit_max: 1 };
-    expect(limitsText({ ...channel, problem: 'not_writable' })).toBe('not writable');
-    expect(
-      limitsText({ ...channel, limit_min: null, limit_max: null, problem: 'not_in_limits' })
-    ).toBe('not in the limits database');
-    expect(limitsText({ ...channel, problem: 'outside_limits' })).toBe('[0, 1]');
+    const known = { ...channel, limits_state: 'known' };
+    expect(limitsText({ ...known, problem: 'not_writable' })).toBe('not writable');
+    expect(limitsText({ ...known, problem: 'outside_limits' })).toBe('[0, 1]');
   });
 
   test('a refusal: the route’s phrase first, then the tier, then the reason in words', () => {

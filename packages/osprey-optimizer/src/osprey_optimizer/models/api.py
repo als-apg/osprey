@@ -18,6 +18,11 @@ from .types import BestPoint, ConfigDict, Direction
 class EnvironmentInfo(BaseModel):
     """Information about an available environment."""
 
+    id: str | None = None
+    """What identifies the environment; for a file or a plugin, its name."""
+    revision: str | None = None
+    """Changes whenever the environment's content does. ``None`` for a plugin,
+    whose content can depend on the configuration a draft names."""
     name: str
     display_name: str
     description: str | None = None
@@ -29,6 +34,10 @@ class EnvironmentInfo(BaseModel):
 class EnvironmentDetails(BaseModel):
     """Detailed information about an environment, including its variables."""
 
+    id: str | None = None
+    """:attr:`EnvironmentInfo.id`."""
+    revision: str | None = None
+    """:attr:`EnvironmentInfo.revision`."""
     name: str
     environment_type: EnvironmentType
     variables: dict[str, VariableMetadata]
@@ -37,14 +46,21 @@ class EnvironmentDetails(BaseModel):
     available_objectives: list[str]
 
     @classmethod
-    def from_environment(cls, name: str, env: "EnvironmentProtocol") -> "EnvironmentDetails":
+    def from_environment(
+        cls, name: str, env: "EnvironmentProtocol", info: EnvironmentInfo | None = None
+    ) -> "EnvironmentDetails":
         """Project a live environment onto this response model.
+
+        ``info`` is the environment's entry in the list; the details carry its
+        id and revision, so the two cannot disagree.
 
         The single projection: the API's details endpoint and the CLI's local
         rendering both go through it, so adding a field here cannot leave one
         of them behind.
         """
         return cls(
+            id=info.id if info is not None else None,
+            revision=info.revision if info is not None else None,
             name=name,
             environment_type=env.environment_type,
             variables=env.variables,
@@ -182,6 +198,9 @@ class ResultInfo(BaseModel):
 
     run_id: str
     environment: str
+    environment_id: str | None = None
+    """The id of the environment the run was made from. ``None`` for a run that
+    recorded none; it belongs to the file or plugin named ``environment``."""
     timestamp: str
     objective_name: str | None = None
     has_model: bool
@@ -206,6 +225,11 @@ class HistoricalRunDetails(BaseModel):
     config: ConfigDict
     best_point: BestPoint | None
     initial_point: BestPoint | None
+    environment_id: str | None = None
+    """The id of the environment the run was made from, when it recorded one."""
+    channels: dict[str, str] | None = None
+    """The setpoint channel of every knob of that environment, as the run used
+    it. ``None`` for a run that kept no snapshot of its environment."""
     data_records: list[dict[str, Any]] | None
 
 

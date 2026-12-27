@@ -81,6 +81,10 @@ export function createActions({ api, store, refresh, now = Date.now }) {
   const { dispatch } = store;
   /** The last set-up id handed out: each set-up gets its own. */
   let setups = 0;
+  /** The last opening of the environments. */
+  let openings = 0;
+  /** A change of an environment under way: a second one sends nothing. */
+  let changing = false;
   /** The catalogue read in flight, so a second request waits for it. */
   /** @type {Promise<void>|null} */
   let catalog = null;
@@ -98,16 +102,41 @@ export function createActions({ api, store, refresh, now = Date.now }) {
     return catalog;
   }
 
+  /** Read the catalogue after a change: a read in flight may be older than it. */
+  async function reloadCatalog() {
+    if (catalog) await catalog;
+    return loadCatalog();
+  }
+
   /**
-   * Open a set-up. When the last catalogue read failed, it is read again: the
-   * set-up needs both lists.
+   * Send one change of an environment and read the lists again. A 422 changed
+   * nothing; after any other answer, none included, the lists may differ.
+   *
+   * @param {() => Promise<import('./api-client.js').ApiResult>} send
+   * @returns {Promise<import('./api-client.js').ApiResult|null>}  null: another
+   *   change is under way, and nothing was sent
+   */
+  async function changeEnvironment(send) {
+    if (changing) return null;
+    changing = true;
+    try {
+      const answer = await send();
+      if (answer.status !== 422) await reloadCatalog();
+      return answer;
+    } finally {
+      changing = false;
+    }
+  }
+
+  /**
+   * Open a set-up, and read the environments and the model files again: an
+   * environment may have been made since.
    *
    * @param {Extract<import('./store.js').StoreEvent, { type: 'setup/open' }>} event
    */
   function openSetup(event) {
     dispatch(event);
-    const { environments, models } = store.state;
-    if (environments.error || models.error) void loadCatalog();
+    void loadCatalog();
   }
 
   /**
@@ -492,6 +521,74 @@ export function createActions({ api, store, refresh, now = Date.now }) {
       });
       return { bounds: res.ok ? res.data?.bounds || null : null, error: res.ok ? null : res.error };
     },
+    /**
+     * Open the environments: their list, or the form of a new one.
+     *
+     * @param {'list'|'new'} at
+     */
+    openEnvironments(at) {
+      dispatch({ type: 'environments/open', at, id: ++openings });
+      void loadCatalog();
+    },
+    closeEnvironments() {
+      dispatch({ type: 'environments/close' });
+    },
+    /**
+     * The deployment's channels, to suggest while typing; none where it has no
+     * such list or the read failed.
+     *
+     * @returns {Promise<string[]>}
+     */
+    async channelList() {
+      const res = await api.get('channels');
+      return res.ok && Array.isArray(res.data) ? res.data : [];
+    },
+    /**
+     * What limits `names` have on `target`; the control system is not asked.
+     *
+     * @param {string} target
+     * @param {string[]} names
+     */
+    channelStates: (target, names) => api.get('environments/channels/states', { target, names }),
+    /**
+     * What `names` read now on `target` (`{ readings, unanswered }`).
+     *
+     * @param {string} target
+     * @param {string[]} names
+     */
+    channelReadings: (target, names) =>
+      api.get('environments/channels/readings', { target, names }),
+    /** @param {string} id  a stored environment's (`{ revision, content, error }`) */
+    environmentContent: (id) => api.get(`environments/${seg(id)}/content`),
+    /**
+     * Store `content` as a new environment, or over the stored one `over` at
+     * the revision it was read with.
+     *
+     * @param {Record<string, any>} content
+     * @param {string} target  the control target its channels are checked on
+     * @param {{ id: string, revision: string|null }|null} over
+     */
+    saveEnvironment: (content, target, over) =>
+      changeEnvironment(() =>
+        over
+          ? api.put(`relay/environments/${seg(over.id)}`, content, {
+              target,
+              revision: over.revision,
+            })
+          : api.post('relay/environments', content, { target })
+      ),
+    /**
+     * @param {string} name  of any environment, also one from a file or a plugin
+     * @param {string} copy  the name of the copy
+     */
+    copyEnvironment: (name, copy) =>
+      changeEnvironment(() => api.post(`relay/environments/${seg(name)}/copy`, { name: copy })),
+    /**
+     * @param {string} id
+     * @param {string|null} revision  the one listed
+     */
+    deleteEnvironment: (id, revision) =>
+      changeEnvironment(() => api.delete(`relay/environments/${seg(id)}`, { revision })),
     loadResult,
     loadCatalog,
     /** Read the service now (the poll's next tick, at once). */

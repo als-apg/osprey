@@ -37,6 +37,8 @@ from osprey_optimizer.services.execution import ExecutionService
 from osprey_optimizer.services.plugin_registry import EnvironmentRegistry
 from osprey_optimizer.utils.log_capture import LogCaptureHandler
 
+from .conftest import from_registry
+
 
 def _config(**overrides: Any) -> OptimizationConfig:
     """Build an ``OptimizationConfig`` with this file's recurring defaults, overridden as needed."""
@@ -86,7 +88,9 @@ def _seed_env_midpoints(env: object, n_active: int = 2) -> list[str]:
 @pytest.fixture
 def exec_service(mock_redis: MagicMock, tmp_path: Path) -> ExecutionService:
     del mock_redis  # wanted for the Redis it patches, not its value
-    return ExecutionService(results_dir=tmp_path / "results", control_key="test-job")
+    return ExecutionService(
+        results_dir=tmp_path / "results", control_key="test-job", environment_factory=from_registry
+    )
 
 
 # __init__ control_key requirement (regression guard for #41)
@@ -109,12 +113,18 @@ class TestControlKeyRequired:
     def test_missing_control_key_raises(self, tmp_path: Path, kwargs: dict[str, Any]) -> None:
         """Passing control_key=None/'' or omitting it entirely raises ValueError."""
         with pytest.raises(ValueError, match="control_key is required"):
-            ExecutionService(results_dir=tmp_path / "results", **kwargs)
+            ExecutionService(
+                results_dir=tmp_path / "results", **kwargs, environment_factory=from_registry
+            )
 
     @pytest.mark.usefixtures("mock_redis")
     def test_explicit_key_is_used(self, tmp_path: Path) -> None:
         """Passing an explicit control_key uses it."""
-        svc = ExecutionService(results_dir=tmp_path / "results", control_key="job-abc-123")
+        svc = ExecutionService(
+            results_dir=tmp_path / "results",
+            control_key="job-abc-123",
+            environment_factory=from_registry,
+        )
         assert svc._control_state_key == "job-abc-123"
 
 
@@ -143,7 +153,11 @@ class TestGetCancellationToken:
             "osprey_optimizer.utils.redis_client.get_redis_client",
             counting_redis,
         )
-        svc = ExecutionService(results_dir=tmp_path / "results", control_key="test-job")
+        svc = ExecutionService(
+            results_dir=tmp_path / "results",
+            control_key="test-job",
+            environment_factory=from_registry,
+        )
 
         token = svc._get_cancellation_token()
         assert token is not None
@@ -673,7 +687,10 @@ class TestSpecificRunDir:
         run_dir = tmp_path / "specific"
         run_dir.mkdir()
         svc = ExecutionService(
-            results_dir=tmp_path / "results", control_key="job-x", specific_run_dir=run_dir
+            results_dir=tmp_path / "results",
+            control_key="job-x",
+            specific_run_dir=run_dir,
+            environment_factory=from_registry,
         )
         config = _config(environment_name="e")
 
@@ -876,6 +893,7 @@ class TestStartOptimizationSpecificRunDir:
             results_dir=tmp_path / "results",
             control_key="job-z",
             specific_run_dir=run_dir,
+            environment_factory=from_registry,
         )
 
         save_early_mock = MagicMock()
@@ -902,9 +920,19 @@ class TestExecutionEndToEnd:
     """start_optimization exercised end-to-end against the fake env (light mocking)."""
 
     def test_execution_service_runs_end_to_end(
-        self, exec_service: ExecutionService, mock_plugin_env
+        self,
+        exec_service: ExecutionService,
+        mock_plugin_env,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """ExecutionService runs a minimal optimization end-to-end and writes results."""
+        # A deployment with no limits file: a run whose limits cannot be told is refused.
+        (tmp_path / "config.yml").write_text(
+            "control_system: {type: virtual_accelerator, limits_checking: "
+            "{enabled: true, mode: optional}}"
+        )
+        monkeypatch.setenv("CONFIG_FILE", str(tmp_path / "config.yml"))
         # Variables whose bounds include 0.0 (the fake env's setpoints default to 0.0).
         config = _config(
             n_iterations=3,

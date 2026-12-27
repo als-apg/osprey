@@ -115,7 +115,7 @@ frameworks = []
 # The framework at HEAD writes what no connectors release reads yet, so it
 # cannot run on its floor; the two ship together in the next release, which
 # raises the floor and ends this (R4 in scripts/ci/compat_matrix.py).
-floor-pending = "the simulator view /6: the framework writes variables.json as osprey.facility.simulator/6, where a wiring record of several inputs states its own setpoint as `setpoint`, and the floor 2026.12.5 reads simulator/5, where the first input is that setpoint unstated"
+floor-pending = "the simulator view /6: the framework writes variables.json as osprey.facility.simulator/6, where a wiring record of several inputs states its own setpoint as `setpoint`, and the floor 2026.12.5 reads simulator/5, where the first input is that setpoint unstated; and the limits verdict: the framework's write approval and the optimizer ask osprey_connectors.v2.limits.limits_verdicts what a write to a channel is held to, and read its LimitsVerdict, which the floor does not have"
 retired = [
     # 2026.11.0: deliberate break. The simulation engines entry-point group was
     # renamed to `osprey_connectors.simulation.engines` (owner ruling q-0002),

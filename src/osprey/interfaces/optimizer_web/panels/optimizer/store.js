@@ -45,6 +45,7 @@ import {
   keepForgetGone,
   keepInit,
 } from './draft-keep.js';
+import { reduceEnvironments, rightsInit } from './environment-model.js';
 import { hiddenInit, reduceHidden } from './hidden-runs.js';
 import { jobFigures, noArrivals, recordArrivals, resultFigures } from './run-model.js';
 import { isActive } from './poller.js';
@@ -149,6 +150,8 @@ const PENDING_AUTHORIZATION = Object.freeze(['requesting', 'awaiting']);
  *   draftKeep: import('./draft-keep.js').DraftKeep,
  *   filter: string,
  *   hidden: import('./hidden-runs.js').Hidden,
+ *   rights: import('./environment-model.js').Rights,
+ *   opened: import('./environment-model.js').Opened,
  * }} State
  *
  * @typedef {{ type: 'poll/failed', error: string|null }
@@ -157,7 +160,8 @@ const PENDING_AUTHORIZATION = Object.freeze(['requesting', 'awaiting']);
  *       at?: number }
  *   | { type: 'service', ok: boolean, error: string|null }
  *   | { type: 'connection', connection: Connection|null }
- *   | { type: 'session', owner: string|null, ownerKnown: boolean|null }
+ *   | { type: 'session', owner: string|null, ownerKnown: boolean|null,
+ *       rights?: import('./environment-model.js').Rights }
  *   | { type: 'approval/reviewed' }
  *   | { type: 'approvalEnv/reset', key: string }
  *   | { type: 'approvalEnv/loaded', env: ApprovalEnv }
@@ -190,6 +194,7 @@ const PENDING_AUTHORIZATION = Object.freeze(['requesting', 'awaiting']);
  *   | { type: 'control/arm', armed: boolean }
  *   | { type: 'control/sent', action: string }
  *   | { type: 'control/answered', job?: any, error?: string|null }
+ *   | import('./environment-model.js').EnvironmentEvent
  *   | import('./hidden-runs.js').HiddenEvent} StoreEvent
  */
 
@@ -227,6 +232,8 @@ export function initialState() {
     draftKeep: keepInit(),
     filter: '',
     hidden: hiddenInit(),
+    rights: rightsInit(),
+    opened: null,
   };
 }
 
@@ -376,20 +383,19 @@ export function reduce(state, event) {
     case 'poll/config':
       return {
         ...state,
-        approval: reduceApproval(state.approval, {
-          type: 'draft',
-          jobId: event.jobId,
-          revision: event.revision,
-          config: event.config,
-        }),
+        approval: reduceApproval(state.approval, { ...event, type: 'draft' }),
         draftKeep: keepAfterConfig(state.draftKeep, state.approval, event),
+        // A refused start was about the revision it named.
+        startError: event.revision === state.approval.revision ? state.startError : null,
       };
     case 'service':
       return { ...state, service: { ok: event.ok, error: event.error } };
     case 'connection':
       return { ...state, connection: event.connection };
-    case 'session':
-      return { ...state, owner: event.owner, ownerKnown: event.ownerKnown };
+    case 'session': {
+      const { owner, ownerKnown, rights = state.rights } = event;
+      return { ...state, owner, ownerKnown, rights };
+    }
     case 'approval/reviewed':
       return { ...state, approval: reduceApproval(state.approval, { type: 'reviewed' }) };
     case 'approvalEnv/reset':
@@ -530,7 +536,10 @@ export function reduce(state, event) {
         control: { pending: null, error: event.error ?? null, cancelArmed: false },
       };
     default:
-      return reduceHidden(state, event);
+      return reduceEnvironments(
+        reduceHidden(state, /** @type {any} */ (event)),
+        /** @type {any} */ (event)
+      );
   }
 }
 

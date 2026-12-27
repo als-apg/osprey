@@ -8,17 +8,19 @@ two surfaces a person approves from: the web terminal's card
 (``POST /api/terminal/write-authorizations``) and ``osprey write-authorization
 approve``.
 
-**What an approval refuses.** A range must sit inside the deployment's limits
-database: the channel listed there, writable, with a finite ``min_value`` and
-``max_value`` (a range needs a number on both sides, so a channel the
-database bounds on one side only, or not at all, is not authorizable — the
-same reading as an enum, a string or a waveform), and the requested
-``[min, max]`` inside them. A database that cannot be read refuses every
-approval. The surfaces add the login's tier, the read-only run, and (on the
-card) a current value that is not a number.
+**What an approval refuses.** Each channel is judged by what a write to it on
+the request's target is held to
+(:func:`~osprey_connectors.v2.limits.limits_verdicts`): a channel the
+connector would refuse is refused with the connector's reason, and limits that
+cannot be read refuse every approval. Known limits bind on the side they
+state, also where limits checking is off, and a listed channel with no numeric
+range (an enum, a string) is not authorizable. A channel with no known limits
+that the connector would write is approvable, and marked. The surfaces add the
+login's tier, the read-only run, and (on the card) a current value that is not
+a number.
 
-**What the person is shown** (:func:`card`): every channel with its range, the
-limits bound it sits inside, and its current value when the surface read one;
+**What the person is shown** (:func:`card`): every channel with its range, its
+limits or that none are known, and its current value when the surface read one;
 the steps, the expiry, the lease, the holder, the label and the completion the
 run will perform; and that a write the limits refuse still costs its step,
 because the step is spent before the connector's own checks run.
@@ -33,9 +35,17 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final, Literal
 
-from osprey_connectors.write_authorization import Grant, WriteRequest, list_grants
+from osprey_connectors.write_authorization import (
+    ChannelRange,
+    Grant,
+    WriteRequest,
+    list_grants,
+)
+
+if TYPE_CHECKING:
+    from osprey_connectors.v2.limits import LimitsVerdict
 
 __all__ = [
     "LIMITS_COST_SENTENCE",
@@ -57,18 +67,11 @@ LIMITS_COST_SENTENCE: Final = (
 )
 
 #: Why a channel cannot be approved, as each surface names it.
-NOT_IN_LIMITS: Final = "not_in_limits"
+WRITES_REFUSED: Final = "writes_refused"
 NOT_WRITABLE: Final = "not_writable"
 NOT_NUMERIC: Final = "not_numeric"
 OUTSIDE_LIMITS: Final = "outside_limits"
 LIMITS_UNAVAILABLE: Final = "limits_unavailable"
-
-_PROBLEM_WORDS: Final = {
-    NOT_IN_LIMITS: "is not in the limits database",
-    NOT_WRITABLE: "is not writable in the limits database",
-    NOT_NUMERIC: "has no numeric range in the limits database, or a value that is not a number",
-    OUTSIDE_LIMITS: "asks for a range outside its limits",
-}
 
 
 class ApprovalRefused(Exception):
@@ -88,15 +91,19 @@ class ApprovalRefused(Exception):
 
 @dataclass(frozen=True)
 class ChannelCheck:
-    """One requested channel against the limits database.
+    """One requested channel against its limits on the request's target.
 
     Attributes:
         address: The channel, spelled as the holder will write it.
         min: The requested lower bound.
         max: The requested upper bound.
-        limit_min: The database's ``min_value``, or ``None``.
-        limit_max: The database's ``max_value``, or ``None``.
+        limit_min: The lowest value its limits allow, or ``None`` for no such limit.
+        limit_max: The highest value its limits allow, or ``None`` for no such limit.
+        limits_state: What is known of its limits: ``known``; ``none`` for a
+            channel with no known limits that may be written; ``refused`` for one
+            no write goes to; ``unreadable``.
         problem: Why it cannot be approved, or ``None``.
+        detail: *problem* in words, without the address; ``None`` without one.
     """
 
     address: str
@@ -104,7 +111,9 @@ class ChannelCheck:
     max: float
     limit_min: float | None
     limit_max: float | None
+    limits_state: Literal["known", "none", "refused", "unreadable"]
     problem: str | None
+    detail: str | None
 
     def to_payload(self) -> dict[str, Any]:
         return {
@@ -113,6 +122,7 @@ class ChannelCheck:
             "max": self.max,
             "limit_min": self.limit_min,
             "limit_max": self.limit_max,
+            "limits_state": self.limits_state,
             "problem": self.problem,
         }
 
@@ -149,58 +159,85 @@ def _finite(value: Any) -> float | None:
 
 def check_channels(
     request: WriteRequest,
-    limits: Mapping[str, Any],
+    *,
+    config: object,
+    config_path: Path | str,
     current: Mapping[str, Any] | None = None,
 ) -> list[ChannelCheck]:
-    """Every requested channel judged against *limits*, in the request's order.
+    """Every requested channel judged on the request's target, in the request's order.
 
-    *current* is ``{address: value}`` as a surface read it: a value that was
-    read and is not a finite number makes its channel :data:`NOT_NUMERIC`. A
-    value not read (absent, or ``None``) says nothing.
+    BLOCKING: reads the limits database *config* names.
+
+    Args:
+        request: The request a person is asked to approve.
+        config: The loaded configuration. Anything but a mapping is one that
+            could not be read, and refuses every channel.
+        config_path: The file *config* was loaded from.
+        current: ``{address: value}`` as a surface read it. A value that was read
+            and is not a finite number makes its channel :data:`NOT_NUMERIC`; one
+            not read (absent, or ``None``) says nothing.
     """
+    from osprey_connectors.v2.limits import limits_verdicts
+
+    verdicts = limits_verdicts(
+        request.channels, target=request.target, config=config, config_path=config_path
+    )
+    values = {} if current is None else current
     checks: list[ChannelCheck] = []
     for address, bound in request.channels.items():
-        entry = limits.get(address)
-        limit_min = None if entry is None else _finite(entry.min_value)
-        limit_max = None if entry is None else _finite(entry.max_value)
-        problem: str | None = None
-        if entry is None:
-            problem = NOT_IN_LIMITS
-        elif not entry.writable:
-            problem = NOT_WRITABLE
-        elif limit_min is None or limit_max is None:
-            problem = NOT_NUMERIC
-        elif bound.min < limit_min or bound.max > limit_max:
-            problem = OUTSIDE_LIMITS
-        if problem is None and current is not None:
-            value = current.get(address)
-            if value is not None and _finite(value) is None:
-                problem = NOT_NUMERIC
+        verdict = verdicts[address]
+        problem, detail = _problem(bound, verdict, values.get(address)) or (None, None)
         checks.append(
             ChannelCheck(
                 address=address,
                 min=bound.min,
                 max=bound.max,
-                limit_min=limit_min,
-                limit_max=limit_max,
+                limit_min=_finite(verdict.low),
+                limit_max=_finite(verdict.high),
+                limits_state=verdict.state,
                 problem=problem,
+                detail=detail,
             )
         )
     return checks
 
 
+def _problem(bound: ChannelRange, verdict: LimitsVerdict, value: Any) -> tuple[str, str] | None:
+    """Why a write inside *bound* cannot be approved, as a reason and its words; ``None`` if it can."""
+    if verdict.reason is not None:
+        reason = {"known": NOT_WRITABLE, "unreadable": LIMITS_UNAVAILABLE}.get(
+            verdict.state, WRITES_REFUSED
+        )
+        return reason, verdict.reason
+    if verdict.state == "known":
+        if _finite(verdict.low) is None and _finite(verdict.high) is None:
+            return NOT_NUMERIC, "the limits database states no numeric range"
+        if (verdict.low is not None and bound.min < verdict.low) or (
+            verdict.high is not None and bound.max > verdict.high
+        ):
+            return OUTSIDE_LIMITS, "the range asked for is outside its limits"
+    if value is not None and _finite(value) is None:
+        return NOT_NUMERIC, "the current value is not a number"
+    return None
+
+
 def refusal(checks: list[ChannelCheck]) -> ApprovalRefused | None:
     """The refusal the channels with a problem make, or ``None`` when every one passes.
 
-    The reason is the first one's; the sentence names every one, so a person
-    fixes the request once.
+    The reason is the first one's; the text names every one, so a person fixes
+    the request once, and says once what several share.
     """
     failing = [check for check in checks if check.problem is not None]
     if not failing:
         return None
+    addresses: dict[str, list[str]] = {}
+    for check in failing:
+        addresses.setdefault(str(check.detail), []).append(check.address)
     return ApprovalRefused(
         str(failing[0].problem),
-        " ".join(f"{check.address} {_PROBLEM_WORDS[str(check.problem)]}." for check in failing),
+        " ".join(
+            f"{', '.join(names)}: {detail.rstrip('.')}." for detail, names in addresses.items()
+        ),
     )
 
 
@@ -217,7 +254,7 @@ def card(
 ) -> dict[str, Any]:
     """What a person approving *request* is shown, as JSON.
 
-    Channels with ranges, limits bounds, current values (``None`` where none
+    Channels with ranges, limits, current values (``None`` where none
     was read) and problems; steps, expiry, lease, holder, owner, label,
     completion; whether it can be approved and, if not, why; and
     :data:`LIMITS_COST_SENTENCE`.

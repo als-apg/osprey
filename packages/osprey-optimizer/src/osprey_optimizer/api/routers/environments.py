@@ -1,15 +1,26 @@
 """Environments API router.
 
-Provides endpoints for discovering environments and reading/writing variables.
+Lists environments, reads and writes their channels, and creates, changes,
+copies and deletes the stored ones (:mod:`~osprey_optimizer.services.environment_store`).
+
+A stored environment is created and changed for a control target: its ranges are
+held to the channel limits there, and its channels are read there. The routes that
+change one need the launch token and a login, which the store records.
 """
 
-from typing import Annotated
+import logging
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import contextmanager
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from pydantic import BaseModel, ConfigDict
 
+from osprey_connectors.v2.limits import LimitsVerdict
 from osprey_optimizer.api.dependencies import (
     Machine,
     get_environment_registry,
+    get_environment_store,
     get_job_tracker,
     require_machine,
 )
@@ -26,8 +37,17 @@ from osprey_optimizer.api.environment_ops import (
 )
 from osprey_optimizer.api.job_tracker import JobTracker
 from osprey_optimizer.api.manual_authorization import authorize_manual_write
+from osprey_optimizer.api.optimization_lifecycle import read_optimization_config
 from osprey_optimizer.api.owner import OWNER_HEADER, owner_from_header
 from osprey_optimizer.api.security import require_launch_token
+from osprey_optimizer.environments import interface
+from osprey_optimizer.environments.interface import ChannelReadings
+from osprey_optimizer.environments.limits_state import (
+    channel_limits,
+    channel_states,
+    range_refusals,
+)
+from osprey_optimizer.environments.spec import EnvironmentFile, reason_of
 from osprey_optimizer.models.api import (
     EnvironmentDetails,
     EnvironmentInfo,
@@ -37,9 +57,75 @@ from osprey_optimizer.models.api import (
     SetVariablesRequest,
 )
 from osprey_optimizer.models.protocols import PVReading
+from osprey_optimizer.services.environment_store import (
+    EnvironmentChangedError,
+    EnvironmentStore,
+    StoreUnavailableError,
+)
 from osprey_optimizer.services.plugin_registry import EnvironmentRegistry
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter(prefix="/environments", tags=["environments"])
+
+
+class SavedEnvironment(BaseModel):
+    """A stored environment as just created or changed, with its new revision."""
+
+    environment: EnvironmentInfo
+    unanswered: dict[str, str]
+    """The channels that did not answer on the target named, each with the reason."""
+
+
+class CopyRequest(BaseModel):
+    """Request body for POST /environments/{name}/copy."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    """What the copy is called."""
+
+
+class CopiedEnvironment(BaseModel):
+    """A new stored environment, and what of its source it does not have."""
+
+    environment: EnvironmentInfo
+    left_out: list[str]
+
+
+class StoredContent(BaseModel):
+    """A stored environment as it is on disk."""
+
+    revision: str | None
+    """What a change or a delete of this content names; ``None`` for an unreadable file."""
+    content: EnvironmentFile | None
+    """``None`` for an unusable environment."""
+    error: str | None
+    """Why the environment is unusable."""
+
+
+def require_login(
+    x_osprey_owner: str | None = Header(default=None, alias=OWNER_HEADER),
+) -> str:
+    """The login a change is recorded for; 422 when the request names none."""
+    login = owner_from_header(x_osprey_owner)
+    if login is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"An environment is changed by a login, and {OWNER_HEADER} names none",
+        )
+    return login
+
+
+Revision = Annotated[
+    str | None,
+    Query(description="The revision the caller saw. Left out only when the listed one is null."),
+]
+
+_CHANGE_ANSWERS: dict[int | str, dict[str, Any]] = {
+    status.HTTP_409_CONFLICT: {"description": "Changed since the caller saw it, or in use"},
+    status.HTTP_503_SERVICE_UNAVAILABLE: {"description": "Environments cannot be changed now"},
+}
 
 
 @router.get("", response_model=list[EnvironmentInfo])
@@ -48,6 +134,53 @@ def list_environments(
 ) -> list[EnvironmentInfo]:
     """List available environments."""
     return registry.list_environments()
+
+
+@router.post(
+    "",
+    response_model=SavedEnvironment,
+    status_code=status.HTTP_201_CREATED,
+    responses=_CHANGE_ANSWERS,
+    dependencies=[Depends(require_launch_token)],
+)
+def create_environment(
+    content: EnvironmentFile,
+    login: str = Depends(require_login),
+    machine: Machine = Depends(require_machine),
+    store: EnvironmentStore = Depends(get_environment_store),
+) -> SavedEnvironment:
+    """Store a new environment.
+
+    ``422`` when the content breaks a rule or a range goes beyond the channel
+    limits on the named target. A channel that does not answer there is reported
+    and does not stop the save.
+    """
+    return _save(content, machine, lambda: store.create(content, login=login))
+
+
+@router.get("/channels/states", response_model=dict[str, LimitsVerdict])
+def get_channel_states(
+    names: Annotated[list[str], Query()],
+    machine: Machine = Depends(require_machine),
+) -> dict[str, LimitsVerdict]:
+    """What a write to each named channel is held to on the named target.
+
+    For channels no environment names yet. The control system is not asked.
+    """
+    return channel_limits(names, target=machine.target)
+
+
+@router.get("/channels/readings", response_model=ChannelReadings)
+def read_channels(
+    names: Annotated[list[str], Query()],
+    machine: Machine = Depends(require_machine),
+) -> ChannelReadings:
+    """Read the named channels on the named target, without an environment.
+
+    A channel that gives no reading comes back with the reason, all of them when
+    the target itself cannot be reached.
+    """
+    return _read(names, machine)
 
 
 @router.get("/{name}", response_model=EnvironmentDetails)
@@ -67,6 +200,104 @@ def check_environment_status(
 ) -> EnvironmentStatusResponse:
     """Check if the environment is reachable on the named target."""
     return probe_environment_health(name, registry, machine.target)
+
+
+@router.get("/{name}/channel-states", response_model=dict[str, LimitsVerdict | None])
+def get_environment_channel_states(
+    name: str,
+    machine: Machine = Depends(require_machine),
+    registry: EnvironmentRegistry = Depends(get_environment_registry),
+) -> dict[str, LimitsVerdict | None]:
+    """The state on the named target of every channel the environment names.
+
+    ``null`` for a channel it only reads: limits do not apply to it.
+    """
+    with load_environment(name, registry) as env:
+        return channel_states(env.variables, env.observables, target=machine.target)
+
+
+@router.get(
+    "/{environment_id}/content",
+    response_model=StoredContent,
+    response_model_exclude_unset=True,
+)
+def get_stored_content(
+    environment_id: str,
+    store: EnvironmentStore = Depends(get_environment_store),
+) -> StoredContent:
+    """The whole content of a stored environment, as a change takes it."""
+    with _store_errors():
+        stored = store.read(environment_id)
+    return StoredContent(revision=stored.revision, content=stored.spec, error=stored.error)
+
+
+@router.put(
+    "/{environment_id}",
+    response_model=SavedEnvironment,
+    responses=_CHANGE_ANSWERS,
+    dependencies=[Depends(require_launch_token)],
+)
+def change_environment(
+    environment_id: str,
+    content: EnvironmentFile,
+    revision: Revision = None,
+    login: str = Depends(require_login),
+    machine: Machine = Depends(require_machine),
+    store: EnvironmentStore = Depends(get_environment_store),
+) -> SavedEnvironment:
+    """Replace the content of a stored environment, refused as :func:`create_environment` is.
+
+    A run in progress finishes on the content it started with.
+    """
+    return _save(
+        content,
+        machine,
+        lambda: store.change(environment_id, content, revision=revision, login=login),
+    )
+
+
+@router.delete(
+    "/{environment_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_model=None,
+    responses=_CHANGE_ANSWERS,
+    dependencies=[Depends(require_launch_token)],
+)
+def delete_environment(
+    environment_id: str,
+    revision: Revision = None,
+    login: str = Depends(require_login),
+    store: EnvironmentStore = Depends(get_environment_store),
+    tracker: JobTracker = Depends(get_job_tracker),
+) -> None:
+    """Delete a stored environment; ``409`` while a job on it runs or is paused."""
+    _require_no_job_on(environment_id, tracker)
+    with _store_errors():
+        store.delete(environment_id, revision=revision, login=login)
+
+
+@router.post(
+    "/{name}/copy",
+    response_model=CopiedEnvironment,
+    status_code=status.HTTP_201_CREATED,
+    responses=_CHANGE_ANSWERS,
+    dependencies=[Depends(require_launch_token)],
+)
+def copy_environment(
+    name: str,
+    body: CopyRequest,
+    login: str = Depends(require_login),
+    store: EnvironmentStore = Depends(get_environment_store),
+) -> CopiedEnvironment:
+    """Store a copy of an environment of any origin.
+
+    The copy keeps the ranges of its source, also one beyond the channel limits:
+    a file is not edited here, so its copy is where such a range is corrected. No
+    run starts with it before that.
+    """
+    with _store_errors():
+        copied = store.copy(name, body.name, login=login)
+    return CopiedEnvironment(environment=copied.environment, left_out=copied.left_out)
 
 
 @router.put(
@@ -216,3 +447,74 @@ def evaluate_environment(
             label=f"evaluate {name}",
             write=evaluate,
         )
+
+
+def _save(
+    content: EnvironmentFile, machine: Machine, write: Callable[[], EnvironmentInfo]
+) -> SavedEnvironment:
+    """Check the ranges, ``write``, then ask every channel for its value."""
+    variables = content.variable_metadata()
+    states = channel_states(variables, content.observable_metadata(), target=machine.target)
+    refusals = range_refusals(
+        variables, {channel: state for channel, state in states.items() if state is not None}
+    )
+    if refusals:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="; ".join(refusals),
+        )
+    with _store_errors():
+        environment = write()
+    return SavedEnvironment(environment=environment, unanswered=_read(states, machine).unanswered)
+
+
+def _read(channels: Iterable[str], machine: Machine) -> ChannelReadings:
+    """Read ``channels``. When the target cannot be reached, no channel answered, for that reason."""
+    channels = list(channels)
+    try:
+        reader = interface.ConnectorInterface(machine.target, machine.execution_mode)
+        return reader.read_each(channels)
+    except Exception as e:  # a connector that does not come up may raise anything
+        logger.exception("Channels cannot be read on '%s'", machine.target)
+        return ChannelReadings(readings={}, unanswered=dict.fromkeys(channels, reason_of(e)))
+
+
+def _require_no_job_on(environment_id: str, tracker: JobTracker) -> None:
+    """409 while the active job, a paused one included, runs on the environment.
+
+    503 when the job's environment cannot be told.
+    """
+    try:
+        active = tracker.get_active_job()
+        in_use = (
+            active is not None and read_optimization_config(active).environment_id == environment_id
+        )
+    except Exception as e:
+        logger.exception("The environment of the active job cannot be read")
+        reason = e.detail if isinstance(e, HTTPException) else reason_of(e)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Not deleted: the environment of the active job cannot be told: {reason}",
+        ) from e
+    if in_use:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A job on this environment is running or paused; it can be deleted afterwards",
+        )
+
+
+@contextmanager
+def _store_errors() -> Iterator[None]:
+    """Map what the environment store refuses to HTTP errors."""
+    try:
+        yield
+    except KeyError as e:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(e.args[0])) from e
+    except EnvironmentChangedError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e)) from e
+    except StoreUnavailableError as e:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=reason_of(e)
+        ) from e

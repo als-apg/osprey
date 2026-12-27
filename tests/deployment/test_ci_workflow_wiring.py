@@ -13520,6 +13520,11 @@ WEB_TERMINAL_CLEANUP_STEPS: dict[tuple[str, str], tuple[str, ...]] = {
         "osprey-e2e-open-multiuser",
     ),
     ("jupyter-panel-e2e", "Clean up any stranded stack resources"): ("osprey-e2e-jnb",),
+    ("optimizer-environments-e2e", "Clean up any stranded stack resources"): (
+        "osprey-e2e-optimizer-roster",
+        "osprey-e2e-optimizer-single",
+        "osprey-e2e-optimizer-published",
+    ),
 }
 
 #: The lanes whose deploy builds the auth sidecar, which is ``<project>-auth``
