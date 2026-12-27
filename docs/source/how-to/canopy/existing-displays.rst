@@ -31,8 +31,7 @@ What can be converted
      -
    * - caQtDM
      - ``.ui``
-     - Told apart from a PyDM file by the caQtDM widgets in it. Shell commands do
-       not run.
+     - Told apart from a PyDM file by the caQtDM widgets in it.
    * - PyDM (Qt Designer)
      - ``.ui``
      -
@@ -43,7 +42,7 @@ CANOPY payload.
 Not everything a display tool can do has a counterpart on a CANOPY screen. A
 widget or a rule the converter cannot express stays on the screen with a
 warning on its node, and a script the converter cannot translate is kept as a
-comment and does not run.
+comment and does not run. Shell commands do not run either.
 Read the warnings before you rely on a converted screen.
 
 Convert one display with the agent
@@ -70,7 +69,7 @@ preset does this for one Phoebus and one caQtDM display: their sources are in
    python -m pydmconverter web/canopy/sources web/canopy/library/screens bob --target react --override
    python -m pydmconverter web/canopy/sources web/canopy/library/screens ui --target react --override
 
-The third argument is the file type to convert, so each type has its own run. Run the command from an
+The third argument limits a run to one file type. Run the commands from an
 environment that has the PyDMConverter wheel of your build
 (:ref:`canopy-library-dev-server` shows how to make one), then regenerate the
 library's report and commit both together (:ref:`canopy-library-report`).

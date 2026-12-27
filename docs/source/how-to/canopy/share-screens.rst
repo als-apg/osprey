@@ -72,7 +72,8 @@ converted from the Display Builder files (``.bob``) in
 ``web/canopy/sources/storage-ring/rf-phoebus``, beside the library.
 ``vacuum-caqtdm/storage-ring-vacuum`` is a caQtDM display converted the same way
 from the ``.ui`` files in ``web/canopy/sources/storage-ring/vacuum-caqtdm``.
-After editing those, convert them again and regenerate the report (:ref:`canopy-library-report`):
+After editing either, convert again and regenerate the report
+(:ref:`canopy-library-report`):
 
 .. code-block:: bash
 
