@@ -434,6 +434,42 @@ class TestTheChargeAtAnElement:
         shot.shoot()
         assert (shot.read(TORO1), shot.read(TORO2)) == (CHARGE, 0.0)
 
+    def test_it_reads_at_the_elements_entrance(self, line):
+        # The chamber that stops the beam is the watched element's own.
+        at_it, behind = "LINE:Q2:CHARGE", "LINE:D4:CHARGE"
+        records = [
+            *wiring(),
+            record("element_charge", at_it, element="Q2"),
+            record("element_charge", behind, element="D4"),
+        ]
+        shot = line(records, apertures=[{"element": "Q2", "x": LAUNCH_X / 2, "y": 0.05}])
+        shot.shoot()
+        assert (shot.read(at_it), shot.read(behind)) == (CHARGE, 0.0)
+
+    def test_every_record_of_one_element_is_posted_with_the_shot(self, line):
+        again = "LINE:TORO2:AGAIN"
+        shot = line([*wiring(), *charges(), record("element_charge", again, element="TORO2")])
+        for _ in range(2):
+            assert {TORO1, TORO2, again} <= set(shot.shoot())
+
+    @pytest.mark.parametrize("element", ["NOWHERE", "DRIFT"])
+    def test_the_model_refuses_an_element_the_deck_holds_other_than_once(self, tmp_path, element):
+        lattice = at.Lattice(
+            [
+                at.Marker("START"),
+                at.Drift("DRIFT", 1.0),
+                at.Monitor("BPM1"),
+                at.Drift("DRIFT", 1.0),
+            ],
+            energy=2.0e9,
+            periodicity=1,
+        )
+        path = tmp_path / "TWICE.json"
+        at.save_json(lattice, str(path))
+        records = [record("element_charge", TORO1, element=element)]
+        with pytest.raises(ValueError, match=element):
+            Line(path, records)
+
     def test_it_reads_the_first_turn(self, line):
         # A line has one turn; the same deck as a ring's one cell has a second.
         ring = {"solve": RING, "turns": 2, "launch": {"x": LAUNCH_X, "px": 1.0e-3}}
