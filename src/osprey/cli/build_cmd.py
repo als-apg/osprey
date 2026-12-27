@@ -5385,6 +5385,7 @@ def _build_repo(
         # The facility file, before the venv and every render: a facility stop
         # is the author's to fix, and nothing is installed or rendered first.
         from osprey.registry.scenario_servers import check_scenario_servers
+        from osprey.simulation.scenario_settings import check_scenario_settings
         from osprey_facility.build import build_facility_with_warnings
         from osprey_facility.render import facility_digest
 
@@ -5426,7 +5427,7 @@ def _build_repo(
             project_name=name,
             content_dir=content_dir,
             judges_kinds=_judges_kinds(build_profile, content_dir),
-            extra_checks=(check_scenario_servers,),
+            extra_checks=(check_scenario_servers, check_scenario_settings),
         )
         logger.debug("  ✓ Built the facility file (sha256 %s)", facility_sha256)
         _warn_facility_build(facility_warnings)
