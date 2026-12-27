@@ -61,6 +61,8 @@ describe('the empty screen', () => {
     expect(ctx.actions.newRun).toHaveBeenCalledTimes(1);
     expect(setPrimary).toHaveBeenCalledWith(expect.objectContaining({ label: 'New run' }));
     expect(inspector.querySelectorAll('.opt-how li')).toHaveLength(5);
+    // A move to a point can take several writes; the objective is read once.
+    expect(inspector.querySelector('.opt-how')?.textContent).toContain('in one write or more');
     const drawn = stage.firstElementChild?.firstElementChild;
     view.update(state, screen);
     expect(stage.firstElementChild?.firstElementChild).toBe(drawn);

@@ -8,7 +8,10 @@
 import { describe, test, expect } from 'vitest';
 
 import { envDetails, storedConfig } from './_fixtures.mjs';
-import { formFromEnv } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/draft-model.js';
+import {
+  formFromConfig,
+  formFromEnv,
+} from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/draft-model.js';
 import {
   directionAfter,
   draftMoved,
@@ -41,6 +44,13 @@ describe('previewConfig', () => {
     });
     expect(config.constraints).toEqual({});
     expect(config.control_target).toBeNull();
+  });
+
+  test('of a stored draft being edited, it does not carry the largest changes and writes', () => {
+    const form = formFromConfig(storedConfig(), /** @type {any} */ (envDetails()));
+    const config = previewConfig(form, { environment: 'injector', target: 'va' });
+    expect(config).not.toHaveProperty('max_steps');
+    expect(config).not.toHaveProperty('writes');
   });
 });
 

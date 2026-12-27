@@ -105,7 +105,7 @@ export function leadParts(config, env, models = null) {
     ', each only inside its search window',
     ...fixedParts(config, models),
     ...(planned == null ? [] : [', for ', b(`${planned} evaluations`)]),
-    '. After each write it lets the machine settle and reads ',
+    '. At each point it lets the machine settle and reads ',
     reads,
     looking,
     endWords(config.on_complete).sentence,
