@@ -56,11 +56,14 @@ but ``injection_element`` defaulted:
 * ``sum_per_charge``, ``sum_per_stored``, ``sum_floor``, ``position_noise``,
   ``sum_noise``, ``floor_noise``, ``tone_period``, ``tone_amplitude`` -- the
   monitor readout, in :class:`~osprey.simulation.engines.pyat_turn_readout.TurnReadout`'s
-  words.
+  words;
+* ``position_scale`` -- the units of a position array per metre, 1 unless
+  stated: the last factor on every sample, after noise, floor and errors, all
+  of which stay in metres.
 
 A wiring record's engine block names one of :data:`SIGNALS` by ``signal``.
 Such a record is served as the engine holds it -- a turn array's positions in
-metres, its sum in the block's sum units -- so it states no ``calibration``;
+metres times ``position_scale``, its sum in the block's sum units -- so it states no ``calibration``;
 an input's engine block names one of :data:`INPUT_SIGNALS`. The
 :data:`BEAM_SIGNALS` are the injected beam's settings a client or a scenario
 moves: ``offset_<coordinate>`` is added to the launch, and ``mismatch_x`` and
@@ -200,6 +203,7 @@ KEYS: frozenset[str] = frozenset(
         PICKUP_KEY,
         PICKUPS_KEY,
         LEVELS_KEY,
+        "position_scale",
         "tone_period",
         *_SIZE_KEYS,
         *_READOUT_DEFAULTS,
@@ -327,6 +331,7 @@ class TurnSettings:
             or more.
         particles: The particles of a tracked bunch.
         processes: The processes a shot's particles are tracked on.
+        position_scale: The units of a position array per metre.
         launch: Six launch offsets in pyAT's order ``x px y py delta ct``.
         emittance_x: Horizontal emittance, metre-radians.
         emittance_y: Vertical emittance, metre-radians.
@@ -368,6 +373,7 @@ class TurnSettings:
     levels: tuple[tuple[str, MonitorLevel], ...] = ()
     samples: int = 0
     processes: int = 1
+    position_scale: float = 1.0
 
     def __post_init__(self) -> None:
         """Give an array its shortest length where the block states none."""
@@ -838,6 +844,12 @@ def normalise(
                 )
             buttons = (every,) * own.buttons if every is not None and own is not None else each
             levels[monitor] = MonitorLevel(sum=base_sum, buttons=buttons)
+    position_scale = number(block, "position_scale", 1.0, "position_scale")
+    if position_scale == 0.0:
+        raise stop(
+            f"{where}.position_scale is {block['position_scale']!r}",
+            "give position_scale as a number above 0; 1 serves the positions in metres",
+        )
     sizes = {key: number(block, key, 0.0, key) for key in _SIZE_KEYS}
     readout = {key: number(block, key, default, key) for key, default in _READOUT_DEFAULTS.items()}
     return TurnSettings(
@@ -848,6 +860,7 @@ def normalise(
         samples=samples,
         particles=particles,
         processes=processes,
+        position_scale=position_scale,
         launch=launch,
         jitter=jitter,
         twiss=InjectedTwiss(**twiss),

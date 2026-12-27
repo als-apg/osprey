@@ -1021,7 +1021,7 @@ that does stops the build. Each wiring record's ``signal``:
   monitor ``element``.
 - ``armed``: whether that monitor waits for a shot.
 - ``turn_x``, ``turn_y``, ``turn_sum``: the monitor's arrays, positions in
-  metres and the sum signal.
+  metres (or the unit ``position_scale`` states) and the sum signal.
 - ``turns_tracked``, ``turns_survived``, ``monitors_reached``,
   ``shot_status``: the ring's read-outs of its last shot, each optional; see
   *The shot's outcome* below. They name no element.
@@ -1146,6 +1146,12 @@ plain float.
    * - ``floor_noise``
      - ``1.0e-3``
      - Position noise sigma where the sum is at the floor, metres.
+   * - ``position_scale``
+     - ``1.0``
+     - Units of a position array per metre, a number above 0, for a machine
+       whose buffers hold another unit: ``1.0e9`` serves nanometres. It is the
+       last factor on ``turn_x`` and ``turn_y``; every setting here, and every
+       read-out error, stays in metres.
    * - ``tone_period``
      - ``10``
      - Samples between pilot-tone spikes, a whole number of at least 1.
@@ -1702,8 +1708,8 @@ Python executor tool (:doc:`/reference/contracts/python-executor`) and in
 ``osprey.apps.sdk``: ``orbit`` (the default) or ``trajectory``. The
 trajectory response is the first-turn response of one particle, without
 jitter, from ``launch`` through the declared apertures. Its rows are the
-monitors' ``turn_x`` and ``turn_y`` records, in the arrays' metres and in the
-order the bunch meets them; every row and column carries its position, the
+monitors' ``turn_x`` and ``turn_y`` records, in metres whatever the arrays'
+``position_scale``, and in the order the bunch meets them; every row and column carries its position, the
 lattice element index counted from ``injection_element``. A monitor wiring
 neither record has no row. It is computed from the deck and settings, not
 from served state, and only a ring with the block that wires such a record

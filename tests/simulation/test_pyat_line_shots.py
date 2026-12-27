@@ -52,10 +52,11 @@ PICKUP: dict[str, Any] = {
 
 @pytest.fixture(scope="module")
 def deck(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The line: three monitors, two markers and two quadrupoles between drifts."""
+    """The line: three monitors, two markers, two quadrupoles and a corrector, between drifts."""
     line = at.Lattice(
         [
             at.Marker("START"),
+            at.Corrector("COR1", 0.0, [0.0, 0.0]),
             at.Drift("D1", 1.0),
             at.Monitor("BPM1"),
             at.Quadrupole("Q1", 0.2, 0.5),
@@ -235,3 +236,51 @@ class TestTheRecordAfterTheBunch:
             shot.shoot()
         for name in (X["BPM2"], Y["BPM2"], SUM["BPM2"]):
             np.testing.assert_array_equal(short.read(name), long.read(name)[: TRIGGER + 1])
+
+
+class TestThePositionScale:
+    """``position_scale`` states the arrays' unit and nothing else."""
+
+    @staticmethod
+    def _arrays(shot: Line) -> dict[str, np.ndarray]:
+        shot.arm()
+        shot.shoot()
+        return {name: shot.read(name) for of in (X, Y, SUM) for name in of.values()}
+
+    def test_a_scale_of_one_is_no_scale(self, line):
+        plain, stated = self._arrays(line()), self._arrays(line(position_scale=1))
+        for name, array in plain.items():
+            np.testing.assert_array_equal(stated[name], array)
+
+    def test_a_scale_multiplies_positions_noise_and_floor_and_not_the_sum(self, line):
+        noisy = {"position_noise": 1.0e-5, "sum_noise": 0.01}
+        plain = self._arrays(line(**noisy))
+        scaled = self._arrays(line(**noisy, position_scale=1.0e9))
+        for name in (*X.values(), *Y.values()):
+            np.testing.assert_array_equal(scaled[name], plain[name] * 1.0e9)
+        for name in SUM.values():
+            np.testing.assert_array_equal(scaled[name], plain[name])
+
+    def test_the_trajectory_response_stays_in_metres(self, deck):
+        kick = {
+            "id": "LINE/COR1:KICK",
+            "inputs": [{"address": "LINE:COR1:KICK", "default": 0.0, "value_range": [-1, 1]}],
+            "element": "COR1",
+            "engine": {"attribute": "KickAngle", "index": 0},
+        }
+        records = [*wiring(), kick]
+
+        def response(**block: Any) -> np.ndarray:
+            matrix = engine.response_matrix(
+                deck,
+                records,
+                settings(**block),
+                ["LINE:COR1:KICK"],
+                {"LINE:COR1:KICK": 1.0e-4},
+                kind="trajectory",
+            ).matrix
+            return np.asarray(matrix)
+
+        plain = response()
+        assert np.any(plain != 0.0)
+        np.testing.assert_array_equal(response(position_scale=1.0e9), plain)

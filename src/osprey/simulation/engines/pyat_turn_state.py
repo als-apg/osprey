@@ -535,7 +535,7 @@ class TurnByTurnModel(PyATLatticeModel):
             element = self.simulator.element(name)
             pickup = self._pickups.get(name)
             level = settings.level_of(name)
-            arrays[name] = pyat_turn_readout.monitor_turn_arrays(
+            x, y, total = pyat_turn_readout.monitor_turn_arrays(
                 alive=reading.alive[row],
                 centroid_x=reading.x[row],
                 centroid_y=reading.y[row],
@@ -558,6 +558,9 @@ class TurnByTurnModel(PyATLatticeModel):
                 samples=settings.samples,
                 beam_leaves=self.solve == SINGLE_PASS,
             )
+            if settings.position_scale != 1.0:
+                x, y = x * settings.position_scale, y * settings.position_scale
+            arrays[name] = (x, y, total)
         return arrays, reading
 
     def _errors(

@@ -2060,10 +2060,10 @@ def response_matrix(
     magnet kicks that particle by its record's start value, so a ring whose
     launch needs the kick is answered at the state it starts in. Its rows
     are the monitors' turn-buffer records, the wiring signals ``turn_x`` and
-    ``turn_y``, in the order the bunch meets them and in the arrays' metres;
-    a monitor wiring neither has no row, and one wiring one of them has that
-    row alone. A ring wiring no such record at all is refused. A corrector
-    whose kicked particle is lost before a monitor is named in ``unsolved``
+    ``turn_y``, in the order the bunch meets them and in metres, whatever the
+    arrays' ``position_scale``; a monitor wiring neither has no row, and one
+    wiring one of them has that row alone. A ring wiring no such record at
+    all is refused. A corrector whose kicked particle is lost before a monitor is named in ``unsolved``
     with where it was lost. When the particle is lost with no corrector
     stepped, every corrector is named in ``unsolved`` with that loss and the
     matrix has no column; nothing raises.
