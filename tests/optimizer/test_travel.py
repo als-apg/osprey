@@ -192,3 +192,11 @@ def test_a_knob_outside_every_range_travels_back_when_none_is_given():
 def test_outside_range_survives_pickling():
     error = pickle.loads(pickle.dumps(OutsideRange("A", 3.0, 0.0, 1.0)))
     assert (error.knob, error.found, error.low, error.high) == ("A", 3.0, 0.0, 1.0)
+
+
+@pytest.mark.parametrize("step", [0.0, -0.5])
+def test_a_largest_change_that_allows_no_write_is_refused(step: float) -> None:
+    with pytest.raises(ValueError, match="K1: a largest change per write of .* allows no write"):
+        writes_needed({"K1": 1.0}, {"K1": step})
+    with pytest.raises(ValueError, match="K1: a largest change per write of .* allows no write"):
+        next_values({"K1": 0.0}, {"K1": 1.0}, {"K1": step})

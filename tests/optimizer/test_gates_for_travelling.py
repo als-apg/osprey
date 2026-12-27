@@ -204,3 +204,21 @@ def test_a_readonly_start_is_held_to_no_ceiling_and_no_largest_change(
     config = _draft(_env(_Plugin, K1=1.0), execution_mode="readonly")
     monkeypatch.setattr(wa, "MAX_STEPS", 0)
     assert _refusal(config, _env(_Plugin, K1=0.5)) is None
+
+
+@pytest.mark.parametrize("step", [0.0, -0.5])
+@pytest.mark.parametrize("kind", [ConnectorEnvironment, _Plugin])
+def test_a_largest_change_that_allows_no_write_refuses_the_draft(
+    kind: type[ConnectorEnvironment], step: float
+) -> None:
+    refused = rf"'K1': the largest change per write of its setpoint K1:SP is {step}, which allows"
+    with pytest.raises(ValueError, match=refused):
+        _draft(_env(kind, K1=step))
+
+
+@pytest.mark.parametrize("step", [0.0, -0.5])
+def test_a_largest_change_that_allows_no_write_refuses_the_start(step: float) -> None:
+    drafted = _draft(_env(K1=1.0))
+    status, detail = _refusal(drafted, _env(K1=step)) or (None, "")
+    assert status == 412
+    assert f"'K1': the largest change per write of its setpoint K1:SP is {step}, which" in detail

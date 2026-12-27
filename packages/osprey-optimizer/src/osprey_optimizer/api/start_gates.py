@@ -141,18 +141,26 @@ def _knob_failures(
             f"the model {config.model_file} needs the variables {sorted(held)} held, the draft "
             f"shows {sorted(shown)}; update the draft and review again"
         )
-    writes = draft_writes(config, env)
+    windows = config.variable_overrides or {}
+    steps = [
+        refusal
+        for name in active
+        if config.execution_mode is None
+        and (window := windows[name]).min is not None
+        and window.max is not None
+        and (refusal := step_refusal(env, name, window.min, window.max))
+    ]
+    try:
+        writes = draft_writes(config, env)
+    except ValueError:
+        # A largest change per write that allows none: `steps` names the knob.
+        return failures + steps
     failures += _changes_since_review(config, draft_max_steps(config, env), writes)
     if config.execution_mode is not None:
         return failures
     written: dict[str, VariableMetadata] = {name: env.variables[name] for name in active} | held
     failures += limits_refusals(written, target=target)
-    for name in active:
-        window = (config.variable_overrides or {})[name]
-        if window.min is None or window.max is None:
-            continue
-        if refusal := step_refusal(env, name, window.min, window.max):
-            failures.append(refusal)
+    failures += steps
     if refusal := writes_refusal(writes, [knob.setpoint_pv for knob in written.values()]):
         failures.append(refusal)
     return failures

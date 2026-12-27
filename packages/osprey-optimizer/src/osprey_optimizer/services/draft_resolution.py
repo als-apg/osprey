@@ -108,8 +108,15 @@ def step_refusal(env: EnvironmentProtocol, name: str, low: float, high: float) -
 
     An environment that travels crosses any window in several writes. Any other
     moves a knob in one, which must not be larger than the knob's ``max_step``.
+    A ``max_step`` of zero or below, which only the channel limits can state,
+    allows no write in either.
     """
     knob = env.variables[name]
+    if knob.max_step is not None and not knob.max_step > 0:
+        return (
+            f"Variable {name!r}: the largest change per write of its setpoint "
+            f"{knob.setpoint_pv} is {knob.max_step}, which allows none."
+        )
     if travels(env) or knob.max_step is None or high - low <= knob.max_step:
         return None
     return (

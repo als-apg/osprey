@@ -104,9 +104,14 @@ def next_values(
 def _largest_changes(
     knobs: Iterable[str], max_steps: Mapping[str, float | None]
 ) -> dict[str, float]:
-    """The change one write may make to each travelling knob of *knobs*."""
-    return {
-        knob: TRAVEL_FRACTION * max_step
-        for knob in knobs
-        if (max_step := max_steps.get(knob)) is not None
-    }
+    """The change one write may make to each travelling knob of *knobs*.
+
+    Raises:
+        ValueError: A largest change per write is zero or below, so no write can move
+            the knob.
+    """
+    steps = {knob: step for knob in knobs if (step := max_steps.get(knob)) is not None}
+    for knob, step in steps.items():
+        if not step > 0:
+            raise ValueError(f"{knob}: a largest change per write of {step} allows no write")
+    return {knob: TRAVEL_FRACTION * step for knob, step in steps.items()}
