@@ -30,7 +30,9 @@ import yaml
 from osprey.simulation.engines import pyat as engine
 from osprey.simulation.engines.pyat_turn_readout import TurnReadout
 from osprey.simulation.engines.pyat_turn_state import ShotStatus
+from osprey_connectors.simulation import engine_proxy
 from osprey_connectors.simulation.composite import Composite
+from osprey_connectors.simulation.engine_runtime import EngineRoute, engine_route, parse_inventory
 from tests.facility._turn_by_turn_fixture import (
     ARMED,
     ARMS,
@@ -713,3 +715,77 @@ def test_a_scenario_sets_a_switch_and_the_ring_still_serves(
     # The model was built again with the scenario's value and takes the next shot.
     ring.write({ARMS["BPM02"]: 1.0})
     assert TURN_X["BPM02"] in ring.shoot()
+
+
+# -- the same channels, built with the engine in a process of its own ---------------
+
+_HOST = (sys.executable, "-m", "osprey_connectors.simulation._engine_host")
+
+
+@pytest.fixture(scope="module")
+def hosted(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, Any]]:
+    """The real channels' view built through an engine host, and the start values it answered."""
+    done = subprocess.run(
+        [*_HOST, "--inventory"], capture_output=True, text=True, timeout=120, check=True
+    )
+    route = EngineRoute(
+        key="image@sha256:real-channels",
+        image="va-image:real-channels",
+        inventory=parse_inventory(json.loads(done.stdout)),
+        declared={"pyat": "osprey-framework"},
+        declared_packages=(),
+        mounts=(),
+        launcher=lambda _route: [*_HOST, "--serve"],
+    )
+    starts: dict[str, Any] = {}
+    real = engine_proxy.EngineHostSession.call
+
+    def call(self: Any, engine: str, fn: str, args: Any, kwargs: Any) -> object:
+        answer = real(self, engine, fn, args, kwargs)
+        if (engine, fn) == ("pyat", "start_values"):
+            starts.update(answer)  # type: ignore[call-overload]
+        return answer
+
+    with pytest.MonkeyPatch.context() as patch, engine_route(route):
+        patch.setattr(engine_proxy.EngineHostSession, "call", call)
+        view = turn_by_turn_view(tmp_path_factory.mktemp("hosted"), _with_real_channels)
+    return view, starts
+
+
+def test_an_engine_host_answers_whole_and_float_start_values_as_such(
+    hosted: tuple[Path, dict[str, Any]],
+) -> None:
+    _, starts = hosted
+    whole = {ARMS["BPM01"]: 0, ARMED["BPM01"]: 0, SHOT_STATUS: 0, WORD: 2, STARTED: 0, COMPLETED: 0}
+    floats = (ARMS["BPM02"], ARMED["BPM02"], TURNS_TRACKED, TORO)
+    assert {name: starts[name] for name in whole} == whole
+    assert {type(starts[name]) for name in whole} == {int}
+    assert {type(starts[name]) for name in floats} == {float}
+
+
+def test_a_view_built_through_an_engine_host_is_the_same_bytes(
+    hosted: tuple[Path, dict[str, Any]], real_view: Path
+) -> None:
+    def files(view: Path) -> dict[str, bytes]:
+        return {
+            path.relative_to(view).as_posix(): path.read_bytes()
+            for path in sorted(view.rglob("*"))
+            if path.is_file()
+        }
+
+    routed, in_process = files(hosted[0]), files(real_view)
+    assert "variables.json" in in_process
+    assert sorted(routed) == sorted(in_process)
+    assert [name for name in routed if routed[name] != in_process[name]] == []
+
+
+def test_a_view_built_through_an_engine_host_takes_a_shot(
+    hosted: tuple[Path, dict[str, Any]],
+) -> None:
+    ring = _Ring(hosted[0])
+    arm, armed = ARMS["BPM01"], ARMED["BPM01"]
+    ring.write({arm: "Arm"})
+    assert _typed(ring, arm, armed, WORD) == [(str, "Arm"), (int, 1), (int, 34)]
+    assert TURN_X["BPM01"] in ring.shoot()
+    ring.settle()
+    assert _typed(ring, armed, WORD, STARTED, COMPLETED) == [(int, 0), (int, 2), (int, 1), (int, 1)]
