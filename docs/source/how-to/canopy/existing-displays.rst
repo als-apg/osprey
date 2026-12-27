@@ -29,6 +29,10 @@ What can be converted
    * - EDM
      - ``.edl``
      -
+   * - caQtDM
+     - ``.ui``
+     - Told apart from a PyDM file by the caQtDM widgets in it. Shell commands do
+       not run.
    * - PyDM (Qt Designer)
      - ``.ui``
      -
@@ -58,14 +62,15 @@ Convert a whole tree for the library
 
 To bring in many displays at once, convert the directory that holds them
 straight into the deployment's library, and commit the result. The ``demo``
-preset does this for one Phoebus display: its sources are in
+preset does this for one Phoebus and one caQtDM display: their sources are in
 ``web/canopy/sources``, beside the library.
 
 .. code-block:: bash
 
    python -m pydmconverter web/canopy/sources web/canopy/library/screens bob --target react --override
+   python -m pydmconverter web/canopy/sources web/canopy/library/screens ui --target react --override
 
-The third argument is the file type to convert. Run the command from an
+The third argument is the file type to convert, so each type has its own run. Run the command from an
 environment that has the PyDMConverter wheel of your build
 (:ref:`canopy-library-dev-server` shows how to make one), then regenerate the
 library's report and commit both together (:ref:`canopy-library-report`).

@@ -2,8 +2,9 @@
 
 The template ships one facility collection (``web/canopy/collections/
 demo.json``), OSPREY's own content: ``default: true``, the
-``facility/overview``, ``storage-ring/orbit-feedback`` and
-``storage-ring/rf-phoebus/storage-ring-rf`` screens from the template's own library, and three named tools (Orbit, RF thermal, Septum pulse) that open the
+``facility/overview``, ``storage-ring/orbit-feedback``,
+``storage-ring/rf-phoebus/storage-ring-rf`` and
+``storage-ring/vacuum-caqtdm/storage-ring-vacuum`` screens from the template's own library, and three named tools (Orbit, RF thermal, Septum pulse) that open the
 preset's trace, correlation and waveform default views.
 
 The image build checks that directory from the deployment directory it has
@@ -74,8 +75,8 @@ class TestWhatTheTemplateShips:
         assert doc["name"] == "Demo"
         assert doc["default"] is True
         assert doc["description"] == (
-            "The facility overview, orbit feedback and the converted Phoebus storage-ring "
-            "RF screens, with Orbit, RF thermal and Septum pulse each opened on its own view."
+            "The facility overview, orbit feedback, the converted Phoebus storage-ring RF "
+            "screen and the converted caQtDM storage-ring vacuum screen, with Orbit, RF thermal and Septum pulse each opened on its own view."
         )
         # Each tool member carries its query: a query-less member keys as
         # ``tool:<id>``, the bare launcher's key, and the two would share a tile.
@@ -85,6 +86,10 @@ class TestWhatTheTemplateShips:
             {
                 "screen": "library/storage-ring/rf-phoebus/storage-ring-rf",
                 "name": "Storage ring RF (Phoebus)",
+            },
+            {
+                "screen": "library/storage-ring/vacuum-caqtdm/storage-ring-vacuum",
+                "name": "Storage ring vacuum (caQtDM)",
             },
             {
                 "tool": "trace",

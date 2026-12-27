@@ -1,0 +1,1251 @@
+{
+  "schemaVersion": "1.0",
+  "kind": "screen",
+  "id": "storage-ring-vacuum",
+  "metadata": {
+    "title": "Storage ring vacuum",
+    "source": {
+      "type": "caqtdm-converter",
+      "sourceFile": "storage-ring/vacuum-caqtdm/storage-ring-vacuum.ui"
+    },
+    "size": {
+      "width": 800,
+      "height": 600
+    },
+    "colorMode": "light"
+  },
+  "formulas": [
+    {
+      "name": "vac_high_1",
+      "kind": "scalar",
+      "expression": "1 if {0} > 2e-09 or {1} > 2e-09 or {2} > 2e-09 or ({3} > 2e-09) else 0",
+      "bindings": {
+        "0": "SR:VAC:GAUGE:SR01:PRESSURE:RB",
+        "1": "SR:VAC:GAUGE:SR02:PRESSURE:RB",
+        "2": "SR:VAC:GAUGE:SR03:PRESSURE:RB",
+        "3": "SR:VAC:GAUGE:SR04:PRESSURE:RB"
+      },
+      "initialValue": 0.0
+    },
+    {
+      "name": "vac_high_2",
+      "kind": "scalar",
+      "expression": "1 if {0} > 2e-09 or {1} > 2e-09 or {2} > 2e-09 or ({3} > 2e-09) else 0",
+      "bindings": {
+        "0": "SR:VAC:GAUGE:SR05:PRESSURE:RB",
+        "1": "SR:VAC:GAUGE:SR06:PRESSURE:RB",
+        "2": "SR:VAC:GAUGE:SR07:PRESSURE:RB",
+        "3": "SR:VAC:GAUGE:SR08:PRESSURE:RB"
+      },
+      "initialValue": 0.0
+    },
+    {
+      "name": "vac_high_3",
+      "kind": "scalar",
+      "expression": "1 if {0} > 2e-09 or {1} > 2e-09 or {2} > 2e-09 or ({3} > 2e-09) else 0",
+      "bindings": {
+        "0": "SR:VAC:GAUGE:SR09:PRESSURE:RB",
+        "1": "SR:VAC:GAUGE:SR10:PRESSURE:RB",
+        "2": "SR:VAC:GAUGE:SR11:PRESSURE:RB",
+        "3": "SR:VAC:GAUGE:SR12:PRESSURE:RB"
+      },
+      "initialValue": 0.0
+    },
+    {
+      "name": "vac_blink",
+      "kind": "scalar",
+      "expression": "(1 if {prev} == 0 else 0) if {prev} > 0 else 1",
+      "bindings": {},
+      "initialValue": 0.0,
+      "periodMs": 1000
+    }
+  ],
+  "root": {
+    "id": "w-001",
+    "type": "absolute-canvas",
+    "props": {
+      "width": 800,
+      "height": 600,
+      "backgroundColor": "#f4f6f8"
+    },
+    "geometry": {
+      "x": 0,
+      "y": 0,
+      "width": 800,
+      "height": 600
+    },
+    "children": [
+      {
+        "id": "w-002",
+        "type": "text-label",
+        "props": {
+          "text": "Storage ring vacuum",
+          "align": "left",
+          "foregroundColor": "#254061",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 23
+        },
+        "geometry": {
+          "x": 20,
+          "y": 12,
+          "width": 420,
+          "height": 30
+        }
+      },
+      {
+        "id": "w-003",
+        "type": "text-label",
+        "props": {
+          "text": "Beam current",
+          "align": "right",
+          "foregroundColor": "#5b697a",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 16
+        },
+        "geometry": {
+          "x": 500,
+          "y": 16,
+          "width": 130,
+          "height": 22
+        }
+      },
+      {
+        "id": "w-004",
+        "type": "pv-label",
+        "props": {
+          "pv": "SR:DIAG:DCCT:01:CURRENT:RB",
+          "precision": 1,
+          "precisionFromPV": false,
+          "showUnits": true,
+          "format": "decimal",
+          "foregroundColor": "#ffffff",
+          "backgroundColor": "#18212d",
+          "fontSize": 20,
+          "align": "right",
+          "fitText": true,
+          "fontFace": "fixed-width",
+          "arrayText": "first",
+          "hoverShowsChannels": true
+        },
+        "geometry": {
+          "x": 640,
+          "y": 14,
+          "width": 140,
+          "height": 26
+        },
+        "rules": [
+          {
+            "id": "r-001",
+            "name": "alarm color",
+            "targetProperty": "foregroundColor",
+            "pvs": [
+              {
+                "name": "SR:DIAG:DCCT:01:CURRENT:RB",
+                "trigger": true
+              }
+            ],
+            "conditions": [
+              {
+                "expression": "severity({0})==0",
+                "value": "#00cd00"
+              },
+              {
+                "expression": "severity({0})==1",
+                "value": "#ffff00"
+              },
+              {
+                "expression": "severity({0})==2",
+                "value": "#ff0000"
+              },
+              {
+                "expression": "severity({0})==3",
+                "value": "#ffffff"
+              }
+            ],
+            "default": "#ffffff"
+          }
+        ]
+      },
+      {
+        "id": "w-005",
+        "type": "text-label",
+        "props": {
+          "text": "Sector",
+          "align": "left",
+          "foregroundColor": "#5b697a",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 11
+        },
+        "geometry": {
+          "x": 30,
+          "y": 52,
+          "width": 72,
+          "height": 16
+        }
+      },
+      {
+        "id": "w-006",
+        "type": "text-label",
+        "props": {
+          "text": "Pressure (Torr)",
+          "align": "right",
+          "foregroundColor": "#5b697a",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 11
+        },
+        "geometry": {
+          "x": 128,
+          "y": 52,
+          "width": 88,
+          "height": 16
+        }
+      },
+      {
+        "id": "w-007",
+        "type": "text-label",
+        "props": {
+          "text": "Gauge",
+          "align": "center",
+          "foregroundColor": "#5b697a",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 11
+        },
+        "geometry": {
+          "x": 222,
+          "y": 52,
+          "width": 48,
+          "height": 16
+        }
+      },
+      {
+        "id": "w-008",
+        "type": "text-label",
+        "props": {
+          "text": "Valves",
+          "align": "center",
+          "foregroundColor": "#5b697a",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 11
+        },
+        "geometry": {
+          "x": 266,
+          "y": 52,
+          "width": 54,
+          "height": 16
+        }
+      },
+      {
+        "id": "w-009",
+        "type": "text-label",
+        "props": {
+          "text": "Sector",
+          "align": "left",
+          "foregroundColor": "#5b697a",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 11
+        },
+        "geometry": {
+          "x": 420,
+          "y": 52,
+          "width": 72,
+          "height": 16
+        }
+      },
+      {
+        "id": "w-010",
+        "type": "text-label",
+        "props": {
+          "text": "Pressure (Torr)",
+          "align": "right",
+          "foregroundColor": "#5b697a",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 11
+        },
+        "geometry": {
+          "x": 518,
+          "y": 52,
+          "width": 88,
+          "height": 16
+        }
+      },
+      {
+        "id": "w-011",
+        "type": "text-label",
+        "props": {
+          "text": "Gauge",
+          "align": "center",
+          "foregroundColor": "#5b697a",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 11
+        },
+        "geometry": {
+          "x": 612,
+          "y": 52,
+          "width": 48,
+          "height": 16
+        }
+      },
+      {
+        "id": "w-012",
+        "type": "text-label",
+        "props": {
+          "text": "Valves",
+          "align": "center",
+          "foregroundColor": "#5b697a",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 11
+        },
+        "geometry": {
+          "x": 656,
+          "y": 52,
+          "width": 54,
+          "height": 16
+        }
+      },
+      {
+        "id": "w-013",
+        "type": "group",
+        "props": {
+          "layoutMode": "absolute"
+        },
+        "geometry": {
+          "x": 20,
+          "y": 72,
+          "width": 760,
+          "height": 200
+        },
+        "children": [
+          {
+            "id": "w-014",
+            "type": "embedded-display",
+            "props": {
+              "file": "_sector.screen.json",
+              "macros": {
+                "S": "01",
+                "V1": "01",
+                "V2": "13"
+              }
+            },
+            "geometry": {
+              "x": 20,
+              "y": 72,
+              "width": 370,
+              "height": 30
+            }
+          },
+          {
+            "id": "w-015",
+            "type": "embedded-display",
+            "props": {
+              "file": "_sector.screen.json",
+              "macros": {
+                "S": "02",
+                "V1": "02",
+                "V2": "14"
+              }
+            },
+            "geometry": {
+              "x": 20,
+              "y": 106,
+              "width": 370,
+              "height": 30
+            }
+          },
+          {
+            "id": "w-016",
+            "type": "embedded-display",
+            "props": {
+              "file": "_sector.screen.json",
+              "macros": {
+                "S": "03",
+                "V1": "03",
+                "V2": "15"
+              }
+            },
+            "geometry": {
+              "x": 20,
+              "y": 140,
+              "width": 370,
+              "height": 30
+            }
+          },
+          {
+            "id": "w-017",
+            "type": "embedded-display",
+            "props": {
+              "file": "_sector.screen.json",
+              "macros": {
+                "S": "04",
+                "V1": "04",
+                "V2": "16"
+              }
+            },
+            "geometry": {
+              "x": 20,
+              "y": 174,
+              "width": 370,
+              "height": 30
+            }
+          },
+          {
+            "id": "w-018",
+            "type": "embedded-display",
+            "props": {
+              "file": "_sector.screen.json",
+              "macros": {
+                "S": "05",
+                "V1": "05",
+                "V2": "17"
+              }
+            },
+            "geometry": {
+              "x": 20,
+              "y": 208,
+              "width": 370,
+              "height": 30
+            }
+          },
+          {
+            "id": "w-019",
+            "type": "embedded-display",
+            "props": {
+              "file": "_sector.screen.json",
+              "macros": {
+                "S": "06",
+                "V1": "06",
+                "V2": "18"
+              }
+            },
+            "geometry": {
+              "x": 20,
+              "y": 242,
+              "width": 370,
+              "height": 30
+            }
+          },
+          {
+            "id": "w-020",
+            "type": "embedded-display",
+            "props": {
+              "file": "_sector.screen.json",
+              "macros": {
+                "S": "07",
+                "V1": "07",
+                "V2": "19"
+              }
+            },
+            "geometry": {
+              "x": 410,
+              "y": 72,
+              "width": 370,
+              "height": 30
+            }
+          },
+          {
+            "id": "w-021",
+            "type": "embedded-display",
+            "props": {
+              "file": "_sector.screen.json",
+              "macros": {
+                "S": "08",
+                "V1": "08",
+                "V2": "20"
+              }
+            },
+            "geometry": {
+              "x": 410,
+              "y": 106,
+              "width": 370,
+              "height": 30
+            }
+          },
+          {
+            "id": "w-022",
+            "type": "embedded-display",
+            "props": {
+              "file": "_sector.screen.json",
+              "macros": {
+                "S": "09",
+                "V1": "09",
+                "V2": "21"
+              }
+            },
+            "geometry": {
+              "x": 410,
+              "y": 140,
+              "width": 370,
+              "height": 30
+            }
+          },
+          {
+            "id": "w-023",
+            "type": "embedded-display",
+            "props": {
+              "file": "_sector.screen.json",
+              "macros": {
+                "S": "10",
+                "V1": "10",
+                "V2": "22"
+              }
+            },
+            "geometry": {
+              "x": 410,
+              "y": 174,
+              "width": 370,
+              "height": 30
+            }
+          },
+          {
+            "id": "w-024",
+            "type": "embedded-display",
+            "props": {
+              "file": "_sector.screen.json",
+              "macros": {
+                "S": "11",
+                "V1": "11",
+                "V2": "23"
+              }
+            },
+            "geometry": {
+              "x": 410,
+              "y": 208,
+              "width": 370,
+              "height": 30
+            }
+          },
+          {
+            "id": "w-025",
+            "type": "embedded-display",
+            "props": {
+              "file": "_sector.screen.json",
+              "macros": {
+                "S": "12",
+                "V1": "12",
+                "V2": "24"
+              }
+            },
+            "geometry": {
+              "x": 410,
+              "y": 242,
+              "width": 370,
+              "height": 30
+            }
+          }
+        ]
+      },
+      {
+        "id": "w-026",
+        "type": "pv-label",
+        "props": {
+          "pv": "formula://vac_high_1",
+          "hoverShowsChannels": true
+        },
+        "geometry": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        }
+      },
+      {
+        "id": "w-027",
+        "type": "pv-label",
+        "props": {
+          "pv": "formula://vac_high_2",
+          "hoverShowsChannels": true
+        },
+        "geometry": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        }
+      },
+      {
+        "id": "w-028",
+        "type": "pv-label",
+        "props": {
+          "pv": "formula://vac_high_3",
+          "hoverShowsChannels": true
+        },
+        "geometry": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        }
+      },
+      {
+        "id": "w-029",
+        "type": "pv-label",
+        "props": {
+          "pv": "formula://vac_blink",
+          "hoverShowsChannels": true
+        },
+        "geometry": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        }
+      },
+      {
+        "id": "w-030",
+        "type": "rectangle",
+        "props": {
+          "lineColor": "#b0bac5",
+          "lineWidth": 1,
+          "lineStyle": "solid",
+          "fill": true,
+          "fillColor": "#ffffff"
+        },
+        "geometry": {
+          "x": 20,
+          "y": 286,
+          "width": 760,
+          "height": 40
+        }
+      },
+      {
+        "id": "w-031",
+        "type": "text-label",
+        "props": {
+          "text": "Ring status",
+          "align": "left",
+          "foregroundColor": "#5b697a",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 16
+        },
+        "geometry": {
+          "x": 32,
+          "y": 295,
+          "width": 110,
+          "height": 22
+        }
+      },
+      {
+        "id": "w-032",
+        "type": "text-label",
+        "props": {
+          "text": "All sectors below 2e-9 Torr",
+          "align": "left",
+          "foregroundColor": "#2e7d32",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 20,
+          "hoverShowsChannels": true
+        },
+        "geometry": {
+          "x": 150,
+          "y": 293,
+          "width": 618,
+          "height": 26
+        },
+        "rules": [
+          {
+            "id": "r-002",
+            "name": "Visibility",
+            "targetProperty": "visible",
+            "pvs": [
+              {
+                "name": "formula://vac_high_1",
+                "trigger": true
+              },
+              {
+                "name": "formula://vac_high_2",
+                "trigger": true
+              },
+              {
+                "name": "formula://vac_high_3",
+                "trigger": true
+              }
+            ],
+            "conditions": [
+              {
+                "expression": "{0} == 0 and {1} == 0 and ({2} == 0)",
+                "value": true
+              }
+            ],
+            "default": false
+          }
+        ]
+      },
+      {
+        "id": "w-033",
+        "type": "text-label",
+        "props": {
+          "text": "PRESSURE HIGH: see the sector marked CHECK",
+          "align": "center",
+          "foregroundColor": "#1e293b",
+          "backgroundColor": "#e69100",
+          "fontSize": 20,
+          "hoverShowsChannels": true
+        },
+        "geometry": {
+          "x": 150,
+          "y": 293,
+          "width": 618,
+          "height": 26
+        },
+        "rules": [
+          {
+            "id": "r-003",
+            "name": "Visibility",
+            "targetProperty": "visible",
+            "pvs": [
+              {
+                "name": "formula://vac_high_1",
+                "trigger": true
+              },
+              {
+                "name": "formula://vac_high_2",
+                "trigger": true
+              },
+              {
+                "name": "formula://vac_high_3",
+                "trigger": true
+              },
+              {
+                "name": "formula://vac_blink",
+                "trigger": true
+              }
+            ],
+            "conditions": [
+              {
+                "expression": "({0} or {1} or {2}) and {3}",
+                "value": true
+              }
+            ],
+            "default": false
+          }
+        ]
+      },
+      {
+        "id": "w-034",
+        "type": "text-label",
+        "props": {
+          "text": "PRESSURE HIGH: see the sector marked CHECK",
+          "align": "center",
+          "foregroundColor": "#a64d00",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 20,
+          "hoverShowsChannels": true
+        },
+        "geometry": {
+          "x": 150,
+          "y": 293,
+          "width": 618,
+          "height": 26
+        },
+        "rules": [
+          {
+            "id": "r-004",
+            "name": "Visibility",
+            "targetProperty": "visible",
+            "pvs": [
+              {
+                "name": "formula://vac_high_1",
+                "trigger": true
+              },
+              {
+                "name": "formula://vac_high_2",
+                "trigger": true
+              },
+              {
+                "name": "formula://vac_high_3",
+                "trigger": true
+              },
+              {
+                "name": "formula://vac_blink",
+                "trigger": true
+              }
+            ],
+            "conditions": [
+              {
+                "expression": "({0} or {1} or {2}) and (not {3})",
+                "value": true
+              }
+            ],
+            "default": false
+          }
+        ]
+      },
+      {
+        "id": "w-035",
+        "type": "strip-chart",
+        "props": {
+          "title": "Beam current and sector 3 pressure",
+          "timeRange": 300.0,
+          "traces": [
+            {
+              "pv": "SR:DIAG:DCCT:01:CURRENT:RB",
+              "name": "SR:DIAG:DCCT:01:CURRENT:RB",
+              "axis": 0,
+              "traceType": "line",
+              "lineWidth": 1,
+              "color": "#1565c0"
+            },
+            {
+              "pv": "SR:VAC:GAUGE:SR03:PRESSURE:RB",
+              "name": "SR:VAC:GAUGE:SR03:PRESSURE:RB",
+              "axis": 1,
+              "traceType": "line",
+              "lineWidth": 1,
+              "color": "#a64d00"
+            }
+          ],
+          "yAxes": [
+            {
+              "title": "mA",
+              "autoscale": false,
+              "logScale": false,
+              "minimum": 497.0,
+              "maximum": 501.0,
+              "grid": true,
+              "visible": true,
+              "minSource": "stated",
+              "maxSource": "stated"
+            },
+            {
+              "title": "",
+              "autoscale": false,
+              "logScale": false,
+              "minimum": 0.0,
+              "maximum": 1e-08,
+              "grid": true,
+              "visible": false,
+              "minSource": "stated",
+              "maxSource": "stated"
+            }
+          ],
+          "showLegend": false,
+          "showGrid": true,
+          "foregroundColor": "#1e293b",
+          "backgroundColor": "#ffffff",
+          "surroundColor": "#f4f6f8",
+          "gridColor": "#b0bac5",
+          "timeAxis": "clock",
+          "xTicks": 6,
+          "hoverShowsChannels": true
+        },
+        "geometry": {
+          "x": 20,
+          "y": 340,
+          "width": 500,
+          "height": 240
+        }
+      },
+      {
+        "id": "w-036",
+        "type": "text-label",
+        "props": {
+          "text": "Beam current, 497 to 501 mA",
+          "align": "left",
+          "foregroundColor": "#1565c0",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 10
+        },
+        "geometry": {
+          "x": 74,
+          "y": 582,
+          "width": 170,
+          "height": 14
+        }
+      },
+      {
+        "id": "w-037",
+        "type": "text-label",
+        "props": {
+          "text": "Sector 3 pressure, 0 to 1e-8 Torr",
+          "align": "left",
+          "foregroundColor": "#a64d00",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 10
+        },
+        "geometry": {
+          "x": 270,
+          "y": 582,
+          "width": 250,
+          "height": 14
+        }
+      },
+      {
+        "id": "w-038",
+        "type": "rectangle",
+        "props": {
+          "lineColor": "#b0bac5",
+          "lineWidth": 1,
+          "lineStyle": "solid",
+          "fill": true,
+          "fillColor": "#ffffff"
+        },
+        "geometry": {
+          "x": 536,
+          "y": 340,
+          "width": 244,
+          "height": 240
+        }
+      },
+      {
+        "id": "w-039",
+        "type": "text-label",
+        "props": {
+          "text": "Gate valve 03",
+          "align": "left",
+          "foregroundColor": "#254061",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 16
+        },
+        "geometry": {
+          "x": 550,
+          "y": 350,
+          "width": 216,
+          "height": 22
+        }
+      },
+      {
+        "id": "w-040",
+        "type": "text-label",
+        "props": {
+          "text": "Sector 3",
+          "align": "left",
+          "foregroundColor": "#5b697a",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 11
+        },
+        "geometry": {
+          "x": 550,
+          "y": 374,
+          "width": 216,
+          "height": 16
+        }
+      },
+      {
+        "id": "w-041",
+        "type": "text-label",
+        "props": {
+          "text": "Setpoint",
+          "align": "left",
+          "foregroundColor": "#5b697a",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 15
+        },
+        "geometry": {
+          "x": 550,
+          "y": 406,
+          "width": 84,
+          "height": 20
+        }
+      },
+      {
+        "id": "w-042",
+        "type": "pv-checkbox",
+        "props": {
+          "pv": "SR:VAC:VALVE:03:OPEN:SP",
+          "label": "Open",
+          "foregroundColor": "#1e293b",
+          "fontSize": 16,
+          "onValue": 1,
+          "offValue": 0,
+          "backgroundColor": "#ffffff",
+          "disconnectedStyle": "toggle",
+          "hoverShowsChannels": true
+        },
+        "geometry": {
+          "x": 640,
+          "y": 404,
+          "width": 126,
+          "height": 22
+        }
+      },
+      {
+        "id": "w-043",
+        "type": "text-label",
+        "props": {
+          "text": "Readback",
+          "align": "left",
+          "foregroundColor": "#5b697a",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 15
+        },
+        "geometry": {
+          "x": 550,
+          "y": 446,
+          "width": 84,
+          "height": 20
+        }
+      },
+      {
+        "id": "w-044",
+        "type": "text-label",
+        "props": {
+          "text": "OPEN",
+          "align": "center",
+          "foregroundColor": "#ffffff",
+          "backgroundColor": "#2e7d32",
+          "fontSize": 18,
+          "hoverShowsChannels": true
+        },
+        "geometry": {
+          "x": 640,
+          "y": 444,
+          "width": 126,
+          "height": 24
+        },
+        "rules": [
+          {
+            "id": "r-005",
+            "name": "Visibility",
+            "targetProperty": "visible",
+            "pvs": [
+              {
+                "name": "SR:VAC:VALVE:03:POSITION:OPEN",
+                "trigger": true
+              },
+              {
+                "name": "SR:VAC:VALVE:03:POSITION:CLOSED",
+                "trigger": true
+              }
+            ],
+            "conditions": [
+              {
+                "expression": "{0} == 1 and {1} == 0",
+                "value": true
+              }
+            ],
+            "default": false
+          }
+        ]
+      },
+      {
+        "id": "w-045",
+        "type": "text-label",
+        "props": {
+          "text": "CLOSED",
+          "align": "center",
+          "foregroundColor": "#1e293b",
+          "backgroundColor": "#e69100",
+          "fontSize": 18,
+          "hoverShowsChannels": true
+        },
+        "geometry": {
+          "x": 640,
+          "y": 444,
+          "width": 126,
+          "height": 24
+        },
+        "rules": [
+          {
+            "id": "r-006",
+            "name": "Visibility",
+            "targetProperty": "visible",
+            "pvs": [
+              {
+                "name": "SR:VAC:VALVE:03:POSITION:OPEN",
+                "trigger": true
+              },
+              {
+                "name": "SR:VAC:VALVE:03:POSITION:CLOSED",
+                "trigger": true
+              }
+            ],
+            "conditions": [
+              {
+                "expression": "{0} == 0 and {1} == 1",
+                "value": true
+              }
+            ],
+            "default": false
+          }
+        ]
+      },
+      {
+        "id": "w-046",
+        "type": "text-label",
+        "props": {
+          "text": "IN BETWEEN",
+          "align": "center",
+          "foregroundColor": "#1e293b",
+          "backgroundColor": "#cfd5dc",
+          "fontSize": 18,
+          "hoverShowsChannels": true
+        },
+        "geometry": {
+          "x": 640,
+          "y": 444,
+          "width": 126,
+          "height": 24
+        },
+        "rules": [
+          {
+            "id": "r-007",
+            "name": "Visibility",
+            "targetProperty": "visible",
+            "pvs": [
+              {
+                "name": "SR:VAC:VALVE:03:POSITION:OPEN",
+                "trigger": true
+              },
+              {
+                "name": "SR:VAC:VALVE:03:POSITION:CLOSED",
+                "trigger": true
+              },
+              {
+                "name": "SR:VAC:VALVE:03:STATUS:MOVING",
+                "trigger": true
+              }
+            ],
+            "conditions": [
+              {
+                "expression": "{2} == 1 or ({0} == 0 and {1} == 0)",
+                "value": true
+              }
+            ],
+            "default": false
+          }
+        ]
+      },
+      {
+        "id": "w-047",
+        "type": "text-label",
+        "props": {
+          "text": "Ready",
+          "align": "left",
+          "foregroundColor": "#5b697a",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 15
+        },
+        "geometry": {
+          "x": 550,
+          "y": 484,
+          "width": 150,
+          "height": 20
+        }
+      },
+      {
+        "id": "w-048",
+        "type": "pv-multi-state-led",
+        "props": {
+          "pv": "SR:VAC:VALVE:03:STATUS:READY",
+          "states": [
+            {
+              "value": 1,
+              "label": "",
+              "color": "#2e7d32"
+            },
+            {
+              "value": 0,
+              "label": "",
+              "color": "#cfd5dc"
+            }
+          ],
+          "fallbackLabel": "",
+          "fallbackColor": "#ffffff",
+          "lineColor": "#000000",
+          "gradient": false,
+          "hoverShowsChannels": true
+        },
+        "geometry": {
+          "x": 744,
+          "y": 486,
+          "width": 16,
+          "height": 16
+        }
+      },
+      {
+        "id": "w-049",
+        "type": "text-label",
+        "props": {
+          "text": "Fault",
+          "align": "left",
+          "foregroundColor": "#5b697a",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 15
+        },
+        "geometry": {
+          "x": 550,
+          "y": 512,
+          "width": 150,
+          "height": 20
+        }
+      },
+      {
+        "id": "w-050",
+        "type": "pv-multi-state-led",
+        "props": {
+          "pv": "SR:VAC:VALVE:03:STATUS:FAULT",
+          "states": [
+            {
+              "value": 1,
+              "label": "",
+              "color": "#c62828"
+            },
+            {
+              "value": 0,
+              "label": "",
+              "color": "#cfd5dc"
+            }
+          ],
+          "fallbackLabel": "",
+          "fallbackColor": "#ffffff",
+          "lineColor": "#000000",
+          "gradient": false,
+          "hoverShowsChannels": true
+        },
+        "geometry": {
+          "x": 744,
+          "y": 514,
+          "width": 16,
+          "height": 16
+        }
+      },
+      {
+        "id": "w-051",
+        "type": "text-label",
+        "props": {
+          "text": "Gauge trip",
+          "align": "left",
+          "foregroundColor": "#5b697a",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 15
+        },
+        "geometry": {
+          "x": 550,
+          "y": 540,
+          "width": 150,
+          "height": 20
+        }
+      },
+      {
+        "id": "w-052",
+        "type": "pv-multi-state-led",
+        "props": {
+          "pv": "SR:VAC:GAUGE:SR03:STATUS:TRIP",
+          "states": [
+            {
+              "value": 1,
+              "label": "",
+              "color": "#c62828"
+            },
+            {
+              "value": 0,
+              "label": "",
+              "color": "#cfd5dc"
+            }
+          ],
+          "fallbackLabel": "",
+          "fallbackColor": "#ffffff",
+          "lineColor": "#000000",
+          "gradient": false,
+          "hoverShowsChannels": true
+        },
+        "geometry": {
+          "x": 744,
+          "y": 542,
+          "width": 16,
+          "height": 16
+        }
+      }
+    ]
+  },
+  "macros": []
+}

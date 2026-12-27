@@ -62,18 +62,22 @@ library's ``navigation.json``:
 
 - ``facility/overview``: a plan of the machine that opens each part's screen.
 - ``injector/``: ``gtl/gtl``, ``booster/booster`` and ``bts/bts``.
-- ``storage-ring/``: ``orbit-feedback``, ``rf-phoebus/storage-ring-rf`` and
-  ``sectors/sector-01`` to ``sectors/sector-12``.
+- ``storage-ring/``: ``orbit-feedback``, ``rf-phoebus/storage-ring-rf``,
+  ``vacuum-caqtdm/storage-ring-vacuum`` and ``sectors/sector-01`` to
+  ``sectors/sector-12``.
 
 They are a starting point to replace with your facility's own.
 ``rf-phoebus/storage-ring-rf`` is a Phoebus display that PyDMConverter
 converted from the Display Builder files (``.bob``) in
-``web/canopy/sources/storage-ring/rf-phoebus``, beside the library. After editing those, convert them again and regenerate
-the report (:ref:`canopy-library-report`):
+``web/canopy/sources/storage-ring/rf-phoebus``, beside the library.
+``vacuum-caqtdm/storage-ring-vacuum`` is a caQtDM display converted the same way
+from the ``.ui`` files in ``web/canopy/sources/storage-ring/vacuum-caqtdm``.
+After editing those, convert them again and regenerate the report (:ref:`canopy-library-report`):
 
 .. code-block:: bash
 
    python -m pydmconverter web/canopy/sources web/canopy/library/screens bob --target react --override
+   python -m pydmconverter web/canopy/sources web/canopy/library/screens ui --target react --override
 
 .. warning::
 
