@@ -73,7 +73,8 @@ the agent to draft a run on it.
 
 If Save is refused, the form marks each field and says why. A range that goes
 beyond the channel's limits is refused with the range and the limits in the
-message. The panel never changes a range you typed. A channel that does not
+message. The panel never changes a range you typed. A measurement that names
+more than 10,000 channels is refused. A channel that does not
 answer does not stop the save: the panel names it, because it may exist on
 another target.
 
