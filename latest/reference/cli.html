@@ -67,7 +67,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 27, 2026"/>
   
     
     <script src="../_static/searchtools.js"></script>
@@ -1144,7 +1144,9 @@ on the ClickHouse backend, the record’s data volume
 (<code class="docutils literal notranslate"><span class="pre">&lt;project&gt;_agent_record_clickhouse_data</span></code>);</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">var/archive/</span></code> — the archive: the record’s daily exports, with the artifact
 and Bluesky copies beside them;</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">var/state/</span></code> — each identity’s locks, leases and markers;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">var/state/</span></code> — each identity’s locks, leases and markers, and the
+<a class="reference internal" href="../how-to/optimizer/environments.html"><span class="doc">optimizer environments</span></a> made in the
+panel;</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">var/runtime/</span></code> — the Bluesky document-plane certificates <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>
 minted, which the next start keeps rather than rotating;</p></li>
 <li><p>everything in <code class="docutils literal notranslate"><span class="pre">.env</span></code> that a deploy did not mint — your provider keys.</p></li>
@@ -1329,9 +1331,13 @@ and <code class="docutils literal notranslate"><span class="pre">surface:</span>
 the deployment does not configure, a <code class="docutils literal notranslate"><span class="pre">never</span></code> or unknown tier (judged
 as the program’s own writes will be: by the staged login map for a
 request in <code class="docutils literal notranslate"><span class="pre">var/write_ledger</span></code>, by the rendered config for one filed on
-the host), a range
-outside the limits database, a channel with no numeric range there, and
-a channel another program of the same owner holds (<code class="docutils literal notranslate"><span class="pre">auth_overlap</span></code>).</p></td>
+the host), a range outside the channel’s limits on that target, a
+listed channel with no numeric range, a channel whose writes the target
+refuses, limits that cannot be read, and
+a channel another program of the same owner holds (<code class="docutils literal notranslate"><span class="pre">auth_overlap</span></code>).
+A channel with no known limits can be approved where
+<code class="docutils literal notranslate"><span class="pre">limits_checking.mode</span></code> is <code class="docutils literal notranslate"><span class="pre">optional</span></code> or limits checking is off; the
+<em>Limits</em> column marks it <em>no known limits</em>.</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">--owner</span> <span class="pre">LOGIN</span></code>, <code class="docutils literal notranslate"><span class="pre">--config</span> <span class="pre">FILE</span></code>, <code class="docutils literal notranslate"><span class="pre">--yes</span></code></p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">list</span></code></p></td>

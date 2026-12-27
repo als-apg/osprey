@@ -67,7 +67,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 27, 2026"/>
   
     
     <script src="../../_static/searchtools.js"></script>
@@ -525,6 +525,10 @@
 <li class="toctree-l2"><a class="reference internal" href="../pyaml/register-a-measurement-kind.html">Register a measurement kind</a></li>
 </ul>
 </details></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../optimizer/index.html">Optimizer</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="../optimizer/environments.html">Create an Optimizer Environment</a></li>
+</ul>
+</details></li>
 </ul>
 </div>
 </nav></div>
@@ -723,7 +727,12 @@ channels (including ones with no limit yet), permissions, helpers, skills and
 headings in the texts. A value that comes from a <a class="reference internal" href="multi-user/tiers.html#multi-user-person-file"><span class="std std-ref">person file</span></a> rather than the login’s tier is marked <em>this login
 only</em>.</p>
 <p>The <strong>admin login</strong> is the one whose tier sets <code class="docutils literal notranslate"><span class="pre">web.config_panel.enabled</span></code>,
-as the <code class="docutils literal notranslate"><span class="pre">admin</span></code> tier and the <code class="docutils literal notranslate"><span class="pre">hello-world</span></code> preset do.</p>
+as the <code class="docutils literal notranslate"><span class="pre">admin</span></code> tier and the <code class="docutils literal notranslate"><span class="pre">hello-world</span></code> preset do. The admin login also
+creates and changes <a class="reference internal" href="../optimizer/environments.html"><span class="doc">optimizer environments</span></a>. Without a login roster, those environments,
+the live switches and the pull request for accepted changes have an admin only
+while <code class="docutils literal notranslate"><span class="pre">deployment.bind_address</span></code> and <code class="docutils literal notranslate"><span class="pre">web_terminal.host</span></code> are both loopback
+addresses, which is the default. A deployment published on the network needs a
+roster that names one.</p>
 <section id="propose-a-change">
 <span id="web-terminal-propose-change"></span><h3>Propose a change<a class="headerlink" href="#propose-a-change" title="Link to this heading">#</a></h3>
 <p>A row you may ask to change has a control of its own: a choice, a switch or a
@@ -1246,8 +1255,10 @@ its number of channels and writes, and the time until it expires.</p>
 read, it says <em>Reading current values</em>. A target that does not answer
 within a few seconds leaves them <em>not read</em>. The request then shows:</p>
 <ul class="simple">
-<li><p>every channel with the range asked for, the limits-database bound it sits
-inside, and its current value;</p></li>
+<li><p>every channel with the range asked for, its limits, and its current value.
+A side without a limit reads <em>−∞</em> or <em>+∞</em>. <em>no known limits</em> means that the
+deployment allows the write but knows no limits for the channel: the range
+asked for is then the only bound, so check it with care;</p></li>
 <li><p>the number of writes (steps), what the run does at the end (nothing,
 apply the best point found, or restore the values it started from), the
 expiry, the lease the program renews while it runs, the program (holder)
@@ -1284,9 +1295,14 @@ holds:</p>
 <ul>
 <li><p>your tier is <code class="docutils literal notranslate"><span class="pre">never</span></code> or cannot be read;</p></li>
 <li><p>this terminal runs read-only;</p></li>
-<li><p>a range is outside the limits database;</p></li>
-<li><p>a channel has no numeric range there, or a current value that is not a
-number;</p></li>
+<li><p>a range is outside the channel’s limits. A limit on one side only holds on
+that side;</p></li>
+<li><p>the limits database lists a channel without a numeric range, or its current
+value is not a number;</p></li>
+<li><p>the target refuses writes to a channel: the limits database marks it not
+writable, or does not list it and <code class="docutils literal notranslate"><span class="pre">limits_checking.mode</span></code> is not
+<code class="docutils literal notranslate"><span class="pre">optional</span></code>;</p></li>
+<li><p>the limits cannot be read;</p></li>
 <li><p>another program already holds one of the channels on this target.</p></li>
 </ul>
 </li>

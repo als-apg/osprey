@@ -67,7 +67,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 27, 2026"/>
   
     
     <script src="../_static/searchtools.js"></script>
@@ -964,10 +964,15 @@ the agent drafts a run and a person starts it. A tool that reads a machine
 (<code class="docutils literal notranslate"><span class="pre">environment_status</span></code>, <code class="docutils literal notranslate"><span class="pre">read_observables</span></code>, <code class="docutils literal notranslate"><span class="pre">initial_bounds</span></code>) asks about
 the session’s control target, as every app does, and a draft is always for
 that target: <code class="docutils literal notranslate"><span class="pre">create_draft</span></code> and <code class="docutils literal notranslate"><span class="pre">update_draft</span></code> refuse a config naming
-another.</p>
+another. The service also refuses a draft with a knob the channel limits refuse.</p>
+<p>No tool creates, changes or deletes an environment. An admin does that in the
+OPTIMIZER panel (<a class="reference internal" href="../how-to/optimizer/environments.html"><span class="doc">Create an Optimizer Environment</span></a>), and the panel’s service
+refuses such a request from the agent in an admin’s session too.</p>
 <p><strong>Tools:</strong></p>
 <ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">list_environments</span></code> – List the optimization environments the service offers.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">list_environments</span></code> – List the optimization environments, with where each
+comes from. One that cannot be used is listed with the reason. The list can
+be empty.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">get_environment</span></code> – Read one environment’s variable and observable definitions.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">environment_status</span></code> – Check whether an environment is reachable on a machine.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">read_observables</span></code> – Read the current values of an environment’s observables.</p></li>

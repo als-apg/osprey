@@ -67,7 +67,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 27, 2026"/>
   
     
     <script src="../../_static/searchtools.js"></script>
@@ -975,12 +975,15 @@ sight, or a ledger that cannot be read, does, until it expires. Another
 owner’s directory is not read. A grant file that cannot be read is logged and
 left out of that check; it refuses every write under it already. Both
 surfaces also refuse a target the deployment does not configure, a ceiling of
-<code class="docutils literal notranslate"><span class="pre">never</span></code> or <code class="docutils literal notranslate"><span class="pre">unknown</span></code>, a range outside the limits database, and a channel
-without a numeric range there; the chip also refuses in a read-only run. The
-ceiling is the one the program’s own writes will meet: for a request in
-<code class="docutils literal notranslate"><span class="pre">var/write_ledger/requests</span></code> (a program in a shared container), the login map
-the build staged for those containers; for one filed on the host, the rendered
-config, as the web terminal on the host reads it.
+<code class="docutils literal notranslate"><span class="pre">never</span></code> or <code class="docutils literal notranslate"><span class="pre">unknown</span></code>, a range outside the channel’s limits on the target, a
+listed channel without a numeric range, a channel the connector refuses to
+write, and limits that cannot be read. An approval is held to the limits
+database also where limits checking is off. A channel with no known limits that
+the connector would write can be approved, and is marked. The chip also refuses
+in a read-only run. The ceiling is the one the program’s own writes will meet:
+for a request in <code class="docutils literal notranslate"><span class="pre">var/write_ledger/requests</span></code> (a program in a shared
+container), the login map the build staged for those containers; for one filed
+on the host, the rendered config, as the web terminal on the host reads it.
 A refusal names every channel that cannot be approved.</p>
 <p>An approval is the confirmation for every write the run makes inside it, a
 batch included, for a login whose ceiling is <code class="docutils literal notranslate"><span class="pre">asked</span></code> as much as <code class="docutils literal notranslate"><span class="pre">allowed</span></code>:
@@ -1160,6 +1163,9 @@ executor subprocesses and kernels where <code class="docutils literal notranslat
 <p>When enabled, every <code class="docutils literal notranslate"><span class="pre">write_channel()</span></code> call is validated against the limits
 database before the write reaches hardware. The database format is the
 per-channel configuration above.</p>
+<p>On EPICS, one record has one entry: a write to <code class="docutils literal notranslate"><span class="pre">X.VAL</span></code> or <code class="docutils literal notranslate"><span class="pre">ca://X</span></code> is held to
+the entry for <code class="docutils literal notranslate"><span class="pre">X</span></code>, and the other way round. Two entries for one record refuse
+every write to it.</p>
 <p>Limits are optional, and <code class="docutils literal notranslate"><span class="pre">mode</span></code> chooses between two ways of using the
 database:</p>
 <ul class="simple">

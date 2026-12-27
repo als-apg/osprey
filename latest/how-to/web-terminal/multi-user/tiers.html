@@ -67,7 +67,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 27, 2026"/>
   
     
     <script src="../../../_static/searchtools.js"></script>
@@ -523,6 +523,10 @@
 </details></li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../../pyaml/index.html">Python Accelerator Middle Layer (pyAML)</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l2"><a class="reference internal" href="../../pyaml/register-a-measurement-kind.html">Register a measurement kind</a></li>
+</ul>
+</details></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../../optimizer/index.html">Optimizer</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
+<li class="toctree-l2"><a class="reference internal" href="../../optimizer/environments.html">Create an Optimizer Environment</a></li>
 </ul>
 </details></li>
 </ul>
@@ -1222,10 +1226,15 @@ deployment is the deploy host’s shell, not a tier.</p>
 watchdogs, off for its own login only (<a class="reference internal" href="../operate.html#web-terminal-live-switches"><span class="std std-ref">Turn a check off for your login</span></a>). The
 move is admitted only from the admin’s own browser, never on the agent’s panel
 credential.</p>
+<p><strong>It is the tier that creates optimizer environments</strong> in the OPTIMIZER panel:
+the knobs, ranges and measurements that every login’s runs may use
+(<a class="reference internal" href="../../optimizer/environments.html"><span class="doc">Create an Optimizer Environment</span></a>). The agent cannot do it in the admin’s
+session either.</p>
 <p>So the admin tier’s real distinction is not a wider set of live knobs. It is
 having the deployment-editing surfaces at all — <code class="docutils literal notranslate"><span class="pre">setup-mode</span></code>, <code class="docutils literal notranslate"><span class="pre">setup_patch</span></code>
 on a host and the raw terminal — turning a check off for its own login,
-deciding the change requests other logins send, and being the login that
+deciding the change requests other logins send, creating optimizer
+environments, and being the login that
 drives the rebuild and restart that make an edit real.</p>
 </section>
 <section id="checked-not-merely-conventional">

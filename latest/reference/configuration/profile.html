@@ -67,7 +67,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 27, 2026"/>
   
     
     <script src="../../_static/searchtools.js"></script>
@@ -2654,28 +2654,47 @@ at the default base (<a class="reference internal" href="../ports.html#reference
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">environments_dir</span></code></p></td>
 <td><p>A directory of optimizer environment files (YAML), mounted read-only
-into the service. Unset, only installed environment plugins are
-offered.</p></td>
+into the service. The service reads it when it starts, so a changed
+file needs a restart of the service. The key is optional: the
+environments an admin makes in the OPTIMIZER panel, and the enabled
+environment plugins, are offered with or without it.</p></td>
 </tr>
 </tbody>
 </table>
 </div>
+<p>An <strong>environment</strong> names the knobs a run may set and the measurements it reads
+(<a class="reference internal" href="../../how-to/optimizer/environments.html"><span class="doc">Create an Optimizer Environment</span></a>). The service keeps the ones made in the
+panel in <code class="docutils literal notranslate"><span class="pre">var/state/optimizer/environments/</span></code>, in the format of the files, with
+a record of every change in <code class="docutils literal notranslate"><span class="pre">record.jsonl</span></code>. An environment that cannot be
+used, such as a file with an empty range or a step larger than the range, or a
+name used twice, is listed with the reason, and the others stay available. When
+a file or a plugin has the name of one made in the panel, the file or the plugin
+is the one served.</p>
+<p>A knob’s range is never narrowed to the channel limits. A range that goes
+beyond them is refused when an environment is saved in the panel, when a run is
+drafted and when it starts, and so is a knob whose channel the limits list
+without a low or high limit. A draft or a start is also refused when the limits
+allow no write to a knob or cannot be read. The limits are those of the run’s
+control target, and a read-only run is not held to them.</p>
 <p>Every write the optimizer makes goes through the control-system connector, so
 the deployment’s write tier, channel limits and <code class="docutils literal notranslate"><span class="pre">max_step</span></code> apply to it, and
 its put-log entries name it as <code class="docutils literal notranslate"><span class="pre">osprey-optimizer</span></code>. A run writes for the login
 that started it: <code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/jobs/{id}/start</span></code> reads that login from the
 <code class="docutils literal notranslate"><span class="pre">X-Osprey-Owner</span></code> header, and the run’s writes follow that login’s tier (the
 staged <code class="docutils literal notranslate"><span class="pre">login_tiers</span></code> map). A run started with no owner has every write
-refused. The routes that move hardware are guarded by
-<code class="docutils literal notranslate"><span class="pre">OPTIMIZER_LAUNCH_TOKEN</span></code>, which <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> mints into the project <code class="docutils literal notranslate"><span class="pre">.env</span></code>;
-the token says a caller may start a run, not whose run it is. Drafts are not
-guarded: creating one (<code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/optimizations</span></code>), editing it (<code class="docutils literal notranslate"><span class="pre">PUT</span>
-<span class="pre">/jobs/{id}/config</span></code>) and selecting it (<code class="docutils literal notranslate"><span class="pre">PUT</span> <span class="pre">/jobs/current</span></code>) need no token. A
-draft write reads the target’s setpoints and writes nothing to the machine.
-<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/jobs/{id}/config</span></code> returns the draft’s revision in its
-<code class="docutils literal notranslate"><span class="pre">X-Config-Revision</span></code> header, and <code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/jobs/{id}/start</span></code> must name it
-(<code class="docutils literal notranslate"><span class="pre">?config_revision=</span></code>): when the draft changed since it was shown, the start
-answers <code class="docutils literal notranslate"><span class="pre">409</span></code> rather than run. The image is built locally on the first
+refused. The routes that move hardware, and those that create, change, copy or
+delete an environment, are guarded by <code class="docutils literal notranslate"><span class="pre">OPTIMIZER_LAUNCH_TOKEN</span></code>, which
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> mints into the project <code class="docutils literal notranslate"><span class="pre">.env</span></code>; the token says a caller may start
+a run, not whose run it is. Drafts are not guarded: creating one (<code class="docutils literal notranslate"><span class="pre">POST</span>
+<span class="pre">/optimizations</span></code>), editing it (<code class="docutils literal notranslate"><span class="pre">PUT</span> <span class="pre">/jobs/{id}/config</span></code>) and selecting it
+(<code class="docutils literal notranslate"><span class="pre">PUT</span> <span class="pre">/jobs/current</span></code>) need no token. A draft write reads the target’s
+setpoints and writes nothing to the machine. <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/jobs/{id}/config</span></code> returns
+the draft’s revision in its <code class="docutils literal notranslate"><span class="pre">X-Config-Revision</span></code> header, and
+<code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/jobs/{id}/start</span></code> must name it (<code class="docutils literal notranslate"><span class="pre">?config_revision=</span></code>): when the draft
+changed since it was shown, the start answers <code class="docutils literal notranslate"><span class="pre">409</span></code> rather than run. A draft also records the revision of its
+environment, and a start answers <code class="docutils literal notranslate"><span class="pre">409</span></code> when the environment changed since. It
+answers <code class="docutils literal notranslate"><span class="pre">412</span></code>, with every reason, when the machine does not answer or the
+channel limits refuse a knob. The image is built locally on the first
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code>; set <code class="docutils literal notranslate"><span class="pre">OSPREY_OPTIMIZER_IMAGE</span></code> to run a published one.</p>
 <p>The agent reaches the service through the <code class="docutils literal notranslate"><span class="pre">optimizer</span></code> MCP server
 (<a class="reference internal" href="../../architecture/mcp-servers.html"><span class="doc">MCP Servers</span></a>), switched on by
@@ -2685,8 +2704,9 @@ never under the owner’s write switch alone, so the switch can stay off for the
 run and turning it on does not widen the run:</p>
 <ul class="simple">
 <li><p><strong>What it asks for.</strong> The setpoint channels the run writes, each with the
-run’s resolved window narrowed to the environment’s range and the channel
-limits database; a step per evaluation (<code class="docutils literal notranslate"><span class="pre">n_initial</span> <span class="pre">+</span> <span class="pre">n_iterations</span></code>,
+run’s resolved window. A run whose window goes beyond the environment’s
+range, or with a knob the channel limits refuse, asks for nothing and ends.
+The request also names a step per evaluation (<code class="docutils literal notranslate"><span class="pre">n_initial</span> <span class="pre">+</span> <span class="pre">n_iterations</span></code>,
 each evaluation one write call) plus one for the completion write when
 <code class="docutils literal notranslate"><span class="pre">on_complete</span></code> is <code class="docutils literal notranslate"><span class="pre">apply_best</span></code> (the default) or <code class="docutils literal notranslate"><span class="pre">restore</span></code>, none for
 <code class="docutils literal notranslate"><span class="pre">hold</span></code>; an eight-hour expiry (<code class="docutils literal notranslate"><span class="pre">OPTIMIZER_AUTHORIZATION_EXPIRES_S</span></code>, held
@@ -2722,7 +2742,11 @@ their <code class="docutils literal notranslate"><span class="pre">X-Osprey-Owne
 writes once and revokes it, which the switch allows only while it stands at
 <em>allowed</em>: below it the call answers <code class="docutils literal notranslate"><span class="pre">403</span></code> with the refusal’s reason and
 writes nothing; set the switch to <em>allowed</em> from the chip and repeat the call.
-There is no request to approve for a manual write; a run still asks for one.</p>
+There is no request to approve for a manual write; a run still asks for one.
+The restore writes the starting values to the channels the run itself wrote,
+also when its environment was changed or deleted since. It answers <code class="docutils literal notranslate"><span class="pre">409</span></code> for a
+run that did not record its environment, as older runs did not, and for a value
+the channel limits refuse now.</p>
 <p>What these rules do not cover:</p>
 <ul class="simple">
 <li><p><strong>Plugin environments are trusted code.</strong> An installed environment plugin
@@ -2734,7 +2758,9 @@ plugins you would trust with the machine.</p></li>
 any caller holding the launch token: a token holder can start runs, and
 make manual writes while that login’s write switch is at <em>allowed</em>, as any login.
 While the switch is at <em>allowed</em> a run issues its own write authorization,
-so the person who clicks Start is the only reviewer of its plan.</p></li>
+so the person who clicks Start is the only reviewer of its plan. Who is an
+admin is checked by the OPTIMIZER panel’s sidecar, not by the service: a token
+holder can also create, change and delete environments under any login.</p></li>
 <li><p><strong>Drafts are open to any caller.</strong> Any caller that can reach the service can
 edit any draft or move the current-job pointer. The revision protects a start
 only if the token-holding panel or relay forwards the revision it displayed.
@@ -2798,7 +2824,9 @@ sentence saying that pull requests are not set up.</p>
 <p>The service runs in a container of its own and is the one place the forge
 token for settings changes lives: no web terminal and no agent container is
 handed it. Only an admin’s terminal can reach it, and it reads the change
-requests without writing them.</p>
+requests without writing them. Without a login roster, the single user counts
+as the admin only while <code class="docutils literal notranslate"><span class="pre">deployment.bind_address</span></code> and the <code class="docutils literal notranslate"><span class="pre">host</span></code> under
+<code class="docutils literal notranslate"><span class="pre">web_terminal:</span></code> are both loopback addresses, which is the default.</p>
 <p>Name the forge in the deployment’s <code class="docutils literal notranslate"><span class="pre">.env</span></code>. The token is a secret and must
 not go into a committed file. These variables reach this service’s container
 only, with no list to keep in <code class="docutils literal notranslate"><span class="pre">profile.yml</span></code>. Run <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">up</span></code> again after

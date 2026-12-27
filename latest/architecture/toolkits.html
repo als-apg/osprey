@@ -67,7 +67,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 27, 2026"/>
   
     
     <script src="../_static/searchtools.js"></script>
@@ -516,7 +516,7 @@ are not there yet.</p>
 <div class="osprey-diagram">
 <svg viewBox="0 0 960 612" role="img" aria-labelledby="toolkits-title toolkits-desc">
   <title id="toolkits-title">Integrated toolkits: pyAML, Bluesky and the optimizer in OSPREY</title>
-  <desc id="toolkits-desc">An operator asks the OSPREY agent, which reaches three toolkits through tools and skills; a tool that writes passes the write verdict and the approval prompt. On the left is pyAML, from the light-source community, with the five tools pyaml_measure, pyaml_measure_preview, pyaml_correct, pyaml_apply and model_response_matrix. In the middle is Bluesky, from the experiment-control community, with its queue and plan tools and the shipped plans orm, grid_scan and orbit_bump_sweep. On the right is the optimizer, which runs Xopt: the agent drafts a run with create_draft and update_draft, may pause or cancel it, and a person starts it. pyAML and Bluesky each stand on a description written by osprey build from the facility file: a pyAML view per measured model, and a device file for the Bluesky worker. The optimizer has no such description: its environments are files written by hand, and no arrow reaches it from the facility file. Each toolkit has hardware access: pyAML's control-system backend pyaml-cs-osprey, Bluesky's connector devices, and the optimizer's connector interface, which an environment plugin is not held to. An existing pyAML configuration enters the facility description through osprey facility import pyaml. A pyAML or Bluesky run that writes holds one run lock per control target; the optimizer's writes go to the connector without it. Reads and writes go through the OSPREY connector, which checks limits, verifies and records, and reaches the control system or the virtual accelerator.</desc>
+  <desc id="toolkits-desc">An operator asks the OSPREY agent, which reaches three toolkits through tools and skills; a tool that writes passes the write verdict and the approval prompt. On the left is pyAML, from the light-source community, with the five tools pyaml_measure, pyaml_measure_preview, pyaml_correct, pyaml_apply and model_response_matrix. In the middle is Bluesky, from the experiment-control community, with its queue and plan tools and the shipped plans orm, grid_scan and orbit_bump_sweep. On the right is the optimizer, which runs Xopt: the agent drafts a run with create_draft and update_draft, may pause or cancel it, and a person starts it. pyAML and Bluesky each stand on a description written by osprey build from the facility file: a pyAML view per measured model, and a device file for the Bluesky worker. The optimizer has no such description: its environments are made by a person, in the OPTIMIZER panel or as files, and no arrow reaches it from the facility file. Each toolkit has hardware access: pyAML's control-system backend pyaml-cs-osprey, Bluesky's connector devices, and the optimizer's connector interface, which an environment plugin is not held to. An existing pyAML configuration enters the facility description through osprey facility import pyaml. A pyAML or Bluesky run that writes holds one run lock per control target; the optimizer's writes go to the connector without it. Reads and writes go through the OSPREY connector, which checks limits, verifies and records, and reaches the control system or the virtual accelerator.</desc>
   <defs>
     <marker id="toolkits-arr" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" orient="auto-start-reverse">
       <polygon points="0,0 8,3 0,6" fill="context-stroke"/>
@@ -581,7 +581,7 @@ are not there yet.</p>
   <!-- the optimizer: no description from the build, drawn as an empty slot -->
   <rect class="nb-ext" x="640" y="280" width="132" height="56" rx="6" style="stroke-dasharray:5 4"/>
   <text class="ts" x="706" y="304" text-anchor="middle">no view from the build</text>
-  <text class="ts" x="706" y="319" text-anchor="middle">environments by hand</text>
+  <text class="ts" x="706" y="319" text-anchor="middle">environments by a person</text>
   <rect class="nb-bnd" x="788" y="280" width="132" height="56" rx="6"/>
   <text class="tn" x="854" y="305" text-anchor="middle">connector interface</text>
   <text class="ts" x="854" y="320" text-anchor="middle">plugins not held to it</text>
@@ -640,15 +640,15 @@ are not there yet.</p>
 measurement file</p></td>
 <td><p>a device file for the Bluesky worker, when the deployment runs a
 Bluesky lane</p></td>
-<td><p>none; its environments are YAML files a person writes, or installed
-plugins</p></td>
+<td><p>none; an admin makes its environments in the OPTIMIZER panel, or they
+are YAML files a person writes, or installed plugins</p></td>
 </tr>
 <tr class="row-odd"><td><p>Hardware access through the connector</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">pyaml-cs-osprey</span></code>, a pyAML control-system backend, instead of pyAML’s
 own</p></td>
 <td><p>connector devices</p></td>
-<td><p>for an environment file, every read and write; a plugin is expected to
-do the same, and nothing checks that it does</p></td>
+<td><p>for an environment from the panel or a file, every read and write; a
+plugin is expected to do the same, and nothing checks that it does</p></td>
 </tr>
 <tr class="row-even"><td><p>Gated tools for the agent</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">pyaml_measure</span></code> and <code class="docutils literal notranslate"><span class="pre">pyaml_apply</span></code> pass the write verdict and the
@@ -671,11 +671,13 @@ Bluesky at the next build, with no second edit. <a class="reference internal" hr
 every view the build writes. A facility that already has a pyAML configuration
 runs <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">facility</span> <span class="pre">import</span> <span class="pre">pyaml</span> <span class="pre">CONFIGURATION</span></code> once; pyAML then runs on
 the view the build writes, not on the configuration that was imported. An
-optimizer environment names its setpoint and readback channels itself, in a
-file the build does not write.</p>
+optimizer environment names its setpoint and readback channels itself: an
+admin makes it in the OPTIMIZER panel or writes it as a file, and the build
+writes neither.</p>
 <p><strong>Hardware access.</strong> A write that goes through the connector is an ordinary
 write: checked against the channel limits, verified and recorded. That holds
-for pyAML, for a Bluesky plan and for an optimizer environment file. An
+for pyAML, for a Bluesky plan and for an optimizer environment made in the
+panel or written as a file. An
 optimizer plugin, which a deployment enables by name, writes with its own
 code; enabling one trusts it to use the connector.</p>
 <p><strong>Gated tools.</strong> The pyAML and Bluesky tools that set hardware in motion pass
@@ -711,6 +713,9 @@ no tool.</p></li>
 while it runs.</p>
 </dd>
 <dt><a class="reference internal" href="../how-to/bluesky/index.html"><span class="doc">Bluesky Integration</span></a></dt><dd><p>Plans, the queue and what needs arming.</p>
+</dd>
+<dt><a class="reference internal" href="../how-to/optimizer/index.html#how-to-optimizer"><span class="std std-ref">Optimizer</span></a></dt><dd><p>Compose, approve and watch an optimizer run, and make the environments
+it may use.</p>
 </dd>
 <dt><a class="reference internal" href="../reference/configuration/profile.html#profile-optimizer"><span class="std std-ref">optimizer</span></a></dt><dd><p>The <code class="docutils literal notranslate"><span class="pre">optimizer:</span></code> section, the launch token and the write
 authorization a run writes under.</p>

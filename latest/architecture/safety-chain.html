@@ -67,7 +67,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 27, 2026"/>
   
     
     <script src="../_static/searchtools.js"></script>
@@ -798,7 +798,8 @@ runs, and queueing or starting a plan. On a <code class="docutils literal notran
 build denies those tools outright rather than refusing them call by call, and a Python run
 is always asked. Stopping a plan is never refused.</p></li>
 <li><p><strong>Is the value within limits?</strong> (<code class="docutils literal notranslate"><span class="pre">osprey_limits</span></code>) — checks a channel write against the
-limits database: that the channel is in it, that it may be written, and the allowed range.
+limits database: that it may be written, and the allowed range. A channel the database does
+not list is refused unless <code class="docutils literal notranslate"><span class="pre">limits_checking.mode</span></code> is <code class="docutils literal notranslate"><span class="pre">optional</span></code>.
 The step size is left to the connector, the only layer that can read the channel first.
 Channel writes only.</p></li>
 <li><p><strong>Does a human approve?</strong> (<code class="docutils literal notranslate"><span class="pre">osprey_approval</span></code>) — for a governed write the write switch’s

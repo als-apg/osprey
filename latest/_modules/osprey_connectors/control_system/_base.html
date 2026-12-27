@@ -64,7 +64,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 26, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 27, 2026"/>
   
     
     <script src="../../../_static/searchtools.js"></script>
@@ -1798,6 +1798,19 @@
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="kc">True</span>
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_limits_name</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">channel_address</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;The name the limits database holds this channel under.</span>
+
+<span class="sd">        For the limits lookup and the confirmation policy alone: the name a</span>
+<span class="sd">        write is authorized, sent and reported under stays the one it was given.</span>
+<span class="sd">        This default is the address itself; a connector whose protocol spells</span>
+<span class="sd">        one channel several ways overrides it.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            ValueError: The database holds more than one entry for the channel.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="n">channel_address</span>
+
     <span class="k">def</span><span class="w"> </span><span class="nf">_resolve_confirm</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">channel_address</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Whether a write to this channel must be confirmed by re-reading it.</span>
 
@@ -1808,7 +1821,7 @@
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_limits_validator</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span> <span class="kc">True</span>
-        <span class="k">return</span> <span class="nb">bool</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_limits_validator</span><span class="o">.</span><span class="n">resolve_confirm</span><span class="p">(</span><span class="n">channel_address</span><span class="p">))</span>
+        <span class="k">return</span> <span class="nb">bool</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_limits_validator</span><span class="o">.</span><span class="n">resolve_confirm</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_limits_name</span><span class="p">(</span><span class="n">channel_address</span><span class="p">)))</span>
 
 <div class="viewcode-block" id="ControlSystemConnector.connect">
 <a class="viewcode-back" href="../../../reference/connectors-api/contracts.html#osprey_connectors.control_system.ControlSystemConnector.connect">[docs]</a>
@@ -2127,8 +2140,9 @@
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;One write&#39;s name, and the refusal this connector answers before the limits.</span>
 
 <span class="sd">        The checks :meth:`write_channel` makes without touching the control</span>
-<span class="sd">        system, ahead of limits validation. The name is the one the limits,</span>
-<span class="sd">        the send and the result use for the channel.</span>
+<span class="sd">        system, ahead of limits validation. The name is the one the send and</span>
+<span class="sd">        the result use for the channel; the limits are looked up under</span>
+<span class="sd">        :meth:`_limits_name` of it.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="n">channel_address</span><span class="p">,</span> <span class="kc">None</span>
 
@@ -2172,10 +2186,11 @@
             <span class="n">named</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">name</span><span class="p">,</span> <span class="n">value</span><span class="p">))</span>
             <span class="n">refusals</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">refusal</span><span class="p">)</span>
 
-        <span class="n">times</span> <span class="o">=</span> <span class="n">Counter</span><span class="p">(</span><span class="n">name</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">named</span><span class="p">)</span>
-        <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">value</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">named</span><span class="p">):</span>
-            <span class="k">if</span> <span class="n">times</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">&gt;</span> <span class="mi">1</span> <span class="ow">and</span> <span class="n">refusals</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="n">refusals</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="o">=</span> <span class="n">_repeated_refusal</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">times</span><span class="p">[</span><span class="n">name</span><span class="p">])</span>
+        <span class="n">keys</span> <span class="o">=</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">channel_key</span><span class="p">(</span><span class="n">name</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">named</span><span class="p">]</span>
+        <span class="n">times</span> <span class="o">=</span> <span class="n">Counter</span><span class="p">(</span><span class="n">keys</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="p">((</span><span class="n">name</span><span class="p">,</span> <span class="n">value</span><span class="p">),</span> <span class="n">key</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="n">named</span><span class="p">,</span> <span class="n">keys</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="kc">True</span><span class="p">)):</span>
+            <span class="k">if</span> <span class="n">times</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">&gt;</span> <span class="mi">1</span> <span class="ow">and</span> <span class="n">refusals</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">refusals</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="o">=</span> <span class="n">_repeated_refusal</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">times</span><span class="p">[</span><span class="n">key</span><span class="p">])</span>
 
         <span class="n">validator</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_limits_validator</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">validator</span><span class="p">:</span>
@@ -2183,7 +2198,7 @@
 
         <span class="k">def</span><span class="w"> </span><span class="nf">measured</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
             <span class="k">try</span><span class="p">:</span>
-                <span class="k">return</span> <span class="nb">bool</span><span class="p">(</span><span class="n">validator</span><span class="o">.</span><span class="n">measures_step</span><span class="p">(</span><span class="n">name</span><span class="p">))</span>
+                <span class="k">return</span> <span class="nb">bool</span><span class="p">(</span><span class="n">validator</span><span class="o">.</span><span class="n">measures_step</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_limits_name</span><span class="p">(</span><span class="n">name</span><span class="p">)))</span>
             <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
                 <span class="k">return</span> <span class="kc">True</span>  <span class="c1"># cannot tell: read it</span>
 
@@ -2194,18 +2209,24 @@
         <span class="p">]</span>
         <span class="n">held</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="k">await</span> <span class="bp">self</span><span class="o">.</span><span class="n">_current_values</span><span class="p">(</span><span class="n">stepped</span><span class="p">)</span> <span class="k">if</span> <span class="n">stepped</span> <span class="k">else</span> <span class="p">{}</span>
 
-        <span class="k">def</span><span class="w"> </span><span class="nf">read_current</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">object</span><span class="p">:</span>
-            <span class="n">current</span> <span class="o">=</span> <span class="n">held</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">)</span> <span class="k">if</span> <span class="n">held</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span>
-            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">current</span><span class="p">,</span> <span class="ne">BaseException</span><span class="p">):</span>
-                <span class="k">raise</span> <span class="n">current</span>
-            <span class="k">return</span> <span class="n">current</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">reader_of</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="s2">&quot;CurrentValueReader | None&quot;</span><span class="p">:</span>
+<span class="w">            </span><span class="sd">&quot;&quot;&quot;What the written name held, whichever name the limits ask for it by.&quot;&quot;&quot;</span>
+            <span class="k">if</span> <span class="n">held</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="k">return</span> <span class="kc">None</span>
+            <span class="n">current</span> <span class="o">=</span> <span class="n">held</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
 
-        <span class="n">reader</span> <span class="o">=</span> <span class="kc">None</span> <span class="k">if</span> <span class="n">held</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">read_current</span>
+            <span class="k">def</span><span class="w"> </span><span class="nf">read_current</span><span class="p">(</span><span class="n">_limits_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">object</span><span class="p">:</span>
+                <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">current</span><span class="p">,</span> <span class="ne">BaseException</span><span class="p">):</span>
+                    <span class="k">raise</span> <span class="n">current</span>
+                <span class="k">return</span> <span class="n">current</span>
+
+            <span class="k">return</span> <span class="n">read_current</span>
+
         <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">value</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">named</span><span class="p">):</span>
             <span class="k">if</span> <span class="n">refusals</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="k">continue</span>
             <span class="k">try</span><span class="p">:</span>
-                <span class="n">validator</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">read_current</span><span class="o">=</span><span class="n">reader</span><span class="p">)</span>
+                <span class="n">validator</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_limits_name</span><span class="p">(</span><span class="n">name</span><span class="p">),</span> <span class="n">value</span><span class="p">,</span> <span class="n">read_current</span><span class="o">=</span><span class="n">reader_of</span><span class="p">(</span><span class="n">name</span><span class="p">))</span>
             <span class="k">except</span> <span class="n">ChannelLimitsViolationError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
                 <span class="n">refusals</span><span class="p">[</span><span class="n">index</span><span class="p">]</span> <span class="o">=</span> <span class="n">_limits_refusal</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">exc</span><span class="p">)</span>
             <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
