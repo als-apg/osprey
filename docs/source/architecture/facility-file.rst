@@ -532,7 +532,10 @@ records with the signals ``arm``, ``armed``, ``armed_word`` (stating its
 ``offset_<coordinate>`` and ``mismatch_<plane>``, an ``element_charge`` record
 per element whose passing charge is read, naming any ``element`` of the deck,
 and a ``pulsed_kick`` record per pulsed magnet, naming its ``element`` and
-stating ``plane`` and optionally ``scale``, ``pulse`` and ``start``. Each array channel is declared
+stating ``plane`` and optionally ``scale``, ``pulse`` and ``start``. A
+``shot_fault`` record, a setting the simulator alone has, names a monitor or an
+element whose charge is read and makes it miss a shot; a ``delivery_delay``
+record, another, serves a shot's arrays late. Each array channel is declared
 ``value_type: waveform`` with ``shape: [<samples>]``,
 ``trigger_sample + turns`` unless the block states more; an ``arm`` may be a
 ``bool``, the flag, word, count and shot read-outs an ``int``, and everything

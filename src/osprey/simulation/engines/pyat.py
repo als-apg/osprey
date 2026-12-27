@@ -962,6 +962,7 @@ def start_values(
     turn_records = [record for record in records if turn_settings.signal_of(record) is not None]
     records = [record for record in records if turn_settings.signal_of(record) is None]
     _check_turn_types(deck, turn_records, settings, value_types)
+    _check_rehearsals(deck, turn_records)
     for record in records:
         address = field(record, "address")
         value_type = value_types.get(address, "float")
@@ -1089,6 +1090,45 @@ def _check_turn_types(
                 f"{' and '.join(allowed)} channels only",
                 f"wire a {' or '.join(allowed)} channel, or leave the channel unwired",
             )
+
+
+def _check_rehearsals(deck: Deck, records: list[Any]) -> None:
+    """Refuse a shot fault that would hold for nothing, and a second one of any rehearsal setting.
+
+    A shot fault is one per element, the delivery delay one per model.
+
+    Raised before the deck is read, in record order.
+    """
+    reads = turn_settings.MONITOR_SIGNALS | {turn_settings.ELEMENT_CHARGE}
+    shot = {
+        field(record, "element") for record in records if turn_settings.signal_of(record) in reads
+    }
+    held: dict[tuple[str, Any], str] = {}
+    for record in records:
+        signal = turn_settings.signal_of(record)
+        if signal not in (turn_settings.SHOT_FAULT, turn_settings.DELIVERY_DELAY):
+            continue
+        address, element = str(field(record, "address")), field(record, "element")
+        record_id = str(field(record, "id") or address)
+        if signal == turn_settings.SHOT_FAULT and element not in shot:
+            raise _stop(
+                deck,
+                record_id,
+                "wiring",
+                f"{address} carries signal {signal} for {element}, which "
+                "neither a monitor record nor an element_charge record names",
+                "wire the monitor's records or the element's charge, or unwire the fault",
+            )
+        if (signal, element) in held:
+            raise _stop(
+                deck,
+                record_id,
+                "wiring",
+                f"{held[signal, element]} and {address} both carry signal {signal}"
+                + ("" if element is None else f" for {element}"),
+                f"unwire {address}",
+            )
+        held[signal, element] = address
 
 
 def _turn_start_values(

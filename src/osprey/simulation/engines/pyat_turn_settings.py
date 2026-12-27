@@ -86,8 +86,12 @@ the record is worth (1 by default), and a ``pulse``, the share of the kick the
 bunch meets on each turn from the first (``[1.0]`` by default, one turn), and a
 ``start``, the record's setting at boot and after a reset, in the record's own
 unit (0 by default). A shot is kicked at the record's element by what the record
-holds; the closed orbit is not. A scalar's channel may be of any type
-:func:`value_types` names for its signal. This module reads
+holds; the closed orbit is not. A :data:`SHOT_FAULT` record is a setting no
+machine has: it makes its element miss a shot in one of the :class:`ShotFault`
+ways, so that a client can rehearse the failure. The :data:`DELIVERY_DELAY`
+record, a setting no machine has either, is the time from a shot to its arrays,
+in seconds, at most :data:`MAX_DELIVERY_DELAY`. A scalar's channel may be of
+any type :func:`value_types` names for its signal. This module reads
 plain data and imports neither pyAT nor, until a block is normalised, numpy:
 the caller looks the injection element and the ``apertures`` selectors up in
 its deck.
@@ -98,6 +102,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from enum import IntEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -261,6 +266,14 @@ ELEMENT_CHARGE = "element_charge"
 PULSED_KICK = "pulsed_kick"
 #: The words a :data:`PULSED_KICK` record's engine block may state beside the signal.
 KICK_WORDS: tuple[str, ...] = ("plane", "scale", "pulse", "start")
+#: The signal of the setting that makes a monitor, or an element whose charge
+#: is read, miss a shot. It exists in the simulator only.
+SHOT_FAULT = "shot_fault"
+#: The signal of the setting that serves a shot's arrays late, in seconds. It
+#: exists in the simulator only.
+DELIVERY_DELAY = "delivery_delay"
+#: The longest :data:`DELIVERY_DELAY` a model takes, in seconds.
+MAX_DELIVERY_DELAY = 60.0
 #: The ring's read-outs of its last shot: the turns it was tracked for, the
 #: turns the beam survived, the monitors the beam reached on the first turn,
 #: and how the shot ended.
@@ -273,10 +286,21 @@ SHOT_SIGNALS: tuple[str, ...] = (
 #: The read-outs whose values are whole numbers, on a float channel or an int one.
 _WHOLE_SIGNALS: frozenset[str] = frozenset({"armed", ARMED_WORD, RECORD_COUNT, *SHOT_SIGNALS})
 #: The signals of the whole ring, whose records name no element.
-RING_SIGNALS: frozenset[str] = frozenset({*SHOT_SIGNALS, "rf_switch", "pilot_tone", *BEAM_SIGNALS})
+RING_SIGNALS: frozenset[str] = frozenset(
+    {*SHOT_SIGNALS, "rf_switch", "pilot_tone", DELIVERY_DELAY, *BEAM_SIGNALS}
+)
 #: The signals written by a client: each a setpoint.
 SETTING_SIGNALS: frozenset[str] = frozenset(
-    {"arm", "rf_switch", "pilot_tone", "stored", PULSED_KICK, *BEAM_SIGNALS}
+    {
+        "arm",
+        "rf_switch",
+        "pilot_tone",
+        "stored",
+        PULSED_KICK,
+        SHOT_FAULT,
+        DELIVERY_DELAY,
+        *BEAM_SIGNALS,
+    }
 )
 
 #: Every wiring signal with its start value; an array starts as zeros.
@@ -296,7 +320,45 @@ SIGNALS: dict[str, float] = {
     **dict.fromkeys(OFFSET_SIGNALS, 0.0),
     **dict.fromkeys(MISMATCH_SIGNALS, 1.0),
     PULSED_KICK: 0.0,
+    SHOT_FAULT: 0.0,
+    DELIVERY_DELAY: 0.0,
 }
+
+
+class ShotFault(IntEnum):
+    """How an element takes the next shot: the value of its :data:`SHOT_FAULT` record.
+
+    Attributes:
+        NONE: As it should.
+        NO_TRIGGER: The trigger does not reach it. An armed monitor stays
+            armed and is not in the shot.
+        NO_DATA: It is triggered and delivers nothing. The monitor is in the
+            shot and unarmed after it; its arrays and its count stay.
+    """
+
+    NONE = 0
+    NO_TRIGGER = 1
+    NO_DATA = 2
+
+
+def check_held(signal: str, value: float) -> None:
+    """Refuse a value a held setting does not take.
+
+    Raises:
+        ValueError: ``value`` is no :class:`ShotFault` on a :data:`SHOT_FAULT`
+            record, or not within 0 and :data:`MAX_DELIVERY_DELAY` on the
+            :data:`DELIVERY_DELAY` one.
+    """
+    if signal == SHOT_FAULT and value not in list(ShotFault):
+        raise ValueError(
+            f"{value!r} is no {SHOT_FAULT}: 0 is none, 1 does not trigger, "
+            "2 triggers and delivers nothing"
+        )
+    if signal == DELIVERY_DELAY and not 0.0 <= value <= MAX_DELIVERY_DELAY:
+        raise ValueError(
+            f"{value!r} is no {DELIVERY_DELAY}: state 0 to {MAX_DELIVERY_DELAY:g} seconds"
+        )
+
 
 #: The signals an input's engine block may name.
 INPUT_SIGNALS: tuple[str, ...] = ("shot", "charge", "stored_current")
@@ -1072,8 +1134,8 @@ def describe_signal(record: Any) -> Mapping[str, Any]:
     """Describe a wiring record whose engine block names a ``signal``.
 
     A setting signal (``arm``, ``rf_switch``, ``pilot_tone``, ``stored``,
-    :data:`PULSED_KICK` and the injected beam's :data:`BEAM_SIGNALS`) is a
-    ``setpoint`` refreshing
+    :data:`PULSED_KICK`, :data:`SHOT_FAULT`, :data:`DELIVERY_DELAY` and the
+    injected beam's :data:`BEAM_SIGNALS`) is a ``setpoint`` refreshing
     ``pass``; the rest (``armed``, :data:`ARMED_WORD`, :data:`RECORD_COUNT`,
     the turn arrays, :data:`ELEMENT_CHARGE` and the shot read-outs
     :data:`SHOT_SIGNALS`) are ``output`` refreshing ``event``. No signal has a
@@ -1087,9 +1149,10 @@ def describe_signal(record: Any) -> Mapping[str, Any]:
             status word's :data:`WORD_WORDS`; a
             ``calibration``, which no turn-by-turn record is read or written
             through; a setting not wired ``direction: write``, or another signal that
-            is; a monitor signal, an element's charge or a pulsed kick naming
-            no single ``element``; a ring signal naming an element; whatever
-            :func:`kick_words`, :func:`kick_start` or :func:`word_words` refuses.
+            is; a monitor signal, an element's charge, a pulsed kick or a
+            shot fault naming no single ``element``; a ring signal naming an
+            element; whatever :func:`kick_words`, :func:`kick_start` or
+            :func:`word_words` refuses.
     """
     address = field(record, "address")
     signal = signal_of(record)
@@ -1125,7 +1188,9 @@ def describe_signal(record: Any) -> Mapping[str, Any]:
     element = field(record, "element")
     if signal in MONITOR_SIGNALS and (element is None or field(record, "slices")):
         raise ValueError(f"{address}: signal {signal} names no monitor element")
-    if signal in (ELEMENT_CHARGE, PULSED_KICK) and (element is None or field(record, "slices")):
+    if signal in (ELEMENT_CHARGE, PULSED_KICK, SHOT_FAULT) and (
+        element is None or field(record, "slices")
+    ):
         raise ValueError(f"{address}: signal {signal} names no element")
     if signal == ARMED_WORD:
         word_words(record)

@@ -251,6 +251,7 @@ def _build_in_memory(
     import tempfile
 
     from osprey.registry.scenario_servers import check_scenario_servers
+    from osprey.simulation.scenario_settings import check_scenario_settings
     from osprey_connectors.errors import BuildProfileError
     from osprey_facility.build import LATER_STAGES
     from osprey_facility.layers.mml.response_check import check_responses
@@ -322,7 +323,7 @@ def _build_in_memory(
             later=LATER_STAGES,
             content_dir=content_dir,
             judges_kinds=_judges_kinds(build_profile, content_dir),
-            extra_checks=(check_scenario_servers,),
+            extra_checks=(check_scenario_servers, check_scenario_settings),
         )
         if not result.ok:
             report_errors(result.errors)
