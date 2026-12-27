@@ -13,7 +13,9 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
+from osprey.cli.build_cmd import _copy_service_templates
 from osprey.cli.main import cli
+from osprey.deployment.compose_generator import prepare_compose_files
 from osprey.facility.views.pyaml import check_view_elements
 from osprey.simulation.targets import active_scenarios
 from osprey.upgrade.stamp import (
@@ -39,6 +41,7 @@ TERMINAL, ADMIN = "web.terminal", "web.config_panel.enabled"
         "054-scenarios-per-simulator",
         "055-login-image-base",
         "056-pyaml-names",
+        "057-blank-bind-address",
     ],
 )
 def test_the_entry_is_a_notice(folder: str) -> None:
@@ -191,3 +194,36 @@ def test_the_build_of_a_pyaml_view_stops_and_names_the_device(
     change(tree)
     with pytest.raises(FacilityBuildError, match=said):
         check_view_elements(view_inputs(tmp_path / "changed", tree))
+
+
+# --- 057-blank-bind-address ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("deployment", "published_on"),
+    [
+        ({"bind_address": ""}, "127.0.0.1"),
+        ({}, "127.0.0.1"),
+        ({"bind_address": "0.0.0.0"}, "0.0.0.0"),
+    ],
+)
+def test_a_blank_address_publishes_where_an_unset_one_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, deployment: dict[str, str], published_on: str
+) -> None:
+    config = {
+        "project_name": "demo",
+        "project_root": str(tmp_path),
+        "build_dir": str(tmp_path / "build"),
+        "system": {"timezone": "UTC"},
+        "deployment": deployment,
+        "services": {"postgresql": {"path": "./services/postgresql", "port_host": 15432}},
+        "deployed_services": ["postgresql"],
+    }
+    write_files(tmp_path, {"config.yml": yaml.safe_dump(config)})
+    _copy_service_templates(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    prepare_compose_files(str(tmp_path / "config.yml"))
+
+    rendered = tmp_path / "build" / "services" / "postgresql" / "docker-compose.yml"
+    services = yaml.safe_load(rendered.read_text(encoding="utf-8"))["services"]
+    assert services["postgresql"]["ports"] == [f"{published_on}:15432:5432"]
