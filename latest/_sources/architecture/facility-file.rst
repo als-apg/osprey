@@ -524,14 +524,19 @@ A model without ``inputs`` builds and serves as before.
 ``turn_by_turn`` block naming at least the ``injection_element``; its inputs
 are an injection chain's records with ``engine: {signal: shot}``,
 ``{signal: charge}`` and ``{signal: stored_current}``; and its wiring adds
-records with the signals ``arm``, ``armed``, ``turn_x``, ``turn_y`` and
-``turn_sum``, each naming a monitor ``element``, and ``turns_tracked``,
-``turns_survived``, ``monitors_reached``, ``shot_status``, ``rf_switch``, ``pilot_tone``, ``stored`` and the injected beam's
-``offset_<coordinate>`` and ``mismatch_<plane>``, and a ``pulsed_kick`` record
-per pulsed magnet, naming its ``element`` and stating ``plane`` and optionally
-``scale``, ``pulse`` and ``start``. Each array channel is declared
+records with the signals ``arm``, ``armed``, ``armed_word`` (stating its
+``bit`` and optionally a ``background``), ``record_count``, ``turn_x``,
+``turn_y`` and ``turn_sum``, each naming a monitor ``element``, and
+``turns_tracked``, ``turns_survived``, ``monitors_reached``, ``shot_status``,
+``rf_switch``, ``pilot_tone``, ``stored`` and the injected beam's
+``offset_<coordinate>`` and ``mismatch_<plane>``, an ``element_charge`` record
+per element whose passing charge is read, naming any ``element`` of the deck,
+and a ``pulsed_kick`` record per pulsed magnet, naming its ``element`` and
+stating ``plane`` and optionally ``scale``, ``pulse`` and ``start``. Each array channel is declared
 ``value_type: waveform`` with ``shape: [<samples>]``,
-``trigger_sample + turns`` unless the block states more. Each
+``trigger_sample + turns`` unless the block states more; an ``arm`` may be a
+``bool``, the flag, word, count and shot read-outs an ``int``, and everything
+else is a float. Each
 ``arm`` and the chain's ``request`` are marked ``command`` by their engines. The build
 stops ``engine-invalid`` on a malformed block, a malformed pickup statement,
 a malformed ``levels`` item, a level stated for an element no turn array is

@@ -1608,11 +1608,25 @@ that does stops the build. Each wiring record’s <code class="docutils literal 
 <li><p><code class="docutils literal notranslate"><span class="pre">arm</span></code>: a monitor’s arm setting. Wire one per monitor, naming its
 monitor <code class="docutils literal notranslate"><span class="pre">element</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">armed</span></code>: whether that monitor waits for a shot.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">armed_word</span></code>: the same flag as one bit of a status word, for a monitor
+whose machine shows it so. The engine block states the <code class="docutils literal notranslate"><span class="pre">bit</span></code> beside the
+signal, <code class="docutils literal notranslate"><span class="pre">0</span></code> to <code class="docutils literal notranslate"><span class="pre">30</span></code>, and may state a <code class="docutils literal notranslate"><span class="pre">background</span></code>, the whole number
+the other bits read, <code class="docutils literal notranslate"><span class="pre">0</span></code> when it states none:
+<code class="docutils literal notranslate"><span class="pre">engine:</span> <span class="pre">{signal:</span> <span class="pre">armed_word,</span> <span class="pre">bit:</span> <span class="pre">3,</span> <span class="pre">background:</span> <span class="pre">2}</span></code> reads <code class="docutils literal notranslate"><span class="pre">10</span></code> while
+armed and <code class="docutils literal notranslate"><span class="pre">2</span></code> otherwise.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">record_count</span></code>: how many shots that monitor recorded since the start or
+the last reset; see <em>Arming</em> below.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">turn_x</span></code>, <code class="docutils literal notranslate"><span class="pre">turn_y</span></code>, <code class="docutils literal notranslate"><span class="pre">turn_sum</span></code>: the monitor’s arrays, positions in
-metres and the sum signal.</p></li>
+metres (or the unit <code class="docutils literal notranslate"><span class="pre">position_scale</span></code> states) and the sum signal.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">turns_tracked</span></code>, <code class="docutils literal notranslate"><span class="pre">turns_survived</span></code>, <code class="docutils literal notranslate"><span class="pre">monitors_reached</span></code>,
 <code class="docutils literal notranslate"><span class="pre">shot_status</span></code>: the ring’s read-outs of its last shot, each optional; see
 <em>The shot’s outcome</em> below. They name no element.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">element_charge</span></code>: the charge the last shot brought to its <code class="docutils literal notranslate"><span class="pre">element</span></code>, as
+a charge monitor or a toroid reads it: the shot’s charge times the share of
+the bunch alive at the element’s entrance on the first turn, in the unit of
+the <code class="docutils literal notranslate"><span class="pre">charge</span></code> input. The element is any the deck holds exactly once, a
+marker for one, and several records may name one. It starts at <code class="docutils literal notranslate"><span class="pre">0</span></code>; see
+<em>Charge along the way</em> below.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">rf_switch</span></code>: <code class="docutils literal notranslate"><span class="pre">0</span></code> sets every cavity’s voltage to zero, anything else
 restores the voltages the cavities had, or the one a voltage setpoint
 (<a class="reference internal" href="#va-rf-setpoints"><span class="std std-ref">RF setpoints</span></a>) commanded meanwhile. It starts at <code class="docutils literal notranslate"><span class="pre">1</span></code> and names
@@ -1634,8 +1648,22 @@ when it states none; see <em>Pulsed magnets</em> below.</p></li>
 <p>Declare <code class="docutils literal notranslate"><span class="pre">arm</span></code>, <code class="docutils literal notranslate"><span class="pre">rf_switch</span></code>, <code class="docutils literal notranslate"><span class="pre">pilot_tone</span></code>, <code class="docutils literal notranslate"><span class="pre">stored</span></code>, <code class="docutils literal notranslate"><span class="pre">offset_*</span></code>,
 <code class="docutils literal notranslate"><span class="pre">mismatch_*</span></code> and <code class="docutils literal notranslate"><span class="pre">pulsed_kick</span></code> channels <code class="docutils literal notranslate"><span class="pre">role:</span> <span class="pre">setpoint</span></code>, and each array
 <code class="docutils literal notranslate"><span class="pre">value_type:</span> <span class="pre">waveform</span></code> with <code class="docutils literal notranslate"><span class="pre">shape:</span> <span class="pre">[&lt;samples&gt;]</span></code>, here
-<code class="docutils literal notranslate"><span class="pre">[260]</span></code>; every other record is a
-plain float.</p>
+<code class="docutils literal notranslate"><span class="pre">[260]</span></code>. Every other record is a float, and some may have the type of the
+machine’s own channel instead:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">arm</span></code> may be a <code class="docutils literal notranslate"><span class="pre">value_type:</span> <span class="pre">bool</span></code> with its <code class="docutils literal notranslate"><span class="pre">options</span></code>, say
+<code class="docutils literal notranslate"><span class="pre">[Disarm,</span> <span class="pre">Arm]</span></code>. It then takes a label, a boolean, <code class="docutils literal notranslate"><span class="pre">0</span></code> or <code class="docutils literal notranslate"><span class="pre">1</span></code> and
+reads a label, and its limits record states <code class="docutils literal notranslate"><span class="pre">writable:</span> <span class="pre">true</span></code> and no
+range.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">armed</span></code>, <code class="docutils literal notranslate"><span class="pre">armed_word</span></code>, <code class="docutils literal notranslate"><span class="pre">record_count</span></code> and the shot’s read-outs may be
+a <code class="docutils literal notranslate"><span class="pre">value_type:</span> <span class="pre">int</span></code>.</p></li>
+</ul>
+<p><strong>A failed model.</strong> A float channel of a model that failed reads NaN. A whole
+number or a label cannot, so it keeps the last value read, or <code class="docutils literal notranslate"><span class="pre">0</span></code> where none
+was; the arrays keep the last shot; and a write to <code class="docutils literal notranslate"><span class="pre">arm</span></code> is still confirmed.
+A whole-number <code class="docutils literal notranslate"><span class="pre">armed</span></code> may therefore read <code class="docutils literal notranslate"><span class="pre">0</span></code> over the arrays of an older
+shot, and nothing in the value says so. The alarm does: every channel of the
+model then carries severity <code class="docutils literal notranslate"><span class="pre">3</span></code> (invalid) and status <code class="docutils literal notranslate"><span class="pre">UDF</span></code>.</p>
 <p><strong>The settings.</strong> Only <code class="docutils literal notranslate"><span class="pre">injection_element</span></code> is required:</p>
 <div class="pst-scrollable-table-container"><table class="table">
 <colgroup>
@@ -1652,11 +1680,17 @@ plain float.</p>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">injection_element</span></code></p></td>
 <td><p>required</p></td>
-<td><p>The deck element a shot starts at; the deck holds it exactly once.</p></td>
+<td><p>The deck element a shot starts at; the deck holds it exactly once. On
+a line (<code class="docutils literal notranslate"><span class="pre">solve:</span> <span class="pre">single_pass</span></code>) it is the deck’s first element, or the
+build stops: a bunch launched further on would wrap around from the
+line’s end to the monitors upstream of it.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">turns</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">250</span></code></p></td>
-<td><p>Turns tracked per shot, a whole number of at least 1.</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">250</span></code>; <code class="docutils literal notranslate"><span class="pre">1</span></code> on a line</p></td>
+<td><p>Turns tracked per shot, a whole number of at least 1. On a line
+(<code class="docutils literal notranslate"><span class="pre">solve:</span> <span class="pre">single_pass</span></code>) the build stops on any other number than
+<code class="docutils literal notranslate"><span class="pre">1</span></code>: the bunch passes it once, and a second turn would send it in
+again from the line’s end. <code class="docutils literal notranslate"><span class="pre">samples</span></code> states a longer record.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">trigger_sample</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">10</span></code></p></td>
@@ -1758,11 +1792,18 @@ levels</em> below. Unstated, every base is <code class="docutils literal notrans
 <td><p><code class="docutils literal notranslate"><span class="pre">1.0e-3</span></code></p></td>
 <td><p>Position noise sigma where the sum is at the floor, metres.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tone_period</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">position_scale</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1.0</span></code></p></td>
+<td><p>Units of a position array per metre, a number above 0, for a machine
+whose buffers hold another unit: <code class="docutils literal notranslate"><span class="pre">1.0e9</span></code> serves nanometres. It is the
+last factor on <code class="docutils literal notranslate"><span class="pre">turn_x</span></code> and <code class="docutils literal notranslate"><span class="pre">turn_y</span></code>; every setting here, and every
+read-out error, stays in metres.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tone_period</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">10</span></code></p></td>
 <td><p>Samples between pilot-tone spikes, a whole number of at least 1.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tone_amplitude</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tone_amplitude</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">1.0</span></code></p></td>
 <td><p>Pilot-tone spike size.</p></td>
 </tr>
@@ -1929,7 +1970,9 @@ block’s <code class="docutils literal notranslate"><span class="pre">samples</
 samples before <code class="docutils literal notranslate"><span class="pre">trigger_sample</span></code> see the stored beam only, and injected
 turn 1 sits at index <code class="docutils literal notranslate"><span class="pre">trigger_sample</span></code>. The samples after the last tracked
 turn are not tracked: they read the beam as that turn left it, the same share
-alive at the same place, each with its own noise. The tracking starts at the injection
+alive at the same place, each with its own noise. On a line, a model whose
+settings state <code class="docutils literal notranslate"><span class="pre">solve:</span> <span class="pre">single_pass</span></code>, the bunch has left by then and they
+read no beam. The tracking starts at the injection
 element, so a monitor upstream of it reads the end of each turn. The sum is
 the shot’s charge times the share of the bunch still alive times
 <code class="docutils literal notranslate"><span class="pre">sum_per_charge</span></code>, plus, with the RF on, the stored current held before the
@@ -2215,10 +2258,18 @@ what was written; <code class="docutils literal notranslate"><span class="pre">a
 <code class="docutils literal notranslate"><span class="pre">disconnected</span></code> fault holds never arm.</p></li>
 <li><p>A shot reaches the armed monitors only. Their arrays and the shot’s
 read-outs are posted, then their <code class="docutils literal notranslate"><span class="pre">armed</span></code> drops to <code class="docutils literal notranslate"><span class="pre">0</span></code>; every other monitor keeps
-its arrays. A shot with no monitor armed changes nothing.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">armed</span></code> at <code class="docutils literal notranslate"><span class="pre">0</span></code> guarantees the shot’s arrays are already served, on
-Channel Access and PVAccess both, so a client may time a shot on <code class="docutils literal notranslate"><span class="pre">armed</span></code>
-alone. A shot that arrives before the drop finds those monitors unarmed.</p></li>
+its arrays. <code class="docutils literal notranslate"><span class="pre">armed_word</span></code> changes with <code class="docutils literal notranslate"><span class="pre">armed</span></code>, and <code class="docutils literal notranslate"><span class="pre">record_count</span></code>
+rises by one in the same step, so it too tells that the arrays are served. A
+shot that could not be tracked is a record of zeros and is counted. A shot
+with no monitor armed changes nothing, unless the model
+wires an <code class="docutils literal notranslate"><span class="pre">element_charge</span></code>; see <em>Charge along the way</em> below.</p></li>
+<li><p>While the model is healthy, <code class="docutils literal notranslate"><span class="pre">armed</span></code> drops to <code class="docutils literal notranslate"><span class="pre">0</span></code> only after the shot’s
+arrays are served, on Channel Access and PVAccess both, so a client may time
+a shot on <code class="docutils literal notranslate"><span class="pre">armed</span></code>, on the word or on the count. None is a guarantee by
+its value alone: the client also checks the channel’s alarm, and takes no
+arrays at severity <code class="docutils literal notranslate"><span class="pre">3</span></code>, for a failed model may read <code class="docutils literal notranslate"><span class="pre">0</span></code> as well (<em>A
+failed model</em> above). A shot that arrives before the drop finds those
+monitors unarmed.</p></li>
 <li><p>A reset or a scenario change returns every monitor to unarmed, every array
 to zeros and every read-out of the shot to <code class="docutils literal notranslate"><span class="pre">0</span></code>, and is not mistaken for a
 shot.</p></li>
@@ -2239,13 +2290,24 @@ the samples before the trigger read the floor, and a bunch with declared
 apertures is lost within some hundred turns. On a radiating ring
 (<a class="reference internal" href="#va-radiation"><span class="std std-ref">A radiating ring</span></a>) it also loses energy every turn.</p></li>
 </ul>
+<p><strong>Charge along the way.</strong> A model that wires an <code class="docutils literal notranslate"><span class="pre">element_charge</span></code> record
+tracks every shot, also one no monitor is armed for, because a charge monitor
+needs no arming. Every tracked shot posts each of these records, also at an
+unchanged value, so a client can tell a new shot by the time stamp. A shot
+that could not be tracked, <code class="docutils literal notranslate"><span class="pre">shot_status</span></code> <code class="docutils literal notranslate"><span class="pre">2</span></code> or <code class="docutils literal notranslate"><span class="pre">3</span></code>, measured nothing:
+the record keeps its value and is not posted. A shot no monitor is armed for
+posts the shot’s read-outs too, <code class="docutils literal notranslate"><span class="pre">turns_survived</span></code> and <code class="docutils literal notranslate"><span class="pre">monitors_reached</span></code> at
+<code class="docutils literal notranslate"><span class="pre">0</span></code>, and changes no array. The record holds the shot’s charge without noise,
+and its element gets no error of its own from being read. A shot no monitor is
+armed for is tracked for its first turn alone, the turn the charge is read on.</p>
 <p><strong>The shot’s outcome.</strong> Four records of the ring, posted with the arrays, say
-what became of the last shot that reached an armed monitor. All are <code class="docutils literal notranslate"><span class="pre">0</span></code> at
+what became of the last shot that was tracked. All are <code class="docutils literal notranslate"><span class="pre">0</span></code> at
 the start and after a reset.</p>
 <ul>
 <li><p><code class="docutils literal notranslate"><span class="pre">turns_tracked</span></code>: the turns the shot was tracked for: the block’s
-<code class="docutils literal notranslate"><span class="pre">turns</span></code> for a tracked shot, whatever became of the beam, and <code class="docutils literal notranslate"><span class="pre">0</span></code> for a
-shot that was not tracked. It does not say the beam survived.</p></li>
+<code class="docutils literal notranslate"><span class="pre">turns</span></code> for a tracked shot, whatever became of the beam, <code class="docutils literal notranslate"><span class="pre">1</span></code> for one
+tracked for an element’s charge alone, and <code class="docutils literal notranslate"><span class="pre">0</span></code> for a shot that was not
+tracked. It does not say the beam survived.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">turns_survived</span></code>: the last turn on which at least one particle was alive
 at the last monitor, counting turns from 1. The last monitor is, of the
 monitors that read the shot, the one the beam meets last on its way round
@@ -2305,10 +2367,12 @@ response-matrix request wait until it ends and are then served, never
 refused. A client timeout shorter than the tracking is the client’s.</p>
 <p><strong>Refusals.</strong> <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> stops the ring when the block or a record is
 malformed: a missing or repeated <code class="docutils literal notranslate"><span class="pre">injection_element</span></code>, a value out of range,
-an unknown key, a turn record on a ring without the block, a monitor record
+an unknown key, more than one turn on a line or a shot that starts beyond its
+first element, a turn record on a ring without the block, a monitor record
 without a monitor <code class="docutils literal notranslate"><span class="pre">element</span></code>, a ring record naming one, a setting not wired
 for write, an array that is not a waveform of the block’s samples, any other
-turn record that is not a float, and an input whose
+turn record of a type its signal does not take, a status word with no <code class="docutils literal notranslate"><span class="pre">bit</span></code>
+or with a <code class="docutils literal notranslate"><span class="pre">background</span></code> that sets it, and an input whose
 <code class="docutils literal notranslate"><span class="pre">engine</span></code> is not one <code class="docutils literal notranslate"><span class="pre">{signal:</span> <span class="pre">...}</span></code> the ring reads. The model fails to
 build, with the text in its status channel, when an <code class="docutils literal notranslate"><span class="pre">rf_switch</span></code> is wired
 over a deck with no RF cavity. The container refuses to start when an array
@@ -2322,8 +2386,8 @@ Python executor tool (<a class="reference internal" href="../../reference/contra
 <code class="docutils literal notranslate"><span class="pre">osprey.apps.sdk</span></code>: <code class="docutils literal notranslate"><span class="pre">orbit</span></code> (the default) or <code class="docutils literal notranslate"><span class="pre">trajectory</span></code>. The
 trajectory response is the first-turn response of one particle, without
 jitter, from <code class="docutils literal notranslate"><span class="pre">launch</span></code> through the declared apertures. Its rows are the
-monitors’ <code class="docutils literal notranslate"><span class="pre">turn_x</span></code> and <code class="docutils literal notranslate"><span class="pre">turn_y</span></code> records, in the arrays’ metres and in the
-order the bunch meets them; every row and column carries its position, the
+monitors’ <code class="docutils literal notranslate"><span class="pre">turn_x</span></code> and <code class="docutils literal notranslate"><span class="pre">turn_y</span></code> records, in metres whatever the arrays’
+<code class="docutils literal notranslate"><span class="pre">position_scale</span></code>, and in the order the bunch meets them; every row and column carries its position, the
 lattice element index counted from <code class="docutils literal notranslate"><span class="pre">injection_element</span></code>. A monitor wiring
 neither record has no row. It is computed from the deck and settings, not
 from served state, and only a ring with the block that wires such a record
