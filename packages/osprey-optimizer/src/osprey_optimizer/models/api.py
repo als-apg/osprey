@@ -11,7 +11,7 @@ from pydantic import ConfigDict as PydanticConfigDict
 from .config import ControlTarget, VariableOverride
 from .enums import EnvironmentType, JobType
 from .protocols import EnvironmentProtocol, ObservableMetadata, PVReading, VariableMetadata
-from .state import OptimizationState
+from .state import MoveReport, OptimizationState
 from .types import BestPoint, ConfigDict, Direction
 
 
@@ -231,6 +231,9 @@ class HistoricalRunDetails(BaseModel):
     """The setpoint channel of every knob of that environment, as the run used
     it. ``None`` for a run that kept no snapshot of its environment."""
     data_records: list[dict[str, Any]] | None
+    interrupted_move: MoveReport | None = None
+    """The move the run was stopped in, or the report of a worker that ended
+    without an outcome. ``None`` for every other run."""
 
 
 class JobResponse(OptimizationState):
@@ -252,6 +255,9 @@ class JobResponse(OptimizationState):
     # the run would only measure its start again; a warning, never a gate. A
     # job that has left CREATED never carries it.
     start_notice: str | None = None
+    # The move the run was stopped in, or the report of a worker that ended
+    # without an outcome. None for every other run.
+    interrupted_move: MoveReport | None = None
 
 
 class CurrentJobResponse(BaseModel):

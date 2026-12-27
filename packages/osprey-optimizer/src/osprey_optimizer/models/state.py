@@ -1,9 +1,60 @@
-from typing import Any
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, Field
 
 from .enums import JobStatus
 from .types import Direction
+
+
+class KnobLeft(BaseModel):
+    """Where a stopped move left one knob."""
+
+    name: str
+
+    # The last value the move is known to have written, None when it wrote nothing.
+    last_written: float | None
+
+    # The last write to this knob may or may not have landed.
+    uncertain: bool
+
+
+class MoveReport(BaseModel):
+    """A move of the knobs that stopped before it was finished."""
+
+    # False when nobody can say where the knobs are; ``knobs`` is then empty.
+    known: bool
+
+    # The knobs stand, or may stand, between the point the move left and the one
+    # it was going to. Says nothing when ``known`` is False.
+    between_points: bool
+
+    cause: Literal[
+        "cancelled",
+        "write_failed",
+        "write_refused",
+        "readback_missing",
+        "setpoint_unreadable",
+        "moved_by_others",
+        "setpoint_not_following",
+        "worker_ended",
+    ]
+
+    knobs: list[KnobLeft]
+
+    # One plain sentence for a person.
+    detail: str
+
+    @classmethod
+    def worker_ended(cls) -> Self:
+        """The report of a run whose worker ended without saying how."""
+        return cls(
+            known=False,
+            between_points=False,
+            cause="worker_ended",
+            knobs=[],
+            detail="The run's worker ended without an outcome; "
+            "where it left the knobs is not known.",
+        )
 
 
 class OptimizationState(BaseModel):

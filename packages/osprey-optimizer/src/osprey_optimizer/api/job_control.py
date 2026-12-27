@@ -17,7 +17,9 @@ from fastapi import HTTPException, status
 from osprey_optimizer.api.job_tracker import HEARTBEAT_INTERVAL_SECONDS, JobEnd, JobTracker
 from osprey_optimizer.models.enums import JobStatus
 from osprey_optimizer.models.protocols import JobStateWriter
-from osprey_optimizer.optimization.state import get_optimization_writer
+from osprey_optimizer.models.state import MoveReport
+from osprey_optimizer.optimization.state import get_optimization_reader, get_optimization_writer
+from osprey_optimizer.results import save_interrupted_move
 from osprey_optimizer.utils import redis_client as _redis_client
 from osprey_optimizer.utils.cancellation import CancellationToken, get_cancellation_token
 from osprey_optimizer.utils.interval_thread import IntervalThread
@@ -299,6 +301,40 @@ def _claim_end(job_id: str) -> bool:
         return True
 
 
+def _lost_worker_report(job_id: str) -> MoveReport | None:
+    """The report of a run whose worker is gone, or None when it never held its writes.
+
+    An authorization names its approver once the run held it, and keeps the name
+    after it ended.
+    """
+    try:
+        authorization = get_optimization_reader(job_id).get_write_authorization()
+    except Exception:  # the job is still ended, without a report
+        logger.exception("Could not read whether job %s held its write authorization", job_id)
+        return None
+    if authorization is None or authorization.get("approver") is None:
+        return None
+    return MoveReport.worker_ended()
+
+
+def _end_lost_job(tracker: JobTracker, job_id: str, new: JobStatus, message: str) -> JobEnd:
+    """End the job of a worker that is gone, and say so where its run left the knobs.
+
+    The report is stored only when this call ends the job, and a report the worker
+    stored stays. The run's results get the one the job then has.
+    """
+    outcome = tracker.end_job(job_id, new, message, interrupted_move=_lost_worker_report(job_id))
+    if outcome is JobEnd.ENDED:
+        try:
+            state = get_optimization_reader(job_id)
+            report, run_dir = state.get_interrupted_move(), state.get_last_results_path()
+            if report is not None and run_dir is not None:
+                save_interrupted_move(run_dir, report)
+        except Exception:
+            logger.exception("Could not keep the interrupted move of job %s", job_id)
+    return outcome
+
+
 def end_exited_worker_job(tracker: JobTracker, job_id: str, process: BaseProcess) -> None:
     """End the job of a launched worker that has exited, as an error, unless it has ended.
 
@@ -311,7 +347,7 @@ def end_exited_worker_job(tracker: JobTracker, job_id: str, process: BaseProcess
     if not _claim_end(job_id):
         return
     try:
-        outcome = tracker.end_job(job_id, JobStatus.ERROR, WORKER_EXITED_MESSAGE)
+        outcome = _end_lost_job(tracker, job_id, JobStatus.ERROR, WORKER_EXITED_MESSAGE)
     except Exception:
         logger.exception("Could not record the end of job %s; its keys expire", job_id)
         return
@@ -527,5 +563,5 @@ def _end_stopped_job(
             f"The worker exited (code {process.exitcode}) without recording an outcome while "
             f"the service shut down; {CHECK_THE_MACHINE}"
         )
-    if tracker.end_job(job_id, new, message) is JobEnd.ENDED:
+    if _end_lost_job(tracker, job_id, new, message) is JobEnd.ENDED:
         logger.warning("Job %s ended %s on shutdown: %s", job_id, new.value, message)
