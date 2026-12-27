@@ -1063,7 +1063,9 @@ plain float.
      - The deck element a shot starts at; the deck holds it exactly once.
    * - ``turns``
      - ``250``
-     - Turns tracked per shot, a whole number of at least 1.
+     - Turns tracked per shot, a whole number of at least 1. A line
+       (``solve: single_pass``) states ``1``: the bunch passes it once, and
+       every further turn would send it through again from the line's end.
    * - ``trigger_sample``
      - ``10``
      - Samples before injected turn 1, a whole number of at least 0.
@@ -1313,7 +1315,9 @@ block's ``samples`` where it states more. The
 samples before ``trigger_sample`` see the stored beam only, and injected
 turn 1 sits at index ``trigger_sample``. The samples after the last tracked
 turn are not tracked: they read the beam as that turn left it, the same share
-alive at the same place, each with its own noise. The tracking starts at the injection
+alive at the same place, each with its own noise. On a line, a model whose
+settings state ``solve: single_pass``, the bunch has left by then and they
+read no beam. The tracking starts at the injection
 element, so a monitor upstream of it reads the end of each turn. The sum is
 the shot's charge times the share of the bunch still alive times
 ``sum_per_charge``, plus, with the RF on, the stored current held before the

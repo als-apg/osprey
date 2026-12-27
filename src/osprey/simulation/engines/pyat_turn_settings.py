@@ -11,7 +11,8 @@ but ``injection_element`` defaulted:
   ``trigger_sample``;
 * ``samples`` -- the samples of every turn array where the record is longer
   than that, a whole number of ``trigger_sample + turns`` or more. The samples
-  after the last tracked turn read the beam as that turn left it;
+  after the last tracked turn read the beam as that turn left it, or no beam
+  on a ``single_pass`` model, whose bunch has left the line;
 * ``particles`` -- the particles of one tracked bunch;
 * ``processes`` -- the processes a shot's particles are tracked on, 1 unless
   stated;

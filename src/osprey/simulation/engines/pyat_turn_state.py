@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from osprey.simulation.engines.pyat_model import PyATLatticeModel
+from osprey.simulation.engines.pyat_model import SINGLE_PASS, PyATLatticeModel
 from osprey.simulation.engines.pyat_turn_settings import (
     BEAM_SIGNALS,
     MISMATCH_SIGNALS,
@@ -556,6 +556,7 @@ class TurnByTurnModel(PyATLatticeModel):
                     element, pickup.buttons, None if level is None else level.buttons
                 ),
                 samples=settings.samples,
+                beam_leaves=self.solve == SINGLE_PASS,
             )
         return arrays, reading
 
