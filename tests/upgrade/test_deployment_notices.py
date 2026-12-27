@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import at
 import pytest
 import yaml
 from click.testing import CliRunner
@@ -17,6 +18,7 @@ from osprey.cli.build_cmd import _copy_service_templates
 from osprey.cli.main import cli
 from osprey.deployment.compose_generator import prepare_compose_files
 from osprey.facility.views.pyaml import check_view_elements
+from osprey.simulation.engines import pyat as pyat_engine
 from osprey.simulation.targets import active_scenarios
 from osprey.upgrade.stamp import (
     DEPLOYMENT_ENTRIES,
@@ -42,6 +44,7 @@ TERMINAL, ADMIN = "web.terminal", "web.config_panel.enabled"
         "055-login-image-base",
         "056-pyaml-names",
         "057-blank-bind-address",
+        "058-line-tracks-one-turn",
     ],
 )
 def test_the_entry_is_a_notice(folder: str) -> None:
@@ -227,3 +230,42 @@ def test_a_blank_address_publishes_where_an_unset_one_does(
     rendered = tmp_path / "build" / "services" / "postgresql" / "docker-compose.yml"
     services = yaml.safe_load(rendered.read_text(encoding="utf-8"))["services"]
     assert services["postgresql"]["ports"] == [f"{published_on}:15432:5432"]
+
+
+# --- 058-line-tracks-one-turn -------------------------------------------------
+
+
+def _line_settings(**block: Any) -> dict[str, Any]:
+    twiss = {"beta": [10.0, 10.0], "alpha": [0.0, 0.0]}
+    return {"pyat": {"solve": "single_pass", "twiss_in": twiss, "turn_by_turn": block}}
+
+
+@pytest.fixture
+def line_deck(tmp_path: Path) -> Path:
+    elements = [at.Marker("START"), at.Drift("D1", 1.0), at.Monitor("BPM1")]
+    path = tmp_path / "LINE.json"
+    at.save_json(at.Lattice(elements, energy=2.0e9, periodicity=1), str(path))
+    return path
+
+
+@pytest.mark.parametrize(
+    ("block", "said"),
+    [
+        ({"injection_element": "START", "turns": 250}, "turns is 250 on a single_pass model"),
+        ({"injection_element": "D1"}, "injection_element D1 is not the first element"),
+    ],
+)
+def test_the_build_of_a_line_stops_at_what_the_notice_names(
+    line_deck: Path, block: dict[str, Any], said: str
+) -> None:
+    """2026.11.1 built both."""
+    with pytest.raises(FacilityBuildError, match=said):
+        pyat_engine.prepare(line_deck, _line_settings(**block), model="LINE")
+
+
+def test_the_samples_the_notice_states_keep_the_length_of_the_arrays(line_deck: Path) -> None:
+    """2026.11.1 gave an array its 10 samples before the shot and one for each of its 250 turns."""
+    settings = _line_settings(injection_element="START", samples=10 + 250)
+    block = pyat_engine.prepare(line_deck, settings, model="LINE").turn_by_turn
+    assert block is not None
+    assert (block.trigger_sample, block.turns, block.samples) == (10, 1, 260)
