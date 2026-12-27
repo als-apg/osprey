@@ -290,9 +290,19 @@ def test_a_step_to_values_each_channel_type_holds_passes() -> None:
     assert check_scenario_events(document) == []
 
 
-def test_a_step_to_a_label_on_a_bool_channel_passes() -> None:
-    event = {"shape": "step", "at_offset": -60, "to": "ON"}
-    assert check_scenario_events(_document(event, channel="SR:ON")) == []
+@pytest.mark.parametrize(
+    ("event", "channel"),
+    [
+        pytest.param(
+            {"shape": "step", "at_offset": -60, "to": "ON"}, "SR:ON", id="label-on-a-bool-channel"
+        ),
+        pytest.param(
+            {"shape": "wave"}, "SR:NOPE", id="unknown-channel-left-to-the-reference-check"
+        ),
+    ],
+)
+def test_an_event_with_nothing_to_refuse_passes(event: dict[str, Any], channel: str) -> None:
+    assert check_scenario_events(_document(event, channel=channel)) == []
 
 
 def test_well_formed_events_of_every_shape_pass() -> None:
@@ -318,11 +328,6 @@ def test_well_formed_events_of_every_shape_pass() -> None:
         {"shape": "loss", "at_when": {"days_ago": 1, "time": "14:32:08"}, "amount": 18.0},
     ]
     assert check_scenario_events(_document(*events)) == []
-
-
-def test_an_unknown_channel_is_left_to_the_reference_check() -> None:
-    event = {"shape": "wave"}
-    assert check_scenario_events(_document(event, channel="SR:NOPE")) == []
 
 
 def test_the_stops_follow_scenario_entry_and_event_order() -> None:

@@ -181,12 +181,6 @@ def test_a_voltage_on_a_deck_holding_its_cavity_is_refused() -> None:
     )
 
 
-def test_a_cavity_is_not_built_without_a_harmonic_number() -> None:
-    model, deck, ao, _ad = _fixture(*STORAGE[1])
-    with pytest.raises(ValueError, match="family RF drives a cavity the deck does not hold"):
-        address_elements(model, deck, ao, {"HarmonicNumber": []})
-
-
 def test_a_cavity_is_not_built_into_one_period_of_a_deck() -> None:
     model, deck, ao, ad = _fixture(*STORAGE[1])
     deck.periodicity = 2
@@ -323,11 +317,11 @@ def test_a_device_number_spelled_as_text_names_device_0(word: str) -> None:
     assert address_elements(model, deck, ao).deck[1].FamName == "QF_0_1"
 
 
-@pytest.mark.parametrize("word", ["NaN", "Inf", "3"])
-def test_a_harmonic_number_spelled_as_text_builds_no_cavity(word: str) -> None:
+@pytest.mark.parametrize("stated", ["NaN", "Inf", "3", pytest.param([], id="none")])
+def test_a_harmonic_number_that_is_no_number_builds_no_cavity(stated: Any) -> None:
     model, deck, ao, _ad = _fixture(*STORAGE[1])
     with pytest.raises(ValueError, match="family RF drives a cavity the deck does not hold"):
-        address_elements(model, deck, ao, {"HarmonicNumber": word})
+        address_elements(model, deck, ao, {"HarmonicNumber": stated})
 
 
 def test_a_corrector_winding_leaves_the_magnet_it_is_wound_on_alone() -> None:

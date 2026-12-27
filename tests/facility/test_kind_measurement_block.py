@@ -201,49 +201,50 @@ def test_the_approval_block_lists_the_channel_of_a_stepped_instrument_role(tmp_p
 
 
 @_with_kind
-def test_a_role_no_listed_kind_declares_stops_the_build(tmp_path):
-    tree = _tree(kinds=["trm"])
-
-    assert _stop(tmp_path, tree) == (
-        "facility: value-invalid: measurement SR — `groups.kick` names a role no listed kind "
-        "declares; fix: remove `groups.kick`, or list a kind that "
-        "declares kick in `kinds`"
-    )
-
-
-@_with_kind
-def test_a_role_named_in_the_other_map_stops_the_build(tmp_path):
+@pytest.mark.parametrize(
+    ("section", "key", "value", "line"),
+    [
+        pytest.param(
+            "groups",
+            "status",
+            "SR/BPM",
+            "facility: value-invalid: measurement SR — `groups.status` names a role whose kind "
+            "names it under `instruments`; fix: move `groups.status` to `instruments.status`",
+            id="a-role-named-in-the-other-map",
+        ),
+        pytest.param(
+            "groups",
+            "turn_bpm",
+            "SR/Q",
+            f"facility: reference-missing: measurement SR — kind {KIND} needs `groups.turn_bpm`; "
+            "group SR/Q holds no monitor model SR wires; fix: name a "
+            "group holding a monitor model SR wires as `groups.turn_bpm`",
+            id="a-wired-monitor-role-holding-no-monitor",
+        ),
+        pytest.param(
+            "instruments",
+            "inject",
+            ["SR:TUNE:Y"],
+            "facility: source-invalid: path models.1.measurement.instruments.inject — "
+            "simulation/measurement/SR.yaml `instruments.inject` is not a channel address; fix: "
+            "write `instruments.inject` in simulation/measurement/SR.yaml as a channel address",
+            id="an-instrument-named-as-a-list",
+        ),
+        pytest.param(
+            "kind_blocks",
+            "orm",
+            {},
+            "facility: value-invalid: measurement SR — `kind_blocks.orm` is the block of a kind "
+            "the file does not list; fix: remove `kind_blocks.orm`, or list orm in `kinds`",
+            id="a-block-of-a-kind-the-file-does-not-list",
+        ),
+    ],
+)
+def test_an_entry_the_file_may_not_hold_stops_the_build(tmp_path, section, key, value, line):
     tree = _tree()
-    tree["simulation/measurement/SR.yaml"]["groups"]["status"] = "SR/BPM"
+    tree["simulation/measurement/SR.yaml"][section][key] = value
 
-    assert _stop(tmp_path, tree) == (
-        "facility: value-invalid: measurement SR — `groups.status` names a role whose kind "
-        "names it under `instruments`; fix: move `groups.status` to `instruments.status`"
-    )
-
-
-@_with_kind
-def test_a_wired_monitor_role_holding_no_monitor_stops_the_build(tmp_path):
-    tree = _tree()
-    tree["simulation/measurement/SR.yaml"]["groups"]["turn_bpm"] = "SR/Q"
-
-    assert _stop(tmp_path, tree) == (
-        f"facility: reference-missing: measurement SR — kind {KIND} needs `groups.turn_bpm`; "
-        "group SR/Q holds no monitor model SR wires; fix: name a "
-        "group holding a monitor model SR wires as `groups.turn_bpm`"
-    )
-
-
-@_with_kind
-def test_an_instrument_named_as_a_list_stops_the_build(tmp_path):
-    tree = _tree()
-    tree["simulation/measurement/SR.yaml"]["instruments"]["inject"] = ["SR:TUNE:Y"]
-
-    assert _stop(tmp_path, tree) == (
-        "facility: source-invalid: path models.1.measurement.instruments.inject — "
-        "simulation/measurement/SR.yaml `instruments.inject` is not a channel address; fix: write `instruments.inject` in simulation/measurement/SR.yaml "
-        "as a channel address"
-    )
+    assert _stop(tmp_path, tree) == line
 
 
 # --- the kind's own sub-block ------------------------------------------------------
@@ -281,13 +282,34 @@ def test_a_block_the_kinds_schema_refuses_stops_the_build_before_its_hook(tmp_pa
 
 
 @_with_kind
-def test_a_block_the_schema_admits_is_judged_by_the_kinds_hook(tmp_path):
-    tree = _tree(kind_blocks={KIND: {"trigger_sample": 3, "steps": ["refuse"]}})
-
-    assert _stop(tmp_path, tree) == (
-        f"facility: value-invalid: measurement SR — kind {KIND}: step refuse is refused; "
-        "fix: drop step refuse"
-    )
+@pytest.mark.parametrize(
+    ("sr", "line"),
+    [
+        pytest.param(
+            {"kinds": ["trm"]},
+            "facility: value-invalid: measurement SR — `groups.kick` names a role no listed kind "
+            "declares; fix: remove `groups.kick`, or list a kind that "
+            "declares kick in `kinds`",
+            id="a-role-no-listed-kind-declares",
+        ),
+        pytest.param(
+            {"kind_blocks": {KIND: {"trigger_sample": 3, "steps": ["refuse"]}}},
+            f"facility: value-invalid: measurement SR — kind {KIND}: step refuse is refused; "
+            "fix: drop step refuse",
+            id="a-block-the-schema-admits-and-the-kinds-hook-refuses",
+        ),
+        pytest.param(
+            {"kind_blocks": [KIND]},
+            "facility: source-invalid: path models.1.measurement.kind_blocks — "
+            "simulation/measurement/SR.yaml `kind_blocks` is not a mapping of kind to a mapping; "
+            "fix: write `kind_blocks` in simulation/measurement/SR.yaml as a mapping of kind to "
+            "a mapping",
+            id="kind-blocks-that-is-no-mapping",
+        ),
+    ],
+)
+def test_a_measurement_file_stating_this_stops_the_build(tmp_path, sr, line):
+    assert _stop(tmp_path, _tree(**sr)) == line
 
 
 def test_a_facts_writer_that_fails_on_an_admitted_block_stops_the_build(tmp_path, monkeypatch):
@@ -346,17 +368,6 @@ def test_an_absent_block_is_judged_as_an_empty_one(tmp_path):
 
 
 @_with_kind
-def test_a_block_of_a_kind_the_file_does_not_list_stops_the_build(tmp_path):
-    tree = _tree()
-    tree["simulation/measurement/SR.yaml"]["kind_blocks"]["orm"] = {}
-
-    assert _stop(tmp_path, tree) == (
-        "facility: value-invalid: measurement SR — `kind_blocks.orm` is the block of a kind "
-        "the file does not list; fix: remove `kind_blocks.orm`, or list orm in `kinds`"
-    )
-
-
-@_with_kind
 def test_a_block_of_a_kind_with_no_schema_stops_the_build(tmp_path):
     tree = _tree(kinds=[KIND, "trm"])
     tree["simulation/measurement/SR.yaml"]["kind_blocks"]["trm"] = {"anything": 1}
@@ -364,15 +375,4 @@ def test_a_block_of_a_kind_with_no_schema_stops_the_build(tmp_path):
     assert _stop(tmp_path, tree) == (
         "facility: value-invalid: measurement SR — kind trm declares no measurement schema, "
         "so it takes no block; fix: remove `kind_blocks.trm`"
-    )
-
-
-@_with_kind
-def test_kind_blocks_is_a_mapping(tmp_path):
-    tree = _tree(kind_blocks=[KIND])
-
-    assert _stop(tmp_path, tree) == (
-        "facility: source-invalid: path models.1.measurement.kind_blocks — "
-        "simulation/measurement/SR.yaml `kind_blocks` is not a mapping of kind to a mapping; fix: write "
-        "`kind_blocks` in simulation/measurement/SR.yaml as a mapping of kind to a mapping"
     )

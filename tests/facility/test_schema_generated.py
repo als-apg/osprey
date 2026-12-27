@@ -205,30 +205,30 @@ def test_a_file_without_a_vocabulary_table_fails_validation(slot: str) -> None:
     ]
 
 
-def test_a_relation_type_of_an_unknown_end_kind_fails_validation() -> None:
+@pytest.mark.parametrize(
+    ("key", "value", "type_", "loc"),
+    [
+        pytest.param(
+            "relation_types",
+            [{"name": "next_to", "subject": ["device"], "object": ["beamline"], "symmetric": True}],
+            "enum",
+            ("relation_types", 0, "object", 0),
+            id="relation-type-of-an-unknown-end-kind",
+        ),
+        pytest.param("kind", "facility", "extra_forbidden", ("kind",), id="unknown-top-level-key"),
+    ],
+)
+def test_a_key_the_schema_refuses_fails_validation(
+    key: str, value: Any, type_: str, loc: tuple[Any, ...]
+) -> None:
     from pydantic import ValidationError
 
     from osprey_facility.schema import Facility
 
-    document = _zero_source()
-    document["relation_types"] = [
-        {"name": "next_to", "subject": ["device"], "object": ["beamline"], "symmetric": True}
-    ]
+    document = {**_zero_source(), key: value}
     with pytest.raises(ValidationError) as caught:
         Facility.model_validate(document)
-    assert [error["type"] for error in caught.value.errors()] == ["enum"]
-
-
-def test_unknown_top_level_key_fails_validation() -> None:
-    from pydantic import ValidationError
-
-    from osprey_facility.schema import Facility
-
-    document = _zero_source()
-    document["kind"] = "facility"
-    with pytest.raises(ValidationError) as caught:
-        Facility.model_validate(document)
-    assert [error["type"] for error in caught.value.errors()] == ["extra_forbidden"]
+    assert [(error["type"], error["loc"]) for error in caught.value.errors()] == [(type_, loc)]
 
 
 def _one_relation() -> dict[str, Any]:

@@ -158,11 +158,28 @@ class TestLatticeFingerprint:
 class TestCheckFingerprint:
     """What the comparison accepts, and which facts it names when it does not."""
 
-    def test_one_index_is_the_one_entry_list_it_is(self):
-        """A single index is written as a number, and read as the list of one."""
-        stated = {**_facts(), "ringparam_indices": 1}
+    @pytest.mark.parametrize(
+        ("stated", "facts"),
+        [
+            # A single index is written as a number, and read as the list of one.
+            pytest.param({}, {}, id="one-index-is-the-one-entry-list"),
+            # No parameter element is a fact like any other, stated on both sides.
+            pytest.param({"ringparam_indices": []}, {"ringparam_indices": ()}, id="no-index"),
+            # MATLAB counts in doubles; 41 elements is 41 either way.
+            pytest.param({"elements": 41.0}, {}, id="a-count-written-as-a-double"),
+            # Two paths to the same number differ in the last places, not in the machine.
+            pytest.param(
+                {"energy_gev": 2.0 + ENERGY_TOLERANCE_GEV / 2},
+                {},
+                id="an-energy-inside-the-tolerance",
+            ),
+        ],
+    )
+    def test_an_agreeing_pair_is_no_mismatch(self, stated, facts):
+        """The recomputed facts, spelled as the exporter may spell them, pair."""
+        exported = {**_facts(), "ringparam_indices": 1, **stated}
 
-        assert check_fingerprint(stated, _facts(ringparam_indices=(1,))) == []
+        assert check_fingerprint(exported, _facts(**facts)) == []
 
     def test_several_indices_are_read_in_the_order_they_are_written(self):
         """A ring with more than one parameter element states them as a list."""
@@ -172,24 +189,6 @@ class TestCheckFingerprint:
         (mismatch,) = check_fingerprint(stated, _facts(ringparam_indices=(22, 1)))
         assert mismatch.field == "ringparam_indices"
         assert mismatch.refuses
-
-    def test_an_empty_list_of_indices_pairs_with_a_ring_that_has_none(self):
-        """No parameter element is a fact like any other, stated on both sides."""
-        stated = {**_facts(), "ringparam_indices": []}
-
-        assert check_fingerprint(stated, _facts(ringparam_indices=())) == []
-
-    def test_a_count_written_as_a_whole_number_of_doubles_agrees(self):
-        """MATLAB counts in doubles; 41 elements is 41 either way."""
-        stated = {**_facts(), "elements": 41.0, "ringparam_indices": 1}
-
-        assert check_fingerprint(stated, _facts()) == []
-
-    def test_an_energy_inside_the_tolerance_agrees(self):
-        """Two paths to the same number differ in the last places, not in the machine."""
-        stated = {**_facts(), "energy_gev": 2.0 + ENERGY_TOLERANCE_GEV / 2, "ringparam_indices": 1}
-
-        assert check_fingerprint(stated, _facts()) == []
 
     def test_an_energy_outside_the_tolerance_names_the_energy_and_refuses_nothing(self):
         """Another stated energy is said; it does not make the deck another lattice."""
@@ -210,22 +209,21 @@ class TestCheckFingerprint:
 
         assert (mismatch.field, mismatch.expected, mismatch.refuses) == ("energy_gev", None, False)
 
-    def test_a_digest_of_another_ring_names_the_digest(self):
-        """The field the message must name for the pair the check exists to refuse."""
-        stated = {**_facts(), "famname_sha256": "b" * 64, "ringparam_indices": 1}
-
-        (mismatch,) = check_fingerprint(stated, _facts())
-
-        assert mismatch.field == "famname_sha256"
-        assert mismatch.refuses
-
-    def test_a_count_disagreement_names_the_count(self):
-        """A deck of another length is refused before its names are compared."""
+    @pytest.mark.parametrize(
+        ("field", "stated"),
+        [
+            # The field the message must name for the pair the check exists to refuse.
+            pytest.param("famname_sha256", "b" * 64, id="the-digest-of-another-ring"),
+            # A deck of another length is refused before its names are compared.
+            pytest.param("elements", 40, id="another-count"),
+        ],
+    )
+    def test_a_disagreeing_fact_is_named_and_refuses(self, field, stated):
         (mismatch,) = check_fingerprint(
-            {**_facts(), "elements": 40, "ringparam_indices": 1}, _facts()
+            {**_facts(), "ringparam_indices": 1, field: stated}, _facts()
         )
 
-        assert mismatch.field == "elements"
+        assert mismatch.field == field
         assert mismatch.refuses
 
     def test_a_fact_the_export_does_not_state_is_a_disagreement(self):

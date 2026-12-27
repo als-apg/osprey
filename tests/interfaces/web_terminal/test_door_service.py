@@ -167,31 +167,39 @@ class TestAnswers:
         got = terminal(None).get("/probe/health")
         assert got.json() == {"raised": "Unreachable", "reached": False}
 
-    def test_a_refused_connection_was_not_reached(self) -> None:
-        got = terminal(_raising(httpx.ConnectError)).get("/probe/health")
-        assert got.json() == {"raised": "Unreachable", "reached": False}
+    @pytest.mark.parametrize(
+        ("exc", "reached"),
+        [
+            pytest.param(httpx.ConnectError, False, id="refused-connection"),
+            pytest.param(httpx.ConnectTimeout, False, id="connect-timeout"),
+            # The request left, so a lost answer may have been acted on.
+            pytest.param(httpx.ReadTimeout, True, id="lost-answer"),
+        ],
+    )
+    def test_no_answer_says_whether_the_service_may_have_been_reached(
+        self, exc: type[httpx.HTTPError], reached: bool
+    ) -> None:
+        got = terminal(_raising(exc)).get("/probe/health")
+        assert got.json() == {"raised": "Unreachable", "reached": reached}
 
-    def test_a_connect_timeout_was_not_reached(self) -> None:
-        got = terminal(_raising(httpx.ConnectTimeout)).get("/probe/health")
-        assert got.json() == {"raised": "Unreachable", "reached": False}
-
-    def test_a_lost_answer_may_have_been_reached(self) -> None:
-        got = terminal(_raising(httpx.ReadTimeout)).get("/probe/health")
-        assert got.json() == {"raised": "Unreachable", "reached": True}
-
-    def test_a_body_that_is_not_json_reads_as_none(self) -> None:
+    @pytest.mark.parametrize(
+        ("path", "expected"),
+        [
+            pytest.param("text", {"status": 200, "body": None, "detail": None}, id="not-json"),
+            # A service that is not set up has answered: that is not NoService.
+            pytest.param(
+                "down",
+                {"status": 503, "body": {"detail": "not set up"}, "detail": "not set up"},
+                id="not-set-up-is-an-answer",
+            ),
+        ],
+    )
+    def test_an_answer_carries_its_status_body_and_detail(
+        self, path: str, expected: dict[str, Any]
+    ) -> None:
         service, _ = stub_service()
-        got = terminal(httpx.ASGITransport(app=service)).get("/probe/text")
-        assert got.json() == {"status": 200, "body": None, "detail": None}
-
-    def test_a_not_set_up_status_is_an_answer_not_no_service(self) -> None:
-        service, _ = stub_service()
-        got = terminal(httpx.ASGITransport(app=service)).get("/probe/down")
-        assert got.json() == {
-            "status": 503,
-            "body": {"detail": "not set up"},
-            "detail": "not set up",
-        }
+        got = terminal(httpx.ASGITransport(app=service)).get(f"/probe/{path}")
+        assert got.json() == expected
 
 
 @pytest.mark.parametrize(

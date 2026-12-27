@@ -112,12 +112,6 @@ class TestSharedFilesAreNamedAtTheShellAddress:
             f'"/design-system/{VERSION_SEGMENT}/{shared.version()}/css/tokens.css?v=1"'
         )
 
-    def test_a_design_system_module_stays_panel_scoped(self, shared):
-        """Modules import each other root-absolute; only the panel copy resolves that."""
-        result = _rewrite_content('import "/design-system/js/theme.js"', "dash", "", shared=shared)
-
-        assert result == 'import "/panel/dash/design-system/js/theme.js"'
-
     @pytest.mark.parametrize(
         "literal",
         [
@@ -125,9 +119,14 @@ class TestSharedFilesAreNamedAtTheShellAddress:
             "/design-system/css/",
             "/design-system/css/../js/theme.js",
             "/static/fonts/absent.ttf",
+            # A module of the set: modules import each other root-absolute, and only
+            # the panel copy resolves that.
+            "/design-system/js/theme.js",
         ],
     )
-    def test_a_name_that_is_no_file_of_the_set_stays_panel_scoped(self, shared, literal):
+    def test_a_module_or_a_name_that_is_no_file_of_the_set_stays_panel_scoped(
+        self, shared, literal
+    ):
         result = _rewrite_content(f'"{literal}"', "dash", "", shared=shared)
 
         assert result == f'"/panel/dash{literal}"'

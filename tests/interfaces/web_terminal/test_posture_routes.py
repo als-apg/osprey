@@ -754,24 +754,17 @@ class TestWideningLocks:
         )
         assert switch_now() == {}
 
-    @pytest.mark.parametrize("state", ["asked", "allowed"])
-    def test_a_readonly_run_refuses_both_words(self, client, monkeypatch, state):
+    @pytest.mark.parametrize(
+        ("target", "state", "kind"),
+        [("va", "asked", "virtual"), ("va", "allowed", "virtual"), ("live", "asked", "real")],
+    )
+    def test_a_readonly_run_refuses_a_switch(self, client, monkeypatch, target, state, kind):
         monkeypatch.setenv("OSPREY_EXECUTION_MODE", "readonly")
         assert_envelope(
-            post_switch(client, target="va", state=state),
+            post_switch(client, target=target, state=state),
             403,
             reason="readonly_run",
-            phrase=refusal_phrase("readonly_run", "virtual"),
-        )
-        assert switch_now() == {}
-
-    def test_a_readonly_run_refuses_on(self, client, monkeypatch):
-        monkeypatch.setenv("OSPREY_EXECUTION_MODE", "readonly")
-        assert_envelope(
-            post_switch(client, target="live"),
-            403,
-            reason="readonly_run",
-            phrase=refusal_phrase("readonly_run", "real"),
+            phrase=refusal_phrase("readonly_run", kind),
         )
         assert switch_now() == {}
 

@@ -199,59 +199,63 @@ def test_a_facility_without_inputs_calls_no_input_hook(tmp_path: Path) -> None:
 # --- refused ---------------------------------------------------------------------------
 
 
-def test_a_cycle_is_refused_naming_its_inputs(tmp_path: Path) -> None:
-    files = _files(
-        up_engine="consumer",
-        up_inputs=[{"address": "DOWN:X"}],
-        down_inputs=[{"address": "UP:X"}],
-    )
-    assert _lines(_run(tmp_path, files)) == [
+#: Per case: what the models file states, the build's one line, and the inputs the engine
+#: was asked about, by address: those no other check stopped.
+_REFUSED: dict[str, tuple[dict[str, Any], str, list[dict[str, Any]]]] = {
+    "a-cycle": (
+        {
+            "up_engine": "consumer",
+            "up_inputs": [{"address": "DOWN:X"}],
+            "down_inputs": [{"address": "UP:X"}],
+        },
         "facility: value-invalid: model down — inputs form a cycle: down reads `UP:X` of up; "
-        "up reads `DOWN:X` of down; fix: drop one input of the cycle"
-    ]
-
-
-def test_an_address_that_is_no_channel_is_refused(tmp_path: Path) -> None:
-    assert _lines(_run(tmp_path, _files(down_inputs=[{"address": "NO:SUCH"}]))) == [
+        "up reads `DOWN:X` of down; fix: drop one input of the cycle",
+        [{"address": "DOWN:X"}, {"address": "UP:X"}],
+    ),
+    "an-address-that-is-no-channel": (
+        {"down_inputs": [{"address": "NO:SUCH"}]},
         "facility: reference-missing: model down — input `NO:SUCH` is no channel of the "
-        "facility; fix: name a channel of the facility that this model does not wire"
-    ]
-    assert DESCRIBED == []
-
-
-def test_an_input_on_the_models_own_record_is_refused(tmp_path: Path) -> None:
-    assert _lines(_run(tmp_path, _files(down_inputs=[{"address": "DOWN:X"}]))) == [
+        "facility; fix: name a channel of the facility that this model does not wire",
+        [],
+    ),
+    "the-models-own-record": (
+        {"down_inputs": [{"address": "DOWN:X"}]},
         "facility: value-invalid: model down — input `DOWN:X` is the model's own record; "
-        "fix: drop the input; a model reads its own records directly"
-    ]
-
-
-def test_a_duplicate_address_is_refused(tmp_path: Path) -> None:
-    inputs = [
-        {"address": "UP:X", "engine": {"a": 1}},
-        {"address": "UP:X", "engine": {"a": 2}},
-    ]
-    assert _lines(_run(tmp_path, _files(down_inputs=inputs))) == [
+        "fix: drop the input; a model reads its own records directly",
+        [],
+    ),
+    "a-duplicate-address": (
+        {
+            "down_inputs": [
+                {"address": "UP:X", "engine": {"a": 1}},
+                {"address": "UP:X", "engine": {"a": 2}},
+            ]
+        },
         "facility: value-invalid: model down — input `UP:X` is listed twice; "
-        "fix: list each input address once"
-    ]
-
-
-def test_an_engine_without_take_inputs_is_refused(tmp_path: Path) -> None:
-    files = _files(down_engine="plain", down_inputs=[{"address": "UP:X"}])
-    assert _lines(_run(tmp_path, files)) == [
+        "fix: list each input address once",
+        [{"address": "UP:X", "engine": {"a": 1}}],
+    ),
+    "an-engine-without-take-inputs": (
+        {"down_engine": "plain", "down_inputs": [{"address": "UP:X"}]},
         "facility: engine-invalid: model down — input `UP:X`: engine plain has no take_inputs; "
-        "fix: drop the inputs, or use an engine that takes inputs"
-    ]
-
-
-def test_an_engine_block_the_engine_refuses_is_refused_with_its_text(tmp_path: Path) -> None:
-    inputs = [{"address": "UP:X", "engine": {"refuse": True}}]
-    assert _lines(_run(tmp_path, _files(down_inputs=inputs))) == [
+        "fix: drop the inputs, or use an engine that takes inputs",
+        [],
+    ),
+    "an-engine-block-the-engine-refuses": (
+        {"down_inputs": [{"address": "UP:X", "engine": {"refuse": True}}]},
         f"facility: engine-invalid: model down — input `UP:X`: {REFUSED}; "
-        "fix: correct the input's engine block in words engine consumer accepts"
-    ]
-    assert DESCRIBED == inputs
+        "fix: correct the input's engine block in words engine consumer accepts",
+        [{"address": "UP:X", "engine": {"refuse": True}}],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", _REFUSED)
+def test_an_input_the_build_refuses(tmp_path: Path, case: str) -> None:
+    stated, line, described = _REFUSED[case]
+
+    assert _lines(_run(tmp_path, _files(**stated))) == [line]
+    assert sorted(DESCRIBED, key=str) == described
 
 
 def test_an_input_from_a_model_that_is_not_served_is_refused(tmp_path: Path) -> None:

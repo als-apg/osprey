@@ -105,114 +105,105 @@ def test_the_real_tree_keeps_every_facility_contract(shipped: Shipped) -> None:
 
 
 @pytest.mark.parametrize(
-    ("importer", "imported", "contract"),
+    ("importer", "imported", "contracts"),
     [
         pytest.param(
             "osprey_facility.build",
             "osprey.cli.facility_cmd",
-            "facility-description-standalone",
+            {"facility-description-standalone"},
             id="S1-description-to-framework",
         ),
         pytest.param(
-            "osprey_facility.build", "osprey", "facility-description-standalone", id="S1-to-root"
+            "osprey_facility.build", "osprey", {"facility-description-standalone"}, id="S1-to-root"
         ),
         pytest.param(
             "osprey_facility.compute",
             "osprey.simulation.engines.pyat",
-            "facility-description-standalone",
+            {"facility-description-standalone"},
             id="S1-description-to-engines",
         ),
         pytest.param(
             "osprey_facility",
             "osprey.cli",
-            "facility-description-standalone",
+            {"facility-description-standalone"},
             id="S1-package-root-to-framework",
         ),
         pytest.param(
             "osprey_facility.layers.mml.importer",
             "osprey.facility",
-            "facility-description-standalone",
+            {"facility-description-standalone"},
             id="S1-description-to-framework-facility",
         ),
         pytest.param(
             "osprey_panels.emit",
             "osprey.cli",
-            "panels-standalone",
+            {"panels-standalone"},
             id="S4-panels-to-framework",
         ),
         pytest.param(
             "osprey_panels",
             "osprey",
-            "panels-standalone",
+            {"panels-standalone"},
             id="S4-package-root-to-framework-root",
         ),
         pytest.param(
             "osprey_panels.emit",
             "osprey_connectors.config",
-            "panels-standalone",
+            {"panels-standalone"},
             id="S4-panels-to-sibling-osprey_connectors",
         ),
         pytest.param(
             "osprey.cli.main",
             "osprey_panels",
-            "framework-without-panels",
+            {"framework-without-panels"},
             id="S5-new-framework-import-of-panels",
         ),
         pytest.param(
             "osprey",
             "osprey_panels.emit",
-            "framework-without-panels",
+            {"framework-without-panels"},
             id="S5-root-to-panels",
         ),
         pytest.param(
             "osprey.cli.facility_cmd",
             "osprey_panels.view",
-            "framework-without-panels",
+            {"framework-without-panels"},
             id="S5-the-retired-command-edge",
         ),
         pytest.param(
             "osprey.cli.main",
             "osprey_facility.compute",
-            "facility-public-api",
+            {"facility-public-api"},
             id="S6-framework-to-non-public",
         ),
         pytest.param(
             "osprey.cli.main",
             "osprey_facility.layers.relations.claims",
-            "facility-public-api",
+            {"facility-public-api"},
             id="S6-framework-to-non-public-wildcard",
         ),
         pytest.param(
             "osprey.cli.facility_cmd",
             "osprey_facility.schema.compat",
-            "facility-public-api",
+            {"facility-public-api"},
             id="S6-framework-to-private-module-of-a-public-package",
         ),
         pytest.param(
             "osprey.facility.views",
             "osprey_facility.layers.mml",
-            "facility-public-api",
+            {"facility-public-api"},
             id="S6-framework-to-private-package",
         ),
         pytest.param(
             "osprey_facility.render",
             "osprey.facility.views.simulator",
-            "facility-description-standalone",
+            {"facility-description-standalone"},
             id="CC5-new-edge-in-a-module-with-ratchet-entries",
         ),
-    ],
-)
-def test_a_new_static_import_breaks_its_contract(
-    shipped: Shipped, importer: str, imported: str, contract: str
-) -> None:
-    assert shipped.broken(shipped.with_edge(importer, imported)) == {contract}, (
-        f"{importer} -> {imported} must break {contract} and only it"
-    )
-
-
-@pytest.mark.parametrize(
-    ("importer", "imported", "contracts"),
-    [
+        # S4 and S5 follow chains, as S1 does: the framework imports the description, so an edge
+        # from the description into the engine is a framework chain into it too (S5), and the
+        # description imports osprey_connectors, so an edge from the engine into the description
+        # is a chain into the connectors (S4). S6 allows only the description's own modules.
         pytest.param(
             "osprey_facility.build",
             "osprey_panels.emit",
@@ -239,15 +230,12 @@ def test_a_new_static_import_breaks_its_contract(
         ),
     ],
 )
-def test_an_edge_across_several_rows_breaks_each(
+def test_a_new_static_import_breaks_its_contracts(
     shipped: Shipped, importer: str, imported: str, contracts: set[str]
 ) -> None:
-    """S4 and S5 follow chains, as S1 does: the framework imports the description, so an
-    edge from the description into the engine is a framework chain into it too (S5), and
-    the description imports osprey_connectors, so an edge from the engine into the
-    description is a chain into the connectors (S4). S6 allows only the description's own
-    modules."""
-    assert shipped.broken(shipped.with_edge(importer, imported)) == contracts
+    assert shipped.broken(shipped.with_edge(importer, imported)) == contracts, (
+        f"{importer} -> {imported} must break {sorted(contracts)} and nothing else"
+    )
 
 
 @pytest.mark.parametrize(

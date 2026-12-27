@@ -215,16 +215,6 @@ def test_a_positioner_and_its_stop_command_build(tmp_path: Path) -> None:
     assert channels[STOP]["command"] is True
 
 
-def test_a_stopped_by_naming_no_channel_is_reference_missing(tmp_path: Path) -> None:
-    tree = _stopping(**{POSITION: {"started_by": GO, "stopped_by": "Q1:NOWHERE"}})
-
-    assert _stop(tmp_path, tree) == (
-        "facility: reference-missing: channel Q1:SP — records/channels.yaml `stopped_by` names "
-        "channel Q1:NOWHERE, which does not exist; fix: add channel Q1:NOWHERE or correct "
-        "`stopped_by`"
-    )
-
-
 def _on_the_tree(**changes: dict[str, Any]) -> Any:
     def build(tmp_path: Path, _monkeypatch: pytest.MonkeyPatch) -> str:
         return _stop(tmp_path, _stopping(**changes))
@@ -249,6 +239,12 @@ _POSITIONER = "QF:SP"
 
 #: One case per rule: how the tree is built and stopped, and the message the build stops with.
 _STOP_RULES: dict[str, tuple[Any, str]] = {
+    "no-channel": (
+        _on_the_tree(**{POSITION: {"started_by": GO, "stopped_by": "Q1:NOWHERE"}}),
+        "facility: reference-missing: channel Q1:SP — records/channels.yaml `stopped_by` names "
+        "channel Q1:NOWHERE, which does not exist; fix: add channel Q1:NOWHERE or correct "
+        "`stopped_by`",
+    ),
     "a-no-start-command": (
         _on_the_tree(**{POSITION: {"started_by": None, "stopped_by": STOP}}),
         "facility: command-invalid: channel Q1:SP — `stopped_by` on a channel that states no "

@@ -1630,24 +1630,17 @@ def test_relative_noise_on_an_also_address_is_taken_of_the_start_value_of_its_re
     assert view.motion_envelope(further, active=("loud",)) == expected
 
 
-@pytest.mark.parametrize("clock", ["wall", "passes"])
+@pytest.mark.parametrize(
+    "slots",
+    [{"clock": "wall"}, {"clock": "passes"}, {"clock": "passes", "writes_per_step": 2}],
+    ids=["wall", "passes", "writes-per-step"],
+)
 def test_a_scenarios_clock_is_carried_verbatim(
-    tmp_path: Path, built_demo: BuiltProject, clock: str
+    tmp_path: Path, built_demo: BuiltProject, slots: dict[str, Any]
 ) -> None:
-    scenario = {"name": "counted", "clock": clock}
+    scenario = {"name": "counted", **slots}
 
     (entry,) = [
         e for e in _rendered_scenarios(tmp_path, built_demo, [scenario]) if e["name"] == "counted"
-    ]
-    assert entry == scenario
-
-
-def test_a_scenarios_writes_of_a_step_are_carried_verbatim(
-    tmp_path: Path, built_demo: BuiltProject
-) -> None:
-    scenario = {"name": "written", "clock": "passes", "writes_per_step": 2}
-
-    (entry,) = [
-        e for e in _rendered_scenarios(tmp_path, built_demo, [scenario]) if e["name"] == "written"
     ]
     assert entry == scenario

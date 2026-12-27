@@ -105,21 +105,22 @@ def test_a_stated_value_is_no_default(tmp_path: Path) -> None:
     assert "simulation.responds.value" not in status["provenance"]["defaults"]
 
 
-def test_an_int_status_states_its_value(tmp_path: Path) -> None:
-    status = {"value_type": "int", "options": None, "idle": 0, "simulation": _responds(value=1)}
-
-    assert _seed(_build(tmp_path, _tree(**{STATUS: status})))["responds"]["value"] == 1
-
-
-def test_a_string_status_states_its_value(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("value_type", "idle", "value"),
+    [("int", 0, 1), ("string", "READY", "BUSY")],
+    ids=["int", "string"],
+)
+def test_a_status_without_labels_states_its_value(
+    tmp_path: Path, value_type: str, idle: Any, value: Any
+) -> None:
     status = {
-        "value_type": "string",
+        "value_type": value_type,
         "options": None,
-        "idle": "READY",
-        "simulation": _responds(value="BUSY"),
+        "idle": idle,
+        "simulation": _responds(value=value),
     }
 
-    assert _seed(_build(tmp_path, _tree(**{STATUS: status})))["responds"]["value"] == "BUSY"
+    assert _seed(_build(tmp_path, _tree(**{STATUS: status})))["responds"]["value"] == value
 
 
 def test_a_status_responds_to_a_command_a_model_serves(

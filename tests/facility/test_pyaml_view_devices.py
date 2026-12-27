@@ -55,25 +55,32 @@ def test_a_paired_setpoint_reads_its_readback(tmp_path: Path) -> None:
     assert devices["SR_QD"]["model"]["powerconverter"] == "QD:SP"
 
 
-def test_a_bpm_reads_both_planes_in_its_channels_unit(tmp_path: Path) -> None:
-    devices = _devices(tmp_path, measured_tree(), "SR")
-    assert devices["SR_BPM1"] == {
-        "type": "pyaml.diagnostics.bpm",
-        "name": "SR_BPM1",
-        "lattice_names": "list(BPM1)",
-        "x_pos": "BPM1:X[mm]",
-        "y_pos": "BPM1:Y[mm]",
-    }
-
-
-def test_a_scalar_tune_output_is_paired_with_the_other_plane(tmp_path: Path) -> None:
-    devices = _devices(tmp_path, measured_tree(), "SR")
-    assert devices["BETATRON_TUNE"] == {
-        "type": "pyaml.diagnostics.tune_monitor",
-        "name": "BETATRON_TUNE",
-        "tune_h": "SR:TUNE:X",
-        "tune_v": "SR:TUNE:Y",
-    }
+@pytest.mark.parametrize(
+    "device",
+    [
+        pytest.param(
+            {
+                "type": "pyaml.diagnostics.bpm",
+                "name": "SR_BPM1",
+                "lattice_names": "list(BPM1)",
+                "x_pos": "BPM1:X[mm]",
+                "y_pos": "BPM1:Y[mm]",
+            },
+            id="bpm-in-its-channels-unit",
+        ),
+        pytest.param(
+            {
+                "type": "pyaml.diagnostics.tune_monitor",
+                "name": "BETATRON_TUNE",
+                "tune_h": "SR:TUNE:X",
+                "tune_v": "SR:TUNE:Y",
+            },
+            id="tune-paired-with-the-other-plane",
+        ),
+    ],
+)
+def test_a_diagnostic_is_written_whole(tmp_path: Path, device: dict[str, str]) -> None:
+    assert _devices(tmp_path, measured_tree(), "SR")[device["name"]] == device
 
 
 def test_a_vertical_tune_instrument_still_reads_x_first(tmp_path: Path) -> None:

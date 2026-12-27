@@ -397,37 +397,29 @@ class TestAssemblePrompt:
         result = assemble_prompt(detail_level="nonexistent")
         assert DETAIL_FRAGMENTS["standard"] in result
 
-    def test_assemble_endpoint(self, app_client):
-        """POST /api/logbook/assemble-prompt returns assembled prompt."""
-        resp = app_client.post(
-            "/api/logbook/assemble-prompt",
-            json={"purpose": "anomaly", "detail_level": "brief"},
-        )
+    @pytest.mark.parametrize(
+        ("body", "expected"),
+        [
+            pytest.param(
+                {"purpose": "anomaly", "detail_level": "brief"},
+                ["ANOMALY entry", "1-2 sentences"],
+                id="purpose-and-detail",
+            ),
+            # The defaults: a general purpose at the standard detail level.
+            pytest.param({}, ["factual logbook entry", "1 short paragraph"], id="defaults"),
+            pytest.param(
+                {"nudge": "Mention the orbit feedback status"},
+                ["Mention the orbit feedback status"],
+                id="nudge",
+            ),
+        ],
+    )
+    def test_assemble_endpoint(self, app_client, body, expected):
+        """POST /api/logbook/assemble-prompt returns the prompt the steering asks for."""
+        resp = app_client.post("/api/logbook/assemble-prompt", json=body)
         assert resp.status_code == 200
-        data = resp.json()
-        assert "prompt" in data
-        assert "anomaly" in data["prompt"].lower()
-        assert "1-2 sentences" in data["prompt"]
-
-    def test_assemble_endpoint_defaults(self, app_client):
-        """POST /api/logbook/assemble-prompt with empty body uses defaults."""
-        resp = app_client.post("/api/logbook/assemble-prompt", json={})
-        assert resp.status_code == 200
-        data = resp.json()
-        assert "prompt" in data
-        # Default purpose=general, detail_level=standard
-        assert "factual logbook entry" in data["prompt"].lower()
-        assert "1 short paragraph" in data["prompt"]
-
-    def test_assemble_endpoint_with_nudge(self, app_client):
-        """POST /api/logbook/assemble-prompt includes nudge in prompt."""
-        resp = app_client.post(
-            "/api/logbook/assemble-prompt",
-            json={"nudge": "Mention the orbit feedback status"},
-        )
-        assert resp.status_code == 200
-        data = resp.json()
-        assert "Mention the orbit feedback status" in data["prompt"]
+        prompt = resp.json()["prompt"]
+        assert [text for text in expected if text not in prompt] == []
 
 
 class TestComposeWithSteering:

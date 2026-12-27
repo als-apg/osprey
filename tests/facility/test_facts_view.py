@@ -234,11 +234,23 @@ def test_the_page_shows_the_path_only_when_a_served_model_is_single_pass() -> No
     )
 
 
-def test_a_schema_3_file_is_read_as_zero_sources(tmp_path: Path) -> None:
-    (tmp_path / "data").mkdir()
+def _older_facts(schema: str) -> str:
+    """The text of another facility's facts file, whole but for its older ``schema``."""
     older = zero_source_facts({"code": "other", "name": "Other", "description": None})
-    older["schema"] = "osprey.facility.facility_facts/3"
-    (tmp_path / "data" / FACTS_FILE).write_text(json.dumps(older), encoding="utf-8")
+    return json.dumps({**older, "schema": schema})
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param(_older_facts("osprey.facility.facility_facts/1"), id="schema-1"),
+        pytest.param(_older_facts("osprey.facility.facility_facts/3"), id="schema-3"),
+        pytest.param("{", id="unreadable"),
+    ],
+)
+def test_a_facts_file_that_is_not_used_is_read_as_zero_sources(tmp_path: Path, text: str) -> None:
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / FACTS_FILE).write_text(text, encoding="utf-8")
 
     assert read_facts(tmp_path, "lab") == zero_source_facts(
         {"code": "lab", "name": "lab", "description": None}
@@ -526,31 +538,11 @@ def test_a_render_with_only_a_facility_file_takes_its_identity(tmp_path: Path) -
     assert read_facts(tmp_path, "other-project") == zero_source_facts(identity)
 
 
-def test_an_unreadable_facts_file_is_read_as_zero_sources(tmp_path: Path) -> None:
-    (tmp_path / "data").mkdir()
-    (tmp_path / "data" / FACTS_FILE).write_text("{", encoding="utf-8")
-
-    assert read_facts(tmp_path, "lab") == zero_source_facts(
-        {"code": "lab", "name": "lab", "description": None}
-    )
-
-
 def test_a_facts_file_missing_a_key_is_read_as_zero_sources(tmp_path: Path) -> None:
     (tmp_path / "data").mkdir()
     partial = zero_source_facts({"code": "other", "name": "Other", "description": None})
     del partial["measurement_models"]
     (tmp_path / "data" / FACTS_FILE).write_text(json.dumps(partial), encoding="utf-8")
-
-    assert read_facts(tmp_path, "lab") == zero_source_facts(
-        {"code": "lab", "name": "lab", "description": None}
-    )
-
-
-def test_a_schema_1_file_is_read_as_zero_sources(tmp_path: Path) -> None:
-    (tmp_path / "data").mkdir()
-    older = zero_source_facts({"code": "other", "name": "Other", "description": None})
-    older["schema"] = "osprey.facility.facility_facts/1"
-    (tmp_path / "data" / FACTS_FILE).write_text(json.dumps(older), encoding="utf-8")
 
     assert read_facts(tmp_path, "lab") == zero_source_facts(
         {"code": "lab", "name": "lab", "description": None}
@@ -724,28 +716,26 @@ def test_the_shared_parse_refuses_a_v3_document_it_has_parsed_before(tmp_path: P
 
 
 @pytest.mark.foreign_header
-def test_the_shared_parse_refuses_a_header_less_document(tmp_path: Path) -> None:
-    path = write_facility_document(tmp_path, {"channels": []}, schema=None)
+@pytest.mark.parametrize(
+    ("document", "held"),
+    [
+        pytest.param(
+            {"channels": []},
+            f"a document without a schema header; this reader reads {FACILITY_V7}",
+            id="a_header_less_document",
+        ),
+        pytest.param([1, 2], "a list, not a JSON object", id="a_non_object"),
+    ],
+)
+def test_the_shared_parse_refuses_what_states_no_schema(
+    tmp_path: Path, document: object, held: str
+) -> None:
+    path = write_facility_document(tmp_path, document, schema=None)
 
     with pytest.raises(FacilityFileError) as raised:
         parsed_facility_file(path)
 
-    assert str(raised.value) == (
-        f"{path} is a document without a schema header; this reader reads "
-        f"{FACILITY_V7} -- rebuild with osprey build"
-    )
-
-
-@pytest.mark.foreign_header
-def test_the_shared_parse_refuses_a_non_object(tmp_path: Path) -> None:
-    path = write_facility_document(tmp_path, [1, 2])
-
-    with pytest.raises(FacilityFileError) as raised:
-        parsed_facility_file(path)
-
-    assert str(raised.value) == (
-        f"{path} is a list, not a JSON object -- rebuild with osprey build"
-    )
+    assert str(raised.value) == f"{path} is {held} -- rebuild with osprey build"
 
 
 def test_the_shared_parse_reads_a_v4_document_as_before(tmp_path: Path) -> None:

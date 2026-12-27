@@ -12,6 +12,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from osprey_facility.build import build_facility
 from osprey_facility.combine import FIXES_HEADER
 from tests._builds import FRAMEWORK_CHECKS
@@ -75,30 +77,30 @@ def test_a_signal_channel_on_a_labelled_device_is_described_by_label_signal_and_
     assert "description" in channel["provenance"]["defaults"]
 
 
-def test_an_unlabelled_device_is_named_by_its_id(tmp_path: Path) -> None:
-    channel = _channel(
-        tmp_path, {"id": "Q2:RB", "on": {"device": "M/Q2"}, "signal": "current_readback"}
-    )
-
-    assert channel["description"] == "M/Q2 current readback"
-
-
-def test_a_shared_endpoint_names_every_device(tmp_path: Path) -> None:
-    channel = _channel(
-        tmp_path,
-        {"id": "BUS:RB", "endpoint_of": ["M/Q2", "M/Q1"], "signal": "current_readback"},
-    )
-
-    assert channel["description"] == "Q 1, M/Q2 current readback"
-
-
-def test_a_channel_on_a_place_names_the_place(tmp_path: Path) -> None:
-    channel = _channel(
-        tmp_path,
-        {"id": "M:TEMP", "on": {"place": "M"}, "signal": "temperature_readback", "unit": "C"},
-    )
-
-    assert channel["description"] == "M temperature readback (C)"
+@pytest.mark.parametrize(
+    ("channel", "description"),
+    [
+        pytest.param(
+            {"id": "Q2:RB", "on": {"device": "M/Q2"}, "signal": "current_readback"},
+            "M/Q2 current readback",
+            id="unlabelled-device-by-its-id",
+        ),
+        pytest.param(
+            {"id": "BUS:RB", "endpoint_of": ["M/Q2", "M/Q1"], "signal": "current_readback"},
+            "Q 1, M/Q2 current readback",
+            id="shared-endpoint-by-every-device",
+        ),
+        pytest.param(
+            {"id": "M:TEMP", "on": {"place": "M"}, "signal": "temperature_readback", "unit": "C"},
+            "M temperature readback (C)",
+            id="channel-on-a-place-by-the-place",
+        ),
+    ],
+)
+def test_a_composed_description_names_the_channels_owner(
+    tmp_path: Path, channel: dict[str, Any], description: str
+) -> None:
+    assert _channel(tmp_path, channel)["description"] == description
 
 
 def test_a_channel_with_no_signal_gets_no_description(tmp_path: Path) -> None:

@@ -815,27 +815,19 @@ class TestStampOrdering:
             payload = get_posture(client)
         assert row_for(payload, "live")["reachability"]["state"] == "reached"
 
-    def test_a_sweep_with_no_probed_at_loses_to_one_that_has_one(self, client, agent_data_root):
+    @pytest.mark.parametrize(
+        "undated",
+        [
+            pytest.param({"state": "reached"}, id="no-probed-at"),
+            pytest.param({"state": "reached", "probed_at": "soon"}, id="unparseable-probed-at"),
+        ],
+    )
+    def test_a_sweep_with_no_readable_time_loses_to_one_that_has_one(
+        self, client, agent_data_root, undated
+    ):
         """A sweep with no time on it must never outrank one that carries its own."""
         write_server_report(
-            agent_data_root,
-            SERVER_A,
-            reachability=sweep(live={"read_only": {"state": "reached"}}),
-        )
-        write_server_report(
-            agent_data_root,
-            SERVER_B,
-            reachability=sweep(live={"read_only": probed("down", age_s=5)}),
-        )
-        with only_alive(SERVER_A, SERVER_B):
-            payload = get_posture(client)
-        assert row_for(payload, "live")["reachability"]["state"] == "down"
-
-    def test_an_unparseable_probed_at_loses_the_same_way(self, client, agent_data_root):
-        write_server_report(
-            agent_data_root,
-            SERVER_A,
-            reachability=sweep(live={"read_only": {"state": "reached", "probed_at": "soon"}}),
+            agent_data_root, SERVER_A, reachability=sweep(live={"read_only": undated})
         )
         write_server_report(
             agent_data_root,

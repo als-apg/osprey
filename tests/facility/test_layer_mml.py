@@ -160,8 +160,9 @@ def test_every_channel_takes_the_role_of_its_field(small: Path) -> None:
     assert {row["role"] for row in channels.values()} == {"setpoint", "readback"}
 
 
-def test_the_import_writes_no_pair(small: Path) -> None:
-    assert [row["id"] for row in _rows(small, "channels.yaml") if "pair" in row] == []
+@pytest.mark.parametrize("key", ["pair", "slices"])
+def test_a_channel_record_never_carries(small: Path, key: str) -> None:
+    assert [row["id"] for row in _rows(small, "channels.yaml") if key in row] == []
 
 
 # -- a null direction ------------------------------------------------------------
@@ -220,10 +221,6 @@ def test_a_shared_endpoint_is_written_once(small: Path) -> None:
     ids = [row["id"] for row in _rows(small, "channels.yaml")]
     assert ids == sorted(set(ids))
     assert ids.count("UP:Q2:SP") == 1
-
-
-def test_a_channel_record_never_carries_slices(small: Path) -> None:
-    assert [row["id"] for row in _rows(small, "channels.yaml") if "slices" in row] == []
 
 
 # -- segment dedup ---------------------------------------------------------------

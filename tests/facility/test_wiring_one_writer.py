@@ -54,56 +54,85 @@ def _stop(tmp_path: Path, tree: dict[str, Any]) -> str:
     return " ".join(str(stop.value).split())
 
 
-def test_a_second_writer_on_the_node_of_the_first_stops_as_two_writers(tmp_path: Path) -> None:
-    text = _stop(tmp_path, _tree(_writer("B:SP"), channels={"B:SP": QD_DEVICE}))
-    assert "wiring-conflict: wiring SR/SR/QD/QD.PolynomB[1]" in text
-    assert "two records on one node write QD.PolynomB[1]: two records write one quantity" in text
-    assert MERGE in text
+@pytest.mark.parametrize(
+    ("record", "on", "phrases"),
+    [
+        pytest.param(
+            _writer("B:SP"),
+            QD_DEVICE,
+            [
+                "wiring-conflict: wiring SR/SR/QD/QD.PolynomB[1]",
+                "two records on one node write QD.PolynomB[1]: two records write one quantity",
+                MERGE,
+            ],
+            id="on-the-node-of-the-first",
+        ),
+        pytest.param(
+            _writer("B:SP"),
+            OTHER_DEVICE,
+            [
+                "wiring-conflict: wiring SR/SR/QD/QD.PolynomB[1]",
+                "writes QD.PolynomB[1], which record SR/SR/BPM1/QD.PolynomB[1] writes too",
+                "two records write one quantity",
+                "state one record with the setpoints of both under `inputs`",
+            ],
+            id="on-another-node-by-its-channel",
+        ),
+        pytest.param(
+            _writer("B:SP", on=OTHER_DEVICE),
+            QD_DEVICE,
+            [
+                "wiring-conflict: wiring SR/SR/QD/QD.PolynomB[1]",
+                "writes QD.PolynomB[1], which record SR/SR/BPM1/QD.PolynomB[1] writes too",
+                "two records write one quantity",
+            ],
+            id="on-another-node-by-its-stated-on",
+        ),
+        pytest.param(
+            _writer("B:SP", element="QFA"),
+            OTHER_DEVICE,
+            [
+                "wiring-conflict: wiring SR/SR/QF/QFA+1.PolynomB[1]",
+                "writes QFA.PolynomB[1], which record SR/SR/BPM1/QFA.PolynomB[1] writes too",
+            ],
+            id="of-a-slice-another-record-writes",
+        ),
+    ],
+)
+def test_a_second_writer_of_a_quantity_stops(
+    tmp_path: Path, record: dict[str, Any], on: dict[str, str], phrases: list[str]
+) -> None:
+    text = _stop(tmp_path, _tree(record, channels={"B:SP": on}))
+    assert [phrase for phrase in phrases if phrase not in text] == [], text
     assert "layer-duplicate" not in text
 
 
-def test_a_second_writer_on_another_node_by_its_channel_stops(tmp_path: Path) -> None:
-    text = _stop(tmp_path, _tree(_writer("B:SP"), channels={"B:SP": OTHER_DEVICE}))
-    assert "wiring-conflict: wiring SR/SR/QD/QD.PolynomB[1]" in text
-    assert "writes QD.PolynomB[1], which record SR/SR/BPM1/QD.PolynomB[1] writes too" in text
-    assert "two records write one quantity" in text
-    assert "state one record with the setpoints of both under `inputs`" in text
-
-
-def test_a_second_writer_on_another_node_by_its_stated_on_stops(tmp_path: Path) -> None:
-    record = _writer("B:SP", on=dict(OTHER_DEVICE))
-    text = _stop(tmp_path, _tree(record, channels={"B:SP": QD_DEVICE}))
-    assert "wiring-conflict: wiring SR/SR/QD/QD.PolynomB[1]" in text
-    assert "writes QD.PolynomB[1], which record SR/SR/BPM1/QD.PolynomB[1] writes too" in text
-    assert "two records write one quantity" in text
-
-
-def test_a_writer_of_a_slice_another_record_writes_stops(tmp_path: Path) -> None:
-    record = {"inputs": [{"address": "B:SP"}], "element": "QFA", "engine": dict(SETTING)}
-    text = _stop(tmp_path, _tree(record, channels={"B:SP": OTHER_DEVICE}))
-    assert "wiring-conflict" in text
-    assert "wiring-conflict: wiring SR/SR/QF/QFA+1.PolynomB[1]" in text
-    assert "writes QFA.PolynomB[1], which record SR/SR/BPM1/QFA.PolynomB[1] writes too" in text
-
-
-def test_a_record_that_only_reads_what_one_record_writes_builds(tmp_path: Path) -> None:
-    record = {"reads": [{"address": "B:RB"}], "element": "QD", "engine": dict(SETTING)}
-    root = write_tree(tmp_path / "facility", _tree(record, channels={"B:RB": OTHER_DEVICE}))
+@pytest.mark.parametrize(
+    ("address", "record", "on", "added"),
+    [
+        pytest.param(
+            "B:RB",
+            {"reads": [{"address": "B:RB"}], "element": "QD", "engine": SETTING},
+            OTHER_DEVICE,
+            "SR/SR/BPM1/QD.PolynomB[1]",
+            id="only-reads-what-one-record-writes",
+        ),
+        pytest.param(
+            "B:SP",
+            _writer("B:SP", engine={**SETTING, "index": 0}),
+            QD_DEVICE,
+            "SR/SR/QD/QD.PolynomB[0]",
+            id="writes-another-quantity-of-the-element",
+        ),
+    ],
+)
+def test_a_record_that_is_no_second_writer_builds(
+    tmp_path: Path, address: str, record: dict[str, Any], on: dict[str, str], added: str
+) -> None:
+    root = write_tree(tmp_path / "facility", _tree(record, channels={address: on}))
     document = build_facility(root, project_name="demo", extra_checks=[], judges_kinds=False)
     (ring,) = [entry for entry in document["models"] if entry["name"] == "SR"]
-    assert {"SR/SR/QD/QD.PolynomB[1]", "SR/SR/BPM1/QD.PolynomB[1]"} <= {
-        entry["id"] for entry in ring["wiring"]
-    }
-
-
-def test_another_quantity_of_the_element_is_no_second_writer(tmp_path: Path) -> None:
-    other = {"inputs": [{"address": "B:SP"}], "element": "QD", "engine": {**SETTING, "index": 0}}
-    root = write_tree(tmp_path / "facility", _tree(other, channels={"B:SP": QD_DEVICE}))
-    document = build_facility(root, project_name="demo", extra_checks=[], judges_kinds=False)
-    (ring,) = [entry for entry in document["models"] if entry["name"] == "SR"]
-    assert {"SR/SR/QD/QD.PolynomB[1]", "SR/SR/QD/QD.PolynomB[0]"} <= {
-        record["id"] for record in ring["wiring"]
-    }
+    assert {"SR/SR/QD/QD.PolynomB[1]", added} <= {entry["id"] for entry in ring["wiring"]}
 
 
 def test_two_held_settings_of_one_engine_block_are_two_quantities() -> None:

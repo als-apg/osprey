@@ -1052,14 +1052,18 @@ def _accept_all(served: dict, chromium_browser, channel: str) -> None:
     assert states[text_handle] != "accepted", states
 
 
-def test_accept_all_accepts_the_limit_line_and_leaves_the_text_line(served, chromium_browser):
-    not_listed = _api(served, REGULAR, "/api/settings/channel-limits/not-listed?q=&offset=0")
-    _accept_all(served, chromium_browser, not_listed["rows"][1]["name"])
-
-
-def test_accept_all_accepts_a_listed_channels_limit_line(served, chromium_browser):
-    listed = _api(served, REGULAR, "/api/settings/channel-limits")["rows"][0]["name"]
-    _accept_all(served, chromium_browser, listed)
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        pytest.param("channel-limits/not-listed?q=&offset=0", 1, id="not-listed-channel"),
+        pytest.param("channel-limits", 0, id="listed-channel"),
+    ],
+)
+def test_accept_all_accepts_the_limit_line_and_leaves_the_text_line(
+    served, chromium_browser, path, index
+):
+    rows = _api(served, REGULAR, f"/api/settings/{path}")["rows"]
+    _accept_all(served, chromium_browser, rows[index]["name"])
 
 
 #: The approval policy behind "Never runs".

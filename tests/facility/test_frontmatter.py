@@ -7,14 +7,19 @@ import pytest
 from osprey_facility.frontmatter import FrontmatterError, split_frontmatter
 from tests._fresh_import import modules_added_by_import
 
-
-def test_text_without_a_leading_delimiter_is_all_body() -> None:
-    text = "# Title\n\n---\nnot: frontmatter\n---\n"
-    assert split_frontmatter(text) == ({}, text)
+_NO_DELIMITER = "# Title\n\n---\nnot: frontmatter\n---\n"
 
 
-def test_empty_text_is_all_body() -> None:
-    assert split_frontmatter("") == ({}, "")
+@pytest.mark.parametrize(
+    ("text", "body"),
+    [
+        pytest.param(_NO_DELIMITER, _NO_DELIMITER, id="no_leading_delimiter_is_all_body"),
+        pytest.param("", "", id="empty_text_is_all_body"),
+        pytest.param("---\n---\nbody", "body", id="empty_block_is_an_empty_mapping"),
+    ],
+)
+def test_text_that_states_no_frontmatter(text: str, body: str) -> None:
+    assert split_frontmatter(text) == ({}, body)
 
 
 def test_frontmatter_and_body_split() -> None:
@@ -26,10 +31,6 @@ def test_frontmatter_and_body_split() -> None:
 def test_body_drops_exactly_one_leading_blank_line() -> None:
     _, body = split_frontmatter("---\na: 1\n---\n\n\n# Page")
     assert body == "\n# Page"
-
-
-def test_empty_block_is_an_empty_mapping() -> None:
-    assert split_frontmatter("---\n---\nbody") == ({}, "body")
 
 
 @pytest.mark.parametrize(

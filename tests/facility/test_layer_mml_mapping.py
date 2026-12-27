@@ -424,33 +424,37 @@ class TestUndecided:
             "judgments.BPMx.rows_beyond_devices.Monitor[SR:BPM:SUM]",
         ]
 
-    def test_a_new_class_needs_its_branch(self) -> None:
+    @pytest.mark.parametrize(
+        ("family", "slots"),
+        [
+            pytest.param(
+                {"class": "FocusingTrim", "branch": None},
+                [("families.QF.branch", "name the class it extends")],
+                id="a_new_class_needs_its_branch",
+            ),
+            pytest.param({"branch": None}, [], id="a_vocabulary_class_needs_no_branch"),
+            pytest.param(
+                {"class": None, "channels": 0}, [], id="a_family_with_no_channels_needs_no_class"
+            ),
+            pytest.param(
+                {"devices": None},
+                [
+                    (
+                        "families.QF.devices",
+                        "write names, address, a list of names, {coordinates: <stem>} or "
+                        "{same_as: <family>}",
+                    )
+                ],
+                id="a_null_devices_answer_is_undecided",
+            ),
+        ],
+    )
+    def test_the_open_slots_of_a_family(
+        self, family: dict[str, Any], slots: list[tuple[str, str]]
+    ) -> None:
         document = _document()
-        document["families"]["QF"]["class"] = "FocusingTrim"
-        document["families"]["QF"]["branch"] = None
-        keys = [key for key, _ in undecided_slots(parse_mapping(document))]
-        assert keys == ["families.QF.branch"]
-
-    def test_a_vocabulary_class_needs_no_branch(self) -> None:
-        document = _document()
-        document["families"]["QF"]["branch"] = None
-        assert undecided_slots(parse_mapping(document)) == []
-
-    def test_a_family_with_no_channels_needs_no_class(self) -> None:
-        document = _document()
-        document["families"]["QF"]["class"] = None
-        document["families"]["QF"]["channels"] = 0
-        assert undecided_slots(parse_mapping(document)) == []
-
-    def test_a_null_devices_answer_is_undecided(self) -> None:
-        document = _document()
-        document["families"]["QF"]["devices"] = None
-        assert undecided_slots(parse_mapping(document)) == [
-            (
-                "families.QF.devices",
-                "write names, address, a list of names, {coordinates: <stem>} or {same_as: <family>}",
-            )
-        ]
+        document["families"]["QF"].update(family)
+        assert undecided_slots(parse_mapping(document)) == slots
 
     def test_the_stop_prints_one_line_per_slot(self) -> None:
         document = _document()

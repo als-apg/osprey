@@ -664,11 +664,33 @@ def test_a_measurement_file_carries_the_step_and_settle_keys(imported: _Imported
     }
 
 
-def test_a_periodic_model_measures_orbit_response_and_dispersion(synthetic: Path) -> None:
-    document = _load(synthetic / "simulation" / "measurement" / "SR.yaml")
-    assert document["kinds"] == ["dispersion", "orm"]
-    assert document["groups"] == {"bpm": "BPMx", "hcor": "HC", "vcor": "VC"}
-    assert document["instruments"] == {"rf": "QK:RF:1:CUR:SP"}
+@pytest.mark.parametrize(
+    ("tree", "model", "stated"),
+    [
+        pytest.param(
+            "synthetic",
+            "SR",
+            {
+                "kinds": ["dispersion", "orm"],
+                "groups": {"bpm": "BPMx", "hcor": "HC", "vcor": "VC"},
+                "instruments": {"rf": "QK:RF:1:CUR:SP"},
+            },
+            id="periodic-orbit-response-and-dispersion",
+        ),
+        pytest.param(
+            "nsls2",
+            "LTB",
+            {"kinds": ["orm"], "groups": {"bpm": "BPM", "hcor": "HCM", "vcor": "VCM"}},
+            id="single-pass-orbit-response-at-most",
+        ),
+    ],
+)
+def test_a_model_measures_what_its_solve_allows(
+    imports: Callable[[str], _Imported], tree: str, model: str, stated: dict[str, Any]
+) -> None:
+    document = _load(imports(tree).facility / "simulation" / "measurement" / f"{model}.yaml")
+    named = {key: document[key] for key in ("kinds", "groups", "instruments") if key in document}
+    assert named == stated
 
 
 def test_every_group_and_instrument_of_a_measurement_file_exists(imported: _Imported) -> None:
@@ -679,16 +701,6 @@ def test_every_group_and_instrument_of_a_measurement_file_exists(imported: _Impo
         named = {group for value in document["groups"].values() for group in group_families(value)}
         assert named <= groups, path.name
         assert set(document.get("instruments", {}).values()) <= channels, path.name
-
-
-def test_a_single_pass_model_measures_orbit_response_at_most(
-    imports: Callable[[str], _Imported],
-) -> None:
-    facility = imports("nsls2").facility
-    document = _load(facility / "simulation" / "measurement" / "LTB.yaml")
-    assert document["kinds"] == ["orm"]
-    assert document["groups"] == {"bpm": "BPM", "hcor": "HCM", "vcor": "VCM"}
-    assert "instruments" not in document
 
 
 def test_the_spear3_measurement_reads_the_tune_on_its_wired_readback(spear3: Path) -> None:
@@ -745,28 +757,44 @@ def _measurement_lines(imported: _Imported) -> list[str]:
     return [line for line in imported.printed.splitlines() if line.startswith("measurement ")]
 
 
+@pytest.mark.parametrize(
+    ("tree", "lines"),
+    [
+        pytest.param(
+            "spear3",
+            [
+                "measurement StorageRing: quad lists QD, QF; also wired: QFC, QDX, QFX, QDY, QFY, "
+                "QDZ, QFZ, Q9S",
+                "measurement StorageRing: sext lists SD, SF; also wired: SFM, SDM",
+            ],
+            id="spear3",
+        ),
+        pytest.param(
+            "nsls2",
+            [
+                "measurement LTB: quad not seeded: the export tags no Tune Corrector; wired: Q",
+                "measurement StorageRing: quad lists QH1, QH2, QH3, QL1, QL2, QL3; also wired: "
+                "QM1, QM2",
+                "measurement StorageRing: sext lists SM2; also wired: SH1, SL2",
+            ],
+            id="nsls2",
+        ),
+        # No corrector tagged at all: each role is named with every family wired for it.
+        pytest.param(
+            "synthetic",
+            [
+                "measurement SR: quad not seeded: the export tags no Tune Corrector; wired: QF, QD",
+                "measurement SR: sext not seeded: the export tags no Chromaticity Corrector; "
+                "wired: SF",
+            ],
+            id="synthetic",
+        ),
+    ],
+)
 def test_the_import_names_the_wired_families_a_tagged_role_leaves_out(
-    imports: Callable[[str], _Imported],
+    imports: Callable[[str], _Imported], tree: str, lines: list[str]
 ) -> None:
-    assert _measurement_lines(imports("spear3")) == [
-        "measurement StorageRing: quad lists QD, QF; also wired: QFC, QDX, QFX, QDY, QFY, "
-        "QDZ, QFZ, Q9S",
-        "measurement StorageRing: sext lists SD, SF; also wired: SFM, SDM",
-    ]
-    assert _measurement_lines(imports("nsls2")) == [
-        "measurement LTB: quad not seeded: the export tags no Tune Corrector; wired: Q",
-        "measurement StorageRing: quad lists QH1, QH2, QH3, QL1, QL2, QL3; also wired: QM1, QM2",
-        "measurement StorageRing: sext lists SM2; also wired: SH1, SL2",
-    ]
-
-
-def test_the_import_names_a_role_the_export_tags_no_corrector_for(
-    imports: Callable[[str], _Imported],
-) -> None:
-    assert _measurement_lines(imports("synthetic")) == [
-        "measurement SR: quad not seeded: the export tags no Tune Corrector; wired: QF, QD",
-        "measurement SR: sext not seeded: the export tags no Chromaticity Corrector; wired: SF",
-    ]
+    assert _measurement_lines(imports(tree)) == lines
 
 
 # --- simulation/scenarios/readout.yaml ----------------------------------------------

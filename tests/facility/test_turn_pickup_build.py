@@ -73,30 +73,22 @@ def test_a_pickup_of_single_monitors_gives_buttons_to_those_alone(tmp_path: Path
     assert f"`errors.channels.{SUM_1}.button_4` is not an error field of {SUM_1}" in text
 
 
-def test_a_monitor_with_no_pickup_carries_no_button_gain(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("address", "button", "block"),
+    [
+        pytest.param(SUM_1, "button_1", {}, id="monitor-with-no-pickup"),
+        pytest.param(SUM_1, "button_5", {"pickup": ROUND}, id="button-the-pickup-lacks"),
+        pytest.param(TURN_X["BPM01"], "button_1", {"pickup": ROUND}, id="position-array"),
+    ],
+)
+def test_a_button_gain_with_no_button_is_no_error_field(
+    tmp_path: Path, address: str, button: str, block: dict[str, Any]
+) -> None:
     with pytest.raises(FacilityBuildError) as caught:
-        build_turn_by_turn(turn_by_turn_tree(tmp_path, {SUM_1: {"button_1": 0.95}}))
+        build_turn_by_turn(turn_by_turn_tree(tmp_path, {address: {button: 0.95}}, **block))
 
     text = str(caught.value)
-    assert f"`errors.channels.{SUM_1}.button_1` is not an error field of {SUM_1}" in text
-
-
-def test_a_button_the_pickup_does_not_have_is_no_error_field(tmp_path: Path) -> None:
-    with pytest.raises(FacilityBuildError) as caught:
-        build_turn_by_turn(turn_by_turn_tree(tmp_path, {SUM_1: {"button_5": 0.95}}, pickup=ROUND))
-
-    text = str(caught.value)
-    assert f"`errors.channels.{SUM_1}.button_5` is not an error field of {SUM_1}" in text
-
-
-def test_a_position_array_carries_no_button_gain(tmp_path: Path) -> None:
-    turn_x = TURN_X["BPM01"]
-    with pytest.raises(FacilityBuildError) as caught:
-        build_turn_by_turn(turn_by_turn_tree(tmp_path, {turn_x: {"button_1": 0.95}}, pickup=ROUND))
-
-    assert f"`errors.channels.{turn_x}.button_1` is not an error field of {turn_x}" in str(
-        caught.value
-    )
+    assert f"`errors.channels.{address}.{button}` is not an error field of {address}" in text
 
 
 def test_a_button_gain_off_its_range_stops_the_build(tmp_path: Path) -> None:

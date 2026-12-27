@@ -627,36 +627,28 @@ class TestArtifactTablePivotRobustness:
             "and cannot represent both without silently discarding one."
         )
 
-    def test_duplicate_beyond_the_shorter_values_list_is_not_an_error(self, app_client, tmp_path):
-        """Pairs are zipped, so timestamps past the end of ``values`` don't exist."""
+    @pytest.mark.parametrize(
+        "series",
+        [
+            # Pairs are zipped, so a repeat past the end of ``values`` is no second sample.
+            pytest.param(
+                {"PV:A": {"timestamps": ["t0", "t1", "t2", "t0"], "values": [1.0, 2.0, 3.0]}},
+                id="duplicate-beyond-the-shorter-values-list",
+            ),
+            # An int and a str have no ``<``: the sort falls back to a
+            # deterministic order instead of raising ``TypeError``.
+            pytest.param(
+                {
+                    "PV:A": {"timestamps": [0, 1], "values": [1.0, 2.0]},
+                    "PV:B": {"timestamps": ["t1"], "values": ["CW"]},
+                },
+                id="mixed-type-timestamps-across-channels",
+            ),
+        ],
+    )
+    def test_an_odd_but_unambiguous_series_still_pivots(self, app_client, tmp_path, series):
         store = app_client.app.state.artifact_store
-        entry, _ = _make_raw_series_artifact(
-            store,
-            tmp_path,
-            {"PV:A": {"timestamps": ["t0", "t1", "t2", "t0"], "values": [1.0, 2.0, 3.0]}},
-        )
-
-        resp = app_client.get(f"/api/artifacts/{entry.id}/data?format=table")
-        assert resp.status_code == 200
-        assert resp.json()["total_rows"] == 3
-
-    def test_mixed_type_timestamps_across_channels_do_not_crash_the_sort(
-        self, app_client, tmp_path
-    ):
-        """Timestamps of mutually-incomparable types across channels (e.g. an
-        int from one channel, a str from another) can't be sorted directly by
-        Python's default ``<`` -- this must fall back to a deterministic order
-        rather than raising ``TypeError`` out of the endpoint.
-        """
-        store = app_client.app.state.artifact_store
-        entry, _ = _make_raw_series_artifact(
-            store,
-            tmp_path,
-            {
-                "PV:A": {"timestamps": [0, 1], "values": [1.0, 2.0]},
-                "PV:B": {"timestamps": ["t1"], "values": ["CW"]},
-            },
-        )
+        entry, _ = _make_raw_series_artifact(store, tmp_path, series)
 
         resp = app_client.get(f"/api/artifacts/{entry.id}/data?format=table")
         assert resp.status_code == 200

@@ -179,33 +179,46 @@ def test_no_archive_block_gets_no_health_check() -> None:
     assert FRESHNESS_CONFIG_KEY not in _fill({"channels": [_channel("A:RB")]})
 
 
-def test_a_device_assigned_channel_of_an_unserved_model_is_out_of_scope() -> None:
-    document = {
-        "models": [
-            {"name": "ON", "wiring": [{"reads": [{"address": "Z:RB"}]}]},
-            {"name": "OFF", "wiring": []},
-        ],
-        "devices": [{"id": "OFF/D", "model": "OFF"}],
-        "channels": [_channel("A:RB", on={"device": "OFF/D"}), _channel("Z:RB")],
-    }
-    fill = _fill(document, {"simulation.models": ["ON"]})
-    assert fill[VA_PROBE_KEY] == "Z:RB"
-
-
-def test_a_channel_in_no_model_is_served_by_the_texture() -> None:
-    document = {
-        "models": [{"name": "ON", "wiring": [{"reads": [{"address": "Z:RB"}]}]}],
-        "channels": [_channel("Z:RB"), _channel("A:RB")],
-    }
-    assert _fill(document, {"simulation.models": ["ON"]})[VA_PROBE_KEY] == "A:RB"
-
-
-def test_with_no_physics_served_every_channel_is_in_scope() -> None:
-    document = {
-        "models": [{"name": "OFF", "wiring": [{"reads": [{"address": "A:RB"}]}]}],
-        "channels": [_channel("A:RB"), _channel("B:RB")],
-    }
-    assert _fill(document, {"simulation.models": []})[VA_PROBE_KEY] == "A:RB"
+@pytest.mark.parametrize(
+    ("document", "served", "probe"),
+    [
+        pytest.param(
+            {
+                "models": [
+                    {"name": "ON", "wiring": [{"reads": [{"address": "Z:RB"}]}]},
+                    {"name": "OFF", "wiring": []},
+                ],
+                "devices": [{"id": "OFF/D", "model": "OFF"}],
+                "channels": [_channel("A:RB", on={"device": "OFF/D"}), _channel("Z:RB")],
+            },
+            ["ON"],
+            "Z:RB",
+            id="device-of-an-unserved-model-is-out-of-scope",
+        ),
+        pytest.param(
+            {
+                "models": [{"name": "ON", "wiring": [{"reads": [{"address": "Z:RB"}]}]}],
+                "channels": [_channel("Z:RB"), _channel("A:RB")],
+            },
+            ["ON"],
+            "A:RB",
+            id="channel-in-no-model-is-served-by-the-texture",
+        ),
+        pytest.param(
+            {
+                "models": [{"name": "OFF", "wiring": [{"reads": [{"address": "A:RB"}]}]}],
+                "channels": [_channel("A:RB"), _channel("B:RB")],
+            },
+            [],
+            "A:RB",
+            id="no-physics-served-leaves-every-channel-in-scope",
+        ),
+    ],
+)
+def test_the_probe_is_the_first_channel_in_scope(
+    document: dict[str, Any], served: list[str], probe: str
+) -> None:
+    assert _fill(document, {"simulation.models": served})[VA_PROBE_KEY] == probe
 
 
 def test_the_profile_states_the_served_models_over_the_render() -> None:

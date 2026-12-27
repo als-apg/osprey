@@ -118,11 +118,6 @@ class TestWarningLine:
         with pytest.raises(ValueError, match="place-conflict"):
             _warning(kind="place-conflict")
 
-    def test_a_dangling_link_is_a_warning_kind(self) -> None:
-        warning = _warning(kind="link-dangling", record_kind="page", record_id="knowledge/gone.md")
-
-        assert warning.kind == "link-dangling"
-
 
 class TestKinds:
     def test_kinds_follow_the_two_word_grammar(self) -> None:
@@ -237,15 +232,27 @@ class TestFacilityErrorFamily:
         assert two.format_message().endswith("2 problems in m.yaml; fix each and check again.")
         assert two.problems == ("p1", "p2")
 
-    def test_an_input_error_keeps_the_error_prefix(self) -> None:
-        result = _run(FacilityInputError("cannot read x.mat"))
+    @pytest.mark.parametrize(
+        ("error", "stderr"),
+        [
+            pytest.param(
+                FacilityInputError("cannot read x.mat"),
+                "Error: cannot read x.mat\n",
+                id="input-error-keeps-the-error-prefix",
+            ),
+            pytest.param(
+                FacilityUsageError("no such system"),
+                "no such system\n",
+                id="usage-error-left-unconverted-prints-bare",
+            ),
+        ],
+    )
+    def test_an_error_of_the_command_line_prints_one_line(
+        self, error: FacilityError, stderr: str
+    ) -> None:
+        result = _run(error)
         assert result.exit_code == 1
-        assert result.stderr == "Error: cannot read x.mat\n"
-
-    def test_a_usage_error_left_unconverted_prints_bare(self) -> None:
-        result = _run(FacilityUsageError("no such system"))
-        assert result.exit_code == 1
-        assert result.stderr == "no such system\n"
+        assert result.stderr == stderr
 
     def test_other_exceptions_pass_through(self) -> None:
         result = _run(RuntimeError("boom"))
@@ -315,6 +322,7 @@ class TestRelationKinds:
             "identity-ambiguous",
             "part-cycle",
             "relation-stub",
+            "link-dangling",
         ],
     )
     def test_each_warning_kind_constructs(self, kind: str) -> None:

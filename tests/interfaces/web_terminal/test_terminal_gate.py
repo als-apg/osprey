@@ -64,20 +64,14 @@ def _client(workspace_dir, web):
     return terminal_client(workspace_dir, config_path=config_file)
 
 
-def test_the_page_says_off(workspace_dir):
-    with _client(workspace_dir, {"terminal": False}) as client:
+@pytest.mark.parametrize("web", [{"terminal": False}, {"theme": "dark"}], ids=["off", "absent-key"])
+def test_the_page_says_off(workspace_dir, web):
+    with _client(workspace_dir, web) as client:
         body = client.get("/").text
         payload = client.get("/api/panels").json()
 
     assert 'data-terminal="off"' in body
     assert "terminal" not in payload
-
-
-def test_an_absent_key_says_off(workspace_dir):
-    with _client(workspace_dir, {"theme": "dark"}) as client:
-        body = client.get("/").text
-
-    assert 'data-terminal="off"' in body
 
 
 def test_a_tier_that_turns_it_on_offers_it(workspace_dir):
@@ -87,7 +81,7 @@ def test_a_tier_that_turns_it_on_offers_it(workspace_dir):
     assert "data-terminal" not in body
 
 
-@pytest.mark.parametrize("web", [{"terminal": False}, {"theme": "dark"}])
+@pytest.mark.parametrize("web", [{"terminal": False}, {"theme": "dark"}], ids=["off", "absent-key"])
 def test_the_pty_socket_is_refused_and_nothing_is_spawned(workspace_dir, web):
     def no_spawn(*args, **kwargs):
         pytest.fail("no PTY may be spawned when web.terminal is false")

@@ -400,31 +400,30 @@ def test_indexed_show_inserts_at_the_position_and_echoes_it(
     )
 
 
-def test_unindexed_show_appends_and_its_frame_carries_no_index():
-    app = _make_focus_app(visible=["ariel"])
+@pytest.mark.parametrize(
+    ("visible", "sent", "after"),
+    [
+        pytest.param(["ariel"], {"visible": True}, ["ariel", "grafana"], id="unindexed-show"),
+        # No client may move an entry that never left.
+        pytest.param(
+            ["ariel", "lattice", "grafana"],
+            {"visible": True, "index": 0},
+            ["ariel", "lattice", "grafana"],
+            id="indexed-show-of-a-member",
+        ),
+        pytest.param(
+            ["ariel", "grafana"], {"visible": False, "index": 0}, ["ariel"], id="indexed-hide"
+        ),
+    ],
+)
+def test_a_move_that_places_nothing_carries_no_index(visible, sent, after):
+    app = _make_focus_app(visible=visible)
     with TestClient(app) as client:
-        client.post("/api/panel-visibility", json={"panel": "grafana", "visible": True})
-    assert app.state.visible_panels == ["ariel", "grafana"]
-    assert _frames(app) == [{"type": "panel_visibility", "panel": "grafana", "visible": True}]
-
-
-def test_indexed_show_of_a_member_keeps_its_place():
-    """No client may move an entry that never left — the frame carries no index."""
-    app = _make_focus_app(visible=["ariel", "lattice", "grafana"])
-    with TestClient(app) as client:
-        client.post("/api/panel-visibility", json={"panel": "grafana", "visible": True, "index": 0})
-    assert app.state.visible_panels == ["ariel", "lattice", "grafana"]
-    assert _frames(app) == [{"type": "panel_visibility", "panel": "grafana", "visible": True}]
-
-
-def test_index_is_ignored_when_hiding():
-    app = _make_focus_app(visible=["ariel", "grafana"])
-    with TestClient(app) as client:
-        client.post(
-            "/api/panel-visibility", json={"panel": "grafana", "visible": False, "index": 0}
-        )
-    assert app.state.visible_panels == ["ariel"]
-    assert _frames(app) == [{"type": "panel_visibility", "panel": "grafana", "visible": False}]
+        client.post("/api/panel-visibility", json={"panel": "grafana", **sent})
+    assert app.state.visible_panels == after
+    assert _frames(app) == [
+        {"type": "panel_visibility", "panel": "grafana", "visible": sent["visible"]}
+    ]
 
 
 def test_negative_index_is_rejected():
@@ -572,16 +571,29 @@ def test_a_refused_panel_carries_the_validators_findings_relative_to_the_project
     ]
 
 
-def test_a_located_finding_keeps_its_line(tmp_path):
-    finding = PanelFinding(PanelRule.RAW_HEX_COLOR, "raw hex", f"{tmp_path}/panels/xyz/app.css:3")
+@pytest.mark.parametrize(
+    ("rule", "message", "source", "served"),
+    [
+        pytest.param(
+            PanelRule.RAW_HEX_COLOR,
+            "raw hex",
+            "{project}/panels/xyz/app.css:3",
+            "panels/xyz/app.css:3",
+            id="located-finding-keeps-its-line",
+        ),
+        pytest.param(
+            PanelRule.PAGE_READY,
+            _NEVER_READY,
+            "/elsewhere/index.html",
+            "/elsewhere/index.html",
+            id="outside-the-project-stays-as-given",
+        ),
+    ],
+)
+def test_the_source_a_finding_is_served_with(tmp_path, rule, message, source, served):
+    finding = PanelFinding(rule, message, source.format(project=tmp_path))
     body = _panels(_refused_app(tmp_path, [RefusedPanel("xyz", (finding,), "xyz")]))
-    assert body["refused"][0]["findings"][0]["source"] == "panels/xyz/app.css:3"
-
-
-def test_a_source_outside_the_project_stays_as_given(tmp_path):
-    finding = PanelFinding(PanelRule.PAGE_READY, _NEVER_READY, "/elsewhere/index.html")
-    body = _panels(_refused_app(tmp_path, [RefusedPanel("xyz", (finding,), "xyz")]))
-    assert body["refused"][0]["findings"][0]["source"] == "/elsewhere/index.html"
+    assert body["refused"][0]["findings"][0]["source"] == served
 
 
 def test_a_refusal_naming_a_withheld_panel_is_left_out(tmp_path):

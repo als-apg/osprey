@@ -660,28 +660,28 @@ class TestDroppedReferences:
         assert error.remedy == "remove the entry or drop the fix"
         assert "provenance/fixes.yaml" in error.sources
 
-    def test_limits_record(self, tmp_path: Path) -> None:
-        limits = {"records": [{"address": "X2"}]}
-        error = _one(tmp_path, _dropping_tree(**{"limits.yaml": limits}), "references")
-        self._check(error, "limit", "X2")
-
-    def test_seed(self, tmp_path: Path) -> None:
-        error = _one(
-            tmp_path,
-            _dropping_tree(**{"simulation/behaviours.yaml": {"X2": {"noise": {"absolute": 0.1}}}}),
-            "references",
-        )
-        self._check(error, "seed", "X2")
-
-    def test_scenario_override(self, tmp_path: Path) -> None:
-        files = _dropping_tree(**{"simulation/scenarios/s.yaml": {"overrides": {"X2": 1.0}}})
-        self._check(_one(tmp_path, files, "references"), "scenario", "s")
-
-    def test_scenario_error(self, tmp_path: Path) -> None:
-        files = _dropping_tree(
-            **{"simulation/scenarios/s.yaml": {"errors": {"channels": {"X2": {"offset": 1.0}}}}}
-        )
-        self._check(_one(tmp_path, files, "references"), "scenario", "s")
+    @pytest.mark.parametrize(
+        ("rel", "states", "record_kind", "rid"),
+        [
+            ("limits.yaml", {"records": [{"address": "X2"}]}, "limit", "X2"),
+            ("simulation/behaviours.yaml", {"X2": {"noise": {"absolute": 0.1}}}, "seed", "X2"),
+            ("simulation/scenarios/s.yaml", {"overrides": {"X2": 1.0}}, "scenario", "s"),
+            (
+                "simulation/scenarios/s.yaml",
+                {"errors": {"channels": {"X2": {"offset": 1.0}}}},
+                "scenario",
+                "s",
+            ),
+        ],
+        ids=["limits-record", "seed", "scenario-override", "scenario-error"],
+    )
+    def test_a_file_naming_the_dropped_channel(
+        self, tmp_path: Path, rel: str, states: dict[str, Any], record_kind: str, rid: str
+    ) -> None:
+        error = _one(tmp_path, _dropping_tree(**{rel: states}), "references")
+        _missing(error, record_kind, rid, self.DROP)
+        assert error.remedy == "remove the entry or drop the fix"
+        assert "provenance/fixes.yaml" in error.sources
 
     def test_the_drop_alone_builds(self, tmp_path: Path) -> None:
         result = _run(tmp_path, _dropping_tree())
@@ -693,14 +693,45 @@ class TestClasses:
         known = known_classes([{"class": "Undulator", "parent": "Magnet"}])
         assert {"Quadrupole", "Magnet", "Undulator"} <= known
 
-    def test_unknown_device_class(self, tmp_path: Path) -> None:
-        files = _tree(**{"records/devices.yaml": [QUAD, {**BPM, "class": "Undulator"}]})
-        error = _one(tmp_path, files, "references")
-        assert (error.kind, error.record_kind, error.record_id) == (
-            "class-unknown",
-            "device",
-            "SR/BPM1",
-        )
+    @pytest.mark.parametrize(
+        ("rel", "rows", "record", "said"),
+        [
+            (
+                "records/devices.yaml",
+                [QUAD, {**BPM, "class": "Undulator"}],
+                ("device", "SR/BPM1"),
+                "Undulator is",
+            ),
+            (
+                "vocabulary/classes.yaml",
+                [
+                    {"class": "PlanarUndulator", "parent": "Undulator"},
+                    {"class": "Undulator", "parent": "Magnet"},
+                ],
+                ("class", "PlanarUndulator"),
+                "`parent` Undulator is neither",
+            ),
+            (
+                "vocabulary/classes.yaml",
+                [{"class": "Kicker", "parent": "Widget"}],
+                ("class", "Kicker"),
+                "`parent` Widget is neither",
+            ),
+        ],
+        ids=["device-class", "parent-listed-later", "parent"],
+    )
+    def test_an_unknown_class(
+        self,
+        tmp_path: Path,
+        rel: str,
+        rows: list[dict[str, Any]],
+        record: tuple[str, str],
+        said: str,
+    ) -> None:
+        error = _one(tmp_path, _tree(**{rel: rows}), "references")
+        assert error.kind == "class-unknown"
+        assert (error.record_kind, error.record_id) == record
+        assert said in error.detail
 
     def test_a_facility_added_class_is_known(self, tmp_path: Path) -> None:
         files = _tree(
@@ -713,32 +744,6 @@ class TestClasses:
             }
         )
         assert _run(tmp_path, files).ok
-
-    def test_a_parent_must_be_listed_earlier(self, tmp_path: Path) -> None:
-        files = _tree(
-            **{
-                "vocabulary/classes.yaml": [
-                    {"class": "PlanarUndulator", "parent": "Undulator"},
-                    {"class": "Undulator", "parent": "Magnet"},
-                ]
-            }
-        )
-        error = _one(tmp_path, files, "references")
-        assert (error.kind, error.record_kind, error.record_id) == (
-            "class-unknown",
-            "class",
-            "PlanarUndulator",
-        )
-
-    def test_an_unknown_parent(self, tmp_path: Path) -> None:
-        files = _tree(**{"vocabulary/classes.yaml": [{"class": "Kicker", "parent": "Widget"}]})
-        error = _one(tmp_path, files, "references")
-        assert (error.kind, error.record_kind, error.record_id) == (
-            "class-unknown",
-            "class",
-            "Kicker",
-        )
-        assert "`parent` Widget is neither" in error.detail
 
     def test_a_channel_signal_must_be_a_vocabulary_role(self, tmp_path: Path) -> None:
         role = sorted(signal_roles())[0]
@@ -763,27 +768,33 @@ def _rule(tmp_path: Path, files: dict[str, Any], kind: str) -> FacilityBuildErro
 
 
 class TestPairRules:
-    def test_pair_on_a_readback(self, tmp_path: Path) -> None:
-        files = _with_channels({"id": "T", "pair": "Q1:RB"})
-        error = _rule(tmp_path, files, "pair-invalid")
-        assert error.detail == "a `pair` on a readback channel"
+    @pytest.mark.parametrize(
+        ("slots", "detail"),
+        [
+            ({"pair": "Q1:RB"}, "a `pair` on a readback channel"),
+            ({"role": "none", "pair": "Q1:RB"}, "a `pair` on a none channel"),
+            ({"role": "setpoint", "pair": "Q1:SP"}, "`pair` names setpoint channel Q1:SP"),
+        ],
+        ids=["on-a-readback", "on-a-none-channel", "naming-another-setpoint"],
+    )
+    def test_pair_of_the_wrong_role(
+        self, tmp_path: Path, slots: dict[str, Any], detail: str
+    ) -> None:
+        files = _with_channels({"id": "T", **slots})
+        assert _rule(tmp_path, files, "pair-invalid").detail == detail
 
-    def test_pair_on_a_none_channel(self, tmp_path: Path) -> None:
-        files = _with_channels({"id": "T", "role": "none", "pair": "Q1:RB"})
-        assert _rule(tmp_path, files, "pair-invalid").detail == "a `pair` on a none channel"
-
-    def test_pair_naming_another_setpoint(self, tmp_path: Path) -> None:
-        files = _with_channels({"id": "T", "role": "setpoint", "pair": "Q1:SP"})
-        error = _rule(tmp_path, files, "pair-invalid")
-        assert error.detail == "`pair` names setpoint channel Q1:SP"
-
-    def test_a_readback_two_setpoints_name_is_the_pair_of_both(self, tmp_path: Path) -> None:
-        files = _with_channels({"id": "T", "role": "setpoint", "pair": "Q1:RB"})
-        assert _run(tmp_path, files).ok
-
-    def test_a_setpoint_without_pair_pairs_itself(self, tmp_path: Path) -> None:
-        files = _with_channels({"id": "T", "role": "setpoint"})
-        assert _run(tmp_path, files).ok
+    @pytest.mark.parametrize(
+        "slots",
+        [
+            {"role": "setpoint", "pair": "Q1:RB"},
+            {"role": "setpoint"},
+            {"endpoint_of": ["SR/Q1", "SR/BPM1"]},
+        ],
+        ids=["readback-two-setpoints-pair-with", "setpoint-without-pair", "unwired-endpoint"],
+    )
+    def test_a_channel_that_builds(self, tmp_path: Path, slots: dict[str, Any]) -> None:
+        result = _run(tmp_path, _with_channels({"id": "T", **slots}))
+        assert result.ok, _lines(result)
 
     @pytest.mark.parametrize(
         ("setpoint", "readback", "slots"),
@@ -890,10 +901,6 @@ class TestPairRules:
         files = _with_channels(channel, **{"simulation/models.yaml": models})
         error = _rule(tmp_path, files, "pair-invalid")
         assert error.detail == "`endpoint_of` device SR/BPM1 is named by no slice"
-
-    def test_an_unwired_endpoint_channel_is_free(self, tmp_path: Path) -> None:
-        files = _with_channels({"id": "PS", "endpoint_of": ["SR/Q1", "SR/BPM1"]})
-        assert _run(tmp_path, files).ok
 
     def test_a_split_magnet_covers_every_endpoint(self, tmp_path: Path) -> None:
         channel = {"id": "PS", "endpoint_of": ["SR/Q1", "SR/BPM1"], "on": {"device": "SR/Q1"}}
@@ -1031,12 +1038,28 @@ class TestValueRules:
         files = _tree(**{"simulation/behaviours.yaml": {"Q1:RB": {"clamp": [None, 5.0]}}})
         assert _run(tmp_path, files).ok
 
-    def test_clamp_on_a_non_float(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        ("channel", "seed", "slot"),
+        [
+            ({"value_type": "int"}, {"clamp": [0, 1]}, "`clamp`"),
+            ({"value_type": "int"}, {"alarm_limits": {"warning": [0, 1]}}, "`alarm_limits`"),
+            ({"value_type": "int"}, {"linear": {"BPM1:X": 1.0}}, "`linear`"),
+            ({}, {"linear": {"BPM1:X": 1.0}, "start": 2.0}, "`start`"),
+        ],
+        ids=[
+            "clamp-on-a-non-float",
+            "alarm-limits-on-a-non-float",
+            "linear-on-a-non-float",
+            "linear-with-nominal",
+        ],
+    )
+    def test_a_slot_the_channel_may_not_carry(
+        self, tmp_path: Path, channel: dict[str, Any], seed: dict[str, Any], slot: str
+    ) -> None:
         files = _with_channels(
-            {"id": "T", "value_type": "int"},
-            **{"simulation/behaviours.yaml": {"T": {"clamp": [0, 1]}}},
+            {"id": "T", **channel}, **{"simulation/behaviours.yaml": {"T": seed}}
         )
-        assert "`clamp`" in _rule(tmp_path, files, "value-invalid").detail
+        assert slot in _rule(tmp_path, files, "value-invalid").detail
 
     @pytest.mark.parametrize(
         "limits",
@@ -1111,25 +1134,6 @@ class TestValueRules:
         error = _one(tmp_path, files, stage)
         assert error.kind == _STOP_KIND[stage]
         assert said in error.format_message()
-
-    def test_alarm_limits_on_a_non_float(self, tmp_path: Path) -> None:
-        files = _with_channels(
-            {"id": "T", "value_type": "int"},
-            **{"simulation/behaviours.yaml": {"T": {"alarm_limits": {"warning": [0, 1]}}}},
-        )
-        assert "`alarm_limits`" in _rule(tmp_path, files, "value-invalid").detail
-
-    def test_linear_with_nominal(self, tmp_path: Path) -> None:
-        seeds = {"T": {"linear": {"BPM1:X": 1.0}, "start": 2.0}}
-        files = _with_channels({"id": "T"}, **{"simulation/behaviours.yaml": seeds})
-        assert "`start`" in _rule(tmp_path, files, "value-invalid").detail
-
-    def test_linear_on_a_non_float(self, tmp_path: Path) -> None:
-        seeds = {"T": {"linear": {"BPM1:X": 1.0}}}
-        files = _with_channels(
-            {"id": "T", "value_type": "int"}, **{"simulation/behaviours.yaml": seeds}
-        )
-        assert "`linear`" in _rule(tmp_path, files, "value-invalid").detail
 
     def test_linear_with_a_wired_input(self, tmp_path: Path) -> None:
         seeds = {"T": {"linear": {"Q1:SP": 1.0}}}
@@ -1358,20 +1362,19 @@ class TestValueRules:
         result = _built(tmp_path, files)
         assert result.ok, _lines(result)
 
-    def test_an_error_field_map_names_the_engine_fields(self, tmp_path: Path) -> None:
-        files = self._monitor_map({"channels": {"BPM1:X": {"cal_factor": 1.1}}})
-        error = _computed(tmp_path, files)
-        assert error.format_message() == (
-            "facility: value-invalid: scenario s — `errors.channels.BPM1:X.cal_factor` is not an "
-            "error field of BPM1:X; fix: use one of gain, noise, offset, polarity"
-        )
-
-    def test_roll_on_a_monitor_reading_names_the_monitor(self, tmp_path: Path) -> None:
-        files = self._monitor_map({"channels": {"BPM1:X": {"roll": 0.01}}})
-        error = _computed(tmp_path, files)
-        assert error.format_message() == (
-            "facility: value-invalid: scenario s — `errors.channels.BPM1:X.roll` is not an "
-            "error field of BPM1:X; fix: state `roll` on the monitor's device: `errors.devices.SR/BPM1`"
+    @pytest.mark.parametrize(
+        ("field", "remedy"),
+        [
+            ("cal_factor", "use one of gain, noise, offset, polarity"),
+            ("roll", "state `roll` on the monitor's device: `errors.devices.SR/BPM1`"),
+        ],
+        ids=["lists-the-engine-fields", "roll-names-the-monitor"],
+    )
+    def test_a_field_a_monitor_reading_lacks(self, tmp_path: Path, field: str, remedy: str) -> None:
+        files = self._monitor_map({"channels": {"BPM1:X": {field: 0.01}}})
+        assert _computed(tmp_path, files).format_message() == (
+            f"facility: value-invalid: scenario s — `errors.channels.BPM1:X.{field}` is not an "
+            f"error field of BPM1:X; fix: {remedy}"
         )
 
 
@@ -1524,13 +1527,25 @@ class TestLimitRules:
     def _limits(self, *records: dict[str, Any]) -> dict[str, Any]:
         return {"limits.yaml": {"records": list(records)}}
 
-    def test_writable_only_on_a_setpoint(self, tmp_path: Path) -> None:
-        files = _tree(**self._limits({"address": "Q1:RB", "writable": True}))
-        error = _rule(tmp_path, files, "limit-invalid")
-        assert error.format_message() == (
-            "facility: limit-invalid: limit Q1:RB — `writable: true` on a readback channel; "
-            "fix: remove `writable`; only a setpoint is writable"
-        )
+    @pytest.mark.parametrize(
+        ("address", "line"),
+        [
+            (
+                "Q1:RB",
+                "facility: limit-invalid: limit Q1:RB — `writable: true` on a readback channel; "
+                "fix: remove `writable`; only a setpoint is writable",
+            ),
+            (
+                "Q1:SP",
+                "facility: limit-invalid: limit Q1:SP — `writable: true` on a float setpoint "
+                "without `min_value`, `max_value`; fix: state `min_value`, `max_value`",
+            ),
+        ],
+        ids=["on-a-readback", "without-either-edge"],
+    )
+    def test_writable_is_refused(self, tmp_path: Path, address: str, line: str) -> None:
+        files = _tree(**self._limits({"address": address, "writable": True}))
+        assert _rule(tmp_path, files, "limit-invalid").format_message() == line
 
     def test_a_locked_setpoint_builds(self, tmp_path: Path) -> None:
         files = _tree(
@@ -1614,14 +1629,6 @@ class TestLimitRules:
         assert missing_text({"min_value": 0.0}, ("max_value",)) == "min_value 0.0, no max_value"
         assert missing_text({}, ("writable",)) == "no writable: true"
 
-    def test_the_writable_stop_names_both_edges_when_both_are_missing(self, tmp_path: Path) -> None:
-        files = _tree(**self._limits({"address": "Q1:SP", "writable": True}))
-        error = _rule(tmp_path, files, "limit-invalid")
-        assert error.format_message() == (
-            "facility: limit-invalid: limit Q1:SP — `writable: true` on a float setpoint "
-            "without `min_value`, `max_value`; fix: state `min_value`, `max_value`"
-        )
-
     def test_integral_bounds_on_an_int_channel(self, tmp_path: Path) -> None:
         files = _with_channels(
             {"id": "T", "role": "setpoint", "value_type": "int"},
@@ -1632,10 +1639,22 @@ class TestLimitRules:
 
 
 class TestSeedRules:
-    def test_noise_on_a_setpoint(self, tmp_path: Path) -> None:
-        files = _tree(**{"simulation/behaviours.yaml": {"Q1:SP": {"noise": {"absolute": 0.1}}}})
-        error = _rule(tmp_path, files, "behaviour-invalid")
-        assert error.detail == "a setpoint carries `noise`"
+    @pytest.mark.parametrize(
+        ("seeds", "detail"),
+        [
+            ({"Q1:SP": {"noise": {"absolute": 0.1}}}, "a setpoint carries `noise`"),
+            (
+                {"Q1:RB": {"start": 1.0}},
+                "`start` 1.0 differs from its setpoint Q1:SP's 0.0",
+            ),
+        ],
+        ids=["noise-on-a-setpoint", "paired-readback-against-an-unseeded-setpoint"],
+    )
+    def test_a_seed_the_channels_role_refuses(
+        self, tmp_path: Path, seeds: dict[str, Any], detail: str
+    ) -> None:
+        error = _rule(tmp_path, _tree(**{"simulation/behaviours.yaml": seeds}), "behaviour-invalid")
+        assert error.detail == detail
 
     def test_noise_on_a_wired_readback_builds(self, tmp_path: Path) -> None:
         files = _tree(
@@ -1713,11 +1732,6 @@ class TestSeedRules:
         error = _rule(tmp_path / "differ", differ, "behaviour-invalid")
         assert error.record_id == "Q1:RB"
         assert error.detail == "`start` 3.0 differs from its setpoint Q1:SP's 2.0"
-
-    def test_a_paired_readback_against_an_unseeded_setpoint(self, tmp_path: Path) -> None:
-        files = _tree(**{"simulation/behaviours.yaml": {"Q1:RB": {"start": 1.0}}})
-        error = _rule(tmp_path, files, "behaviour-invalid")
-        assert error.detail == "`start` 1.0 differs from its setpoint Q1:SP's 0.0"
 
 
 class TestFollowsSeed:
@@ -1933,11 +1947,14 @@ class TestPulseRules:
         )
         assert error.sources == ("simulation/behaviours.yaml",)
 
-    def test_a_wired_driver(self, tmp_path: Path) -> None:
-        files = _pulse_tree(**{"simulation/models.yaml": [_wired("SEK:SP", element="Q1")]})
-        error = _rule(tmp_path, _placed(files, "SEK:SP"), "value-invalid")
+    @pytest.mark.parametrize(
+        ("slot", "address"), [("driver", "SEK:SP"), ("enable", "SEK:STATUS:ON")]
+    )
+    def test_a_wired_pulse_channel(self, tmp_path: Path, slot: str, address: str) -> None:
+        files = _pulse_tree(**{"simulation/models.yaml": [_wired(address, element="Q1")]})
+        error = _rule(tmp_path, _placed(files, address), "value-invalid")
         assert error.record_id == "SEK:TRACE"
-        assert error.detail == "`pulse.driver` SEK:SP is wired"
+        assert error.detail == f"`pulse.{slot}` {address} is wired"
 
     @pytest.mark.parametrize(
         ("driver", "enable", "detail"),
@@ -1959,11 +1976,6 @@ class TestPulseRules:
         seeds = {"SEK:TRACE": {"pulse": {"driver": driver, "enable": enable}}}
         error = _rule(tmp_path, _pulse_tree(seeds=seeds), "value-invalid")
         assert error.detail == detail
-
-    def test_a_wired_enable(self, tmp_path: Path) -> None:
-        files = _pulse_tree(**{"simulation/models.yaml": [_wired("SEK:STATUS:ON", element="Q1")]})
-        error = _rule(tmp_path, _placed(files, "SEK:STATUS:ON"), "value-invalid")
-        assert error.detail == "`pulse.enable` SEK:STATUS:ON is wired"
 
     @pytest.mark.parametrize("slot", ["driver", "enable"])
     def test_a_missing_pulse_channel(self, tmp_path: Path, slot: str) -> None:
