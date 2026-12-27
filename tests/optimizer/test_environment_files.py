@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from osprey_optimizer.environments.spec import (
+    MAX_CHANNELS,
     EnvironmentFile,
     check_content,
     expand_channels,
@@ -58,6 +59,25 @@ def test_two_ranges_expand_as_a_product():
 def test_descending_range_is_refused():
     with pytest.raises(ValueError, match="Descending"):
         expand_channels("BPM:{03..01}")
+
+
+@pytest.mark.parametrize("pattern", ["BPM:{0..99999999}", "C{1..1000}:B{1..1000}"])
+def test_a_pattern_naming_too_many_channels_is_refused_unbuilt(pattern):
+    with pytest.raises(ValueError, match=f"more than {MAX_CHANNELS} channels"):
+        expand_channels(pattern)
+
+
+def test_a_pattern_at_the_limit_expands():
+    assert len(expand_channels(f"BPM:{{1..{MAX_CHANNELS}}}")) == MAX_CHANNELS
+
+
+def test_an_observable_whose_patterns_sum_past_the_limit_is_refused():
+    half = MAX_CHANNELS // 2 + 1
+    channels = [f"A:{{1..{half}}}", f"B:{{1..{half}}}"]
+    with pytest.raises(ValidationError, match=f"more than {MAX_CHANNELS} channels"):
+        EnvironmentFile.model_validate(
+            _minimal(observables={"obj": {"reduce": "rms", "channels": channels}})
+        )
 
 
 def test_va_orbit_file_loads():

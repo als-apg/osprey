@@ -69,14 +69,26 @@ _RANGE = re.compile(r"\{(\d+)\.\.(\d+)\}")
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 # An environment file is operator-authored config, not data; anything this big is a mistake.
 MAX_FILE_BYTES = 256 * 1024
+# One measurement reads at most this many channels; a range naming more is a mistake.
+MAX_CHANNELS = 10_000
 
 
 def expand_channels(pattern: str) -> list[str]:
     """Expand every ``{a..b}`` range in ``pattern``, zero-padded to the width of ``a``.
 
     Several ranges expand as a product, left to right. A descending range is
-    refused rather than silently reversed or emptied.
+    refused rather than silently reversed or emptied, and a pattern naming more than
+    :data:`MAX_CHANNELS` channels is refused before any of them is built.
     """
+    count = 1
+    for first, last in _RANGE.findall(pattern):
+        count *= max(int(last) - int(first) + 1, 1)
+        if count > MAX_CHANNELS:
+            raise ValueError(f"{pattern!r} names more than {MAX_CHANNELS} channels")
+    return _expand(pattern)
+
+
+def _expand(pattern: str) -> list[str]:
     match = _RANGE.search(pattern)
     if match is None:
         return [pattern]
@@ -87,9 +99,7 @@ def expand_channels(pattern: str) -> list[str]:
     width = len(first)
     head, tail = pattern[: match.start()], pattern[match.end() :]
     return [
-        expanded
-        for n in range(lo, hi + 1)
-        for expanded in expand_channels(f"{head}{n:0{width}d}{tail}")
+        expanded for n in range(lo, hi + 1) for expanded in _expand(f"{head}{n:0{width}d}{tail}")
     ]
 
 
@@ -315,7 +325,13 @@ class EnvironmentFile(BaseModel):
                 "target_value": o.target_value,
             }
             if o.reduce is not None:
-                channels = [c for pattern in o.channels or [] for c in expand_channels(pattern)]
+                channels: list[str] = []
+                for pattern in o.channels or []:
+                    channels += expand_channels(pattern)
+                    if len(channels) > MAX_CHANNELS:
+                        raise ValueError(
+                            f"observable {name!r} names more than {MAX_CHANNELS} channels"
+                        )
                 out[name] = ReducedObservable.model_validate(
                     {**common, "reduce": o.reduce, "channels": channels}
                 )
