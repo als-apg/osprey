@@ -30,10 +30,10 @@ agent reads the screen on view in your active CANOPY window, without asking
 you first. It gets what the screen shows as data, not only as a picture: the
 widgets, each channel with its value (for a waveform or an image, only its
 size), units, alarm severity and limits, the open tab pages, and the writes
-sent from the screen since it was opened. Each such read is a row in the
-activity log, naming the screen, or saying why there was none to read, such
-as no CANOPY window open. Look there to see which screen the agent read and
-when.
+sent from the screen since it was opened or last reloaded itself. Each such
+read is a row in the activity log, naming the screen, or saying why there was
+none to read, such as no CANOPY window open. Look there to see which screen the
+agent read and when.
 
 A screenshot carries this data beside the image, but not your writes: like a
 read of a screen by name, it renders the screen afresh, away from your
