@@ -269,7 +269,8 @@ describe('the facts', () => {
 
 describe('where the knobs are', () => {
   test('nothing written while waiting; the last evaluation recorded while running; what a pause holds while paused', () => {
-    expect(machineNow(waiting().screen)).not.toBe(machineNow(running().screen));
+    expect(machineNow(waiting().screen).join(' ')).toMatch(/Nothing has been written/);
+    expect(machineNow(running().screen).join(' ')).not.toMatch(/Nothing has been written/);
     expect(machineNow(running().screen).join(' ')).toMatch(/\b3\b/);
     const held = pausedAfter(5).screen;
     expect(machineNow(held).at(-1)).toBe(pauseWords(held).held);

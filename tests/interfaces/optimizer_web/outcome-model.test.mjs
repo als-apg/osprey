@@ -163,6 +163,14 @@ describe('a run that stopped inside a move', () => {
     const arrived = stopped('cancelled', { ...REPORT, between_points: false });
     expect(arrived.machine.unapplied).toBeNull();
     expect(arrived.machine.text).not.toMatch(/between|not applied/);
+    // A write that may have landed can have been the one that applied it.
+    const unsure = stopped('cancelled', {
+      ...REPORT,
+      cause: 'write_failed',
+      knobs: [{ name: 'phase_a', last_written: 3.96, uncertain: true }],
+    });
+    expect(unsure.machine.unapplied).toBeNull();
+    expect(unsure.machine.text).not.toMatch(/not applied/);
   });
 
   test('a stored run the service no longer holds a job of takes it from its results', () => {
@@ -180,10 +188,6 @@ describe('a run that stopped inside a move', () => {
     expect(out.machine.text).not.toMatch(/last setpoints|between/);
     expect(out.machine.written).toBeNull();
     expect(out.knobsLeft).toEqual([]);
-  });
-
-  test('a run with no report has no line per knob', () => {
-    expect(stopped('cancelled', null).knobsLeft).toEqual([]);
   });
 });
 

@@ -307,8 +307,7 @@ describe('a refused start', () => {
       "Variable 'phase_a': its largest change per write is now 5.0, the draft shows 20.0; " +
       'update the draft and review again';
     const writes =
-      'The run needs up to 40000 writes; one authorization for its channels allows at most 9000. ' +
-      'Run fewer evaluations, or narrow the windows of the variables with a largest change per write.';
+      'The run needs up to 40000 writes, the draft shows 36; update the draft and review again';
     const t = mountWith(mountReviewView, draft());
     await flush();
     t.apply({
