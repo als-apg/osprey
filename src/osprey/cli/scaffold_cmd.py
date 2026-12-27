@@ -1173,7 +1173,7 @@ def pull(spec: str, repo: Path | None, list_only: bool, force: bool, with_conten
         except ValueError as exc:
             raise click.UsageError(str(exc)) from None
         for entry in entries:
-            console.print(entry)
+            console.print(entry, soft_wrap=True)
         return
 
     try:
