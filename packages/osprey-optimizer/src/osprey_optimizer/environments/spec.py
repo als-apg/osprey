@@ -40,6 +40,7 @@ A file is refused, naming the entry and the rule, unless its content passes
 from __future__ import annotations
 
 import hashlib
+import itertools
 import math
 import re
 from collections.abc import Mapping
@@ -69,37 +70,41 @@ _RANGE = re.compile(r"\{(\d+)\.\.(\d+)\}")
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 # An environment file is operator-authored config, not data; anything this big is a mistake.
 MAX_FILE_BYTES = 256 * 1024
-# One measurement reads at most this many channels; a range naming more is a mistake.
+# The measurements of one environment together read at most this many channels, and no
+# channel pattern is longer than this; anything beyond is a mistake.
 MAX_CHANNELS = 10_000
+MAX_PATTERN_LENGTH = 256
 
 
 def expand_channels(pattern: str) -> list[str]:
     """Expand every ``{a..b}`` range in ``pattern``, zero-padded to the width of ``a``.
 
-    Several ranges expand as a product, left to right. A descending range is
-    refused rather than silently reversed or emptied, and a pattern naming more than
-    :data:`MAX_CHANNELS` channels is refused before any of them is built.
+    Several ranges expand as a product, left to right. The ranges are the ones written
+    in ``pattern``: text an expansion produces is never read as a range again. A
+    descending range is refused rather than silently reversed or emptied. A pattern
+    longer than :data:`MAX_PATTERN_LENGTH`, or naming more than :data:`MAX_CHANNELS`
+    channels, is refused before any channel is built.
     """
-    count = 1
-    for first, last in _RANGE.findall(pattern):
-        count *= max(int(last) - int(first) + 1, 1)
+    if len(pattern) > MAX_PATTERN_LENGTH:
+        raise ValueError(f"a channel pattern is longer than {MAX_PATTERN_LENGTH} characters")
+    literals: list[str] = []
+    numbers: list[list[str]] = []
+    count, end = 1, 0
+    for match in _RANGE.finditer(pattern):
+        first, last = match.group(1), match.group(2)
+        lo, hi = int(first), int(last)
+        if lo > hi:
+            raise ValueError(f"Descending channel range {match.group(0)!r} in {pattern!r}")
+        count *= hi - lo + 1
         if count > MAX_CHANNELS:
             raise ValueError(f"{pattern!r} names more than {MAX_CHANNELS} channels")
-    return _expand(pattern)
-
-
-def _expand(pattern: str) -> list[str]:
-    match = _RANGE.search(pattern)
-    if match is None:
-        return [pattern]
-    first, last = match.group(1), match.group(2)
-    lo, hi = int(first), int(last)
-    if lo > hi:
-        raise ValueError(f"Descending channel range {match.group(0)!r} in {pattern!r}")
-    width = len(first)
-    head, tail = pattern[: match.start()], pattern[match.end() :]
+        literals.append(pattern[end : match.start()])
+        numbers.append([f"{n:0{len(first)}d}" for n in range(lo, hi + 1)])
+        end = match.end()
+    tail = pattern[end:]
     return [
-        expanded for n in range(lo, hi + 1) for expanded in _expand(f"{head}{n:0{width}d}{tail}")
+        "".join(part for pair in zip(literals, combination, strict=True) for part in pair) + tail
+        for combination in itertools.product(*numbers)
     ]
 
 
@@ -315,6 +320,7 @@ class EnvironmentFile(BaseModel):
     def observable_metadata(self) -> dict[str, ObservableMetadata]:
         """The observables in the engine's own metadata shape, channel ranges expanded."""
         out: dict[str, ObservableMetadata] = {}
+        total = 0
         for name, o in self.observables.items():
             common: dict[str, object] = {
                 "display_name": o.display_name,
@@ -328,10 +334,12 @@ class EnvironmentFile(BaseModel):
                 channels: list[str] = []
                 for pattern in o.channels or []:
                     channels += expand_channels(pattern)
-                    if len(channels) > MAX_CHANNELS:
+                    if total + len(channels) > MAX_CHANNELS:
                         raise ValueError(
-                            f"observable {name!r} names more than {MAX_CHANNELS} channels"
+                            f"the observables together name more than {MAX_CHANNELS} channels"
+                            f" (reached at {name!r})"
                         )
+                total += len(channels)
                 out[name] = ReducedObservable.model_validate(
                     {**common, "reduce": o.reduce, "channels": channels}
                 )

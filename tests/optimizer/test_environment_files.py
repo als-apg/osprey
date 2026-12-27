@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from osprey_optimizer.environments.spec import (
     MAX_CHANNELS,
+    MAX_PATTERN_LENGTH,
     EnvironmentFile,
     check_content,
     expand_channels,
@@ -71,13 +72,32 @@ def test_a_pattern_at_the_limit_expands():
     assert len(expand_channels(f"BPM:{{1..{MAX_CHANNELS}}}")) == MAX_CHANNELS
 
 
-def test_an_observable_whose_patterns_sum_past_the_limit_is_refused():
+def test_text_an_expansion_produces_is_not_read_as_a_range():
+    assert expand_channels("X{1..99999999{1..3}}") == [
+        "X{1..999999991}",
+        "X{1..999999992}",
+        "X{1..999999993}",
+    ]
+
+
+def test_a_long_pattern_is_refused():
+    with pytest.raises(ValueError, match=f"longer than {MAX_PATTERN_LENGTH} characters"):
+        expand_channels("A" * (MAX_PATTERN_LENGTH + 1))
+
+
+@pytest.mark.parametrize("split", ["one observable", "two observables"])
+def test_observables_that_together_name_too_many_channels_are_refused(split):
     half = MAX_CHANNELS // 2 + 1
-    channels = [f"A:{{1..{half}}}", f"B:{{1..{half}}}"]
+    first, second = f"A:{{1..{half}}}", f"B:{{1..{half}}}"
+    if split == "one observable":
+        observables = {"obj": {"reduce": "rms", "channels": [first, second]}}
+    else:
+        observables = {
+            "obj": {"reduce": "rms", "channels": [first]},
+            "other": {"reduce": "mean", "channels": [second]},
+        }
     with pytest.raises(ValidationError, match=f"more than {MAX_CHANNELS} channels"):
-        EnvironmentFile.model_validate(
-            _minimal(observables={"obj": {"reduce": "rms", "channels": channels}})
-        )
+        EnvironmentFile.model_validate(_minimal(observables=observables))
 
 
 def test_va_orbit_file_loads():
