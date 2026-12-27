@@ -232,7 +232,7 @@ def unwrapped(reason):
     lines = []
     for row in reason.split("\n"):
         if row.startswith("> \u21b3"):
-            lines[-1] += f" {row[4:]}"
+            lines[-1] += row[4:]
         else:
             lines.append(row[2:] if row.startswith(">") else row)
     return "\n".join(lines)

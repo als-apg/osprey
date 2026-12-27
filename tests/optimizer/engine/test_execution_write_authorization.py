@@ -10,11 +10,14 @@ cancelled. What the connector child does with a grant is
 
 from __future__ import annotations
 
+import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+import yaml
 
 from osprey_optimizer.environments.write_authority import current_write_authority
 from osprey_optimizer.models.config import OptimizationConfig
@@ -24,6 +27,8 @@ from osprey_optimizer.services import execution
 from osprey_optimizer.services.draft_resolution import resolve_draft_config
 from osprey_optimizer.services.execution import ExecutionService
 from osprey_optimizer.services.write_authorization import WritePlan
+
+from .conftest import from_registry
 
 VARIABLES = ["LN______MASTPH_AC00", "LN______AS2_PH_AC00"]
 N_INITIAL = 3
@@ -62,9 +67,34 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> type[Recorder]:
 
 
 @pytest.fixture
-def service(mock_redis: MagicMock, tmp_path: Path) -> ExecutionService:
+def deploy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    """Writes the config the service runs from: its write tier and the limits it names."""
+
+    def _deploy(writes: str = "allowed", limits: dict[str, Any] | None = None) -> None:
+        checking: dict[str, Any] = {"enabled": True, "mode": "optional"}
+        if limits is not None:
+            (tmp_path / "limits.json").write_text(json.dumps(limits))
+            checking["database_path"] = "limits.json"
+        section = {
+            "type": "epics",
+            "writes": writes,
+            "limits_checking": checking,
+            "connector": {"epics": {}, "virtual_accelerator": {}},
+        }
+        config = tmp_path / "config.yml"
+        config.write_text(yaml.safe_dump({"control_system": section}))
+        monkeypatch.setenv("CONFIG_FILE", str(config))
+
+    return _deploy
+
+
+@pytest.fixture
+def service(mock_redis: MagicMock, tmp_path: Path, deploy: Callable[..., None]) -> ExecutionService:
     del mock_redis  # wanted for the Redis it patches
-    return ExecutionService(results_dir=tmp_path / "results", control_key="auth-job")
+    deploy()
+    return ExecutionService(
+        results_dir=tmp_path / "results", control_key="auth-job", environment_factory=from_registry
+    )
 
 
 @pytest.fixture
@@ -173,6 +203,44 @@ def test_a_readonly_run_asks_for_nothing(
     assert authority.required is False
 
 
+@pytest.mark.parametrize(
+    ("entry", "reason"),
+    [
+        pytest.param({"writable": True, "max_value": -1e6}, "at most -1000000.0", id="range"),
+        pytest.param({"writable": False}, "not writable", id="not_writable"),
+    ],
+)
+def test_a_run_its_limits_refuse_never_asks_and_writes_nothing(
+    service: ExecutionService,
+    deploy: Callable[..., None],
+    mock_plugin_env: Any,
+    writes: list[dict[str, float]],
+    recorder: type[Recorder],
+    entry: dict[str, Any],
+    reason: str,
+) -> None:
+    """The limits of a plugin's knob bind too, and as they are when the run starts."""
+    config = _config(mock_plugin_env)
+    deploy(limits={VARIABLES[0]: entry})
+    with pytest.raises(ValueError, match=f"{VARIABLES[0]}.*{reason}"):
+        service.start_optimization(config)
+    assert recorder.plans == []
+    assert writes == []
+
+
+def test_a_readonly_run_is_not_refused_over_limits_with_the_writes_off(
+    service: ExecutionService,
+    deploy: Callable[..., None],
+    mock_plugin_env: Any,
+    recorder: type[Recorder],
+) -> None:
+    deploy(writes="never", limits={VARIABLES[0]: {"writable": False, "max_value": -1e6}})
+    service.start_optimization(
+        _config(mock_plugin_env, execution_mode="readonly", on_complete="hold")
+    )
+    assert recorder.plans == []
+
+
 # -- what an end writes -----------------------------------------------------------
 
 
@@ -250,11 +318,6 @@ def test_a_cancel_releases_the_authorization_and_writes_nothing_after(
 # -- the plan's ranges --------------------------------------------------------------
 
 
-class _Limit:
-    def __init__(self, low: float | None, high: float | None, *, writable: bool = True) -> None:
-        self.min_value, self.max_value, self.writable = low, high, writable
-
-
 def _env(**ranges: tuple[float, float]) -> Any:
     from osprey_optimizer.models.protocols import VariableMetadata
 
@@ -268,38 +331,61 @@ def _env(**ranges: tuple[float, float]) -> Any:
     return env
 
 
-def test_a_range_is_the_window_narrowed_to_the_environment_and_the_limits_database() -> None:
+def _plan(env: Any, windows: dict[str, tuple[float, float]], **asked: Any) -> WritePlan:
     from osprey_optimizer.services.write_authorization import write_plan
 
-    plan = write_plan(
+    return write_plan(env, windows, target="standin", evaluations=7, on_complete="hold", **asked)
+
+
+def test_the_plan_asks_for_the_windows_and_the_fixed_values_as_they_are(
+    deploy: Callable[..., None],
+) -> None:
+    deploy(limits={"y:SP": {"writable": True, "min_value": -10.0, "max_value": 10.0}})
+    plan = _plan(
         _env(x=(-3.0, 3.0), y=(-10.0, 10.0), z=(0.0, 5.0)),
-        {"x": (-5.0, 5.0), "y": (-4.0, 4.0)},
-        target="standin",
-        evaluations=7,
-        on_complete="hold",
+        {"x": (-3.0, 3.0), "y": (-4.0, 4.0)},
         fixed={"z": 2.5},
-        limits={"y:SP": _Limit(-1.0, None), "z:SP": _Limit(0.0, 5.0)},
     )
-    assert dict(plan.channels) == {"x:SP": (-3.0, 3.0), "y:SP": (-1.0, 4.0), "z:SP": (2.5, 2.5)}
+    assert dict(plan.channels) == {"x:SP": (-3.0, 3.0), "y:SP": (-4.0, 4.0), "z:SP": (2.5, 2.5)}
     assert (plan.steps, plan.completion) == (7, "none")
 
 
+def test_every_value_outside_the_environments_range_is_refused_not_narrowed(
+    deploy: Callable[..., None],
+) -> None:
+    deploy()
+    with pytest.raises(ValueError, match=r"Variable 'x': \[-5.0, 3.0\].*Fixed feature 'z': \[9.0"):
+        _plan(_env(x=(-3.0, 3.0), z=(0.0, 5.0)), {"x": (-5.0, 3.0)}, fixed={"z": 9.0})
+
+
+def test_two_variables_on_one_setpoint_ask_for_what_both_allow(
+    deploy: Callable[..., None],
+) -> None:
+    deploy()
+    env = _env(x=(-3.0, 3.0), y=(-3.0, 3.0))
+    env.variables["y"] = env.variables["x"]
+    assert dict(_plan(env, {"x": (-3.0, 1.0), "y": (-1.0, 3.0)}).channels) == {"x:SP": (-1.0, 1.0)}
+    with pytest.raises(ValueError, match="no value the run may write"):
+        _plan(env, {"x": (-3.0, -1.0), "y": (1.0, 3.0)})
+
+
 @pytest.mark.parametrize(
-    "limits",
+    ("entry", "reason"),
     [
-        pytest.param({"x:SP": _Limit(None, None, writable=False)}, id="read_only"),
-        pytest.param({"x:SP": _Limit(4.0, 6.0)}, id="outside_the_window"),
+        pytest.param({"writable": False}, "not writable", id="not_writable"),
+        pytest.param(
+            {"writable": True, "min_value": -1.0, "max_value": 6.0}, "goes beyond", id="range"
+        ),
     ],
 )
-def test_a_channel_the_limits_database_forbids_is_never_asked_for(limits: dict[str, Any]) -> None:
-    from osprey_optimizer.services.write_authorization import write_plan
-
-    with pytest.raises(ValueError, match="x:SP"):
-        write_plan(
-            _env(x=(-3.0, 3.0)),
-            {"x": (-1.0, 1.0)},
-            target="standin",
-            evaluations=1,
-            on_complete="apply_best",
-            limits=limits,
-        )
+@pytest.mark.parametrize("written_as", ["window", "fixed"])
+def test_a_knob_the_limits_refuse_is_never_asked_for(
+    deploy: Callable[..., None], entry: dict[str, Any], reason: str, written_as: str
+) -> None:
+    """Refused, not narrowed, whether the run searches the knob or holds it for its model."""
+    deploy(limits={"x:SP": entry})
+    env = _env(x=(-3.0, 3.0), y=(-3.0, 3.0))
+    windows = {"x": (0.0, 1.0)} if written_as == "window" else {"y": (0.0, 1.0)}
+    fixed = {"x": 0.5} if written_as == "fixed" else None
+    with pytest.raises(ValueError, match=f"knob 'x'.*{reason}"):
+        _plan(env, windows, fixed=fixed)

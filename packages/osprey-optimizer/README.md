@@ -2,12 +2,24 @@
 
 The OSPREY optimizer service: Xopt-driven tuning runs against a control
 system, with every write going through an OSPREY connector, so the write
-switch, channel limits and `max_step` apply to each one. An optimization
-environment is a YAML file of setpoint/readback channels and observables;
-Python environments register on the `osprey.optimizer.environments`
-entry-point group and are opt-in: the service loads only those named in
-`OPTIMIZER_PLUGINS` (comma-separated). A plugin must reach the machine through
-`ConnectorInterface`; that is not yet enforced for plugin code.
+switch, channel limits and `max_step` apply to each one.
+
+An optimization environment names the setpoint channels a run may write, each
+with a range and a step, and the measurements it reads. It comes from one of
+three places:
+
+- **The service's own store**: environments an admin makes in the OPTIMIZER
+  panel. Each is a YAML file under `environments/` in the directory
+  `OSPREY_STATE_DIR` names, and appears without a restart.
+- **A YAML file** in the same format, in the directory
+  `OPTIMIZER_ENVIRONMENTS_DIR` names. The files are read once per process.
+- **A Python plugin** on the `osprey.optimizer.environments` entry-point group.
+  Plugins are opt-in: the service loads only those named in `OPTIMIZER_PLUGINS`
+  (comma-separated). A plugin must reach the machine through
+  `ConnectorInterface`; that is not yet enforced for plugin code.
+
+An environment that cannot be used is listed with the reason, and the others
+stay available.
 
 ## Install
 

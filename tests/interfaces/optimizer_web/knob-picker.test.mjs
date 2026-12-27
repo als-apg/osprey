@@ -24,16 +24,19 @@ import { createKnobPicker } from '../../../src/osprey/interfaces/optimizer_web/p
  *
  * @param {any} env
  * @param {{ form?: any, presets?: any, values?: Record<string, number|null>,
- *   issues?: Record<string, string[]> }} [options]
+ *   issues?: Record<string, string[]>, limits?: (channel?: string) => any }} [options]
  */
-function pickerFor(env, { form = null, presets = {}, values = {}, issues = {} } = {}) {
+function pickerFor(
+  env,
+  { form = null, presets = {}, values = {}, issues = {}, limits = () => undefined } = {}
+) {
   const f = form ?? formFromEnv(env);
   const onChange = vi.fn((/** @type {boolean} */ structural) => {
     if (structural) draw();
   });
   const onPreset = vi.fn();
   const picker = createKnobPicker({ onChange, onPreset });
-  const draw = () => picker.render({ form: f, env, presets, values, issues });
+  const draw = () => picker.render({ form: f, env, presets, values, issues, limits });
   document.body.replaceChildren(picker.el);
   draw();
   return { el: picker.el, form: f, onChange, onPreset, draw };
@@ -184,13 +187,22 @@ describe('the knob picker', () => {
     const form = formFromEnv(/** @type {any} */ (env));
     const picker = createKnobPicker({ onChange: vi.fn(), onPreset: vi.fn() });
     document.body.replaceChildren(picker.el);
-    picker.render({ form, env: /** @type {any} */ (env), presets: {}, values: {}, issues: {} });
+    const limits = () => undefined;
+    picker.render({
+      form,
+      env: /** @type {any} */ (env),
+      presets: {},
+      values: {},
+      issues: {},
+      limits,
+    });
     click(picker.el, 'opt-su-knob-0-window');
     picker.render({
       form,
       env: /** @type {any} */ (env),
       presets: {},
       values: {},
+      limits,
       issues: { sol_b: ['outside the safe range'] },
     });
     const hidden = (/** @type {string} */ id) =>

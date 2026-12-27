@@ -451,12 +451,15 @@ sight, or a ledger that cannot be read, does, until it expires. Another
 owner's directory is not read. A grant file that cannot be read is logged and
 left out of that check; it refuses every write under it already. Both
 surfaces also refuse a target the deployment does not configure, a ceiling of
-``never`` or ``unknown``, a range outside the limits database, and a channel
-without a numeric range there; the chip also refuses in a read-only run. The
-ceiling is the one the program's own writes will meet: for a request in
-``var/write_ledger/requests`` (a program in a shared container), the login map
-the build staged for those containers; for one filed on the host, the rendered
-config, as the web terminal on the host reads it.
+``never`` or ``unknown``, a range outside the channel's limits on the target, a
+listed channel without a numeric range, a channel the connector refuses to
+write, and limits that cannot be read. An approval is held to the limits
+database also where limits checking is off. A channel with no known limits that
+the connector would write can be approved, and is marked. The chip also refuses
+in a read-only run. The ceiling is the one the program's own writes will meet:
+for a request in ``var/write_ledger/requests`` (a program in a shared
+container), the login map the build staged for those containers; for one filed
+on the host, the rendered config, as the web terminal on the host reads it.
 A refusal names every channel that cannot be approved.
 
 An approval is the confirmation for every write the run makes inside it, a
@@ -630,6 +633,10 @@ Limits Checking
 When enabled, every ``write_channel()`` call is validated against the limits
 database before the write reaches hardware. The database format is the
 per-channel configuration above.
+
+On EPICS, one record has one entry: a write to ``X.VAL`` or ``ca://X`` is held to
+the entry for ``X``, and the other way round. Two entries for one record refuse
+every write to it.
 
 Limits are optional, and ``mode`` chooses between two ways of using the
 database:

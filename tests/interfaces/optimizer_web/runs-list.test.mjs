@@ -21,6 +21,9 @@ import {
   reduce,
 } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/store.js';
 
+/** The environment's entry in `GET environments`. */
+const INJECTOR = { id: 'injector', name: 'injector', display_name: 'Injector' };
+
 /** @typedef {import('../../../src/osprey/interfaces/optimizer_web/panels/optimizer/store.js').StoreEvent} StoreEvent */
 
 /** Noon, 17 Nov 2026, local time. */
@@ -49,7 +52,7 @@ const RESULTS = [
 /** @type {StoreEvent[]} */
 const LISTS = [
   { type: 'poll/job', job: null, at: 0 },
-  { type: 'environments', list: [{ name: 'injector', display_name: 'Injector' }], error: null },
+  { type: 'environments', list: [INJECTOR], error: null },
   { type: 'env/loaded', name: 'injector', details: envDetails(), presets: {}, error: null },
   { type: 'results', list: RESULTS, error: null },
 ];
@@ -194,6 +197,26 @@ describe('runsModel', () => {
     expect(model).toMatchObject({ total: 3, shown: 3, note: null });
   });
 
+  test('a stored run takes its names from its own environment, not from the one of that name', () => {
+    const old = stored('2026-11-16_21-13-01', { environment_id: 'ab12' });
+    const rows = (/** @type {StoreEvent[]} */ ...more) =>
+      runsModel(
+        run([...LISTS, { type: 'results', list: [old], error: null }, ...more]),
+        NOW
+      ).past.flatMap((g) => g.rows.map((r) => [r.title, r.meta]));
+    // "injector" is a new environment: the run keeps the names it recorded.
+    expect(rows()).toEqual([['charge', 'injector']]);
+    // Its own environment, renamed since, still names it.
+    const renamed = { id: 'ab12', name: 'gun', display_name: 'Gun' };
+    const details = /** @type {any} */ ({ ...envDetails(), id: 'ab12', name: 'gun' });
+    expect(
+      rows(
+        { type: 'environments', list: [INJECTOR, renamed], error: null },
+        { type: 'env/loaded', name: 'gun', details, presets: {}, error: null }
+      )
+    ).toEqual([['Charge', 'Gun']]);
+  });
+
   test("a stored run's status shows once the service answered for its job", () => {
     const runId = RESULTS[1].run_id;
     const model = runsModel(
@@ -255,6 +278,26 @@ describe('runsModel', () => {
       selected: true,
       selection: { kind: 'present' },
     });
+  });
+
+  test('an ended job does not name its objective after another environment of that name', () => {
+    /** @param {string} id */
+    const meta = (id) =>
+      runsModel(
+        run([
+          ...LISTS,
+          { type: 'poll/job', job: { job_id: 'j1', status: 'completed', data: [] }, at: 0 },
+          {
+            type: 'poll/config',
+            jobId: 'j1',
+            revision: 'r1',
+            config: storedConfig({ environment_id: id }),
+          },
+        ]),
+        NOW
+      ).now[0].meta;
+    expect(meta('old1')).toBe('charge');
+    expect(meta('injector')).toBe('Charge');
   });
 
   test('a run of now: its status and its progress', () => {

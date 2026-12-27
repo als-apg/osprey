@@ -2184,6 +2184,7 @@ _STACK_E2E_MODULES = tuple(
         "test_bluesky_catalog_e2e.py",
         "test_bluesky_sandbox_escape_e2e.py",
         "test_optimizer_deploy.py",
+        "test_optimizer_environments.py",
         "test_execution_environment_parity.py",
         "test_deploy_writeback_e2e.py",
         "test_jupyter_panel_lifecycle.py",
@@ -2363,6 +2364,8 @@ LANES: tuple[Lane, ...] = (
             *SCAN_STACK,
             *_STACK_E2E_MODULES,
             "src/osprey/templates/services/optimizer/**",
+            "src/osprey/templates/services/optimizer_web/**",
+            "src/osprey/interfaces/optimizer_web/**",
             "packages/osprey-optimizer/**",
         ),
         # SCAN_STACK's globs reach the scan-stack modules other lanes run.

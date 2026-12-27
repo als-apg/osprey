@@ -1,16 +1,19 @@
 """Environment files: parsing, channel-range expansion, and what they refuse."""
 
-from pathlib import Path
-
 import pytest
 from pydantic import ValidationError
 
 from osprey_optimizer.environments.spec import (
     EnvironmentFile,
+    check_content,
     expand_channels,
-    load_environment_file,
+    parse_environment,
 )
-from osprey_optimizer.models.protocols import PVObservable, ReducedObservable
+from osprey_optimizer.models.protocols import (
+    PVObservable,
+    ReducedObservable,
+    VariableMetadata,
+)
 
 VA_ORBIT = """
 name: va_vertical_orbit
@@ -57,10 +60,8 @@ def test_descending_range_is_refused():
         expand_channels("BPM:{03..01}")
 
 
-def test_va_orbit_file_loads(tmp_path: Path):
-    path = tmp_path / "va.yml"
-    path.write_text(VA_ORBIT)
-    env = load_environment_file(path)
+def test_va_orbit_file_loads():
+    env = parse_environment(VA_ORBIT.encode())
 
     var = env.variable_metadata()["SR:MAG:VCM:01:CURRENT:SP"]
     assert var.setpoint_pv == "SR:MAG:VCM:01:CURRENT:SP"
@@ -142,11 +143,9 @@ def test_a_file_with_no_selectable_objective_is_refused():
         )
 
 
-def test_bad_range_fails_at_load(tmp_path: Path):
-    path = tmp_path / "bad.yml"
-    path.write_text(VA_ORBIT.replace("{01..72}", "{72..01}"))
+def test_bad_range_fails_at_load():
     with pytest.raises(ValueError, match="Descending"):
-        load_environment_file(path)
+        parse_environment(VA_ORBIT.replace("{01..72}", "{72..01}").encode())
 
 
 @pytest.mark.parametrize("step", [None, 0, -0.1])
@@ -154,3 +153,146 @@ def test_a_variable_needs_a_positive_step_size(step):
     variable = {"min": 0, "max": 1} if step is None else {"min": 0, "max": 1, "step_size": step}
     with pytest.raises(ValidationError):
         EnvironmentFile.model_validate(_minimal(variables={"A": variable}))
+
+
+def _knob(**fields):
+    return {"min": 0, "max": 1, "step_size": 0.1, **fields}
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+@pytest.mark.parametrize("field", ["min", "max", "step_size", "readback_tolerance"])
+def test_a_knob_number_that_is_not_finite_is_refused(field, value):
+    with pytest.raises(ValidationError, match=rf"variables\.A:SP\.{field}\n.*finite"):
+        EnvironmentFile.model_validate(_minimal(variables={"A:SP": _knob(**{field: value})}))
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"observables": {"obj": {"channel": "OBJ", "target_value": float("nan")}}},
+        {"settle_seconds": float("inf")},
+        {"readback_timeout_seconds": float("inf")},
+    ],
+)
+def test_every_other_number_must_be_finite(overrides):
+    with pytest.raises(ValidationError, match="finite"):
+        EnvironmentFile.model_validate(_minimal(**overrides))
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"window_abs": float("inf")},
+        {"window_fraction": float("inf")},
+    ],
+)
+def test_a_preset_window_must_be_finite(override):
+    with pytest.raises(ValidationError, match="preset 'p'.*'A:SP'.*finite"):
+        EnvironmentFile.model_validate(
+            _minimal(presets={"p": {"variable_overrides": {"A:SP": override}}})
+        )
+
+
+@pytest.mark.parametrize(
+    "override, rule",
+    [
+        ({"min": 1}, "range is empty"),
+        ({"min": 0.4, "max": 0.4}, "range is empty"),
+        ({"step_size": 2}, "larger than the range"),
+    ],
+)
+def test_a_preset_cannot_break_a_knobs_range(override, rule):
+    with pytest.raises(ValidationError, match=f"preset 'p'.*'A:SP'.*{rule}"):
+        EnvironmentFile.model_validate(
+            _minimal(presets={"p": {"variable_overrides": {"A:SP": override}}})
+        )
+
+
+@pytest.mark.parametrize("low, high", [(1, 1), (2, 1)])
+def test_an_empty_range_is_refused(low, high):
+    with pytest.raises(ValidationError, match="variable 'A:SP': the range is empty"):
+        EnvironmentFile.model_validate(_minimal(variables={"A:SP": _knob(min=low, max=high)}))
+
+
+def test_a_step_larger_than_the_range_is_refused():
+    with pytest.raises(ValidationError, match="variable 'A:SP': step_size .* larger than"):
+        EnvironmentFile.model_validate(_minimal(variables={"A:SP": _knob(step_size=1.5)}))
+
+
+def test_a_step_as_large_as_the_range_is_accepted():
+    # 0.3 - 0.1 is just under 0.2 in floating point.
+    EnvironmentFile.model_validate(
+        _minimal(variables={"A:SP": {"min": 0.1, "max": 0.3, "step_size": 0.2}})
+    )
+
+
+@pytest.mark.parametrize(
+    "overrides, entry",
+    [
+        ({"variables": {"  ": _knob()}}, "variable '  ': setpoint"),
+        ({"variables": {"A": _knob(setpoint="")}}, "variable 'A': setpoint"),
+        ({"variables": {"A": _knob(readback=" ")}}, "variable 'A': readback"),
+        ({"observables": {"obj": {"channel": ""}}}, "observable 'obj': channel"),
+        (
+            {"observables": {"obj": {"reduce": "rms", "channels": ["X", " "]}}},
+            "observable 'obj': channel",
+        ),
+    ],
+)
+def test_a_blank_channel_is_refused(overrides, entry):
+    with pytest.raises(ValidationError, match=f"{entry}.*blank"):
+        EnvironmentFile.model_validate(_minimal(**overrides))
+
+
+@pytest.mark.parametrize("spelling", ["A:SP", " A:SP ", "ca://A:SP", "A:SP.VAL", "ca://A:SP.VAL"])
+def test_a_setpoint_used_twice_is_refused(spelling):
+    with pytest.raises(ValidationError, match="variables 'A:SP' and 'other'.*same setpoint"):
+        EnvironmentFile.model_validate(
+            _minimal(variables={"A:SP": _knob(), "other": _knob(setpoint=spelling)})
+        )
+
+
+def test_knobs_may_share_a_readback_and_differ_by_field():
+    EnvironmentFile.model_validate(
+        _minimal(variables={"A": _knob(readback="RB"), "A.HOPR": _knob(readback="RB")})
+    )
+
+
+@pytest.mark.parametrize(
+    "field, rule", [("variables", "at least one knob"), ("observables", "at least one measurement")]
+)
+def test_an_environment_without_knobs_or_measurements_is_refused(field, rule):
+    empty = _minimal(**{field: {}})
+    missing = _minimal()
+    del missing[field]
+    for data in (empty, missing):
+        with pytest.raises(ValidationError, match=rule):
+            EnvironmentFile.model_validate(data)
+
+
+@pytest.mark.parametrize(
+    "variable, rule",
+    [
+        ({"min_value": float("nan")}, "min must be a finite number"),
+        ({"max_value": float("inf")}, "max must be a finite number"),
+        ({"max_value": 0.0}, "range is empty"),
+        ({"step_size": 0.0}, "step_size must be a finite positive number"),
+        ({"step_size": 2.0}, "larger than the range"),
+        ({"max_step": float("nan")}, "max_step must be a finite positive number"),
+        ({"setpoint_pv": " "}, "setpoint channel is blank"),
+    ],
+)
+def test_content_rules_apply_to_engine_metadata(variable, rule):
+    """An environment that is not a file is held to the same rules."""
+    fields = {"min_value": 0.0, "max_value": 1.0, "setpoint_pv": "A", "readback_pv": "A"}
+    metadata = VariableMetadata.model_construct(**{**fields, "step_size": 0.1, **variable})
+    with pytest.raises(ValueError, match=f"variable 'knob': .*{rule}"):
+        check_content({"knob": metadata}, {"obj": PVObservable(readback_pv="OBJ")})
+
+
+def test_content_rules_need_a_knob_and_a_measurement():
+    knob = VariableMetadata(min_value=0, max_value=1, setpoint_pv="A", readback_pv="A")
+    with pytest.raises(ValueError, match="at least one knob"):
+        check_content({}, {"obj": PVObservable(readback_pv="OBJ")})
+    with pytest.raises(ValueError, match="at least one measurement"):
+        check_content({"knob": knob}, {})

@@ -58,8 +58,8 @@ services:
       # The request store, bound read-only below: the service re-reads every
       # line and decision it is named by id, and never writes either side.
       OSPREY_SETTINGS_CHANGES_DIR: /opt/osprey/settings_changes
-      # The logins its gate admits: the admins, the only cards whose render
-      # declares this service's panel.
+      # The admin logins, the only ones this service answers. Blank admits
+      # nobody.
       OSPREY_SETTINGS_ADMINS: ""
       # The operator credential for this service's own web gate
       # (WebAuthMiddleware). No :-default: an unset secret must stay EMPTY

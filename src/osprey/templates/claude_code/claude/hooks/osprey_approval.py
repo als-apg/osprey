@@ -1585,11 +1585,15 @@ def _revision_match_line(pinned, current_revision) -> str:
     renders LOUD and warns that what follows is the *current* draft, not
     necessarily what the agent saw.
     """
+    shown_pin, shown_current = (
+        "None" if revision is None else _prompt_text(revision)
+        for revision in (pinned, current_revision)
+    )
     if pinned is not None and current_revision == pinned:
-        return f"Draft revision {current_revision} — matches pinned revision {pinned}."
+        return f"Draft revision {shown_current} — matches pinned revision {shown_pin}."
     return (
-        f"⚠  DRAFT CHANGED since the agent pinned revision {pinned} "
-        f"— the shared draft is now at revision {current_revision}. What follows "
+        f"⚠  DRAFT CHANGED since the agent pinned revision {shown_pin} "
+        f"— the shared draft is now at revision {shown_current}. What follows "
         f"is the CURRENT draft, not necessarily what the agent staged."
     )
 
@@ -2075,7 +2079,7 @@ def _queue_activity_lines(snapshot) -> list[str]:
 
     lines = [headline]
     if pending is not None:
-        lines.append(f"Items already queued: {pending}")
+        lines.append(f"Items already queued: {_sanitize_label(pending)}")
     if status.get("queue_stop_pending"):
         lines.append("A stop is PENDING: the queue halts after the running item finishes.")
     return lines
@@ -2443,7 +2447,9 @@ def _lane_target_phrase(situation: _LaneSituation, lane_target) -> str:
 
 def _lane_roster_text(situation: _LaneSituation) -> str:
     """Every rendered lane and the target it serves, for a refusal line."""
-    return ", ".join(f"{key!r} ({_sanitize_label(target)})" for key, target in situation["lanes"])
+    return ", ".join(
+        f"{_prompt_text(key)} ({_sanitize_label(target)})" for key, target in situation["lanes"]
+    )
 
 
 def _control_target_phrase(situation: _LaneSituation) -> str:
@@ -2518,7 +2524,7 @@ def _unaddressable_lane_line(lane_key) -> str:
     """
     return (
         f"Queue state: unavailable — this deployment's config publishes no port for the "
-        f"{lane_key!r} lane, so its bridge cannot be reached from here. Approval is not "
+        f"{_prompt_text(lane_key)} lane, so its bridge cannot be reached from here. Approval is not "
         f"blocked."
     )
 
@@ -2648,7 +2654,7 @@ def _lane_start_lines(situation: _LaneSituation, tool_input: dict) -> tuple[list
         ]
         if active:
             lines.append(
-                f"The lane serving this login's target is {active!r} "
+                f"The lane serving this login's target is {_prompt_text(active)} "
                 f"(target: {_lane_target_phrase(situation, _lane_target_of(situation, active))})."
             )
         return lines, None
@@ -2656,8 +2662,8 @@ def _lane_start_lines(situation: _LaneSituation, tool_input: dict) -> tuple[list
     shown = _sanitize_label(requested)
     if all(key != requested for key, _ in situation["lanes"]):
         return [
-            f"⚠  UNKNOWN LANE — this deployment renders no {shown!r} Bluesky PLAN lane "
-            f"(rendered lanes: {_lane_roster_text(situation)}). Starting will be REFUSED."
+            f"⚠  UNKNOWN LANE — this deployment renders no {_prompt_text(requested)} Bluesky "
+            f"PLAN lane (rendered lanes: {_lane_roster_text(situation)}). Starting will be REFUSED."
         ], None
 
     bound_phrase = _lane_target_phrase(situation, _lane_target_of(situation, requested))
@@ -2678,12 +2684,12 @@ def _lane_start_lines(situation: _LaneSituation, tool_input: dict) -> tuple[list
         ], requested
 
     lines = [
-        f"⚠  LANE MISMATCH — the {shown!r} lane serves {bound_phrase}; this login "
+        f"⚠  LANE MISMATCH — the {_prompt_text(requested)} lane serves {bound_phrase}; this login "
         f"is on the {_control_target_phrase(situation)} target. Starting will be REFUSED."
     ]
     if active:
         lines.append(
-            f"The lane serving this login's target is {active!r} — start that one "
+            f"The lane serving this login's target is {_prompt_text(active)} — start that one "
             f"instead, but only if its queue is what should run."
         )
     else:
@@ -2960,7 +2966,7 @@ def _describe_queue_remove(
                 if exit_status:
                     lines.append(
                         f"Item: {_sanitize_label(name)} (uid {shown_uid}) — already ran and "
-                        f"ended {exit_status!r}; the queue server re-queued it for "
+                        f"ended {_prompt_text(exit_status)}; the queue server re-queued it for "
                         f"exactly this decision, and removing it is what unblocks "
                         f"every refused start."
                     )
@@ -4187,7 +4193,9 @@ def _approved_field(item) -> str:
         or not field.startswith(APPROVED_FIELD_PREFIX)
         or field == _APPROVED_TARGET_KEY
     ):
-        raise _AppRefused("refused", f"the declaration binds {field!r}, not an approved field")
+        raise _AppRefused(
+            "refused", f"the declaration binds {_prompt_text(field)}, not an approved field"
+        )
     return field
 
 
@@ -4231,7 +4239,7 @@ def _app_binding(entry, tool_input, state, target) -> dict:
         if value is None:
             continue
         if not isinstance(value, (str, int, float, bool)):
-            raise _AppRefused("refused", f"the state's {key!r} is not a single value")
+            raise _AppRefused("refused", f"the state's {_prompt_text(key)} is not a single value")
         binding[field] = value
     _bind_input_digests(bind, tool_input, binding)
     return binding
@@ -4755,24 +4763,19 @@ def _pyaml_measure_lines(tool_input, hook_input) -> tuple[list[str], str] | None
     modulation = tool_input.get("modulation") or (
         _PYAML_GROUP_MODULATION if by == _PYAML_GROUP else _PYAML_DEFAULT_MODULATION
     )
-    lines = [
-        f"Model: {model}",
-        f"Kind: {kind}",
-        f"Modulation: {_prompt_text(modulation)}",
-    ]
-    if by is not None:
-        lines.append(f"By: {_prompt_text(by)}")
-        if by == _PYAML_GROUP:
-            for role, array in sorted(stepped.items()):
-                if role == _PYAML_RF:
-                    continue
-                count = len(groups.get(role) or [])
-                lines.append(f"  group {array} steps {count} setpoints as one knob")
-    lines.append(f"pyAML view: {relative}")
-    lines.append(f"  sha256 {digest}")
     shared = {str(address) for address in block.get("shared_supplies") or []}
     written = [address for address in setpoints if address in shared]
     resplit = _preview_rows(tool_input, hook_input, model, kind, digest, written) if written else {}
+    # What the run writes comes first and the digests last, since a terminal may cut
+    # a longer prompt after ten rows. One shared supply fits a prompt it shows whole.
+    lines = [f"Model: {model} | Kind: {kind}"]
+    if written:
+        lines.append(
+            "Shared supplies: the first step moves each from the setpoint it holds to "
+            "pyAML's split of its magnet's strengths, as shown, and steps from there. "
+            "The run writes each back when it completes, stops or fails; a killed run "
+            "leaves each where it stopped."
+        )
     lines.append(f"Setpoints written: {len(setpoints)}")
     for address in setpoints:
         line = f"  {_prompt_text(address)}"
@@ -4785,14 +4788,18 @@ def _pyaml_measure_lines(tool_input, hook_input) -> tuple[list[str], str] | None
                 shown = f" {unit if plain else _prompt_text(unit)}"
             line += f": {_prompt_text(before)} -> {_prompt_text(after)}{shown} (shared supply)"
         lines.append(line)
+    lines.append(f"Modulation: {_prompt_text(modulation)}")
+    if by is not None:
+        lines.append(f"By: {_prompt_text(by)}")
+        if by == _PYAML_GROUP:
+            for role, array in sorted(stepped.items()):
+                if role == _PYAML_RF:
+                    continue
+                count = len(groups.get(role) or [])
+                lines.append(f"  group {array} steps {count} setpoints as one knob")
     if written:
         lines.append(f"Record: {tool_input.get('record')}")
-        lines.append(
-            "Shared supplies: the first step moves each from the setpoint it holds to "
-            "pyAML's split of its magnet's strengths, as shown, and steps from there. "
-            "The run writes each back when it completes, stops or fails; a killed run "
-            "leaves each where it stopped."
-        )
+    lines.append(f"pyAML view: {relative}, sha256 {digest}")
     return lines, digest
 
 
@@ -4857,15 +4864,10 @@ def _pyaml_apply_lines(tool_input, hook_input) -> tuple[list[str], str]:
     def pair(key):
         return _prompt_text(record.get(key))
 
+    # The order of a measurement's lines, on few enough rows that a terminal shows a
+    # correction of one setpoint whole.
     lines = [
-        f"Model: {model}",
-        f"Correction: {_prompt_text(record.get('tool'))}",
-        f"Present: {pair('present')} ({_prompt_text(record.get('present_from'))})",
-        f"Target: {pair('target')}",
-        f"Predicted: {pair('predicted')}",
-        f"Record: {name}",
-        f"pyAML view: {relative}",
-        f"  sha256 {digest}",
+        f"Model: {model} | Correction: {_prompt_text(record.get('tool'))}",
         f"Setpoints written: {len(rows)}",
     ]
     lines.extend(
@@ -4873,6 +4875,13 @@ def _pyaml_apply_lines(tool_input, hook_input) -> tuple[list[str], str]:
         f"{_prompt_text(row.get('before'))} -> {_prompt_text(row.get('after'))}"
         for row in rows
     )
+    lines += [
+        f"Present: {pair('present')} ({_prompt_text(record.get('present_from'))})",
+        f"Target: {pair('target')}",
+        f"Predicted: {pair('predicted')}",
+        f"Record: {name}",
+        f"pyAML view: {relative}, sha256 {digest}",
+    ]
     return lines, digest
 
 

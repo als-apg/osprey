@@ -66,7 +66,7 @@ def audit(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[dict[str, Any]]]:
 
 
 def make_app(store: Path, *, owner: str = ADMIN, **env: str) -> Any:
-    app = service.create_app(env={STORE_ROOT_ENV: str(store), **env})
+    app = service.create_app(env={STORE_ROOT_ENV: str(store), ADMINS_ENV: owner, **env})
     app.state.web_credentials = WebCredentials(
         operator_secret="own-secret-" + "o" * 32,
         panel_token="panel-token-" + "p" * 32,
@@ -143,6 +143,13 @@ def test_an_owner_outside_the_admins_is_refused(store: Path) -> None:
     assert _files(store) == {}
     with TestClient(make_app(store, **{ADMINS_ENV: "erin carol"})) as client:
         assert move(client, WATCHDOG_SWITCH, state="off").status_code == 200
+
+
+def test_a_blank_admin_list_admits_nobody(store: Path) -> None:
+    with TestClient(make_app(store, **{ADMINS_ENV: ""})) as client:
+        answer = move(client, WATCHDOG_SWITCH, state="off")
+    assert answer.status_code == 403
+    assert _files(store) == {}
 
 
 def test_an_owner_writes_only_its_own_dir(store: Path) -> None:

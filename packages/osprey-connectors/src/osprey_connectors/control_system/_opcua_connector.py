@@ -891,6 +891,7 @@ class OPCUAConnector(ControlSystemConnector):
         except (ValueError, ChannelUnreachableError):
             return address.strip()
 
+    @override
     def _limits_name(self, channel_address: str) -> str:
         """The name the limits database holds this node under.
 
@@ -1146,7 +1147,7 @@ class OPCUAConnector(ControlSystemConnector):
             _split_address(channel_address)
         except ValueError as exc:
             return channel_address, self._validation_refusal(channel_address, value, exc)
-        return self._limits_name(channel_address), None
+        return channel_address, None
 
     async def _variant_type(self, key: str, node_id: _NodeId) -> object:
         """The built-in type the node's value is sent as, cached per node."""
