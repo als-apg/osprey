@@ -1,0 +1,165 @@
+{
+  "format": "canopy-screen-record",
+  "version": 1,
+  "kind": "tool",
+  "origin": "window",
+  "valueSource": "live",
+  "target": { "label": "Test stand", "binding": "test" },
+  "capturedAt": "2026-12-21T17:02:30.000Z",
+  "tool": {
+    "id": "waveform",
+    "title": "Turn by turn",
+    "settingsVersion": 1,
+    "settings": {
+      "pvs": ["SR01:BPM:TBT:X"],
+      "reference": { "kind": "snapshot" },
+      "xs": "",
+      "xAxis": "index",
+      "delta": false,
+      "persist": 1,
+      "avg": 1,
+      "hz": 10,
+      "elems": null,
+      "dec": 4096,
+      "drawAs": "dashed",
+      "spread": 0,
+      "legend": true,
+      "grid": true,
+      "crosshair": false,
+      "tooltip": true,
+      "drag": "zoom",
+      "stats": true,
+      "dist": false,
+      "metrics": [
+        { "id": "rms", "label": "rms", "expr": "rms(y)", "unit": "y", "on": true, "strip": false },
+        { "id": "max", "label": "max", "expr": "max(y)", "unit": "y", "on": true, "strip": false }
+      ],
+      "hidden": {},
+      "styles": {},
+      "drawings": [],
+      "zoom": null,
+      "paused": false
+    }
+  },
+  "mode": "recorded",
+  "summary": ["Reference: snapshot of 2026-12-19 09:28:47 UTC, not subtracted", "X axis: element"],
+  "channels": [{ "name": "SR01:BPM:TBT:X", "role": "curve", "connected": true, "units": "mm" }],
+  "curves": [
+    {
+      "id": "r1",
+      "plot": 0,
+      "role": "curve",
+      "parent": null,
+      "label": "SR01:BPM:TBT:X, 2026-12-20 11:20:05",
+      "channel": "SR01:BPM:TBT:X",
+      "xChannel": null,
+      "expression": null,
+      "inputs": null,
+      "units": "mm",
+      "time": { "at": "2026-12-20T11:20:05.100Z" },
+      "archivedUntil": null,
+      "counts": { "source": 8192, "drawn": 4096, "kept": 8 },
+      "subtracted": false,
+      "reference": {
+        "kind": "snapshot",
+        "channel": null,
+        "seconds": null,
+        "time": { "at": "2026-12-19T09:28:47.000Z" },
+        "length": 8192,
+        "recorded": {
+          "source": "2-entry-17",
+          "target": { "label": "Production", "binding": "prod" },
+          "valueSource": "live",
+          "capturedAt": "2026-12-19T09:30:00.500Z"
+        }
+      },
+      "shift": 0,
+      "look": { "color": "#1f77b4", "lineStyle": "dashed" },
+      "recorded": {
+        "source": "1-entry-41",
+        "target": { "label": "Production", "binding": "prod" },
+        "valueSource": "live",
+        "capturedAt": "2026-12-20T11:20:05.250Z"
+      },
+      "data": { "i": "r1.i", "x": "r1.x", "y": "r1.y", "ref": "snapshot" }
+    },
+    {
+      "id": "r1.ref",
+      "plot": 0,
+      "role": "reference",
+      "parent": "r1",
+      "label": "SR01:BPM:TBT:X, snapshot",
+      "channel": "SR01:BPM:TBT:X",
+      "xChannel": null,
+      "expression": null,
+      "inputs": null,
+      "units": "mm",
+      "time": { "at": "2026-12-19T09:28:47.000Z" },
+      "archivedUntil": null,
+      "counts": { "source": 8192, "drawn": 4096, "kept": 8 },
+      "subtracted": false,
+      "reference": null,
+      "shift": 0,
+      "look": { "color": "#1f77b4", "lineStyle": "dotted" },
+      "recorded": {
+        "source": "2-entry-17",
+        "target": { "label": "Production", "binding": "prod" },
+        "valueSource": "live",
+        "capturedAt": "2026-12-19T09:30:00.500Z"
+      },
+      "data": { "i": "r1.i", "x": "r1.x", "y": "snapshot" }
+    },
+    {
+      "id": "live",
+      "plot": 0,
+      "role": "curve",
+      "parent": null,
+      "label": "SR01:BPM:TBT:X",
+      "channel": "SR01:BPM:TBT:X",
+      "xChannel": null,
+      "expression": null,
+      "inputs": null,
+      "units": "mm",
+      "time": { "at": "2026-12-21T17:02:29.900Z" },
+      "archivedUntil": null,
+      "counts": { "source": 8192, "drawn": 4096, "kept": 8 },
+      "subtracted": false,
+      "reference": {
+        "kind": "snapshot",
+        "channel": null,
+        "seconds": null,
+        "time": { "at": "2026-12-19T09:28:47.000Z" },
+        "length": 8192,
+        "recorded": {
+          "source": "2-entry-17",
+          "target": { "label": "Production", "binding": "prod" },
+          "valueSource": "live",
+          "capturedAt": "2026-12-19T09:30:00.500Z"
+        }
+      },
+      "shift": 0,
+      "look": { "color": "#1f77b4", "lineStyle": "solid" },
+      "recorded": null,
+      "data": { "i": "live.i", "x": "live.x", "y": "live.y", "ref": "live.ref" }
+    }
+  ],
+  "columns": {
+    "r1.i": [0, 411, 1203, 2048, 3300, 5121, 6902, 8191],
+    "r1.x": [0, 408, 1203, 2048, 3303, 5120, 6900, 8191],
+    "r1.y": [0.024, -0.351, 0.688, 0.016, -0.031, 0.372, -0.305, 0.012],
+    "snapshot": [0.021, -0.334, 0.402, 0.018, -0.027, 0.361, -0.298, 0.015],
+    "live.i": [0, 411, 900, 2048, 3300, 4100, 6902, 8191],
+    "live.x": [0, 408, 900, 2048, 3303, 4100, 6900, 8191],
+    "live.y": [0.019, -0.342, 0.512, 0.022, -0.024, -0.467, -0.301, 0.017],
+    "live.ref": [0.021, -0.334, null, 0.018, -0.027, null, -0.298, 0.015]
+  },
+  "statistics": [
+    { "curve": "r1", "metric": "rms", "text": "0.1874 mm", "value": 0.18741, "basis": "capture" },
+    { "curve": "r1", "metric": "max", "text": "0.688 mm", "value": 0.688, "basis": "kept" },
+    { "curve": "live", "metric": "rms", "text": "0.1932 mm", "value": 0.19318, "basis": "capture" },
+    { "curve": "live", "metric": "max", "text": "0.512 mm", "value": 0.512, "basis": "capture" }
+  ],
+  "fits": [],
+  "stripCharts": false,
+  "truncated": { "maxBytes": 4096, "droppedPoints": 4088 }
+}

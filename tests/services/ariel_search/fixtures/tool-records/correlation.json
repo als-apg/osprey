@@ -1,0 +1,128 @@
+{
+  "format": "canopy-screen-record",
+  "version": 1,
+  "kind": "tool",
+  "origin": "window",
+  "valueSource": "live",
+  "target": { "label": "Production", "binding": "prod" },
+  "capturedAt": "2026-12-21T16:18:20.000Z",
+  "tool": {
+    "id": "correlation",
+    "title": "Power against voltage",
+    "settingsVersion": 1,
+    "settings": {
+      "x": "SR01:RF:VOLTAGE:SP",
+      "ys": ["SR01:RF:FWD:POWER", "SR01:RF:REFL:POWER"],
+      "trigger": { "mode": "pv", "pv": "SR01:TIMING:PULSE" },
+      "n": 5000,
+      "lookback": "10m",
+      "view": "scatter",
+      "axes": "separate",
+      "dy": "",
+      "labels": {},
+      "colors": {},
+      "hidden": {},
+      "markers": {},
+      "fit": true,
+      "readout": true,
+      "dist": false,
+      "legend": true,
+      "grid": true,
+      "crosshair": false,
+      "fade": false,
+      "tooltip": true,
+      "drag": "zoom",
+      "metrics": [{ "id": "n", "label": "n", "expr": "n", "unit": "", "on": true, "strip": false }],
+      "drawings": []
+    }
+  },
+  "mode": "live",
+  "summary": [
+    "Lookback: 10 min, up to 5000 rows",
+    "Trigger: every update of SR01:TIMING:PULSE",
+    "Fit line for each curve"
+  ],
+  "channels": [
+    { "name": "SR01:RF:VOLTAGE:SP", "role": "axis", "connected": true, "units": "MV" },
+    { "name": "SR01:TIMING:PULSE", "role": "trigger", "connected": true, "units": null },
+    { "name": "SR01:RF:FWD:POWER", "role": "curve", "connected": true, "units": "kW" },
+    { "name": "SR01:RF:REFL:POWER", "role": "curve", "connected": true, "units": "kW" }
+  ],
+  "curves": [
+    {
+      "id": "fwd",
+      "plot": 0,
+      "role": "curve",
+      "parent": null,
+      "label": "SR01:RF:FWD:POWER",
+      "channel": "SR01:RF:FWD:POWER",
+      "xChannel": { "name": "SR01:RF:VOLTAGE:SP", "units": "MV" },
+      "expression": null,
+      "inputs": null,
+      "units": "kW",
+      "time": { "from": "2026-12-21T16:10:00.000Z", "to": "2026-12-21T16:18:18.700Z" },
+      "archivedUntil": null,
+      "counts": { "source": 4988, "drawn": 4988, "kept": 8 },
+      "subtracted": false,
+      "reference": null,
+      "shift": 0,
+      "look": { "color": "#1f77b4", "symbol": "circle" },
+      "recorded": null,
+      "data": { "x": "x", "t": "t", "y": "fwd.y" }
+    },
+    {
+      "id": "refl",
+      "plot": 0,
+      "role": "curve",
+      "parent": null,
+      "label": "SR01:RF:REFL:POWER",
+      "channel": "SR01:RF:REFL:POWER",
+      "xChannel": { "name": "SR01:RF:VOLTAGE:SP", "units": "MV" },
+      "expression": null,
+      "inputs": null,
+      "units": "kW",
+      "time": { "from": "2026-12-21T16:10:00.000Z", "to": "2026-12-21T16:18:18.700Z" },
+      "archivedUntil": null,
+      "counts": { "source": 4988, "drawn": 4988, "kept": 8 },
+      "subtracted": false,
+      "reference": null,
+      "shift": 0,
+      "look": { "color": "#ff7f0e", "symbol": "circle" },
+      "recorded": null,
+      "data": { "x": "x", "t": "t", "y": "refl.y" }
+    }
+  ],
+  "columns": {
+    "x": [1.2, 1.24, 1.31, 1.36, 1.42, 1.49, 1.55, 1.6],
+    "t": [
+      1797869400000, 1797869471500, 1797869543200, 1797869614800, 1797869686100, 1797869757900,
+      1797869829400, 1797869898700
+    ],
+    "fwd.y": [60.4, 64.2, 71.8, 77.1, 83.9, null, 99.8, 106.7],
+    "refl.y": [2.1, 2.3, 2.2, 2.6, 2.5, 2.9, 3.4, 3.1]
+  },
+  "statistics": [
+    { "curve": "fwd", "metric": "n", "text": "4981", "value": 4981, "basis": "capture" },
+    { "curve": "refl", "metric": "n", "text": "4988", "value": 4988, "basis": "capture" }
+  ],
+  "fits": [
+    {
+      "curve": "fwd",
+      "text": "y = 115.74 x − 79.49, R² = 0.998",
+      "slope": 115.7377,
+      "intercept": -79.4915,
+      "r2": 0.9979,
+      "basis": "capture"
+    },
+    {
+      "curve": "refl",
+      "text": "y = 2.94 x − 1.47, R² = 0.856",
+      "slope": 2.9423,
+      "intercept": -1.4707,
+      "r2": 0.8558,
+      "basis": "capture"
+    }
+  ],
+  "stripCharts": false,
+  "truncated": { "maxBytes": 3072, "droppedPoints": 9960 }
+}

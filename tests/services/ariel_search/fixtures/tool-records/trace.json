@@ -1,0 +1,233 @@
+{
+  "format": "canopy-screen-record",
+  "version": 1,
+  "kind": "tool",
+  "origin": "window",
+  "valueSource": "live",
+  "target": { "label": "Production", "binding": "prod" },
+  "capturedAt": "2026-12-21T15:53:01.500Z",
+  "tool": {
+    "id": "trace",
+    "title": "Beam and cavity",
+    "settingsVersion": 1,
+    "settings": {
+      "schemaVersion": 1,
+      "theme": "dark",
+      "view": "grid",
+      "active": 0,
+      "hiddenDrawings": [],
+      "plots": [
+        {
+          "id": "p1",
+          "title": "Beam",
+          "xAxis": { "timeRange": "-1h" },
+          "window": null,
+          "axes": [
+            { "id": "a1", "label": "Current" },
+            { "id": "a2", "label": "Product" }
+          ],
+          "traces": [
+            {
+              "id": "t1",
+              "kind": "pv",
+              "pvName": "SR01:DCCT:CURRENT",
+              "displayName": "Current",
+              "axisId": "a1",
+              "useLive": true,
+              "useArchive": true,
+              "visible": true
+            },
+            {
+              "id": "t2",
+              "kind": "pv",
+              "pvName": "SR01:DCCT:LIFETIME",
+              "displayName": "Lifetime",
+              "axisId": "a2",
+              "useLive": true,
+              "useArchive": true,
+              "visible": false
+            },
+            {
+              "id": "t3",
+              "kind": "formula",
+              "pvName": "",
+              "displayName": "I x tau",
+              "axisId": "a2",
+              "expression": "{x1} * {x2}",
+              "bindings": { "x1": "t1", "x2": "t2" },
+              "visible": true
+            }
+          ],
+          "annotations": [
+            { "id": "n1", "kind": "note", "text": "Injection stopped", "x": 1797867000000 }
+          ]
+        },
+        {
+          "id": "p2",
+          "title": "Cavity",
+          "xAxis": { "from": "2026-12-21T15:00:00.000Z", "to": "2026-12-21T16:00:00.000Z" },
+          "window": ["2026-12-21T15:00:00.000Z", "2026-12-21T15:56:00.000Z"],
+          "axes": [{ "id": "a1", "label": "Temperature" }],
+          "traces": [
+            {
+              "id": "t1",
+              "kind": "pv",
+              "pvName": "SR01:RF:CAV:TEMP",
+              "displayName": "Cavity temperature",
+              "axisId": "a1",
+              "useLive": false,
+              "useArchive": true,
+              "visible": true
+            }
+          ],
+          "annotations": []
+        }
+      ],
+      "metrics": [
+        { "id": "mean", "label": "mean", "expr": "mean(y)", "unit": "y", "on": true, "strip": true }
+      ]
+    }
+  },
+  "mode": "paused",
+  "summary": [
+    "Beam: last 1 h",
+    "Cavity: 2026-12-21 15:00 to 16:00 UTC",
+    "Archive data binned with min and max",
+    "Paused"
+  ],
+  "channels": [
+    { "name": "SR01:DCCT:CURRENT", "role": "curve", "connected": true, "units": "mA" },
+    { "name": "SR01:DCCT:CURRENT", "role": "input", "connected": true, "units": "mA" },
+    { "name": "SR01:DCCT:LIFETIME", "role": "curve", "connected": true, "units": "h" },
+    { "name": "SR01:DCCT:LIFETIME", "role": "input", "connected": true, "units": "h" },
+    { "name": "SR01:RF:CAV:TEMP", "role": "curve", "connected": null, "units": "degC" }
+  ],
+  "curves": [
+    {
+      "id": "p1.t1",
+      "plot": 0,
+      "role": "curve",
+      "parent": null,
+      "label": "Current",
+      "channel": "SR01:DCCT:CURRENT",
+      "xChannel": null,
+      "expression": null,
+      "inputs": null,
+      "units": "mA",
+      "time": { "from": "2026-12-21T15:00:00.000Z", "to": "2026-12-21T15:53:00.000Z" },
+      "archivedUntil": "2026-12-21T15:50:00.000Z",
+      "counts": { "source": 3598, "drawn": 9, "kept": 9 },
+      "subtracted": false,
+      "reference": null,
+      "shift": 0,
+      "look": { "color": "#1f77b4", "lineType": "step" },
+      "recorded": null,
+      "data": { "t": "p1.t", "y": "p1.t1.y", "lo": "p1.t1.lo", "hi": "p1.t1.hi" }
+    },
+    {
+      "id": "p1.t2",
+      "plot": 0,
+      "role": "curve",
+      "parent": null,
+      "label": "Lifetime",
+      "channel": "SR01:DCCT:LIFETIME",
+      "xChannel": null,
+      "expression": null,
+      "inputs": null,
+      "units": "h",
+      "time": null,
+      "archivedUntil": null,
+      "counts": { "source": null, "drawn": 0, "kept": 0 },
+      "subtracted": false,
+      "reference": null,
+      "shift": 0,
+      "look": { "color": "#2ca02c" },
+      "recorded": null,
+      "data": null
+    },
+    {
+      "id": "p1.t3",
+      "plot": 0,
+      "role": "curve",
+      "parent": null,
+      "label": "I x tau",
+      "channel": null,
+      "xChannel": null,
+      "expression": "{x1} * {x2}",
+      "inputs": { "x1": "SR01:DCCT:CURRENT", "x2": "SR01:DCCT:LIFETIME" },
+      "units": "mA h",
+      "time": { "from": "2026-12-21T15:00:00.000Z", "to": "2026-12-21T15:53:00.000Z" },
+      "archivedUntil": null,
+      "counts": { "source": null, "drawn": 9, "kept": 9 },
+      "subtracted": false,
+      "reference": null,
+      "shift": 0,
+      "look": { "color": "#d62728", "lineType": "direct" },
+      "recorded": null,
+      "data": { "t": "p1.t", "y": "p1.t3.y" }
+    },
+    {
+      "id": "p2.t1",
+      "plot": 1,
+      "role": "curve",
+      "parent": null,
+      "label": "Cavity temperature",
+      "channel": "SR01:RF:CAV:TEMP",
+      "xChannel": null,
+      "expression": null,
+      "inputs": null,
+      "units": "degC",
+      "time": { "from": "2026-12-21T15:00:20.000Z", "to": "2026-12-21T15:55:30.000Z" },
+      "archivedUntil": "2026-12-21T15:55:30.000Z",
+      "counts": { "source": 4, "drawn": 4, "kept": 4 },
+      "subtracted": false,
+      "reference": null,
+      "shift": 0,
+      "look": { "color": "#1f77b4", "lineType": "step" },
+      "recorded": null,
+      "data": { "t": "p2.t", "y": "p2.t1.y" }
+    }
+  ],
+  "columns": {
+    "p1.t": [
+      1797865200000, 1797865800000, 1797866400000, 1797867000000, 1797867600000, 1797868200000,
+      1797868260000, 1797868320000, 1797868380000
+    ],
+    "p1.t1.y": [500.12, 499.84, 500.2, null, 499.91, 500.07, 500.03, 499.98, 500.01],
+    "p1.t1.lo": [499.7, 499.41, 499.78, null, 499.5, 499.66, null, null, null],
+    "p1.t1.hi": [500.5, 500.22, 500.61, null, 500.3, 500.44, null, null, null],
+    "p1.t3.y": [
+      4901.176,
+      4848.448,
+      4951.98,
+      null,
+      4799.136,
+      4900.686,
+      4850.291,
+      4899.804,
+      4900.098
+    ],
+    "p2.t": [1797865220000, 1797866410000, 1797867625000, 1797868530000],
+    "p2.t1.y": [41.2, 41.6, 42.1, 41.9]
+  },
+  "statistics": [
+    {
+      "curve": "p1.t1",
+      "metric": "mean",
+      "text": "500.02 mA",
+      "value": 500.02,
+      "basis": "capture"
+    },
+    {
+      "curve": "p1.t3",
+      "metric": "mean",
+      "text": "4881.45 mA h",
+      "value": 4881.452375,
+      "basis": "capture"
+    },
+    { "curve": "p2.t1", "metric": "mean", "text": "41.70 degC", "value": 41.7, "basis": "capture" }
+  ],
+  "fits": [],
+  "stripCharts": true,
+  "truncated": null
+}

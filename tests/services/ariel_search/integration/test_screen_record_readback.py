@@ -1,13 +1,15 @@
-"""An entry's screen records after the facility's version of the entry comes back.
+"""An entry's screen and tool records after the facility's version of the entry comes back.
 
-An entry with two records is written, read back at once and polled again, against the
-real schema, with a facility that takes text only and with one that takes files.
+An entry with two records, of screens, of tools or of one each, is written, read back at
+once and polled again, against the real schema, with a facility that takes text only and
+with one that takes files.
 """
 
 from __future__ import annotations
 
 import copy
 import json
+import re
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,8 +27,14 @@ from osprey.services.ariel_search.models import (
     FacilityEntryCreateRequest,
     SyncStatus,
 )
-from osprey.services.ariel_search.screen_record import parse_record_list
-from tests.services.ariel_search.test_screen_record import _bytes, _channel, _record, _widget
+from osprey.services.ariel_search.screen_record import digest, parse_record_list
+from tests.services.ariel_search.test_screen_record import (
+    _bytes,
+    _channel,
+    _record,
+    _tool_record,
+    _widget,
+)
 from tests.services.ariel_search.test_service_attachments import (
     NOTE,
     FileLogbook,
@@ -40,7 +48,24 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.real_fetch, pytest.mark.xdist_gro
 #: Rows this file seeds.
 PREFIX = "recordback-"
 
-CHANNELS = ["SR01:RF:FREQ:SP", "SR02:RF:FREQ:SP"]
+#: The two records of each entry, and the channels their digests list.
+ENTRIES: dict[str, list[tuple[dict[str, Any], list[str]]]] = {
+    "screens": [
+        (_record(_widget("w", _channel(name))), [name])
+        for name in ("SR01:RF:FREQ:SP", "SR02:RF:FREQ:SP")
+    ],
+    "tools": [
+        (_tool_record("waveform"), ["SR01:BPM:ORBIT:X", "SR01:BPM:ORBIT:Y", "SR01:BPM:S"]),
+        (_tool_record("waveform-from-record"), ["SR01:BPM:TBT:X"]),
+    ],
+    "screen-and-tool": [
+        (_record(_widget("w", _channel("SR01:RF:FREQ:SP"))), ["SR01:RF:FREQ:SP"]),
+        (
+            _tool_record("trace"),
+            ["SR01:DCCT:CURRENT", "SR01:DCCT:LIFETIME", "SR01:RF:CAV:TEMP"],
+        ),
+    ],
+}
 FORGED = [{"n": 1, "attachment": "att-000000000000", "channels": ["FORGED"]}]
 LIST = "screen-records.json"
 
@@ -81,16 +106,14 @@ class PolledLogbook(FileLogbook):
         yield record
 
 
-def _files() -> list[EntryAttachment]:
-    records = [
+def _files(kind: str) -> list[EntryAttachment]:
+    first, second = (
         EntryAttachment(
-            filename=f"screen-{n}.json",
-            mime_type="application/json",
-            data=_bytes(_record(_widget("w", _channel(name)))),
+            filename=f"record-{n}.json", mime_type="application/json", data=_bytes(record)
         )
-        for n, name in enumerate(CHANNELS, start=1)
-    ]
-    return [records[0], NOTE, records[1]]
+        for n, (record, _channels) in enumerate(ENTRIES[kind], start=1)
+    )
+    return [first, NOTE, second]
 
 
 async def _poll(repository, adapter: PolledLogbook) -> None:
@@ -103,12 +126,12 @@ async def _poll(repository, adapter: PolledLogbook) -> None:
         )
 
 
-async def _records(repository, entry_id: str) -> tuple[Any, dict[str, Any], bytes]:
+async def _records(repository, entry_id: str, kind: str) -> tuple[Any, dict[str, Any], bytes]:
     """The digests, the list file's item and its bytes; the records are checked."""
     entry = await repository.get_entry(entry_id)
     digests = entry["metadata"][SCREEN_RECORDS_KEY]
-    assert [(d["n"], d["channels"]) for d in digests] == [(1, CHANNELS[:1]), (2, CHANNELS[1:])]
-    (attachment_id,) = {digest["attachment"] for digest in digests}
+    assert [d["channels"] for d in digests] == [channels for _record, channels in ENTRIES[kind]]
+    (attachment_id,) = {d["attachment"] for d in digests}
     (item,) = [
         item for item in entry["attachments"] if item["url"] == f"/api/attachments/{attachment_id}"
     ]
@@ -116,7 +139,10 @@ async def _records(repository, entry_id: str) -> tuple[Any, dict[str, Any], byte
     data = bytes((await repository.get_attachment_original(attachment_id))["data"])
     records = parse_record_list(data)
     assert records is not None
-    assert [r.data["widgets"][0]["channels"][0]["name"] for r in records] == CHANNELS
+    assert [r.text.encode() for r in records] == [_bytes(record) for record, _ in ENTRIES[kind]]
+    assert digests == [
+        digest(record, n=n, attachment=attachment_id) for n, record in enumerate(records, start=1)
+    ]
     return digests, item, data
 
 
@@ -132,31 +158,37 @@ async def _stored_lists(repository, entry_id: str) -> int:
 
 @pytest.fixture(name="logbook", params=[False, True], ids=["text-only", "takes-files"])
 def logbook_fixture(request, tmp_path) -> PolledLogbook:
-    kind = "files" if request.param else "text"
-    name = request.node.originalname
-    return PolledLogbook(f"{PREFIX}{name}-{kind}", tmp_path, takes_files=request.param)
+    # The database outlives a test, so each case has an entry of its own.
+    case = re.sub(r"\W+", "-", request.node.name).strip("-")
+    return PolledLogbook(f"{PREFIX}{case}", tmp_path, takes_files=request.param)
+
+
+@pytest.fixture(name="kind", params=list(ENTRIES))
+def kind_fixture(request) -> str:
+    """Which of ``ENTRIES`` the test writes."""
+    return request.param
 
 
 @pytest.fixture(name="write")
-def write_fixture(repository, logbook: PolledLogbook, monkeypatch):
+def write_fixture(repository, logbook: PolledLogbook, kind: str, monkeypatch):
     async def write():
         return await _service(repository, logbook, monkeypatch).create_entry(
-            FacilityEntryCreateRequest(subject="Orbit", details="Drift"), attachments=_files()
+            FacilityEntryCreateRequest(subject="Orbit", details="Drift"), attachments=_files(kind)
         )
 
     return write
 
 
-async def test_records_survive_the_read_back_and_every_poll(repository, logbook, write):
+async def test_records_survive_the_read_back_and_every_poll(repository, logbook, kind, write):
     result = await write()
 
     assert not logbook.writes_local_only
     assert result.sync_status is SyncStatus.SYNCED
-    written = await _records(repository, logbook.entry_id)
+    written = await _records(repository, logbook.entry_id, kind)
 
     for _ in range(2):
         await _poll(repository, logbook)
-        assert await _records(repository, logbook.entry_id) == written
+        assert await _records(repository, logbook.entry_id, kind) == written
 
     assert await _stored_lists(repository, logbook.entry_id) == 1
     entry = await repository.get_entry(logbook.entry_id)
@@ -165,24 +197,24 @@ async def test_records_survive_the_read_back_and_every_poll(repository, logbook,
     assert names == ([LIST, "note.txt", LIST] if logbook.takes_files else [LIST, "note.txt"])
 
 
-async def test_records_survive_a_file_added_at_the_facility(repository, logbook, write):
+async def test_records_survive_a_file_added_at_the_facility(repository, logbook, kind, write):
     await write()
-    written = await _records(repository, logbook.entry_id)
+    written = await _records(repository, logbook.entry_id, kind)
 
     logbook.holds("later.txt", b"added in the facility logbook")
     await _poll(repository, logbook)
 
-    assert await _records(repository, logbook.entry_id) == written
+    assert await _records(repository, logbook.entry_id, kind) == written
     entry = await repository.get_entry(logbook.entry_id)
     assert "later.txt" in [item["filename"] for item in entry["attachments"]]
 
 
 async def test_records_survive_a_poll_on_a_schema_without_copy_state(
-    repository, logbook, write, monkeypatch
+    repository, logbook, kind, write, monkeypatch
 ):
     """Such a store is polled through the other upsert."""
     await write()
-    written = await _records(repository, logbook.entry_id)
+    written = await _records(repository, logbook.entry_id, kind)
     facts = await repository.schema_facts()
 
     async def without_copy_state() -> SchemaFacts:
@@ -192,13 +224,13 @@ async def test_records_survive_a_poll_on_a_schema_without_copy_state(
     logbook.holds("later.txt", b"added in the facility logbook")
     for _ in range(2):
         await _poll(repository, logbook)
-        assert await _records(repository, logbook.entry_id) == written
+        assert await _records(repository, logbook.entry_id, kind) == written
 
 
 @pytest.mark.parametrize("source", ["metadata file", "adapter"])
-async def test_a_facility_cannot_write_the_digests(repository, logbook, write, source):
+async def test_a_facility_cannot_write_the_digests(repository, logbook, kind, write, source):
     await write()
-    written = await _records(repository, logbook.entry_id)
+    written = await _records(repository, logbook.entry_id, kind)
 
     brought = {SCREEN_RECORDS_KEY: FORGED, "beamline": "7.3"}
     if source == "adapter":
@@ -207,7 +239,7 @@ async def test_a_facility_cannot_write_the_digests(repository, logbook, write, s
         logbook.holds("metadata.json", json.dumps(brought).encode())
     await _poll(repository, logbook)
 
-    assert await _records(repository, logbook.entry_id) == written
+    assert await _records(repository, logbook.entry_id, kind) == written
     entry = await repository.get_entry(logbook.entry_id)
     assert entry["metadata"]["beamline"] == "7.3"
 
