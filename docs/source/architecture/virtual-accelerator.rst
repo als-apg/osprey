@@ -520,8 +520,10 @@ scenario states them on the magnet's device, ``errors.devices`` as
 ``{SR/QF_01: {dx: 1.0e-4, dB2: 0.3}}``, which reaches every element of the
 device, or on one element, ``errors.elements`` as
 ``{SR: {QF_01_1: {dx: 1.0e-4}}}``.
-Each takes an explicit value; ``dx`` and ``dy`` are bounded to 1 cm and
-``roll`` to 0.1 rad, and a multipole delta must be finite. The engine draws
+Each takes an explicit value; ``dx`` and ``dy`` are bounded to 2 cm and
+``roll`` to 0.1 rad, and a multipole delta must be finite. The bound on ``dx``
+and ``dy`` guards against a value typed in the wrong unit. It is the same for
+every element and says nothing about the element's aperture. The engine draws
 nothing at random: a random realisation of errors is the scenario author's to
 draw and write down, so the same scenario always boots the same model.
 
@@ -559,6 +561,13 @@ written. Systematic multipoles are facts of the deck, written into the lattice
 file, not scenario errors. A scenario whose errors leave no closed orbit does
 not boot quietly wrong: its model fails with the solve error, which names the
 elements that carry an error, and the model's status names the scenario.
+
+An aperture that a ``turn_by_turn`` block states for an element moves with the
+element. A drift shifted this way does not steer the beam: it is an obstacle that
+takes part of a shot. The mean position behind it still moves, because one side of
+the beam is missing. Once the wall reaches the axis, the model has no periodic
+optics to match the bunch to, so the block has to state all of ``twiss``:
+``beta``, ``alpha`` and ``dispersion``.
 
 One error is the lattice's own: ``lattice/circumference_error``, the length
 by which the ring as built differs from its design, in metres and bounded to

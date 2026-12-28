@@ -17,6 +17,7 @@ import math
 from pathlib import Path
 from typing import Any
 
+import at
 import numpy as np
 import pytest
 from lume_pyat.exceptions import OrbitSolveError, UnknownElementError
@@ -103,8 +104,8 @@ def test_every_magnet_on_a_series_supply_carries_its_own_slots() -> None:
 def test_misalignments_are_bounded_and_multipoles_finite_only() -> None:
     slots = _element_slots(SERIES)
 
-    assert slots["SF_1/dx"].value_range == (-0.01, 0.01)
-    assert slots["SF_1/dy"].value_range == (-0.01, 0.01)
+    assert slots["SF_1/dx"].value_range == (-0.02, 0.02)
+    assert slots["SF_1/dy"].value_range == (-0.02, 0.02)
     assert slots["SF_1/roll"].value_range == (-0.1, 0.1)
     assert slots["SF_1/dB2"].value_range == (-math.inf, math.inf)
 
@@ -360,6 +361,31 @@ def test_a_scenario_element_error_outside_the_roster_stops(
     assert names in str(stopped.value)
 
 
+@pytest.mark.parametrize("field", ["dx", "dy"])
+@pytest.mark.parametrize("sign", [1, -1])
+def test_a_scenario_takes_a_shift_up_to_its_bound_and_none_above(
+    tmp_path: Path, field: str, sign: int
+) -> None:
+    def build(value: float) -> dict[str, Any]:
+        errors = {"elements": {"SR": {"Q1": {field: value}}}}
+        return build_facility(
+            write_tree(tmp_path / str(value), _tree(errors)),
+            project_name="demo",
+            extra_checks=FRAMEWORK_CHECKS,
+        )
+
+    assert _resolved(build(sign * 0.02)) == {"Q1": {field: sign * 0.02}}
+    with pytest.raises(FacilityBuildError) as stopped:
+        build(sign * 0.0201)
+
+    assert stopped.value.kind == "behaviour-invalid"
+    side = "above" if sign > 0 else "below"
+    assert (
+        f"`errors.elements.SR.Q1.{field}` {sign * 0.0201} lies {side} its range [-0.02, 0.02]"
+        in str(stopped.value)
+    )
+
+
 def test_a_scenario_seeds_errors_on_elements_the_settings_declare(tmp_path: Path) -> None:
     settings = _declaring({"element": "BEND_1", "multipoles": True}, {"element": "BEND_2"})
     declared = {
@@ -522,6 +548,10 @@ def _build(demo: dict[str, Any], active: dict[str, Any] | None = None) -> Any:
     return engine.build(MODEL, demo["wiring"], demo["deck"], demo["settings"], active or {})
 
 
+def _is_single_drift(element: Any, names: list[str]) -> bool:
+    return isinstance(element, at.Drift) and names.count(element.FamName) == 1
+
+
 def _element(model: Any, name: str) -> Any:
     return model.simulator.element(name)
 
@@ -600,6 +630,27 @@ def test_an_element_error_outside_its_bounds_is_refused(
 ) -> None:
     with pytest.raises(ValueError, match=f"{demo['quad']}/{field}"):
         _build(demo, {f"{demo['quad']}/{field}": value})
+
+
+@pytest.mark.parametrize("field", ["dx", "dy"])
+@pytest.mark.parametrize("sign", [1, -1])
+def test_the_build_takes_a_shift_up_to_its_bound_and_none_above(
+    demo: dict[str, Any], field: str, sign: int
+) -> None:
+    # A drift, so that the ring keeps its closed orbit at any shift.
+    lattice = engine._load(demo["deck"]).lattice
+    names = [element.FamName for element in lattice]
+    drift = next(n for e, n in zip(lattice, names, strict=True) if _is_single_drift(e, names))
+    model = _declared(demo, {"element": drift})
+
+    shifted = _element(_build(model, {f"{drift}/{field}": sign * 0.02}), drift)
+
+    assert shifted.T1[{"dx": 0, "dy": 2}[field]] == pytest.approx(-sign * 0.02)
+    with pytest.raises(ValueError) as refused:
+        _build(model, {f"{drift}/{field}": sign * 0.0201})
+    assert str(refused.value) == (
+        f"element error {drift}/{field} is {sign * 0.0201}, outside its range [-0.02, 0.02]"
+    )
 
 
 def test_an_element_error_naming_no_wired_element_is_refused(demo: dict[str, Any]) -> None:
