@@ -35,13 +35,14 @@ read is a row in the activity log, naming the screen, or saying why there was
 none to read, such as no CANOPY window open. Look there to see which screen the
 agent read and when.
 
-The view of the Waveform tool can be read the same way. The agent gets the
-settings, the curves as drawn and the statistics, and it is told which curves
-come from the logbook. It cannot read or log the view of another tool.
-
 A screenshot carries this data beside the image, but not your writes: like a
 read of a screen by name, it renders the screen afresh, away from your
-window. Neither adds a row. A screenshot cannot show a tool.
+window. Neither adds a row.
+
+The agent reads an open view of the Waveform tool as it reads the screen on
+view. It gets the settings, the curves as drawn and the statistics, and it is
+told which curves come from the logbook. It cannot read or log the view of
+another tool, and a screenshot cannot show a tool.
 
 Ask the agent to log what you have open ("put this waveform in the logbook"),
 and it writes a logbook draft with the picture and the data of your own tab, or
@@ -50,8 +51,8 @@ draft is yours to complete and submit (:ref:`canopy-log-screen`).
 
 The agent can also work with a logged view: read its curves from the entry, open
 it in your window live or as recorded, add a live curve beside the recorded one
-and switch the subtraction of the reference on or off. This is the comparison
-described in :ref:`canopy-open-logged-view`. It takes no prompt, and the activity
+and switch the subtraction of the reference on or off
+(:ref:`canopy-open-logged-view`). None of this takes a prompt, and the activity
 log names the entry whose view was opened.
 
 The agent never writes a channel through CANOPY: its writes stay on OSPREY's

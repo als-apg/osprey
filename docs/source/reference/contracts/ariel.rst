@@ -107,10 +107,9 @@ Screen and tool records
 
 A screen record says what one control screen showed when it was captured: every
 widget shown, with its channels and values, and the writes sent from it. A tool
-record says what one view of a plotting tool (Waveform, Data Browser or
-Correlation) showed: its settings, its channels, the curves as drawn, and the
-statistics and fits as shown. ``kind`` is ``tool`` in a tool record and absent
-from a screen's. A file attached to an entry is taken as a record by its content.
+record says what one view of a CANOPY tool showed: its settings, its channels,
+the curves as drawn, and the statistics and fits as shown. ``kind`` is ``tool``
+in a tool record and absent from a screen's. A file attached to an entry is taken as a record by its content.
 An entry holds up to 8 records of both kinds together, numbered from 1 and stored
 in one attachment, ``screen-records.json``.
 
