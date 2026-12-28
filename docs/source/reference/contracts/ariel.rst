@@ -56,7 +56,7 @@ OSPREY agent selects the appropriate tool based on the user's query.
        :ref:`config-ariel-database-readonly-uri`)
    * - ``browse``
      - Browse entries with pagination and filters; ``channel`` keeps the
-       entries with a screen record that lists that channel (full name,
+       entries with a screen or tool record that lists that channel (full name,
        case-sensitive)
    * - ``filter_options``
      - Get distinct values for a filterable field (authors or source systems)
@@ -71,8 +71,8 @@ OSPREY agent selects the appropriate tool based on the user's query.
    * - ``entries_by_ids``
      - Batch retrieve multiple entries by their IDs
    * - ``entry_screen_record``
-     - Read one of an entry's screen records in pages: the channels, values and
-       writes of a logged screen
+     - Read one of an entry's records in pages: the channels, values and writes
+       of a logged screen, or the settings, channels and curves of a logged tool
    * - ``attachment_view``
      - Return one viewable picture attached to an entry, with its summary
    * - ``entry_open``
@@ -81,7 +81,7 @@ OSPREY agent selects the appropriate tool based on the user's query.
    * - ``attachment_to_artifact``
      - Copy one viewable picture into the artifact gallery and select it there
    * - ``entry_create``
-     - Create a new logbook entry
+     - Create a new logbook entry, or add files to the open draft
 
 Search and ``browse`` results carry the first ``ariel.entry_text.listing_chars``
 characters of each entry's ``raw_text``, and ``entries_by_ids`` the first
@@ -102,33 +102,91 @@ Search and embeddings read the stored text unchanged.
 ``missing``, mapped to ``null``; when it holds none of them the call fails as
 ``nothing_answered``. See :doc:`partial-answers`.
 
-Screen records
---------------
+Screen and tool records
+-----------------------
 
 A screen record says what one control screen showed when it was captured: every
-widget shown, with its channels and values, and the writes sent from it. A file attached
-to an entry is taken as a record by its content. An entry holds up to 8 records,
-numbered from 1 and stored in one attachment, ``screen-records.json``.
+widget shown, with its channels and values, and the writes sent from it. A tool
+record says what one view of a CANOPY tool showed: its settings, its channels,
+the curves as drawn, and the statistics and fits as shown. ``kind`` is ``tool``
+in a tool record and absent from a screen's. A file attached to an entry is taken as a record by its content.
+An entry holds up to 8 records of both kinds together, numbered from 1 and stored
+in one attachment, ``screen-records.json``.
 
 An entry with records carries ``record_count`` and ``channel_count``, the number of
 distinct channels its records list, in every tool that returns entries. ``entry_get``
 also describes each record in ``metadata.screen_records``: its number ``n``, the
-``screen``, the control ``target``, ``capturedAt`` and whether the record was cut
-(``truncated``). It leaves out the channel names. ``sql_query`` does the same for a
-row that selects ``metadata``; ``metadata->'screen_records'`` returns the names.
+control ``target``, ``capturedAt`` and whether the record was cut (``truncated``). A
+screen adds ``screen``. A tool adds ``kind``, ``tool`` (its ``id``, ``title`` and
+``settingsVersion``), ``mode`` (``live``, ``paused`` or ``recorded``), ``summary``
+(the settings in words), ``stripCharts`` and ``curve_count``, which leaves out trails.
+
+``entry_get`` leaves out the lists that name channels: ``channels`` and, for a tool,
+``curves``. A tool's ``title`` and ``summary`` stay as shown and can name a channel.
+``sql_query`` does the same for a row that selects ``metadata``;
+``metadata->'screen_records'`` returns the lists. An item of ``curves`` there has
+``label``, ``channel``, ``role``, ``connected``, ``time``, ``counts``, ``reference``,
+``recorded`` and ``trails``, the number of its trails.
 
 ``entry_screen_record`` takes an ``entry_id`` and a ``record`` number (default 1).
-Without ``part`` it returns ``{available, record, record_count, header, channels,
-next?}``: the header has the record's ``widgetCount``, ``writeCount`` and
-``channelCount``, and ``channels`` is the first page of channel names. With ``part``
-``channels``, ``widgets`` or ``writes`` it returns one page, ``{available, record,
-record_count, part, offset, total, items, next?}``; ``offset`` and ``limit`` choose
-the page, and ``channels`` narrows ``widgets`` to those holding one of the named
-channels. A reply is at most 16384 bytes. ``next`` holds the arguments of the
-following page and is absent on the last. An item too large for one reply comes as
-``{chunk, chunks, text}``, and the texts of its chunks joined give the item; a header
-too large is ``null`` beside ``headerChunks`` and is read with ``part`` ``header``.
-An unknown entry or record number is ``not_found``.
+Without ``part`` it returns ``{available, record, record_count, source?, header,
+channels, next?}``. The header is the record without the items of its other parts, plus
+their numbers: ``widgetCount``, ``writeCount`` and ``channelCount`` for a screen,
+``channelCount`` and ``curveCount`` (trails included) for a tool. ``channels`` is the
+first page of that part. ``source``, for a tool only, opens the logged view again: the
+``open_tool`` command of CANOPY's ``set_workspace`` takes it as ``record``, with ``show``
+set to ``live`` or ``recorded``.
+
+With ``part`` it returns one page, ``{available, record, record_count, part, offset,
+total, items, next?}``; ``offset`` and ``limit`` choose the page. The parts depend on
+the kind of the record:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 15 15 70
+
+   * - Record
+     - ``part``
+     - Items
+   * - Screen
+     - ``channels``
+     - The distinct channel names
+   * -
+     - ``widgets``
+     - The widgets; the argument ``channels`` narrows them to those holding one of the
+       named channels
+   * -
+     - ``writes``
+     - The writes sent from the screen
+   * - Tool
+     - ``channels``
+     - ``{name, role, connected, units}``, one item for each role of a channel;
+       ``connected`` is ``false`` for a disconnected channel and ``null`` when not known
+   * -
+     - ``curves``
+     - The curves without their numbers. ``data`` names the columns of a curve,
+       ``counts`` its points at the ``source`` (``null`` when not known), ``drawn``
+       and ``kept``. ``recorded`` is ``null`` for a curve measured in this view, else
+       it says where the curve was first logged
+   * -
+     - ``column``
+     - The numbers of the column named by the argument ``column``, an id from a curve's
+       ``data``. They are the kept points only
+
+A reply is at most 16384 bytes. ``next`` holds the arguments of the following page and
+is absent on the last. An item too large for one reply comes as ``{chunk, chunks,
+text}``, and the texts of its chunks joined give the item; a header too large is
+``null`` beside ``headerChunks`` and is read with ``part`` ``header``. An unknown entry
+or record number is ``not_found``.
+
+``entry_create`` logs a captured screen or tool when its record and picture are among
+``file_paths``. With ``add_to_open_draft`` it creates nothing and adds the files to the
+open draft: the operator's newest unsent draft made from a logged screen or tool, in
+CANOPY or by this tool. ``subject`` and ``details`` are then ignored, only
+``file_paths`` and ``artifact_ids`` are accepted beside it, and the draft's own values
+stay as they are. It is refused as a ``validation_error`` whose ``details.code`` is
+``no_open_draft`` when there is no such draft, and ``too_many`` when the draft would
+hold more than 8 records.
 
 Attachment summaries
 --------------------
@@ -425,7 +483,7 @@ The web interface discovers its search modes and tunable parameters dynamically 
               - Get a single entry by ID
             * - GET
               - ``/api/entries/{entry_id}/screen-records/{n}``
-              - One of the entry's screen records in full, by its number (404
+              - One of the entry's screen or tool records in full, by its number (404
                 when the entry has no record of that number)
             * - POST
               - ``/api/entries``
@@ -462,13 +520,13 @@ The web interface discovers its search modes and tunable parameters dynamically 
               - Discard a draft (204) and the files copied for it
             * - POST
               - ``/api/drafts/screen``
-              - Create a draft from a screen, from multipart form data. A file
-                sent under ``records`` must be a valid screen record (422
+              - Create a draft from a logged screen or tool, from multipart form data. A
+                file sent under ``records`` must be a valid screen or tool record (422
                 ``invalid_record``); more than an entry holds is 409 ``too_many``
             * - GET
               - ``/api/drafts/screen``
-              - ``{draft}``: the id of the caller's newest unsent draft made from
-                a screen, or ``null``
+              - ``{draft}``: the id of the caller's open draft, the newest unsent one
+                made from a logged screen or tool, or ``null``
             * - POST
               - ``/api/drafts/files``
               - Add files to the caller's unsent draft ``draft_id``, refused as
@@ -551,8 +609,8 @@ The web interface discovers its search modes and tunable parameters dynamically 
          declared ``facet: true``, and ``enhancement`` (enabled enhancement
          modules); ``capabilities.filter_dimensions`` lists them. The key
          ``channel`` is no dimension: it takes full channel names, matches them
-         case-sensitively, and keeps the entries with a screen record that lists
-         one of them. On
+         case-sensitively, and keeps the entries with a screen or tool record that
+         lists one of them. On
          ``/api/search`` the filter is ANDed with the legacy author, source and
          date fields. ``/api/entries`` pages by an opaque ``cursor``: each page
          returns ``next_cursor``, null on the last; ``page`` keeps offset paging
@@ -573,7 +631,7 @@ The web interface discovers its search modes and tunable parameters dynamically 
          instead (:class:`~osprey.interfaces.ariel.api.schemas.RowResponse`):
          no ``raw_text``, a ``snippet``, the entry's ``facets`` values, its
          ``enhancements`` states, and ``record_count`` and ``channel_count``, both
-         0 for an entry without screen records.
+         0 for an entry without screen or tool records.
 
          ``GET /health`` at the root level is the one route the sign-in gate leaves open. It
          reports ``status`` (``healthy`` or ``degraded``), a fixed ``message``, ``config_status``,

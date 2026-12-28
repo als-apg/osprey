@@ -45,6 +45,7 @@ from tests.services.ariel_search.test_screen_record import (
     _channel,
     _record,
     _record_of_size,
+    _tool_record,
     _widget,
 )
 from tests.services.ariel_search.test_service_attachments import (
@@ -141,8 +142,41 @@ async def test_eight_records_are_kept_and_a_ninth_is_refused():
     (kept,) = await collect_screen_records(NINE[:1])
     assert len(kept.records) == 8
 
-    with pytest.raises(AttachmentValidationError, match="at most 8 screen records.* 9"):
+    with pytest.raises(AttachmentValidationError, match="at most 8 screen and tool records.* 9"):
         await collect_screen_records(NINE)
+
+
+@pytest.mark.parametrize("ninth", [_single("I"), _bytes(_tool_record())], ids=["screen", "tool"])
+async def test_screen_and_tool_records_count_together(ninth):
+    screens = _file("screens.json", _list(*"ABCDEFG"))
+    eight = [screens, _file("tool.json", _bytes(_tool_record()))]
+    (kept,) = await collect_screen_records(eight)
+    assert len(kept.records) == 8
+
+    with pytest.raises(AttachmentValidationError, match="at most 8 screen and tool records.* 9"):
+        await collect_screen_records([*eight, _file("ninth.json", ninth)])
+
+
+async def test_a_mixed_entry_numbers_its_records_in_order(store):
+    files = await collect_screen_records(
+        [
+            _file("a.json", _single("A")),
+            _file("orbit.json", _bytes(_tool_record())),
+            _file("b.json", _single("B")),
+        ]
+    )
+    items = await process_attachments_for_entry("ariel-abc", files, store)
+
+    metadata = with_screen_records({}, files, items)
+
+    digests = metadata["screen_records"]
+    assert [(d["n"], d.get("kind"), d["channels"]) for d in digests] == [
+        (1, None, ["A"]),
+        (2, "tool", ["SR01:BPM:ORBIT:X", "SR01:BPM:ORBIT:Y", "SR01:BPM:S"]),
+        (3, None, ["B"]),
+    ]
+    assert {d["attachment"] for d in digests} == set(store.files)
+    assert screen_record_counts(metadata) == (3, 5)
 
 
 async def test_refused_records_leave_no_file_stored(store):
@@ -155,7 +189,9 @@ async def test_refused_records_leave_no_file_stored(store):
 async def test_records_too_large_for_one_list_are_refused():
     full = _file("full.json", _record_of_size(1024 * 1024))
 
-    with pytest.raises(AttachmentValidationError, match="the limit is"):
+    with pytest.raises(
+        AttachmentValidationError, match="screen and tool records take .* the limit is"
+    ):
         await collect_screen_records([full] * 8)
 
 
@@ -309,7 +345,7 @@ def test_upload_refuses_a_ninth_record(store, monkeypatch, read_only):
     response = _upload(service, NINE)
 
     assert response.status_code == 400
-    assert "at most 8 screen records" in response.json()["detail"]
+    assert "at most 8 screen and tool records" in response.json()["detail"]
     assert store.entries == {}
     assert adapter.requests == []
 
@@ -354,7 +390,7 @@ async def test_agent_ninth_record_is_refused(store, tmp_path, ariel_registry):  
     with assert_raises_error(error_type="validation_error") as raised:
         await _agent_create(store, tmp_path, NINE)
 
-    assert "at most 8 screen records" in raised["envelope"]["error_message"]
+    assert "at most 8 screen and tool records" in raised["envelope"]["error_message"]
     assert store.entries == {}
 
 

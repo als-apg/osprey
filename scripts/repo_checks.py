@@ -2576,6 +2576,15 @@ E2E_OFF_CI: dict[str, str] = {
     "tests/e2e/browser/test_screen_restore.py": (
         "deploys the demo stack with a CANOPY payload; run where a skip fails"
     ),
+    "tests/e2e/browser/test_tool_log.py": (
+        "deploys the demo stack with a CANOPY payload; run where a skip fails"
+    ),
+    "tests/e2e/browser/test_tool_reopen.py": (
+        "deploys the demo stack with a CANOPY payload; run where a skip fails"
+    ),
+    "tests/e2e/browser/test_tool_agent.py": (
+        "deploys the demo stack with a CANOPY payload; run where a skip fails"
+    ),
 }
 
 

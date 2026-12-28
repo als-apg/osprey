@@ -1,4 +1,4 @@
-"""Finding entries by a channel their screen records list, against PostgreSQL.
+"""Finding entries by a channel their screen or tool records list, against PostgreSQL.
 
 Two ways lead there. The ``channel`` filter keeps the entries any of whose
 records lists the exact name. A query that is such a name puts those entries
@@ -24,11 +24,19 @@ from osprey.services.ariel_search.filters import (
     FilterValidationError,
     filter_dimensions,
 )
+from osprey.services.ariel_search.screen_record import digest, parse_record
 from tests.interfaces.ariel._routes_app import routes_app
 from tests.mcp_server.conftest import get_tool_fn
 from tests.services.ariel_search.conftest import skip_or_fail
 from tests.services.ariel_search.fake_providers import make_fake_embedding_provider
 from tests.services.ariel_search.integration._support import fresh_database, migrated_repository
+from tests.services.ariel_search.test_screen_record import (
+    _bytes,
+    _channel,
+    _record,
+    _tool_record,
+    _widget,
+)
 
 pytestmark = [
     pytest.mark.asyncio,
@@ -56,10 +64,54 @@ ROWS: tuple[tuple[str, int, str, str, list[list[str]], list[float]], ...] = (
 )
 LISTED = ["listed-3", "listed-2", "listed-1"]
 IN_TEXT = {"text-1", "text-2", "text-3"}
+
+
+def _waveform_with_a_channel_reference() -> dict[str, Any]:
+    """The Waveform example, its rolling reference replaced by that of a channel."""
+    record = _tool_record("waveform")
+    name = "SR01:BPM:GOLDEN:X"
+    for curve in record["curves"]:
+        if curve["reference"] is not None:
+            curve["reference"] |= {"kind": "channel", "channel": name, "seconds": None}
+    record["channels"].append({"name": name, "role": "reference", "connected": True, "units": "mm"})
+    return record
+
+
+def _trace_without_the_curve_of_an_input() -> dict[str, Any]:
+    """The Trace example, one input of its formula no longer a curve as well."""
+    record = _tool_record("trace")
+    name = "SR01:DCCT:LIFETIME"
+    record["curves"] = [curve for curve in record["curves"] if curve["channel"] != name]
+    record["channels"].remove({"name": name, "role": "curve", "connected": True, "units": "h"})
+    return record
+
+
+#: Entries with tool records, newer than ``ROWS``. No text of theirs names a channel.
+TOOL_ENTRIES: dict[str, list[dict[str, Any]]] = {
+    "tool-waveform": [_waveform_with_a_channel_reference()],
+    "tool-trace": [_trace_without_the_curve_of_an_input()],
+    "tool-correlation": [_tool_record("correlation")],
+    "screen-and-tool": [
+        _record(_widget("freq", _channel("SR01:RF:FREQ:SP"))),
+        _tool_record("waveform-from-record"),
+    ],
+}
+
 #: qmd's fixed ranking: a listing entry among those that only mention the name.
 QMD_RANKING = ("text-2", "listed-2", "text-3", "text-1")
 
 MODES = pytest.mark.parametrize("mode", ["keyword", "semantic", "hybrid"])
+
+#: For each role a tool uses a channel in: a channel of that role only, and the one
+#: entry that lists it.
+TOOL_CHANNELS = {
+    "curve": ("SR01:BPM:ORBIT:X", "tool-waveform"),
+    "input": ("SR01:DCCT:LIFETIME", "tool-trace"),
+    "reference": ("SR01:BPM:GOLDEN:X", "tool-waveform"),
+    "axis": ("SR01:BPM:S", "tool-waveform"),
+    "trigger": ("SR01:TIMING:PULSE", "tool-correlation"),
+}
+ROLES = pytest.mark.parametrize("role", list(TOOL_CHANNELS))
 
 
 class RankedQMDClient:
@@ -108,17 +160,32 @@ def _raw(uri: str) -> dict[str, Any]:
     }
 
 
+def _digest(record: dict[str, Any], n: int) -> dict[str, Any]:
+    parsed = parse_record(_bytes(record))
+    assert parsed is not None
+    return digest(parsed, n=n, attachment="att-000000000000")
+
+
+def _rows() -> Iterator[tuple[str, int, str, str, list[dict[str, Any]], list[float]]]:
+    """``ROWS`` and ``TOOL_ENTRIES``, each with the digests of its records."""
+    for entry_id, day, author, text, records, vector in ROWS:
+        digests = [
+            {"n": n, "attachment": "att-000000000000", "channels": channels}
+            for n, channels in enumerate(records, start=1)
+        ]
+        yield entry_id, day, author, text, digests, vector
+    for day, (entry_id, logged) in enumerate(TOOL_ENTRIES.items(), start=len(ROWS) + 1):
+        digests = [_digest(record, n) for n, record in enumerate(logged, start=1)]
+        yield entry_id, day, "Operator", "logged a view", digests, FAR
+
+
 async def _prepare(uri: str) -> None:
     from osprey.services.ariel_search.config import ARIELConfig
     from osprey.services.ariel_search.database.migrations import model_to_table_name
 
     async with migrated_repository(ARIELConfig.from_dict(_raw(uri))) as repository:
         with psycopg.connect(uri, autocommit=True) as conn:
-            for entry_id, day, author, text, records, _vector in ROWS:
-                digests = [
-                    {"n": n, "attachment": "att-000000000000", "channels": channels}
-                    for n, channels in enumerate(records, start=1)
-                ]
+            for entry_id, day, author, text, digests, _vector in _rows():
                 metadata = {"screen_records": digests} if digests else {}
                 conn.execute(
                     """
@@ -139,7 +206,7 @@ async def _prepare(uri: str) -> None:
             ).fetchone()
         if not table or not table[0]:
             skip_or_fail("this server has no pgvector; the embedding table was not created")
-        for entry_id, *_rest, vector in ROWS:
+        for entry_id, *_rest, vector in _rows():
             await repository.store_text_embedding(entry_id, vector, MODEL)
 
 
@@ -228,6 +295,38 @@ async def test_the_filter_keeps_the_entries_that_list_the_exact_name(
     assert _ids(e for e in everything if flt.matches(e, None)) == expected
 
 
+@ROLES
+async def test_the_filter_finds_a_tool_by_a_channel_in_any_role(service: Any, role: str) -> None:
+    channel, entry_id = TOOL_CHANNELS[role]
+    (record,) = TOOL_ENTRIES[entry_id]
+    assert [c["role"] for c in record["channels"] if c["name"] == channel] == [role]
+    flt = _filter(service, channel)
+
+    rows = await service.repository.search_by_time_range(entry_filter=flt)
+
+    assert _ids(rows) == [entry_id]
+    assert await service.repository.count_entries(entry_filter=flt) == 1
+
+
+@pytest.mark.parametrize("channel", ["SR01:RF:FREQ:SP", "SR01:BPM:TBT:X"], ids=["screen", "tool"])
+async def test_an_entry_with_a_screen_and_a_tool_is_found_by_either_and_counts_both(
+    service: Any, channel: str
+) -> None:
+    from osprey.mcp_server.ariel.tools.browse import browse
+
+    with patch(
+        "osprey.mcp_server.ariel.server_context.ARIELContext.service",
+        new=AsyncMock(return_value=service),
+    ):
+        page = json.loads(await get_tool_fn(browse)(channel=channel))
+    found = await service.search(channel, mode="keyword")
+
+    (entry,) = page["entries"]
+    assert entry["entry_id"] == "screen-and-tool"
+    assert (entry["record_count"], entry["channel_count"]) == (2, 2)
+    assert _ids(found.entries)[0] == "screen-and-tool"
+
+
 async def test_the_filter_combines_with_a_dimension(service: Any) -> None:
     flt = _filter(service, CHANNEL, author=["operator"])
 
@@ -303,6 +402,19 @@ async def test_a_channel_name_lists_its_entries_first(service: Any, mode: str) -
     assert list(result.sources) == ids
     assert (result.total, result.has_more) == (6, False)
     assert result.total_exact is (mode != "hybrid")
+
+
+@ROLES
+@MODES
+async def test_a_channel_in_any_role_of_a_tool_lists_its_entry_first(
+    service: Any, mode: str, role: str
+) -> None:
+    channel, entry_id = TOOL_CHANNELS[role]
+    result = await service.search(channel, mode=mode, max_results=20)
+
+    plain = await _plain(service, channel, mode)
+    assert entry_id not in plain
+    assert _ids(result.entries) == [entry_id, *plain]
 
 
 @MODES
