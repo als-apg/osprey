@@ -606,7 +606,8 @@ description, the device or signal name, and the name or synonyms of the
 device's class or any class above it. The view switch is at the toolbar's
 left. It offers Explore alone, or Curated and the directory view when
 ``config.yml`` has a ``channel_directory`` section, with the servers, Alarms
-and Archive views when their service is configured. There is no Feedback
+and Archive views when their service is configured, and the Machine state view
+where the deployment has it. There is no Feedback
 view: the graph keeps no saved hints, and its answers are not captured for
 review. The result count and the search box are at its right.
 
@@ -723,6 +724,16 @@ writes:
   To acknowledge an alarm, use the client of the alarm server.
 - **Archive** says what the archive of the control target records: how many
   of the channels in the directory, and its newest sample.
+
+The Machine State View
+----------------------
+
+**Machine state** saves the values of a list of channels on the real machine
+and compares two moments: now, a saved state, or a past time from the archiver.
+It lists the settings that differ, by system, and opens each channel's page
+where there is a ``channel_directory`` section. It writes to no channel. The view
+comes with the machine-state app, on every pipeline: :ref:`how-to-machine-state`
+says how to switch it on and how to write the list.
 
 
 The ``config.yml`` keys for every pipeline, and how the active one is served to

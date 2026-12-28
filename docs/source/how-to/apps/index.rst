@@ -276,6 +276,8 @@ Where to go next
   tools on your deployment: the manifest, the backend, the tool server, the
   panel, writes and approvals, logins, skills and subagents.
 - :doc:`lattice` — the bundled lattice app: its decks, engines and tools.
+- :doc:`machine-state` — the bundled machine-state app: save the values of a
+  list of channels and compare two moments.
 - :doc:`build-a-screen-by-chat` — ask the agent for a screen of your own.
   With the bundled ``panel-builder`` app you can then propose it for the
   screen library as a merge request or a pull request.
@@ -288,4 +290,5 @@ Where to go next
 
    build-your-own-app
    lattice
+   machine-state
    build-a-screen-by-chat

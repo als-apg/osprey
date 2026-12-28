@@ -44,6 +44,7 @@ The tree
        measurement/<model>.yaml  the measurements a model allows
        scenarios/<name>.yaml   ways the simulated facility departs from the base scenario
      limits.yaml               the write limits
+     machine_state.yaml        the channels a machine state saves and compares
      imported/<layer>/         records an importer wrote
      knowledge/                the facility knowledge pages
      ariel/vocabulary.yml      the logbook shorthand ARIEL expands
@@ -51,7 +52,8 @@ The tree
 
 Every file is optional. A deployment with no ``facility/`` at all builds
 a facility with no channel, and each file added states more. The
-demo preset ships all of them except ``provenance/fixes.yaml`` and ``imported/``; the
+demo preset ships all of them except ``provenance/fixes.yaml``, ``machine_state.yaml``
+and ``imported/``; the
 hello-world preset ships
 ``identity.yaml``, ``records/channels.yaml``, ``limits.yaml`` and
 ``simulation/behaviours.yaml``.
@@ -677,6 +679,17 @@ channel with no record is the deployment's choice,
 is the complete list of writable channels and a channel without a record is
 refused; under ``optional`` a channel without a record is written with no
 limits. The hello-world and demo presets ship ``optional``.
+
+Machine state
+=============
+
+``machine_state.yaml`` lists the channels whose values the machine-state app
+saves and compares, for example to find what changed over a shutdown. Each entry
+names a ``channel`` and may state the ``system`` it is shown under, its
+``kind`` and the ``limit`` up to which a change counts as the same. The limit
+has nothing to do with ``limits.yaml`` or with a setpoint's ``tolerance``.
+Without the file nothing else changes. :ref:`how-to-machine-state` has an example
+and says how to choose the channels.
 
 Behaviours
 ==========
