@@ -13,18 +13,25 @@ id or a traversal id is refused with 422. A draft file that is not valid
 JSON, not an object, or not a draft's shape is refused with 422 as well.
 Writes are atomic; their temporary files (``.<id>.json.<random>.tmp``) never
 match ``draft-*.json``, and the TTL sweep removes the ones a crash left behind.
+
+The web process and the agent's process write the same store. Whatever changes a
+written draft (adding files, removal, expiry) holds that draft's lock, ``.<id>.lock``,
+from its read to its last write.
 """
 
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import json
+import os
 import re
 import shutil
 import time
 import unicodedata
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -87,7 +94,7 @@ class DraftCreateResponse(BaseModel):
 class DraftFilesForm(BaseModel):
     """The files of a multipart draft request.
 
-    ``records`` are the files the caller offers as screen records: one that is
+    ``records`` are the files the caller offers as screen or tool records: one that is
     not a valid record is refused, where the same file in ``files`` is an
     ordinary attachment. A key the form does not define is refused (422).
     """
@@ -116,7 +123,7 @@ class DraftAddFilesForm(DraftFilesForm):
 
 
 class ScreenDraftResponse(BaseModel):
-    """The caller's newest draft made from a screen, if there is one."""
+    """The caller's open draft, see :func:`open_draft`, if there is one."""
 
     draft: str | None = None
 
@@ -162,7 +169,7 @@ DRAFT_ID_PATTERN = re.compile(r"draft-[0-9a-f]{12}")
 SIDECAR_SUFFIX = "-metadata"
 
 #: Keys of the draft file that no response carries: who made the draft, and
-#: whether it was made from a screen.
+#: whether it was made from a logged CANOPY screen or tool.
 OWNER_KEY = "owner"
 FROM_SCREEN_KEY = "from_screen"
 
@@ -171,6 +178,9 @@ _MAX_FILENAME_BYTES = 255
 
 #: The temporary files ``atomic_write_json`` leaves behind only when a writer dies.
 TEMP_PATTERN = re.compile(rf"\.{DRAFT_ID_PATTERN.pattern}\.json\.[^/]+\.tmp")
+
+#: A draft's lock file. It is there while the lock is held, and after a holder died.
+_LOCK_PATTERN = re.compile(rf"\.({DRAFT_ID_PATTERN.pattern})\.lock")
 
 
 class DraftCorrupt(ValueError):
@@ -213,6 +223,52 @@ def _files_dir(drafts_dir: Path, draft_id: str) -> Path:
 
 def _remove_files(drafts_dir: Path, draft_id: str) -> None:
     shutil.rmtree(_files_dir(drafts_dir, draft_id), ignore_errors=True)
+
+
+def _remove_draft(drafts_dir: Path, draft_id: str) -> None:
+    """Remove a draft, its sidecar and its copied files. The caller holds its lock.
+
+    Raises:
+        FileNotFoundError: There is no such draft.
+    """
+    draft_path, sidecar_path = _draft_paths(drafts_dir, draft_id)
+    draft_path.unlink()
+    sidecar_path.unlink(missing_ok=True)
+    _remove_files(drafts_dir, draft_id)
+
+
+@contextmanager
+def _draft_lock(drafts_dir: Path, draft_id: str, *, wait: bool = True) -> Iterator[None]:
+    """Hold one draft's lock, against other threads and other processes.
+
+    The holder removes the lock file before it lets go, so whoever waited for it
+    has the lock of a removed file and starts again.
+
+    Args:
+        drafts_dir: The draft store, which must exist.
+        draft_id: The draft, a validated id.
+        wait: Block until the lock is free. Use a thread in async code.
+
+    Raises:
+        BlockingIOError: ``wait`` is false and somebody else holds the lock.
+    """
+    path = drafts_dir / f".{draft_id}.lock"
+    while True:
+        lock = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+            try:
+                current = os.path.samestat(os.fstat(lock), path.stat())
+            except FileNotFoundError:
+                current = False
+            if current:
+                try:
+                    yield
+                finally:
+                    path.unlink(missing_ok=True)
+                return
+        finally:
+            os.close(lock)
 
 
 def _numbered_name(name: str, number: int) -> str:
@@ -293,15 +349,16 @@ def _is_expired(path: Path, now: float) -> bool:
         return False
 
 
-def _cleanup_expired_drafts() -> None:
+def _cleanup_expired_drafts(drafts_dir: Path | None = None) -> None:
     """Delete drafts older than DRAFT_TTL_SECONDS with their sidecars and copied files.
 
     A sidecar and a directory of copied files follow their draft; one with no
-    draft expires on its own mtime, and so does a write's temporary file left
-    behind by a crash (a younger one may be a write in flight). Files whose name
+    draft expires on its own mtime, and so does a write's temporary file or a lock
+    file left behind by a crash (a younger one may be a write in flight). A draft
+    that is being changed right now is left for the next sweep. Files whose name
     does not follow the draft-id contract are left alone.
     """
-    drafts_dir = _drafts_dir()
+    drafts_dir = drafts_dir or _drafts_dir()
     if not drafts_dir.exists():
         return
     now = time.time()
@@ -309,9 +366,12 @@ def _cleanup_expired_drafts() -> None:
         stem = path.stem
         if is_draft_id(stem):
             if _is_expired(path, now):
-                for target in _draft_paths(drafts_dir, stem):
-                    target.unlink(missing_ok=True)
-                _remove_files(drafts_dir, stem)
+                try:
+                    with _draft_lock(drafts_dir, stem, wait=False):
+                        if _is_expired(path, now):
+                            _remove_draft(drafts_dir, stem)
+                except BlockingIOError:
+                    continue
         elif stem.endswith(SIDECAR_SUFFIX) and is_draft_id(stem[: -len(SIDECAR_SUFFIX)]):
             draft_path, _ = _draft_paths(drafts_dir, stem[: -len(SIDECAR_SUFFIX)])
             if not draft_path.exists() and _is_expired(path, now):
@@ -324,6 +384,13 @@ def _cleanup_expired_drafts() -> None:
     for path in drafts_dir.glob(".draft-*.json.*.tmp"):
         if TEMP_PATTERN.fullmatch(path.name) and _is_expired(path, now):
             path.unlink(missing_ok=True)
+    for path in drafts_dir.glob(".draft-*.lock"):
+        if (match := _LOCK_PATTERN.fullmatch(path.name)) and _is_expired(path, now):
+            try:
+                with _draft_lock(drafts_dir, match[1], wait=False):
+                    pass  # letting go removes the file
+            except BlockingIOError:
+                continue
 
 
 def _summary(path: Path) -> DraftSummary | None:
@@ -365,21 +432,21 @@ def generate_draft_id() -> str:
     return f"draft-{uuid.uuid4().hex[:12]}"
 
 
-def write_draft(draft_id: str, data: dict[str, Any]) -> Path:
+def write_draft(draft_id: str, data: dict[str, Any], drafts_dir: Path | None = None) -> Path:
     """Write a draft JSON file to the drafts directory, whole or not at all."""
-    drafts_dir = _ensure_drafts_dir()
+    drafts_dir = drafts_dir or _ensure_drafts_dir()
     filepath = drafts_dir / f"{draft_id}.json"
     atomic_write_json(filepath, data)
     return filepath
 
 
-def read_draft(draft_id: str) -> dict[str, Any] | None:
+def read_draft(draft_id: str, drafts_dir: Path | None = None) -> dict[str, Any] | None:
     """Read a draft JSON file. Returns None if not found.
 
     Raises :class:`DraftCorrupt` when the file is not UTF-8 JSON, not an
     object, or not a draft's shape (``DraftResponse``).
     """
-    filepath = _drafts_dir() / f"{draft_id}.json"
+    filepath = (drafts_dir or _drafts_dir()) / f"{draft_id}.json"
     try:
         text = filepath.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -412,8 +479,8 @@ def _read_draft_or_http(draft_id: str) -> dict[str, Any]:
     return data
 
 
-class _DraftRefusal(Exception):
-    """A refusal of the multipart draft routes, with the code a client acts on."""
+class DraftRefusal(Exception):
+    """A refusal to create a draft or add to one, with the code a client acts on."""
 
     def __init__(self, status: int, code: str, detail: str) -> None:
         super().__init__(detail)
@@ -433,7 +500,7 @@ def _caller(request: Request) -> str | None:
 
 
 def _records_among(contents: Iterable[bytes]) -> list[ScreenRecord]:
-    """Every screen record among some files. Slow: use a thread."""
+    """Every screen and tool record among some files. Slow: use a thread."""
     return [record for data in contents for record in records_in(data)]
 
 
@@ -454,13 +521,11 @@ def _check_records_fit(records: Sequence[ScreenRecord]) -> None:
     try:
         write_record_list(records)
     except ValueError as exc:
-        raise _DraftRefusal(409, "too_many", str(exc)) from None
+        raise DraftRefusal(409, "too_many", str(exc)) from None
 
 
-async def _read_form_files(
-    form: DraftFilesForm,
-) -> tuple[list[tuple[str, bytes]], list[ScreenRecord]]:
-    """The form's files as name and content, and the screen records among them."""
+async def _read_form_files(form: DraftFilesForm) -> list[tuple[str, bytes]]:
+    """The form's files as name and content, each offered record checked."""
     files: list[tuple[str, bytes]] = []
     for upload, is_record in [(f, False) for f in form.files] + [(f, True) for f in form.records]:
         name = upload.filename or ""
@@ -472,21 +537,90 @@ async def _read_form_files(
         except AttachmentValidationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         if is_record and await asyncio.to_thread(parse_record, data) is None:
-            raise _DraftRefusal(422, "invalid_record", f"'{name}' is not a valid screen record")
+            raise DraftRefusal(
+                422, "invalid_record", f"'{name}' is not a valid screen or tool record"
+            )
         files.append((name, data))
-    return files, await asyncio.to_thread(_records_among, [data for _, data in files])
+    return files
 
 
-def _callers_draft(draft_id: str, caller: str | None) -> dict[str, Any]:
+def _callers_draft(
+    draft_id: str, caller: str | None, drafts_dir: Path | None = None
+) -> dict[str, Any]:
     """The caller's draft; one that is gone and one of somebody else read the same."""
-    try:
-        draft = read_draft(draft_id)
-    except DraftCorrupt as exc:
-        logger.warning("%s", exc)
-        raise HTTPException(status_code=422, detail=str(exc)) from None
+    draft = read_draft(draft_id, drafts_dir)
     if draft is None or draft.get(OWNER_KEY) != caller:
-        raise _DraftRefusal(404, "draft_gone", f"Draft {draft_id} not found")
+        raise DraftRefusal(404, "draft_gone", f"Draft {draft_id} not found")
     return draft
+
+
+def open_draft(caller: str | None, *, drafts_dir: Path | None = None) -> str | None:
+    """The id of the caller's open draft, or None.
+
+    The open draft is the newest unsent one the caller made from a logged CANOPY
+    screen or tool, in the viewer or through the agent.
+
+    Args:
+        caller: The account, as :func:`owner_from_header` gives it.
+        drafts_dir: The draft store; this process's own when not given.
+    """
+    drafts_dir = drafts_dir or _drafts_dir()
+    _cleanup_expired_drafts(drafts_dir)
+    newest: tuple[int, str] | None = None
+    for path in drafts_dir.glob("draft-*.json"):
+        if not is_draft_id(path.stem):
+            continue
+        try:
+            written = path.stat().st_mtime_ns
+            draft = read_draft(path.stem, drafts_dir)
+        except (OSError, DraftCorrupt) as exc:
+            logger.warning("Skipping unreadable draft %s: %s", path.name, exc)
+            continue
+        if draft is None or draft.get(FROM_SCREEN_KEY) is not True:
+            continue
+        if draft.get(OWNER_KEY) == caller and (newest is None or written > newest[0]):
+            newest = (written, path.stem)
+    return newest[1] if newest else None
+
+
+def add_files_to_draft(
+    draft_id: str,
+    files: Sequence[tuple[str, bytes]],
+    *,
+    caller: str | None,
+    drafts_dir: Path | None = None,
+) -> None:
+    """Add files to an unsent draft of the caller, all or none; its hour starts again.
+
+    Nothing else of the draft changes. Slow, and it can wait for another process:
+    use a thread.
+
+    Args:
+        draft_id: The draft.
+        files: The name and content of each file.
+        caller: The account, as :func:`owner_from_header` gives it.
+        drafts_dir: The draft store; this process's own when not given.
+
+    Raises:
+        DraftRefusal: ``draft_gone`` when the draft was sent, discarded or expired, or
+            is not the caller's; ``too_many`` when it would bring more records than
+            one entry holds.
+        DraftCorrupt: The draft file is unreadable.
+        OSError: A file could not be written.
+    """
+    drafts_dir = drafts_dir or _drafts_dir()
+    _callers_draft(draft_id, caller, drafts_dir)
+    records = _records_among(data for _, data in files)
+    with _draft_lock(drafts_dir, draft_id):
+        draft = _callers_draft(draft_id, caller, drafts_dir)
+        held = draft.get("attachment_paths") or []
+        _check_records_fit(_records_on_disk(held) + records)
+        added = stage_draft_files(draft_id, files, drafts_dir=drafts_dir, existing=held)
+        try:
+            write_draft(draft_id, {**draft, "attachment_paths": held + added}, drafts_dir)
+        except OSError:
+            _unlink_all(added)
+            raise
 
 
 # The gate matches a multipart route by its exact path, so neither route below has
@@ -496,16 +630,17 @@ async def create_screen_draft(
     request: Request,
     form: Annotated[ScreenDraftForm, Form(media_type="multipart/form-data")],
 ) -> DraftCreateResponse | JSONResponse:
-    """Create a draft from a screen, with its files.
+    """Create a draft from a logged CANOPY screen or tool, with its files.
 
     Refused with ``{detail, code}``: 422 ``invalid_record`` when a file in
-    ``records`` is not a valid screen record, 409 ``too_many`` when the files
+    ``records`` is not a valid record, 409 ``too_many`` when the files
     bring more records than one entry holds.
     """
     try:
-        files, records = await _read_form_files(form)
+        files = await _read_form_files(form)
+        records = await asyncio.to_thread(_records_among, [data for _, data in files])
         await asyncio.to_thread(_check_records_fit, records)
-    except _DraftRefusal as refusal:
+    except DraftRefusal as refusal:
         return refusal.response()
     draft_id = generate_draft_id()
     drafts_dir = _ensure_drafts_dir()
@@ -547,51 +682,22 @@ async def add_draft_files(
     _cleanup_expired_drafts()
     try:
         _callers_draft(draft_id, caller)
-        files, records = await _read_form_files(form)
-        # The draft can change or go while its files are read, so it is read again
-        # after each wait. From the last read to the write nothing else runs.
-        checked: list[str] | None = None
-        while True:
-            draft = _callers_draft(draft_id, caller)
-            held = draft.get("attachment_paths") or []
-            if held == checked:
-                break
-            present = await asyncio.to_thread(_records_on_disk, held)
-            await asyncio.to_thread(_check_records_fit, present + records)
-            checked = held
-    except _DraftRefusal as refusal:
+        files = await _read_form_files(form)
+        await asyncio.to_thread(add_files_to_draft, draft_id, files, caller=caller)
+    except DraftRefusal as refusal:
         return refusal.response()
-    added = stage_draft_files(draft_id, files, existing=held)
-    try:
-        write_draft(draft_id, {**draft, "attachment_paths": held + added})
-    except OSError:
-        _unlink_all(added)
-        raise
+    except DraftCorrupt as exc:
+        logger.warning("%s", exc)
+        raise HTTPException(status_code=422, detail=str(exc)) from None
     return DraftCreateResponse(
-        draft_id=draft_id, message=f"{len(added)} file(s) added to draft {draft_id}"
+        draft_id=draft_id, message=f"{len(files)} file(s) added to draft {draft_id}"
     )
 
 
 @draft_router.get("/drafts/screen", response_model=ScreenDraftResponse)
 async def newest_screen_draft(request: Request) -> ScreenDraftResponse:
-    """Name the caller's newest unsent draft made from a screen, or null."""
-    _cleanup_expired_drafts()
-    caller = _caller(request)
-    newest: tuple[int, str] | None = None
-    for path in _drafts_dir().glob("draft-*.json"):
-        if not is_draft_id(path.stem):
-            continue
-        try:
-            written = path.stat().st_mtime_ns
-            draft = read_draft(path.stem)
-        except (OSError, DraftCorrupt) as exc:
-            logger.warning("Skipping unreadable draft %s: %s", path.name, exc)
-            continue
-        if draft is None or draft.get(FROM_SCREEN_KEY) is not True:
-            continue
-        if draft.get(OWNER_KEY) == caller and (newest is None or written > newest[0]):
-            newest = (written, path.stem)
-    return ScreenDraftResponse(draft=newest[1] if newest else None)
+    """Name the caller's open draft, or null."""
+    return ScreenDraftResponse(draft=open_draft(_caller(request)))
 
 
 @draft_router.post("/drafts", response_model=DraftCreateResponse)
@@ -677,12 +783,14 @@ async def delete_draft(draft_id: str) -> Response:
     outside its own directory, is never removed.
     """
     _require_draft_id(draft_id)
-    drafts_dir = _drafts_dir()
-    draft_path, sidecar_path = _draft_paths(drafts_dir, draft_id)
+
+    def remove() -> None:
+        drafts_dir = _drafts_dir()
+        with _draft_lock(drafts_dir, draft_id):
+            _remove_draft(drafts_dir, draft_id)
+
     try:
-        draft_path.unlink()
+        await asyncio.to_thread(remove)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail=f"Draft {draft_id} not found") from None
-    sidecar_path.unlink(missing_ok=True)
-    _remove_files(drafts_dir, draft_id)
     return Response(status_code=204)

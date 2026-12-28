@@ -147,6 +147,48 @@ def test_contract_documents_the_view_switch():
         assert f"``{key}``" in text
 
 
+def _record_section() -> str:
+    """The contract page's section on screen and tool records."""
+    text = _CONTRACT_RST.read_text(encoding="utf-8")
+    _, _, rest = text.partition("Screen and tool records\n---")
+    section, _, _ = rest.partition("\nAttachment summaries\n---")
+    assert section and rest != section, "the section's title or the one after it changed"
+    return section
+
+
+def test_contract_names_every_part_of_a_record():
+    """Each part ``entry_screen_record`` serves, for a screen and for a tool."""
+    from osprey.mcp_server.ariel.tools.screen_record import PARTS_OF
+
+    section = _record_section()
+    missing = [
+        part for parts in PARTS_OF.values() for part in parts if f"``{part}``" not in section
+    ]
+    assert not missing, f"the record section does not name: {missing}"
+
+
+def test_contract_documents_the_open_draft_and_its_refusals():
+    section = _record_section()
+    for key in ("add_to_open_draft", "no_open_draft", "too_many", "source", "curve_count"):
+        assert f"``{key}``" in section
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "claude/agents/_pieces/logbook-search/tools.md",
+        "claude/agents/_pieces/logbook-deep-research/tools-reading.md",
+        "claude/rules/_parts/logbook-assistant-tools-browse.md",
+    ],
+)
+def test_the_record_row_covers_a_logged_tool(source):
+    """The agents that read records are told what a tool's record holds, not a screen's only."""
+    lines = (_TEMPLATES / source).read_text(encoding="utf-8").splitlines()
+    (row,) = [line for line in lines if line.startswith("- `entry_screen_record`")]
+    for term in ("logged screen", "logged tool", "`source`", "`open_tool`"):
+        assert term in row
+
+
 def test_the_offer_table_is_the_registry_declaration():
     """Each server offer predicate gates the tools one registry ctx key declares."""
     from osprey.mcp_server.ariel import server

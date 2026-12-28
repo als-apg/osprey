@@ -1,4 +1,4 @@
-"""The agent's side of screen records: reading them, their counts, and logging a capture."""
+"""The agent's side of screen and tool records: reading them, their counts, and logging a capture."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 import osprey.interfaces.ariel.api.drafts as drafts_mod
 import osprey.mcp_server.ariel.tools.entry as entry_mod
+from osprey.integrations.canopy.record_restore import parse_source
 from osprey.interfaces.ariel.api import routes
 from osprey.mcp_server.ariel.tools import screen_record as tool_mod
 from osprey.mcp_server.ariel.tools.browse import browse
@@ -45,16 +46,23 @@ from tests.mcp_server.ariel.conftest import (
     patch_ariel_service,
 )
 from tests.mcp_server.conftest import assert_raises_error
-from tests.services.ariel_search.test_screen_record import _bytes, _channel, _record, _widget
+from tests.services.ariel_search.test_screen_record import (
+    TOOL_RECORD_NAMES,
+    _bytes,
+    _channel,
+    _record,
+    _tool_record,
+    _widget,
+)
 
 ENTRY_ID = "e-1"
 ATT_ID = "att-0123456789ab"
 
 # --- the paging rule, against CANOPY's vectors ----------------------------------------
 #
-# The records of CANOPY's tests/canopy_mcp/fixtures/record_paging/gen_vectors.py at
-# 4e4bbea6. A digest below is the SHA-256 over the replySha256 values its vectors.json
-# lists for one record: the first reply, then each part followed along ``next``.
+# The records of CANOPY's tests/canopy_mcp/fixtures/record_paging/gen_vectors.py. A digest
+# below is the SHA-256 over the replySha256 values its vectors.json lists for one record:
+# the first reply, then each part, and each column of a tool, followed along ``next``.
 
 CAPTURE = "0123456789abcdef0123456789abcdef"
 QUOTED = 'say "µ" \\ end '
@@ -102,13 +110,59 @@ def _vector_record(widgets: list[Any], writes: list[Any], source: Any = None) ->
     return text.replace("5e-07", "5e-7")  # as the viewer writes it
 
 
+def _tool_channel(name: str, role: str = "curve", **over: Any) -> dict[str, Any]:
+    return {"name": name, "role": role, "connected": True, "units": "mm"} | over
+
+
+def _curve(curve_id: str, name: str, points: int, data: Any, **over: Any) -> dict[str, Any]:
+    curve = {"id": curve_id, "plot": 0, "role": "curve", "parent": None, "label": name}
+    curve |= {"channel": name, "xChannel": None, "expression": None, "inputs": None}
+    curve |= {"units": "mm", "archivedUntil": None}
+    curve["time"] = {"at": "2026-12-21T10:00:00.900Z"} if points else None
+    curve["counts"] = {"source": points or None, "drawn": points, "kept": points}
+    curve |= {"subtracted": False, "reference": None, "shift": 0, "look": {}}
+    return curve | {"recorded": None, "data": data} | over
+
+
+def _vector_tool_record(channels: list[Any], curves: list[Any], columns: Any, note="") -> str:
+    drawn = [channel["name"] for channel in channels if channel["role"] == "curve"]
+    settings = {"pvs": drawn, "dec": 4096, "note": note}
+    statistic = {"curve": "x", "metric": "rms", "text": "0.5 µm", "value": 5e-7}
+    record = {
+        "format": "canopy-screen-record",
+        "version": 1,
+        "kind": "tool",
+        "origin": "window",
+        "valueSource": "live",
+        "target": {"label": "Production", "binding": "prod"},
+        "capturedAt": "2026-12-21T10:00:01.000Z",
+        "tool": {
+            "id": "waveform",
+            "title": "Orbit °C",
+            "settingsVersion": 1,
+            "settings": settings,
+        },
+        "mode": "live",
+        "summary": ["X axis: element"],
+        "channels": channels,
+        "curves": curves,
+        "columns": columns,
+        "statistics": [statistic | {"basis": "capture"}],
+        "fits": [],
+        "stripCharts": False,
+        "truncated": None,
+    }
+    text = json.dumps(record, ensure_ascii=False, separators=(",", ":"))
+    return text.replace("5e-07", "5e-7")
+
+
 def _alternating(prefix: str, count: int, step: float) -> list[dict[str, Any]]:
     return [
         _node(f"{prefix}{i}", _pv("SR:B" if i % 2 else "SR:A", raw=i * step)) for i in range(count)
     ]
 
 
-VECTOR_RECORDS = {
+SCREEN_VECTORS = {
     "small": _vector_record(
         [
             _node("frame"),
@@ -142,6 +196,52 @@ VECTOR_RECORDS = {
         [],
     ),
 }
+TOOL_VECTORS = {
+    "tool": _vector_tool_record(
+        [
+            _tool_channel("SR:BPM:X"),
+            _tool_channel("SR:BPM:Y", connected=False, units=None),
+            _tool_channel("SR:BPM:S", "axis", units="m"),
+            _tool_channel("SR:BPM:X", "trigger"),
+        ],
+        [
+            _curve("x", "SR:BPM:X", 4, {"i": "i", "x": "s", "y": 'x "µ"'}),
+            _curve("y", "SR:BPM:Y", 0, None, units=None),
+        ],
+        {"i": [0, 1, 2, 3], "s": [1.35, 4.92, 8.41, 13.07], 'x "µ"': [5e-7, None, -0.25, 12]},
+    ),
+    "tool-many": _vector_tool_record(
+        [
+            *(_tool_channel(f"SR:BPM{i}:X", connected=i % 7 != 0) for i in range(300)),
+            _tool_channel("SR:" + "L" * 17000, "input"),
+            _tool_channel("SR:RF:FREQ", "input", units="Hz"),
+        ],
+        [
+            _curve("x", "SR:BPM0:X", 4000, {"i": "i", "y": "x.y"}),
+            _curve(
+                "sum",
+                "Sum",
+                4000,
+                {"i": "i", "y": "x.y"},
+                channel=None,
+                expression=QUOTED * 1200,
+                inputs={},
+            ),
+            _curve("z", "SR:BPM2:X", 0, None),
+        ],
+        {
+            "i": list(range(4000)),
+            "x.y": [None if i % 50 == 0 else i * 0.125 - 300 for i in range(4000)],
+        },
+    ),
+    "tool-big-header": _vector_tool_record(
+        [_tool_channel("SR:BPM:X")],
+        [_curve("x", "SR:BPM:X", 2, {"i": "i", "y": "y"})],
+        {"i": [0, 1], "y": [0.5, 0.25]},
+        note=QUOTED * 2000,
+    ),
+}
+VECTOR_RECORDS = SCREEN_VECTORS | TOOL_VECTORS
 VECTOR_DIGESTS = {
     "small": "e984c3efec37b3afda70f1cb72414271853ce9450e4e04d7693266bd76a97b74",
     "many": "2b17a1a2ee9064b68581ef22d69531ca45b1b04b41abd596e102156f257c663e",
@@ -149,6 +249,9 @@ VECTOR_DIGESTS = {
     "big-header": "44b4bd9bef55c735413c6feabcc7ebc8e092b3517db8e3c6dfb1aec4cd4a0709",
     "header-band": "f56d6e8f38598f3b25de81892e970ebbf7864e550391b7c589b5335df135c3b6",
     "narrowed": "f51d045d95711c284d74b2e1d43b1c24f8d293e1a7862cf3b3c034a71fec07e7",
+    "tool": "39f419139bd640736933bb5bd9711140946accc2ba00c461391ab95740042e5b",
+    "tool-many": "e2d551de649c3999c1421ffdb7ab33f1ec20fb9312b78cc32ddffd42bc3a823f",
+    "tool-big-header": "25f405dc3a9ab6fe785a04f29d76296bc9db004a0a1f1159b3d56c9b459670e4",
 }
 NARROWED_DIGEST = "64d503f999bc936442d1a350159be788a520930dc5627aaac2751f3ac240ed97"
 
@@ -166,6 +269,31 @@ def _walk(text: str, **args: Any) -> list[str]:
     return replies
 
 
+def _parts_of(text: str) -> list[dict[str, Any]]:
+    """The arguments that start each part of a record, and each column of a tool's."""
+    record = json.loads(text)
+    if record.get("kind") != "tool":
+        return [{"part": part} for part in ("header", "channels", "widgets", "writes")]
+    columns = [{"part": "column", "column": column} for column in record["columns"]]
+    return [{"part": "header"}, {"part": "channels"}, {"part": "curves"}, *columns]
+
+
+def _items(text: str, **args: Any) -> list[Any]:
+    """The items of a part, read along ``next``, those served in chunks joined."""
+    out: list[Any] = []
+    pieces: list[str] = []
+    for page in map(json.loads, _walk(text, **args)):
+        out += page.get("items", [])
+        if "chunk" in page:
+            pieces.append(page["text"])
+            if page["chunk"] + 1 == page["chunks"]:
+                out.append(json.loads("".join(pieces)))
+                pieces = []
+        elif "header" in page:
+            out.append(page["header"])
+    return out
+
+
 def _digest_of(replies: list[str]) -> str:
     joined = "".join(hashlib.sha256(reply.encode()).hexdigest() for reply in replies)
     return hashlib.sha256(joined.encode()).hexdigest()
@@ -175,8 +303,8 @@ def _digest_of(replies: list[str]) -> str:
 def test_pages_are_those_of_the_screen_tools(name: str) -> None:
     text = VECTOR_RECORDS[name]
     replies = [first_reply(f'"capture":{{"id":"{CAPTURE}"}}', record_parts(text))]
-    for part in ("header", "channels", "widgets", "writes"):
-        replies += _walk(text, part=part)
+    for args in _parts_of(text):
+        replies += _walk(text, **args)
 
     assert _digest_of(replies) == VECTOR_DIGESTS[name]
 
@@ -187,31 +315,43 @@ def test_narrowed_pages_are_those_of_the_screen_tools() -> None:
     assert _digest_of(replies) == NARROWED_DIGEST
 
 
-@pytest.mark.parametrize("name", VECTOR_RECORDS)
-def test_the_pages_of_a_record_add_up_to_it(name: str) -> None:
-    text = VECTOR_RECORDS[name]
+@pytest.mark.parametrize("name", SCREEN_VECTORS)
+def test_the_pages_of_a_screen_record_add_up_to_it(name: str) -> None:
+    text = SCREEN_VECTORS[name]
 
-    def items(part: str) -> list[Any]:
-        out: list[Any] = []
-        pieces: list[str] = []
-        for page in map(json.loads, _walk(text, part=part)):
-            out += page.get("items", [])
-            if "chunk" in page:
-                pieces.append(page["text"])
-                if page["chunk"] + 1 == page["chunks"]:
-                    out.append(json.loads("".join(pieces)))
-                    pieces = []
-            elif "header" in page:
-                out.append(page["header"])
-        return out
-
-    (header,) = items("header")
-    names = items("channels")
+    (header,) = _items(text, part="header")
+    names = _items(text, part="channels")
     counts = [header.pop(key) for key in ("widgetCount", "writeCount", "channelCount")]
     record = json.loads(text)
-    assert header | {"widgets": items("widgets"), "writes": items("writes")} == record
+    served = {part: _items(text, part=part) for part in ("widgets", "writes")}
+    assert header | served == record
     assert counts == [len(record["widgets"]), len(record["writes"]), len(names)]
     assert len(set(names)) == len(names)
+
+
+@pytest.mark.parametrize("name", TOOL_VECTORS)
+def test_the_pages_of_a_tool_record_add_up_to_it(name: str) -> None:
+    text = TOOL_VECTORS[name]
+
+    (header,) = _items(text, part="header")
+    counts = [header.pop(key) for key in ("channelCount", "curveCount")]
+    record = json.loads(text)
+    served: dict[str, Any] = {part: _items(text, part=part) for part in ("channels", "curves")}
+    served["columns"] = {
+        column: _items(text, part="column", column=column) for column in record["columns"]
+    }
+    assert header | served == record
+    assert counts == [len(record["channels"]), len(record["curves"])]
+
+
+def test_a_long_column_joins_back_to_its_own_text() -> None:
+    text = TOOL_VECTORS["tool-many"]
+    pages = _walk(text, part="column", column="x.y")
+
+    assert len(pages) == 2
+    # The items' own text, not their values: what a reader joins is what the tool wrote.
+    texts = [page.split('"items":[')[1].split("]")[0] for page in pages]
+    assert f'"x.y":[{",".join(texts)}]' in text
 
 
 @pytest.mark.parametrize(
@@ -226,11 +366,44 @@ def test_the_pages_of_a_record_add_up_to_it(name: str) -> None:
         {"part": "header", "offset": 0},
         {"part": "everything"},
         {"part": "widgets", "channels": ["SR:" + "L" * 512]},
+        {"part": "widgets", "column": "i"},
     ],
 )
 def test_arguments_that_name_no_page_are_refused(args: dict[str, Any]) -> None:
     with pytest.raises(PageError):
         page_reply('"capture":"x"', record_parts(VECTOR_RECORDS["small"]), **args)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"part": "channels", "channels": ["SR:BPM:X"]},
+        {"part": "curves", "offset": 3},
+        {"part": "curves", "column": "i"},
+        {"part": "column"},
+        {"part": "column", "column": "none"},
+        {"part": "column", "column": "L" * 512},
+        {"part": "column", "column": "i", "offset": 5},
+        {"part": "column", "column": "i", "chunk": 0},
+    ],
+)
+def test_arguments_that_name_no_page_of_a_tool_are_refused(args: dict[str, Any]) -> None:
+    with pytest.raises(PageError):
+        page_reply('"capture":"x"', record_parts(VECTOR_RECORDS["tool"]), **args)
+
+
+@pytest.mark.parametrize(
+    ("name", "part", "message"),
+    [
+        ("tool", "widgets", "a tool's view: part must be one of header, channels, curves, column"),
+        ("tool", "writes", "a tool's view: part must be one of header, channels, curves, column"),
+        ("small", "curves", "a screen: part must be one of header, channels, widgets, writes"),
+        ("small", "column", "a screen: part must be one of header, channels, widgets, writes"),
+    ],
+)
+def test_a_part_of_the_other_kind_is_refused_by_name(name: str, part: str, message: str) -> None:
+    with pytest.raises(PageError, match=f"this is the record of {message}"):
+        page_reply('"capture":"x"', record_parts(VECTOR_RECORDS[name]), part)
 
 
 def test_a_chunk_outside_the_item_is_refused() -> None:
@@ -350,10 +523,10 @@ async def test_values_stay_as_the_viewer_wrote_them():
 @pytest.mark.parametrize(
     ("args", "message"),
     [
-        ({"entry_id": "e-2"}, "Entry e-2 has no screen record."),
+        ({"entry_id": "e-2"}, "Entry e-2 has no screen or tool record."),
         ({"entry_id": "missing"}, "Entry missing not found."),
-        ({"record": 3}, "Entry e-1 has no screen record 3."),
-        ({"record": 0}, "Entry e-1 has no screen record 0."),
+        ({"record": 3}, "Entry e-1 has no record 3."),
+        ({"record": 0}, "Entry e-1 has no record 0."),
     ],
 )
 async def test_a_record_the_entry_lacks_is_not_found(args, message):
@@ -375,7 +548,14 @@ async def test_a_record_without_a_stored_copy_says_so(service, data):
 
 @pytest.mark.usefixtures("service")
 @pytest.mark.parametrize(
-    "args", [{"entry_id": " "}, {"offset": 0}, {"part": "widgets", "offset": 9}]
+    "args",
+    [
+        {"entry_id": " "},
+        {"offset": 0},
+        {"column": "i"},
+        {"part": "widgets", "offset": 9},
+        {"part": "curves"},
+    ],
 )
 async def test_bad_arguments_are_a_validation_error(args):
     with assert_raises_error(error_type="validation_error"):
@@ -400,6 +580,108 @@ async def test_the_pages_of_one_record_check_its_file_once():
         await _read(part="widgets")
 
     parse.assert_called_once()
+
+
+# --- the tool on a tool's record ---------------------------------------------------------
+
+
+def _log(service: MagicMock, entry_id: str, *records: Any) -> None:
+    """Add an entry that holds *records*."""
+    attachment = f"att-{entry_id}"
+    entry = make_mock_entry(entry_id=entry_id)
+    entry["metadata"]["screen_records"] = [
+        digest(record, n=n, attachment=attachment) for n, record in enumerate(records, 1)
+    ]
+    service.entries[entry_id] = entry
+    service.files[attachment] = {"data": write_record_list(records)}
+
+
+def _parsed(name: str) -> Any:
+    record = parse_record(_bytes(_tool_record(name)))
+    assert record is not None
+    return record
+
+
+@pytest.mark.parametrize("name", TOOL_RECORD_NAMES)
+async def test_every_part_of_an_example_tool_record_is_read(service, name):
+    _log(service, "t-1", _parsed(name))
+    record = _tool_record(name)
+
+    first = json.loads(await _read(entry_id="t-1"))
+    header = first.pop("header")
+    assert first == {
+        "available": True,
+        "record": 1,
+        "record_count": 1,
+        "source": "1-t-1",
+        "channels": record["channels"],
+    }
+    served = {key: record.pop(key) for key in ("channels", "curves", "columns")}
+    counts = {"channelCount": len(served["channels"]), "curveCount": len(served["curves"])}
+    assert header == record | counts
+    assert json.loads(await _read(entry_id="t-1", part="header"))["header"] == header
+
+    for part in ("channels", "curves"):
+        assert json.loads(await _read(entry_id="t-1", part=part))["items"] == served[part]
+    # A column is found the way the description says: by an id in a curve's data.
+    curve = next(curve for curve in served["curves"] if curve["data"])
+    column = curve["data"]["y"]
+    page = json.loads(await _read(entry_id="t-1", part="column", column=column))
+    assert page["items"] == served["columns"][column]
+    assert page["total"] == curve["counts"]["kept"]
+
+
+async def test_a_disconnected_input_of_a_tool_is_told_from_an_unknown_one(service):
+    record = _tool_record("trace")
+    for channel in record["channels"]:
+        if channel["name"] == "SR01:DCCT:LIFETIME" and channel["role"] == "input":
+            channel["connected"] = False
+    _log(service, "t-1", parse_record(_bytes(record)))
+
+    page = json.loads(await _read(entry_id="t-1", part="channels"))
+
+    states = {(item["name"], item["role"]): item["connected"] for item in page["items"]}
+    assert states["SR01:DCCT:LIFETIME", "input"] is False
+    assert states["SR01:DCCT:CURRENT", "input"] is True
+    assert states["SR01:RF:CAV:TEMP", "curve"] is None
+
+
+async def test_the_source_names_the_record_and_the_entry(service):
+    entry_id = 'log 7-"µ"'
+    _log(service, entry_id, _parsed("trace"), _parsed("waveform"))
+
+    first = json.loads(await _read(entry_id=entry_id, record=2))
+
+    assert first["source"] == f"2-{entry_id}"
+    assert parse_source(first["source"]) == (2, entry_id)
+    # A page repeats what names the record, not how to open it.
+    assert "source" not in json.loads(await _read(entry_id=entry_id, record=2, part="curves"))
+
+
+async def test_an_entry_with_a_screen_and_a_tool_reads_both(service):
+    _log(service, "m-1", RECORDS[0], _parsed("waveform"))
+
+    screen = json.loads(await _read(entry_id="m-1"))
+    tool = json.loads(await _read(entry_id="m-1", record=2))
+
+    assert screen["header"]["screen"]["title"] == "RF overview"
+    assert screen["channels"] == ["SR:A", "SR:B"]
+    assert "source" not in screen
+    assert tool["header"]["tool"]["title"] == "Orbit"
+    assert (tool["record_count"], tool["source"]) == (2, "2-m-1")
+    widgets = json.loads(await _read(entry_id="m-1", part="widgets"))
+    assert widgets["total"] == 3
+    with assert_raises_error(error_type="validation_error") as raised:
+        await _read(entry_id="m-1", record=2, part="widgets")
+    assert "this is the record of a tool's view" in raised["envelope"]["error_message"]
+
+
+def test_the_description_says_how_to_use_a_tool_record():
+    text = " ".join((get_tool_fn(entry_screen_record).__doc__ or "").split())
+
+    assert "is what `open_tool` takes as `record`" in text
+    assert "only the points `kept` in the record, not those of the source" in text
+    assert "page part `column` with `column` set to that id" in text
 
 
 # --- the counts in every view of an entry ------------------------------------------------
@@ -432,6 +714,20 @@ async def test_a_whole_entry_describes_its_records_without_channel_names(service
     assert "SR:A" not in text
     # The stored entry is untouched.
     assert "channels" in service.entries[ENTRY_ID]["metadata"]["screen_records"][0]
+
+
+async def test_a_whole_entry_gives_the_curve_count_of_a_tool(service):
+    record = _parsed("waveform-from-record")
+    _log(service, "t-1", record)
+
+    text = await get_tool_fn(entry_get)(entry_id="t-1")
+
+    entry = json.loads(text)
+    assert (entry["record_count"], entry["channel_count"]) == (1, 1)
+    (shown,) = entry["metadata"]["screen_records"]
+    assert (shown["tool"]["title"], shown["curve_count"]) == ("Turn by turn", 3)
+    assert "curves" not in shown and "channels" not in shown
+    assert record.data["channels"][0]["name"] not in text
 
 
 @pytest.mark.usefixtures("service")
