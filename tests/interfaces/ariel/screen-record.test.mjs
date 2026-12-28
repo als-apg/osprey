@@ -7,7 +7,8 @@
  * digest; the writes come from `/entries/{id}/screen-records/{n}` afterwards.
  * An entry without a digest shows nothing and requests nothing. Inside the web
  * terminal the card also shows what `/screen-status/{n}-{id}` says about
- * opening the screen again.
+ * opening the screen again. A digest of `kind: "tool"` is a plotting tool's
+ * view: its card has signals in place of writes, all from the digest.
  */
 
 import { test, expect, describe, beforeEach, afterEach, vi } from 'vitest';
@@ -23,6 +24,7 @@ vi.mock('../../../src/osprey/interfaces/ariel/static/js/api.js', async (importOr
 
 import { api, ApiError, entriesApi } from '../../../src/osprey/interfaces/ariel/static/js/api.js';
 import { formatTimestamp } from '../../../src/osprey/interfaces/ariel/static/js/components.js';
+import { formatFacilityTime } from '/design-system/js/facility-time.js';
 import { showInReader } from '../../../src/osprey/interfaces/ariel/static/js/reader.js';
 import {
   renderScreenRecord,
@@ -50,6 +52,217 @@ function digest(n, over = {}) {
     ...over,
   };
 }
+
+/** @param {any} [over] @returns {any} */
+const curve = (over = {}) => ({
+  label: 'A:Y',
+  channel: 'A:Y',
+  role: 'curve',
+  connected: true,
+  time: { at: '2026-12-21T16:05:12.200Z' },
+  counts: { source: 12, drawn: 12, kept: 12 },
+  reference: null,
+  recorded: null,
+  trails: 0,
+  ...over,
+});
+
+/**
+ * @param {number} n
+ * @param {any} [over]
+ * @returns {any}
+ */
+function toolDigest(n, over = {}) {
+  return {
+    n,
+    version: 1,
+    attachment: 'att-1',
+    kind: 'tool',
+    tool: { id: 'waveform', title: 'Orbit', settingsVersion: 1 },
+    mode: 'live',
+    summary: ['X axis: element'],
+    stripCharts: false,
+    curves: [curve()],
+    target: { label: 'Production', binding: 'prod@1' },
+    origin: 'window',
+    valueSource: 'live',
+    capturedAt: '2026-12-21T16:05:12.345Z',
+    truncated: false,
+    channelsTruncated: false,
+    channels: ['A:Y'],
+    ...over,
+  };
+}
+
+/** @param {string} source @param {any} [over] @returns {any} */
+const provenance = (source, over = {}) => ({
+  source,
+  target: { label: 'Production', binding: 'prod' },
+  valueSource: 'live',
+  capturedAt: '2026-12-20T11:20:05.250Z',
+  ...over,
+});
+
+const ROLLING = {
+  kind: 'rolling',
+  channel: null,
+  seconds: 60,
+  time: { from: '2026-12-21T16:04:12.100Z', to: '2026-12-21T16:05:12.000Z' },
+  recorded: null,
+};
+const SNAPSHOT = {
+  kind: 'snapshot',
+  channel: null,
+  seconds: null,
+  time: { at: '2026-12-19T09:28:47.000Z' },
+  recorded: provenance('2-entry-17', { capturedAt: '2026-12-19T09:30:00.500Z' }),
+};
+const LONG = { source: 8192, drawn: 4096, kept: 8 };
+const TBT = 'SR01:BPM:TBT:X';
+
+/**
+ * The digests of the example records in
+ * tests/services/ariel_search/fixtures/tool-records.
+ * @type {Record<string, any>}
+ */
+const EXAMPLES = {
+  waveform: toolDigest(1, {
+    summary: ['Reference: rolling mean over 60 s, subtracted', 'X axis: SR01:BPM:S', 'Trails: 1'],
+    curves: [
+      curve({ label: 'Orbit X', channel: 'SR01:BPM:ORBIT:X', reference: ROLLING, trails: 1 }),
+      curve({
+        label: 'Orbit X, held',
+        channel: 'SR01:BPM:ORBIT:X',
+        role: 'held',
+        time: { at: '2026-12-21T16:01:40.000Z' },
+        reference: ROLLING,
+      }),
+      curve({
+        label: 'SR01:BPM:ORBIT:Y',
+        channel: 'SR01:BPM:ORBIT:Y',
+        connected: false,
+        time: null,
+        counts: { source: null, drawn: 0, kept: 0 },
+      }),
+    ],
+    target: { label: 'Production', binding: 'prod' },
+    channels: ['SR01:BPM:ORBIT:X', 'SR01:BPM:ORBIT:Y', 'SR01:BPM:S'],
+  }),
+  'waveform-from-record': toolDigest(1, {
+    tool: { id: 'waveform', title: 'Turn by turn', settingsVersion: 1 },
+    mode: 'recorded',
+    summary: ['Reference: snapshot of 2026-12-19 09:28:47 UTC, not subtracted', 'X axis: element'],
+    curves: [
+      curve({
+        label: `${TBT}, 2026-12-20 11:20:05`,
+        channel: TBT,
+        time: { at: '2026-12-20T11:20:05.100Z' },
+        counts: LONG,
+        reference: SNAPSHOT,
+        recorded: provenance('1-entry-41'),
+      }),
+      curve({
+        label: `${TBT}, snapshot`,
+        channel: TBT,
+        role: 'reference',
+        time: SNAPSHOT.time,
+        counts: LONG,
+        recorded: SNAPSHOT.recorded,
+      }),
+      curve({
+        label: TBT,
+        channel: TBT,
+        time: { at: '2026-12-21T17:02:29.900Z' },
+        counts: LONG,
+        reference: SNAPSHOT,
+      }),
+    ],
+    target: { label: 'Test stand', binding: 'test' },
+    capturedAt: '2026-12-21T17:02:30.000Z',
+    truncated: true,
+    channels: [TBT],
+  }),
+  trace: toolDigest(1, {
+    tool: { id: 'trace', title: 'Beam and cavity', settingsVersion: 1 },
+    mode: 'paused',
+    summary: [
+      'Beam: last 1 h',
+      'Cavity: 2026-12-21 15:00 to 16:00 UTC',
+      'Archive data binned with min and max',
+      'Paused',
+    ],
+    stripCharts: true,
+    curves: [
+      curve({
+        label: 'Current',
+        channel: 'SR01:DCCT:CURRENT',
+        time: { from: '2026-12-21T15:00:00.000Z', to: '2026-12-21T15:53:00.000Z' },
+        counts: { source: 3598, drawn: 9, kept: 9 },
+      }),
+      curve({
+        label: 'Lifetime',
+        channel: 'SR01:DCCT:LIFETIME',
+        time: null,
+        counts: { source: null, drawn: 0, kept: 0 },
+      }),
+      curve({
+        label: 'I x tau',
+        channel: null,
+        connected: null,
+        time: { from: '2026-12-21T15:00:00.000Z', to: '2026-12-21T15:53:00.000Z' },
+        counts: { source: null, drawn: 9, kept: 9 },
+      }),
+      curve({
+        label: 'Cavity temperature',
+        channel: 'SR01:RF:CAV:TEMP',
+        connected: null,
+        time: { from: '2026-12-21T15:00:20.000Z', to: '2026-12-21T15:55:30.000Z' },
+        counts: { source: 4, drawn: 4, kept: 4 },
+      }),
+    ],
+    target: { label: 'Production', binding: 'prod' },
+    capturedAt: '2026-12-21T15:53:01.500Z',
+    channels: ['SR01:DCCT:CURRENT', 'SR01:DCCT:LIFETIME', 'SR01:RF:CAV:TEMP'],
+  }),
+  correlation: toolDigest(1, {
+    tool: { id: 'correlation', title: 'Power against voltage', settingsVersion: 1 },
+    summary: [
+      'Lookback: 10 min, up to 5000 rows',
+      'Trigger: every update of SR01:TIMING:PULSE',
+      'Fit line for each curve',
+    ],
+    curves: ['SR01:RF:FWD:POWER', 'SR01:RF:REFL:POWER'].map((name) =>
+      curve({
+        label: name,
+        channel: name,
+        time: { from: '2026-12-21T16:10:00.000Z', to: '2026-12-21T16:18:18.700Z' },
+        counts: { source: 4988, drawn: 4988, kept: 8 },
+      })
+    ),
+    target: { label: 'Production', binding: 'prod' },
+    capturedAt: '2026-12-21T16:18:20.000Z',
+    truncated: true,
+    channels: [
+      'SR01:RF:VOLTAGE:SP',
+      'SR01:TIMING:PULSE',
+      'SR01:RF:FWD:POWER',
+      'SR01:RF:REFL:POWER',
+    ],
+  }),
+};
+
+/** @type {any} */
+const TIME_OF_DAY = { hour: '2-digit', minute: '2-digit', second: '2-digit' };
+/** @param {string} time - Date and time to the second */
+const at = (time) =>
+  formatFacilityTime(time, {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    ...TIME_OF_DAY,
+  });
+/** @param {string} from @param {string} to - On the same day */
+const span = (from, to) => `${at(from)} to ${formatFacilityTime(to, TIME_OF_DAY)}`;
 
 /**
  * @param {any} [over]
@@ -252,6 +465,13 @@ describe('inside the web terminal', () => {
       return answer;
     });
     await showInReader(container, 'e/1');
+    if (digests.at(-1).kind === 'tool') {
+      // Nothing loads after a tool's status, so its request is the last one.
+      const last = `/screen-status/${digests.length}-e%2F1`;
+      await vi.waitFor(() => expect(api.get).toHaveBeenLastCalledWith(last));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return;
+    }
     await vi.waitFor(() =>
       expect(texts(/** @type {any} */ (cards().at(-1)), '[data-record-writes]')).toEqual([
         'No writes recorded',
@@ -362,6 +582,112 @@ describe('inside the web terminal', () => {
     expect(container.querySelector('[data-record-status-failed]')).toBeNull();
     expect(actions()).toEqual([]);
   });
+
+  describe("for a tool's view", () => {
+    const LIVE = '/u/alice/panel/canopy/embed/@waveform?_canopyRecord=1-e%2F1&_canopyShow=live';
+    const SHOW = LIVE.replace('=live', '=recorded');
+
+    /** @param {any} [over] @returns {any} */
+    const toolStatus = (over = {}) => ({
+      source: '1-e/1',
+      panel: true,
+      kind: 'tool',
+      sameTarget: true,
+      reason: null,
+      reopenUrl: LIVE,
+      showUrl: SHOW,
+      ...over,
+    });
+    const none = { reopenUrl: null, showUrl: null };
+
+    test('it can be opened live and as recorded', async () => {
+      await open([toolDigest(1)], [toolStatus()]);
+      expect(actions()).toEqual(['Reopen live', 'Show recorded']);
+      expect(shown()).toEqual([]);
+      press(container, 'reopen');
+      press(container, 'show');
+      expect(post.mock.calls).toEqual([navigate(LIVE), navigate(SHOW)]);
+      // The full record is not needed.
+      expect(vi.mocked(api.get).mock.calls).toEqual([['/screen-status/1-e%2F1']]);
+    });
+
+    test.each([
+      [{}, 'Recorded on Production, not the current control target'],
+      [{ target: null }, 'Recorded without a known control target'],
+      [
+        { curves: [curve({ recorded: provenance('1-e') })], target: null },
+        'Recorded on Production, not the current control target',
+      ],
+      [
+        {
+          curves: [curve(), curve({ recorded: provenance('1-e') })],
+          target: { label: 'Test stand', binding: 'test@1' },
+        },
+        'Not all data was recorded on the current control target',
+      ],
+    ])('another target is said beside the buttons (%#)', async (over, said) => {
+      await open([toolDigest(1, over)], [toolStatus({ sameTarget: false })]);
+      expect(shown()).toEqual([said]);
+      expect(actions()).toEqual(['Reopen live', 'Show recorded']);
+    });
+
+    test.each([
+      [
+        'tool_missing',
+        'Cannot be opened: CANOPY does not have the tool, or the tool keeps no records',
+      ],
+      [
+        'settings_version',
+        'Cannot be opened: the tool cannot read the version of its settings in this record',
+      ],
+      ['<b>new</b>', 'Cannot be opened: <b>new</b>'],
+    ])('the reason %s is said and there is no button', async (reason, said) => {
+      await open([toolDigest(1)], [toolStatus({ ...none, reason, sameTarget: false })]);
+      expect(shown()).toEqual([said]);
+      expect(actions()).toEqual([]);
+    });
+
+    test('a caller without the CANOPY panel is offered no action', async () => {
+      await open([toolDigest(1)], [toolStatus({ ...none, panel: false, sameTarget: false })]);
+      expect(shown()).toEqual([]);
+      expect(actions()).toEqual([]);
+    });
+
+    test('a failed check says so without naming a screen', async () => {
+      await open([toolDigest(1)], [new ApiError(502, 'HTTP 502')]);
+      expect(texts(container, '[data-record-status-failed]')).toEqual([
+        'Could not check whether the record can be opened',
+      ]);
+      expect(actions()).toEqual([]);
+    });
+
+    test('a host without the status route adds nothing to the card', async () => {
+      await open([toolDigest(1)], [new ApiError(404, 'HTTP 404')]);
+      expect(container.querySelector('[data-record-status-failed]')).toBeNull();
+      expect(actions()).toEqual([]);
+    });
+
+    test('an entry with a screen and a tool offers each its own actions', async () => {
+      await open([digest(1), toolDigest(2), digest(3)], [status(), toolStatus(), status()]);
+      expect(cards().map((c) => actions(c))).toEqual([
+        ['Reopen screen', 'Restore setpoints'],
+        ['Reopen live', 'Show recorded'],
+        ['Reopen screen', 'Restore setpoints'],
+      ]);
+      expect(cards().map((c) => texts(c, '[data-record-writes]'))).toEqual([
+        ['No writes recorded'],
+        [],
+        ['No writes recorded'],
+      ]);
+      expect(vi.mocked(api.get).mock.calls.flat()).toEqual([
+        '/screen-status/1-e%2F1',
+        '/entries/e%2F1/screen-records/1',
+        '/screen-status/2-e%2F1',
+        '/screen-status/3-e%2F1',
+        '/entries/e%2F1/screen-records/3',
+      ]);
+    });
+  });
 });
 
 describe('the card', () => {
@@ -445,5 +771,268 @@ describe('the writes', () => {
     expect(some.querySelectorAll('tbody tr')).toHaveLength(1);
     const none = dom(renderWrites({ writes: [], truncated: { droppedWrites: 7 } }));
     expect(none.textContent).toBe('Older writes not kept: 7');
+  });
+});
+
+describe("a tool's card", () => {
+  /** @param {any} item @param {number} [total] */
+  const card = (item, total = 1) => dom(renderScreenRecord(item, total));
+
+  /** @param {ParentNode} root @param {string} fact */
+  const fact = (root, fact) => texts(root, `[data-record-${fact}] > div`);
+
+  /**
+   * One row per signal: its name, its notes, its time, its three counts.
+   * @param {ParentNode} root
+   */
+  const signals = (root) =>
+    [...root.querySelectorAll('[data-record-signals] tbody tr')].map((row) => [
+      ...texts(row, '[data-signal-name]'),
+      texts(row, '[data-signal-note]'),
+      ...texts(row, 'td').slice(1),
+    ]);
+
+  /** @param {any} over */
+  const toolNotices = (over) => texts(card(toolDigest(1, over)), '[data-record-notice]');
+
+  const REDUCED = 'Data reduced: not every point is in the record';
+  const CUT = 'Record cut to its size limit';
+  const STRIP = 'Statistics strip charts: only in the picture';
+
+  test('shows the example Waveform view', () => {
+    const root = card(EXAMPLES.waveform);
+    expect(texts(root, 'h4')).toEqual(['Tool record', 'Signals']);
+    expect(texts(root, '[data-record-title]')).toEqual(['Waveform (Orbit)']);
+    expect(texts(root, '[data-record-target]')).toEqual(['Production']);
+    expect(fact(root, 'data')).toEqual([at('2026-12-21T16:01:40Z'), at('2026-12-21T16:05:12Z')]);
+    expect(texts(root, '[data-record-captured]')).toEqual([at('2026-12-21T16:05:12Z')]);
+    expect(fact(root, 'settings')).toEqual(EXAMPLES.waveform.summary);
+    expect(signals(root)).toEqual([
+      ['Orbit X', ['SR01:BPM:ORBIT:X'], at('2026-12-21T16:05:12Z'), '12', '12', '12'],
+      [
+        'Orbit X, held',
+        ['Frozen shot', 'SR01:BPM:ORBIT:X'],
+        at('2026-12-21T16:01:40Z'),
+        '12',
+        '12',
+        '12',
+      ],
+      ['SR01:BPM:ORBIT:Y', ['Disconnected'], 'no data drawn', 'unknown', '0', '0'],
+    ]);
+    expect(texts(root, '[data-record-notice]')).toEqual([]);
+  });
+
+  test('shows the example Waveform view with recorded data', () => {
+    const root = card(EXAMPLES['waveform-from-record']);
+    expect(texts(root, '[data-record-title]')).toEqual(['Waveform (Turn by turn)']);
+    expect(texts(root, '[data-record-target]')).toEqual(['Production, Test stand']);
+    // The reference has a time of its own and is not the data's.
+    expect(fact(root, 'data')).toEqual([at('2026-12-20T11:20:05Z'), at('2026-12-21T17:02:29Z')]);
+    const counts = ['8192', '4096', '8'];
+    const shot = at('2026-12-19T09:28:47Z');
+    const origin = 'rom record 2 of entry entry-17, control target Production, live values';
+    expect(signals(root)).toEqual([
+      [
+        TBT,
+        [
+          'From record 1 of entry entry-41, control target Production, live values',
+          `Reference: ${shot}, f${origin}`,
+        ],
+        at('2026-12-20T11:20:05Z'),
+        ...counts,
+      ],
+      [TBT, ['Reference', `F${origin}`], shot, ...counts],
+      [
+        TBT,
+        [
+          'Taken in this view, control target Test stand, live values',
+          `Reference: ${shot}, f${origin}`,
+        ],
+        at('2026-12-21T17:02:29Z'),
+        ...counts,
+      ],
+    ]);
+    expect(texts(root, '[data-record-notice]')).toEqual([REDUCED, CUT]);
+  });
+
+  test('shows the example Data Browser view', () => {
+    const root = card(EXAMPLES.trace);
+    expect(texts(root, '[data-record-title]')).toEqual(['Data Browser (Beam and cavity)']);
+    // Periods that overlap are one.
+    expect(fact(root, 'data')).toEqual([span('2026-12-21T15:00:00Z', '2026-12-21T15:55:30Z')]);
+    expect(fact(root, 'settings')).toEqual(EXAMPLES.trace.summary);
+    const hour = span('2026-12-21T15:00:00Z', '2026-12-21T15:53:00Z');
+    expect(signals(root)).toEqual([
+      ['Current', ['SR01:DCCT:CURRENT'], hour, '3598', '9', '9'],
+      ['Lifetime', ['SR01:DCCT:LIFETIME'], 'no data drawn', 'unknown', '0', '0'],
+      ['I x tau', ['Formula'], hour, 'unknown', '9', '9'],
+      [
+        'Cavity temperature',
+        ['SR01:RF:CAV:TEMP'],
+        span('2026-12-21T15:00:20Z', '2026-12-21T15:55:30Z'),
+        '4',
+        '4',
+        '4',
+      ],
+    ]);
+    expect(texts(root, '[data-record-notice]')).toEqual([REDUCED, STRIP]);
+  });
+
+  test('shows the example Correlation view', () => {
+    const root = card(EXAMPLES.correlation);
+    expect(texts(root, '[data-record-title]')).toEqual(['Correlation (Power against voltage)']);
+    const time = span('2026-12-21T16:10:00Z', '2026-12-21T16:18:18Z');
+    expect(fact(root, 'data')).toEqual([time]);
+    expect(signals(root)).toEqual([
+      ['SR01:RF:FWD:POWER', [], time, '4988', '4988', '8'],
+      ['SR01:RF:REFL:POWER', [], time, '4988', '4988', '8'],
+    ]);
+    expect(texts(root, '[data-record-notice]')).toEqual([REDUCED, CUT]);
+  });
+
+  test('has no writes and never says "screen"', () => {
+    for (const example of Object.values(EXAMPLES)) {
+      const root = card(example);
+      expect(root.querySelector('[data-record-writes]')).toBeNull();
+      expect(root.textContent).not.toMatch(/screen/i);
+    }
+  });
+
+  test.each([
+    ['Waveform', 'Waveform'],
+    ['Waveform 2', 'Waveform 2'],
+    ['', 'Waveform'],
+    ['Orbit', 'Waveform (Orbit)'],
+  ])('a tab called %j is titled %j', (title, shown) => {
+    const root = card(toolDigest(1, { tool: { id: 'waveform', title, settingsVersion: 1 } }));
+    expect(texts(root, '[data-record-title]')).toEqual([shown]);
+  });
+
+  test('shows one notice per limit of the record', () => {
+    expect(toolNotices({})).toEqual([]);
+    expect(toolNotices({ valueSource: 'mock' })).toEqual(['Values not live: mock']);
+    expect(toolNotices({ truncated: true })).toEqual([CUT]);
+    expect(toolNotices({ channelsTruncated: true })).toEqual([
+      'Channel list cut to its size limit',
+    ]);
+    expect(toolNotices({ stripCharts: true })).toEqual([STRIP]);
+  });
+
+  test.each([
+    [{ source: 12, drawn: 12, kept: 12 }, []],
+    [{ source: null, drawn: 12, kept: 12 }, []],
+    [{ source: null, drawn: 0, kept: 0 }, []],
+    [{ source: null, drawn: 12, kept: 6 }, [REDUCED]],
+    [{ source: 24, drawn: 12, kept: 12 }, [REDUCED]],
+  ])('the counts %j give the notices %j', (counts, expected) => {
+    expect(toolNotices({ curves: [curve(), curve({ counts })] })).toEqual(expected);
+  });
+
+  test('a view of recorded curves alone takes target and live state from them', () => {
+    const recorded = provenance('1-e', { valueSource: 'mock' });
+    const own = { target: { label: 'Test stand', binding: 'test@1' }, valueSource: 'fixture' };
+    const root = card(toolDigest(1, { ...own, curves: [curve({ recorded })] }));
+    expect(texts(root, '[data-record-target]')).toEqual(['Production']);
+    expect(texts(root, '[data-record-notice]')).toEqual(['Values not live: mock']);
+    expect(signals(root)[0][1]).toEqual([
+      'From record 1 of entry e, control target Production, values not live (mock)',
+    ]);
+    expect(root.textContent).not.toMatch(/Test stand|fixture/);
+  });
+
+  test('says which values are not live when only some are', () => {
+    const recorded = provenance('1-e', { valueSource: 'mock' });
+    const root = card(toolDigest(1, { curves: [curve(), curve({ recorded })] }));
+    expect(texts(root, '[data-record-notice]')).toEqual(['Some values not live: mock']);
+    expect(signals(root).map((row) => row[1])).toEqual([
+      ['Taken in this view, control target Production, live values'],
+      ['From record 1 of entry e, control target Production, values not live (mock)'],
+    ]);
+    const reference = { ...SNAPSHOT, recorded };
+    expect(toolNotices({ curves: [curve({ reference })] })).toEqual(['Some values not live: mock']);
+  });
+
+  test('a recorded curve does not show the present state of its channel', () => {
+    const recorded = provenance('1-e');
+    const root = card(toolDigest(1, { curves: [curve({ recorded, connected: false })] }));
+    expect(signals(root)[0][1]).toEqual([
+      'From record 1 of entry e, control target Production, live values',
+    ]);
+  });
+
+  test('names a missing target, an entry id with hyphens and a source that is no record', () => {
+    const curves = [
+      curve({ recorded: provenance('12-a-b/c', { target: null }) }),
+      curve({ recorded: provenance('odd') }),
+    ];
+    const root = card(toolDigest(1, { curves }));
+    expect(texts(root, '[data-record-target]')).toEqual(['none, Production']);
+    expect(signals(root).map((row) => row[1])).toEqual([
+      ['From record 12 of entry a-b/c, control target none, live values'],
+      ['From record odd, control target Production, live values'],
+    ]);
+  });
+
+  test('a view without curves says so and keeps its own target', () => {
+    const root = card(toolDigest(1, { curves: [], summary: [], valueSource: 'mock' }));
+    expect(texts(root, '[data-record-target]')).toEqual(['Production']);
+    expect(texts(root, '[data-record-data]')).toEqual(['none drawn']);
+    expect(texts(root, '[data-record-signals]')).toEqual(['No signals recorded']);
+    expect(root.querySelector('[data-record-settings]')).toBeNull();
+    expect(texts(root, '[data-record-notice]')).toEqual(['Values not live: mock']);
+  });
+
+  test('a period over midnight has both dates, one within a second is a single time', () => {
+    const over = { from: '2026-12-20T01:00:00Z', to: '2026-12-22T02:00:00Z' };
+    const short = { from: '2026-12-20T01:00:00.100Z', to: '2026-12-20T01:00:00.900Z' };
+    const root = card(toolDigest(1, { curves: [curve({ time: over }), curve({ time: short })] }));
+    expect(signals(root).map((row) => row[2])).toEqual([
+      `${at(over.from)} to ${at(over.to)}`,
+      at(short.from),
+    ]);
+  });
+
+  test('escapes every text of the record', () => {
+    const evil = '<img src=x>"\'';
+    const target = { label: evil, binding: evil };
+    const recorded = { source: `1-${evil}`, target, valueSource: evil, capturedAt: evil };
+    const time = { from: evil, to: evil };
+    const counts = { source: evil, drawn: evil, kept: evil };
+    const reference = { kind: evil, channel: evil, seconds: evil, time, recorded };
+    const all = { label: evil, time, counts, reference };
+    const root = card(
+      toolDigest(/** @type {any} */ (evil), {
+        tool: { id: evil, title: evil, settingsVersion: evil },
+        summary: [evil],
+        curves: [
+          curve({ ...all, channel: null }),
+          curve({ ...all, channel: `${evil}2`, time: { at: evil } }),
+          curve({ ...all, channel: evil, recorded }),
+        ],
+        target: { label: null, binding: evil },
+        valueSource: evil,
+        capturedAt: evil,
+      }),
+      2
+    );
+    expect(root.querySelector('img')).toBeNull();
+    expect(texts(root, 'h4')[0]).toBe(`Tool record ${evil} of 2`);
+    expect(texts(root, '[data-record-title]')).toEqual([`${evil}`]);
+    expect(fact(root, 'settings')).toEqual([evil]);
+    expect(signals(root).map((row) => row[0])).toEqual([evil, evil, evil]);
+  });
+
+  test('stands beside the card of a screen, which keeps its writes', async () => {
+    const records = [digest(1), toolDigest(2)];
+    vi.mocked(entriesApi.get).mockResolvedValue(entry({ screen_records: records }));
+    vi.mocked(api.get).mockResolvedValue({ writes: [write()], truncated: null });
+    await showInReader(container, 'e/1');
+    await vi.waitFor(() => expect(cards()[0].querySelector('tbody tr')).not.toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(cards().map((c) => texts(c, 'h4'))).toEqual([
+      ['Screen record 1 of 2', 'Writes'],
+      ['Tool record 2 of 2', 'Signals'],
+    ]);
+    expect(vi.mocked(api.get).mock.calls).toEqual([['/entries/e%2F1/screen-records/1']]);
   });
 });
