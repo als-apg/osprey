@@ -4,6 +4,7 @@ The tree the loader reads::
 
     identity.yaml                        {code, name?, description?}
     limits.yaml                          {records}
+    machine_state.yaml                   [{channel, system?, kind?, limit?}]
     records/<kind>s.yaml                 [{id, ...}] for places, devices, channels,
                                          groups, relations
     vocabulary/
@@ -511,6 +512,7 @@ class Sources:
         seeds: ``behaviours.yaml``, address to behaviour record.
         limits: ``limits.yaml``, or ``None`` when absent or holding nothing
             but comments (limits are opt-in).
+        machine_state: ``machine_state.yaml``'s entries, in file order.
         scenarios: One record per ``simulation/scenarios/<name>.yaml``, with its ``name``,
             sorted by name.
         measurement: ``simulation/measurement/<model>.yaml``, model name to its record.
@@ -534,6 +536,7 @@ class Sources:
     records: list[SourceRecord] = field(default_factory=list)
     seeds: dict[str, dict[str, Any]] = field(default_factory=dict)
     limits: dict[str, Any] | None = None
+    machine_state: list[dict[str, Any]] = field(default_factory=list)
     scenarios: list[dict[str, Any]] = field(default_factory=list)
     measurement: dict[str, dict[str, Any]] = field(default_factory=dict)
     fixes: Any = None
@@ -668,6 +671,7 @@ class _Reader:
                 self._read_imported(layer_dir.name)
         self._read_seeds()
         self._read_limits()
+        self._read_machine_state()
         self._read_scenarios()
         self._read_measurement()
         fixes = self._parse(self._slot_file("fixes"))
@@ -988,6 +992,19 @@ class _Reader:
             if isinstance(row, dict):
                 self._check_keys(row, "LimitRecord", (), "path", f"{rel}.records.{index}", rel)
         self.sources.limits = data
+
+    def _read_machine_state(self) -> None:
+        rel = source_tree.path("machine_state")
+        rows = self._list(self.root / rel)
+        for index, row in enumerate(rows or []):
+            channel = self._record_id(row, "channel", rel, index)
+            if channel is None:
+                continue
+            self._check_keys(row, "MachineStateEntry", (), "channel", channel, rel)
+            limit = row.get("limit")
+            if isinstance(limit, dict):
+                self._check_keys(limit, "MachineStateLimit", (), "channel", channel, rel)
+            self.sources.machine_state.append(row)
 
     def _read_documents(self) -> None:
         rel = source_tree.path("documents")

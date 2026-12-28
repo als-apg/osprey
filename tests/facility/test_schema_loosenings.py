@@ -49,6 +49,7 @@ FACILITY_SLOTS = [
     "scenarios",
     "relations",
     "documents",
+    "machine_state",
 ]
 
 #: Words that name one facility, matched case-sensitively. Each is spelled with
@@ -255,6 +256,24 @@ def test_limits_are_records_only(core: dict) -> None:
         "max_step",
         "writable",
         "confirm",
+    }
+
+
+def test_the_machine_state_list_names_channels_and_requires_nothing_else(core: dict) -> None:
+    section = _attrs(core, "Facility")["machine_state"]
+    assert section["range"] == "MachineStateEntry" and not section.get("required")
+    entry = _attrs(core, "MachineStateEntry")
+    assert list(entry) == ["channel", "system", "kind", "limit"]
+    assert [name for name, slot in entry.items() if slot.get("required")] == ["channel"]
+    assert list(core["enums"][entry["kind"]["range"]]["permissible_values"]) == [
+        "setting",
+        "switch",
+        "reading",
+    ]
+    limit = _attrs(core, "MachineStateLimit")
+    assert {name: slot["range"] for name, slot in limit.items()} == {
+        "absolute": "float",
+        "relative": "float",
     }
 
 

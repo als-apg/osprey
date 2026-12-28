@@ -998,6 +998,24 @@ class RelationEndEnum(str, Enum):
     group = "group"
 
 
+class MachineStateValueEnum(str, Enum):
+    """
+    What a channel in the machine state list holds.
+    """
+    setting = "setting"
+    """
+    A value a person or a program sets.
+    """
+    switch = "switch"
+    """
+    A setting that selects a state, such as on or off.
+    """
+    reading = "reading"
+    """
+    A value the machine reports.
+    """
+
+
 class FixOpEnum(str, Enum):
     set = "set"
     add = "add"
@@ -1609,6 +1627,7 @@ class Facility(ConfiguredBaseModel):
     scenarios: Optional[list[Scenario]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Facility'], 'list_elements_ordered': True} })
     relations: Optional[list[Relation]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Facility', 'Policy'], 'list_elements_ordered': True} })
     documents: Optional[list[Document]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Facility'], 'list_elements_ordered': True} })
+    machine_state: Optional[list[MachineStateEntry]] = Field(default=None, description="""The channels whose values are saved and compared as one state of the machine, in the order they are shown. Absent when the facility lists none.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Facility'], 'list_elements_ordered': True} })
 
     @field_validator('schema')
     def pattern_schema(cls, v):
@@ -2159,8 +2178,8 @@ class Noise(ConfiguredBaseModel):
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 
-    absolute: Optional[float] = Field(default=None, description="""Gaussian sigma in the channel's unit.""", ge=0, json_schema_extra = { "linkml_meta": {'domain_of': ['Noise', 'Tolerance']} })
-    relative: Optional[float] = Field(default=None, description="""Gaussian sigma as a fraction of the reading.""", ge=0, json_schema_extra = { "linkml_meta": {'domain_of': ['Noise', 'Tolerance']} })
+    absolute: Optional[float] = Field(default=None, description="""Gaussian sigma in the channel's unit.""", ge=0, json_schema_extra = { "linkml_meta": {'domain_of': ['Noise', 'Tolerance', 'MachineStateLimit']} })
+    relative: Optional[float] = Field(default=None, description="""Gaussian sigma as a fraction of the reading.""", ge=0, json_schema_extra = { "linkml_meta": {'domain_of': ['Noise', 'Tolerance', 'MachineStateLimit']} })
 
 
 class Tolerance(ConfiguredBaseModel):
@@ -2169,8 +2188,8 @@ class Tolerance(ConfiguredBaseModel):
     """
     linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
 
-    absolute: Optional[float] = Field(default=None, description="""Largest |readback − demand| at which a move counts as done, in the channel's unit.""", ge=0, json_schema_extra = { "linkml_meta": {'domain_of': ['Noise', 'Tolerance']} })
-    relative: Optional[float] = Field(default=None, description="""The same bound as a fraction of the demand.""", ge=0, json_schema_extra = { "linkml_meta": {'domain_of': ['Noise', 'Tolerance']} })
+    absolute: Optional[float] = Field(default=None, description="""Largest |readback − demand| at which a move counts as done, in the channel's unit.""", ge=0, json_schema_extra = { "linkml_meta": {'domain_of': ['Noise', 'Tolerance', 'MachineStateLimit']} })
+    relative: Optional[float] = Field(default=None, description="""The same bound as a fraction of the demand.""", ge=0, json_schema_extra = { "linkml_meta": {'domain_of': ['Noise', 'Tolerance', 'MachineStateLimit']} })
 
 
 class Drift(ConfiguredBaseModel):
@@ -2215,7 +2234,7 @@ class Group(ConfiguredBaseModel):
                        'Channel',
                        'Group',
                        'Scenario']} })
-    kind: Optional[GroupKindEnum] = Field(default=None, description="""When a source states none, the build writes `family` and records it in `provenance.defaults`. Only a family describes its members to a view and files as a family there.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Group', 'Document']} })
+    kind: Optional[GroupKindEnum] = Field(default=None, description="""When a source states none, the build writes `family` and records it in `provenance.defaults`. Only a family describes its members to a view and files as a family there.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Group', 'Document', 'MachineStateEntry']} })
     label: Optional[str] = Field(default=None, description="""The one name a person reads for the record; a view that shows one name takes it, else the id.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Device', 'Channel', 'FrameCondition', 'Group']} })
     names: Optional[list[str]] = Field(default=None, description="""Other names a person at the facility uses for the record; a set, compared and written sorted.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Place', 'Device', 'Channel', 'Group']} })
     members: Optional[list[str]] = Field(default=None, description="""Device ids.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Group']} })
@@ -2557,8 +2576,30 @@ class Document(ConfiguredBaseModel):
                        'Relation',
                        'Document']} })
     title: Optional[str] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['FacilitySignal', 'Document']} })
-    kind: Optional[str] = Field(default=None, description="""The facility's word for the sort of document; policy ranks by it.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Group', 'Document']} })
-    system: Optional[str] = Field(default=None, description="""Where the document is kept.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Document']} })
+    kind: Optional[str] = Field(default=None, description="""The facility's word for the sort of document; policy ranks by it.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Group', 'Document', 'MachineStateEntry']} })
+    system: Optional[str] = Field(default=None, description="""Where the document is kept.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Document', 'MachineStateEntry']} })
+
+
+class MachineStateEntry(ConfiguredBaseModel):
+    """
+    One channel of the machine state list.
+    """
+    linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
+
+    channel: str = Field(default=..., description="""A Channel id.""", json_schema_extra = { "linkml_meta": {'domain_of': ['MachineStateEntry']} })
+    system: Optional[str] = Field(default=None, description="""The heading the channel is listed under, in the facility's words.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Document', 'MachineStateEntry']} })
+    kind: Optional[MachineStateValueEnum] = Field(default=None, description="""Absent means `setting`.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Group', 'Document', 'MachineStateEntry']} })
+    limit: Optional[MachineStateLimit] = Field(default=None, description="""The largest change between two states at which the channel counts as the same.""", json_schema_extra = { "linkml_meta": {'domain_of': ['MachineStateEntry']} })
+
+
+class MachineStateLimit(ConfiguredBaseModel):
+    """
+    A bound on a change; exactly one of absolute, relative.
+    """
+    linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'https://narad.example.org/schema/osprey.facility.core'})
+
+    absolute: Optional[float] = Field(default=None, description="""In the channel's unit.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Noise', 'Tolerance', 'MachineStateLimit']} })
+    relative: Optional[float] = Field(default=None, description="""A fraction of the larger magnitude of the two values.""", json_schema_extra = { "linkml_meta": {'domain_of': ['Noise', 'Tolerance', 'MachineStateLimit']} })
 
 
 class Alias(ConfiguredBaseModel):
@@ -2711,6 +2752,8 @@ Relation.model_rebuild()
 RelationEnd.model_rebuild()
 Citation.model_rebuild()
 Document.model_rebuild()
+MachineStateEntry.model_rebuild()
+MachineStateLimit.model_rebuild()
 Alias.model_rebuild()
 Policy.model_rebuild()
 RelationPolicy.model_rebuild()

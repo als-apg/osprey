@@ -92,6 +92,7 @@ _FACILITY_SLOTS: tuple[_FacilitySlot, ...] = (
         layer_name="models.yaml",
     ),
     _FacilitySlot("limits", "limits.yaml", FILE),
+    _FacilitySlot("machine_state", "machine_state.yaml", FILE),
     _FacilitySlot(
         "behaviours",
         "simulation/behaviours.yaml",
