@@ -496,11 +496,13 @@ python -m docs.screenshots list      # every recipe, its kind, its output files
 cd docs && make screenshots          # all container-free recipes — no containers, no agent
 ```
 
-Two recipes are opt-in because they cost more:
+Some recipes are opt-in because they cost more:
 
 - `ariel` and `control_target_popover` need a container runtime and free host
   ports 26000–26999, 27064 and 27075 (the capture stack's own block) —
   `make screenshots SCREENSHOTOPTS=--stack`.
+- `demo_displays` runs on that stack too, and needs a CANOPY payload on the host
+  (`docs/README.md`); without one it is skipped.
 - `web_terminal_hero` drives a live agent session on that stack —
   `python -m docs.screenshots --agentic --only web_terminal_hero`. It spends
   real subscription budget, so re-capture it when the Web Terminal's appearance

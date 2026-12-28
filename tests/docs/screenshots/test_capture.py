@@ -533,6 +533,73 @@ def test_a_driver_view_is_captured_in_every_theme_once_driven(tmp_path, monkeypa
     assert [url.split("?")[1] for url in DRIVEN] == ["theme=light", "theme=dark"]
 
 
+def make_panel_host_app() -> FastAPI:
+    """A web terminal's page with one panel, whose ``#target`` two clicks reveal."""
+    app = FastAPI()
+
+    @app.get("/panel", response_class=HTMLResponse)
+    async def panel() -> str:
+        return _STEPPED_HTML
+
+    @app.get("/", response_class=HTMLResponse)
+    async def root() -> str:
+        return (
+            "<!doctype html><html><body><p>chat</p>"
+            '<iframe class="panel-iframe" data-panel-id="demo" src="/panel"></iframe>'
+            "</body></html>"
+        )
+
+    return app
+
+
+def reveal_panel_target(page) -> None:
+    """Drive the panel of :func:`make_panel_host_app` to its ``#target``."""
+    frame = page.frame_locator('iframe[data-panel-id="demo"]')
+    frame.locator("#first").click()
+    frame.locator("#second").click()
+
+
+def test_a_panel_recipe_runs_its_driver_and_crops_inside_the_panel(tmp_path, monkeypatch) -> None:
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    from osprey.interfaces._serving import run_app_server
+
+    @contextmanager
+    def _web(_project_dir):
+        with run_app_server(make_panel_host_app()) as base_url:
+            yield SimpleNamespace(base_url=base_url, operator_secret="s")
+
+    monkeypatch.setattr(capture, "web_terminal", _web)
+    monkeypatch.setattr(capture, "output_dir", lambda: tmp_path)
+    shot = DocShot(
+        name="panel_probe",
+        environment="tutorial_stack",
+        kind="static",
+        panel="demo",
+        subviews=(
+            SubView(
+                anchor="",
+                out="panel_view",
+                driver="tests.docs.screenshots.test_capture:reveal_panel_target",
+            ),
+        ),
+        capture_mode="element",
+        element_selector="#target",
+        themes=("light",),
+    )
+
+    try:
+        with capture.chromium_context() as browser:
+            paths = capture._capture_web_terminal_panel(browser, tmp_path, shot)
+    except ScreenshotSkip as exc:
+        pytest.skip(f"chromium/playwright unavailable: {exc}")
+
+    assert paths == [tmp_path / "panel_view.png"]
+    # The 100 x 40 element at two device pixels per CSS pixel, not the viewport.
+    assert capture._png_dimensions(paths[0].read_bytes()) == (200, 80)
+
+
 def test_validate_registry_accepts_a_resolvable_driver() -> None:
     recipes.validate_registry([_driven(driver="tests.docs.screenshots.test_capture:reveal_target")])
 

@@ -39,6 +39,45 @@ What can be converted
 The list grows with the converter, **PyDMConverter**, which comes with the
 CANOPY payload.
 
+The ``demo`` preset has two converted displays, one from Phoebus and one from
+caQtDM. Both open from the *Demo* collection in the **Screens** panel.
+
+.. figure:: /_static/screenshots/demo_display_phoebus_light.png
+   :class: only-light
+   :figclass: only-light
+   :width: 100%
+   :alt: The storage ring RF display on a CANOPY screen: the beam current and lifetime above two boxes, one per cavity, with voltage, tuner, power and temperature values and the status lamps.
+
+   Storage ring RF, converted from Phoebus. Captured with OSPREY
+   |captured_demo_displays|.
+
+.. figure:: /_static/screenshots/demo_display_phoebus_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :width: 100%
+   :alt: The storage ring RF display on a CANOPY screen: the beam current and lifetime above two boxes, one per cavity, with voltage, tuner, power and temperature values and the status lamps.
+
+   Storage ring RF, converted from Phoebus. Captured with OSPREY
+   |captured_demo_displays|.
+
+.. figure:: /_static/screenshots/demo_display_caqtdm_light.png
+   :class: only-light
+   :figclass: only-light
+   :width: 100%
+   :alt: The storage ring vacuum display on a CANOPY screen: a row per sector with its pressure and lamps, sector 3 marked CHECK, a chart of the beam current and the sector 3 pressure, and the controls of gate valve 3.
+
+   Storage ring vacuum, converted from caQtDM. Captured with OSPREY
+   |captured_demo_displays|.
+
+.. figure:: /_static/screenshots/demo_display_caqtdm_dark.png
+   :class: only-dark
+   :figclass: only-dark
+   :width: 100%
+   :alt: The storage ring vacuum display on a CANOPY screen: a row per sector with its pressure and lamps, sector 3 marked CHECK, a chart of the beam current and the sector 3 pressure, and the controls of gate valve 3.
+
+   Storage ring vacuum, converted from caQtDM. Captured with OSPREY
+   |captured_demo_displays|.
+
 Not everything a display tool can do has a counterpart on a CANOPY screen. A
 widget or a rule the converter cannot express stays on the screen with a
 warning on its node, and a script the converter cannot translate is kept as a

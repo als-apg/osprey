@@ -355,6 +355,31 @@ REGISTRY: list[DocShot] = [
         themes=("light", "dark"),
         viewport=(1280, 800),
     ),
+    # The demo's two converted displays (opt-in ``--stack``), for the how-to on
+    # existing displays: the screen alone, cropped out of the Screens panel. The
+    # viewport is wide enough for the panel to draw them near full size.
+    DocShot(
+        name="demo_displays",
+        environment="tutorial_stack",
+        kind="static",
+        panel="canopy",
+        capture_mode="element",
+        element_selector=".canopy-screen:visible",
+        subviews=(
+            SubView(
+                anchor="",
+                out="demo_display_phoebus",
+                driver="docs.screenshots.demo_displays:open_phoebus",
+            ),
+            SubView(
+                anchor="",
+                out="demo_display_caqtdm",
+                driver="docs.screenshots.demo_displays:open_caqtdm",
+            ),
+        ),
+        themes=("light", "dark"),
+        viewport=(1920, 1200),
+    ),
 ]
 
 
