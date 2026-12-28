@@ -1240,9 +1240,9 @@ not have or a range that ends beyond the deck.
 The tracker checks an aperture at the element's entrance and exit, in the
 element's own frame. So the chamber moves and rolls with an element a scenario
 misaligns: a quadrupole displaced by 1 mm carries its opening 1 mm with it. An
-element that takes no misalignment, a drift for one, keeps its chamber on the
-design axis. A cavity checks no aperture; state the chamber of the drifts
-beside it.
+element that takes no misalignment keeps its chamber on the design axis; a drift
+is one unless ``error_elements`` declares it. A cavity checks no aperture; state
+the chamber of the drifts beside it.
 
 **The injected beam.** A shot launches one bunch in six dimensions, in
 pyAT's coordinates: ``x`` and ``y`` in metres, ``px`` and ``py`` in radians,

@@ -1033,8 +1033,10 @@ scenario states them on the magnet’s device, <code class="docutils literal not
 <code class="docutils literal notranslate"><span class="pre">{SR/QF_01:</span> <span class="pre">{dx:</span> <span class="pre">1.0e-4,</span> <span class="pre">dB2:</span> <span class="pre">0.3}}</span></code>, which reaches every element of the
 device, or on one element, <code class="docutils literal notranslate"><span class="pre">errors.elements</span></code> as
 <code class="docutils literal notranslate"><span class="pre">{SR:</span> <span class="pre">{QF_01_1:</span> <span class="pre">{dx:</span> <span class="pre">1.0e-4}}}</span></code>.
-Each takes an explicit value; <code class="docutils literal notranslate"><span class="pre">dx</span></code> and <code class="docutils literal notranslate"><span class="pre">dy</span></code> are bounded to 1 cm and
-<code class="docutils literal notranslate"><span class="pre">roll</span></code> to 0.1 rad, and a multipole delta must be finite. The engine draws
+Each takes an explicit value; <code class="docutils literal notranslate"><span class="pre">dx</span></code> and <code class="docutils literal notranslate"><span class="pre">dy</span></code> are bounded to 2 cm and
+<code class="docutils literal notranslate"><span class="pre">roll</span></code> to 0.1 rad, and a multipole delta must be finite. The bound on <code class="docutils literal notranslate"><span class="pre">dx</span></code>
+and <code class="docutils literal notranslate"><span class="pre">dy</span></code> guards against a value typed in the wrong unit. It is the same for
+every element and says nothing about the element’s aperture. The engine draws
 nothing at random: a random realisation of errors is the scenario author’s to
 draw and write down, so the same scenario always boots the same model.</p>
 <p>A magnet no wiring record names by <code class="docutils literal notranslate"><span class="pre">element</span></code> carries none of these on its
@@ -1068,6 +1070,12 @@ written. Systematic multipoles are facts of the deck, written into the lattice
 file, not scenario errors. A scenario whose errors leave no closed orbit does
 not boot quietly wrong: its model fails with the solve error, which names the
 elements that carry an error, and the model’s status names the scenario.</p>
+<p>An aperture that a <code class="docutils literal notranslate"><span class="pre">turn_by_turn</span></code> block states for an element moves with the
+element. A drift shifted this way does not steer the beam: it is an obstacle that
+takes part of a shot. The mean position behind it still moves, because one side of
+the beam is missing. Once the wall reaches the axis, the model has no periodic
+optics to match the bunch to, so the block has to state all of <code class="docutils literal notranslate"><span class="pre">twiss</span></code>:
+<code class="docutils literal notranslate"><span class="pre">beta</span></code>, <code class="docutils literal notranslate"><span class="pre">alpha</span></code> and <code class="docutils literal notranslate"><span class="pre">dispersion</span></code>.</p>
 <p>One error is the lattice’s own: <code class="docutils literal notranslate"><span class="pre">lattice/circumference_error</span></code>, the length
 by which the ring as built differs from its design, in metres and bounded to
 10 cm. A scenario states it on the place that holds the ring, as
