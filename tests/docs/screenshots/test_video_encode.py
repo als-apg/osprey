@@ -321,6 +321,16 @@ def test_the_poster_is_the_last_frame_of_the_rotate_beat() -> None:
     assert expected / video_encode.OUTPUT_FPS < rotate_end
 
 
+def test_a_video_with_its_own_length_is_cut_to_it() -> None:
+    timeline = _rotating()
+    longer = TARGET_S + 30.0
+    assert video_encode.timeline_speed(timeline, longer) == pytest.approx(100.0 / (longer - 17.0))
+    _, total = build_ffconcat(_frames(0.0, 100.0), timeline, target=longer)
+    assert total == pytest.approx(longer, abs=1e-3)
+    # The poster moves with the cut: the same beat ends later in a longer video.
+    assert video_encode.poster_frame(timeline, target=longer) > video_encode.poster_frame(timeline)
+
+
 def test_without_a_rotate_beat_the_poster_is_the_last_frame() -> None:
     assert video_encode.poster_frame(_timeline((0.0, 5.0, False))) is None
 

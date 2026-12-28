@@ -343,7 +343,9 @@ def _encode_theme(
     out_dir.mkdir(parents=True, exist_ok=True)
     timeline_path = timeline.save(out_dir / video.name)
     burner = video_burn.Burner(take.frames_dir.parent / f"burned-{theme}")
-    text, duration = video_encode.build_ffconcat(take.sink.frames, timeline, annotate=burner)
+    text, duration = video_encode.build_ffconcat(
+        take.sink.frames, timeline, annotate=burner, target=video.target_s
+    )
     concat = take.frames_dir.parent / f"frames-{theme}.ffconcat"
     concat.write_text(text)
     mp4 = out_dir / f"{video.stem}-{theme}.mp4"
@@ -362,7 +364,7 @@ def _publish_take(video: DocVideo, theme: str, mp4: Path, timeline: Any) -> dict
 
     STATIC_DEMO_DIR.mkdir(parents=True, exist_ok=True)
     poster = STATIC_DEMO_DIR / f"{video.stem}-{theme}-poster.jpg"
-    frame = video_encode.poster_frame(timeline, video.poster_step)
+    frame = video_encode.poster_frame(timeline, video.poster_step, video.target_s)
     subprocess.run(video_encode.poster_command(mp4, poster, frame=frame), check=True)
     local = STATIC_DEMO_DIR / mp4.name
     if local.resolve() != Path(mp4).resolve():
@@ -378,7 +380,7 @@ def _publish_take(video: DocVideo, theme: str, mp4: Path, timeline: Any) -> dict
             recorded_at=timeline.recorded_at,
             duration_s=info["duration"],
             real_session_s=video_encode.real_session(timeline),
-            speed=video_encode.timeline_speed(timeline),
+            speed=video_encode.timeline_speed(timeline, video.target_s),
             mp4=mp4,
             poster=poster,
         ),

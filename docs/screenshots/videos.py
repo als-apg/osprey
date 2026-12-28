@@ -24,6 +24,7 @@ from docs.screenshots import video_forge, video_layout, video_proposal
 from docs.screenshots.video_beats import Beat, click, focus, hold, prompt, wait_for, wait_gone
 from docs.screenshots.video_canopy import CANOPY, overview_alone
 from docs.screenshots.video_code_review import CODE_REVIEW, INIT_SETS
+from docs.screenshots.video_encode import TARGET_S
 from docs.screenshots.video_landing import LANDING, overview_drawn
 from docs.screenshots.video_layout import Layout
 from docs.screenshots.video_proposal import PROPOSAL
@@ -62,6 +63,9 @@ class DocVideo:
 
     window_s: tuple[float, float]
     """The playback length the storyboard is cut for; outside it only warns."""
+
+    target_s: float = TARGET_S
+    """The length inside the window that the agent's sped-up working time is fitted to."""
 
     themes: tuple[str, ...] = ("dark", "light")
 
@@ -204,7 +208,8 @@ def validate_videos(videos: Sequence[DocVideo] = VIDEOS) -> None:
     """Raise ``ValueError`` when an entry is malformed or two entries collide.
 
     Names and stems are unique; themes are a non-empty subset of dark/light;
-    the storyboard is not empty and names its poster beat; the layout is a
+    the storyboard is not empty and names its poster beat; the target length
+    is inside the window; the layout is a
     :class:`~docs.screenshots.video_layout.Layout` with a known surface; every
     ``init_sets`` value is ``KEY=VALUE``.
     """
@@ -228,6 +233,12 @@ def validate_videos(videos: Sequence[DocVideo] = VIDEOS) -> None:
         if video.poster_step not in beats:
             raise ValueError(
                 f"video {video.name!r}: poster_step {video.poster_step!r} is not a beat"
+            )
+        low, high = video.window_s
+        if not low <= video.target_s <= high:
+            raise ValueError(
+                f"video {video.name!r}: target_s {video.target_s:g} is outside its "
+                f"{low:g}-{high:g} s window"
             )
         for pair in video.init_sets:
             if "=" not in pair:

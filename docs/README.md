@@ -173,7 +173,9 @@ sidebar entry, the open tiles, any history played off camera before recording
 a `DocVideo` to `VIDEOS` in `docs/screenshots/videos.py`: its name and file stem,
 the `layout` that records the agreed screen, the page that embeds it, any
 `osprey init --set` values and environment variable names its deployment needs,
-the beat that becomes the poster, any off-camera setup (`before_record`), and a storyboard
+the beat that becomes the poster, the length window it is cut for (and `target_s`, the
+length inside it that the sped-up footage is fitted to, when the default does not fit),
+any off-camera setup (`before_record`), and a storyboard
 built from the beats in `video_beats.py` (focus, prompt, wait for a selector or a check,
 click, hold, spotlight); a probe only that video needs is a custom beat. Keep the note under the video honest about
 its speed-up. Embed it by copying the `raw:: html` block of `docs/source/index.rst` with

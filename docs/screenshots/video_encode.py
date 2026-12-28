@@ -45,8 +45,8 @@ VIDEO_FILTER = f"fps={OUTPUT_FPS},scale=1920:1080:out_range=tv,format=yuv420p"
 POSTER_SEEK_S = 1.0
 
 
-# The length the fast-forward footage is fitted to, inside the 50-80 s window
-# the review listing checks.
+# The length the fast-forward footage is fitted to unless a video names its own
+# (``DocVideo.target_s``): inside the 50-80 s window the review listing checks.
 TARGET_S = 57.5
 
 
@@ -69,8 +69,8 @@ def _quote(path: Path | str) -> str:
     return "'" + str(path).replace("'", "'\\''") + "'"
 
 
-def timeline_speed(timeline: Timeline) -> float:
-    """The fast-forward speed-up the encoder uses for *timeline*.
+def timeline_speed(timeline: Timeline, target: float = TARGET_S) -> float:
+    """The fast-forward speed-up the encoder uses for *timeline*, cut to *target* seconds.
 
     Everything outside the fast-forward steps plays in real time, the gaps
     between steps included, so the fast-forward footage fits into what they
@@ -80,7 +80,7 @@ def timeline_speed(timeline: Timeline) -> float:
     if not spans:
         raise ValueError("timeline has no completed steps")
     recorded = max(s.end for s in spans) - min(s.start for s in spans)
-    return speed_factor(timeline.ff_total, recorded - timeline.ff_total)
+    return speed_factor(timeline.ff_total, recorded - timeline.ff_total, target)
 
 
 def _playback(
@@ -129,8 +129,11 @@ def build_ffconcat(
     frames: Sequence[tuple[Path, float]],
     timeline: Timeline,
     annotate: Annotate | None = None,
+    target: float = TARGET_S,
 ) -> tuple[str, float]:
     """Return the ffconcat text for *frames* and the total output length in seconds.
+
+    The fast-forward footage is sped up so that the whole lands near *target* seconds.
 
     *frames* are ``(path, epoch_time)`` pairs in capture order. The video starts at
     the first step's start: the last frame captured before it is re-stamped to that
@@ -153,7 +156,7 @@ def build_ffconcat(
         raise ValueError("timeline has no completed steps")
     t0 = min(s.start for s in spans)
     t_end = max(s.end for s in spans)
-    speed = timeline_speed(timeline)
+    speed = timeline_speed(timeline, target)
     ff_spans = [(s.start, s.end) for s in spans if s.fast_forward]
 
     ordered = sorted(frames, key=lambda f: f[1])
@@ -284,10 +287,13 @@ def encode_to_budget(
 POSTER_STEP = "rotate"
 
 
-def poster_frame(timeline: Timeline, poster_step: str = POSTER_STEP) -> int | None:
+def poster_frame(
+    timeline: Timeline, poster_step: str = POSTER_STEP, target: float = TARGET_S
+) -> int | None:
     """The output frame index of the poster: the last frame of the *poster_step* beat.
 
-    None when the timeline has no such beat; the poster is then the last frame.
+    *target* is the length the video was cut to. None when the timeline has no
+    such beat; the poster is then the last frame.
     """
     spans = [s for s in timeline.steps if s.start is not None and s.end is not None]
     step = next((s for s in spans if s.name == poster_step), None)
@@ -295,7 +301,7 @@ def poster_frame(timeline: Timeline, poster_step: str = POSTER_STEP) -> int | No
         return None
     t0 = min(s.start for s in spans)
     ff_spans = [(s.start, s.end) for s in spans if s.fast_forward]
-    end_out = _playback(t0, step.end, ff_spans, timeline_speed(timeline))
+    end_out = _playback(t0, step.end, ff_spans, timeline_speed(timeline, target))
     return max(0, math.ceil(end_out * OUTPUT_FPS - 1e-6) - 1)
 
 
