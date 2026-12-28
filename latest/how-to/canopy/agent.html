@@ -602,15 +602,15 @@
 <p>The agent reaches your CANOPY and nobody else’s. Its CANOPY tools fall into
 three groups:</p>
 <ul class="simple">
-<li><p><strong>Look</strong> — read a screen, including the one you have open, take a
-screenshot, read a channel, search channel names, check a screen for errors.
-No prompt.</p></li>
+<li><p><strong>Look</strong> — read a screen, including the one you have open, read the tool
+view you have open, take a screenshot, read a channel, search channel names,
+check a screen for errors. No prompt.</p></li>
 <li><p><strong>Arrange</strong> — open, close, split and zoom tabs, open a collection, set
-Trace’s channels (<code class="docutils literal notranslate"><span class="pre">get_workspace</span></code>, <code class="docutils literal notranslate"><span class="pre">set_workspace</span></code>). No prompt, because
-none of it touches the machine. What changed is highlighted, each batch is a
-row in the terminal’s activity log (<strong>⋯ More</strong>), and anything the agent
-closes comes back with the closed-tabs toast’s <strong>Undo</strong> or <strong>☰ → Recently
-closed</strong>.</p></li>
+Trace’s channels, open a logged view again (<code class="docutils literal notranslate"><span class="pre">get_workspace</span></code>,
+<code class="docutils literal notranslate"><span class="pre">set_workspace</span></code>). No prompt, because none of it touches the machine. What
+changed is highlighted, each batch is a row in the terminal’s activity log
+(<strong>☰ More</strong>), and anything the agent closes comes back with the closed-tabs
+toast’s <strong>Undo</strong> or <strong>☰ → Recently closed</strong>.</p></li>
 <li><p><strong>Author</strong> — create, edit or delete a screen in your personal store,
 convert a legacy panel (<code class="docutils literal notranslate"><span class="pre">.bob</span></code>, <code class="docutils literal notranslate"><span class="pre">.opi</span></code>, <code class="docutils literal notranslate"><span class="pre">.edl</span></code>, <code class="docutils literal notranslate"><span class="pre">.ui</span></code>), or ask for a
 screen to join the library (<code class="docutils literal notranslate"><span class="pre">request_push</span></code>). The first edit to your
@@ -633,6 +633,19 @@ agent read and when.</p>
 <p>A screenshot carries this data beside the image, but not your writes: like a
 read of a screen by name, it renders the screen afresh, away from your
 window. Neither adds a row.</p>
+<p>The agent reads an open view of the Waveform tool as it reads the screen on
+view. It gets the settings, the curves as drawn and the statistics, and it is
+told which curves come from the logbook. It cannot read or log the view of
+another tool, and a screenshot cannot show a tool.</p>
+<p>Ask the agent to log what you have open (“put this waveform in the logbook”),
+and it writes a logbook draft with the picture and the data of your own tab, or
+adds them to the draft you have open. It asks you before it does either, and the
+draft is yours to complete and submit (<a class="reference internal" href="logbook.html#canopy-log-screen"><span class="std std-ref">Log a screen or a tool’s view</span></a>).</p>
+<p>The agent can also work with a logged view: read its curves from the entry, open
+it in your window live or as recorded, add a live curve beside the recorded one
+and switch the subtraction of the reference on or off
+(<a class="reference internal" href="logbook.html#canopy-open-logged-view"><span class="std std-ref">Open a logged view again</span></a>). None of this takes a prompt, and the activity
+log names the entry whose view was opened.</p>
 <p>The agent never writes a channel through CANOPY: its writes stay on OSPREY’s
 own write tools and their approval. Your own actions win: if you change the
 panel while an agent command is on its way, the command fails and the agent

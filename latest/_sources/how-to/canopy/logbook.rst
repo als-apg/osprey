@@ -7,24 +7,36 @@ A logbook entry can hold a screen as it was: its picture, the values it
 showed and the writes sent from it. From the entry you can open the screen
 again and return to its recorded setpoints.
 
+An entry can also hold the view of a CANOPY tool: its picture, its settings and
+the curves it drew. From the entry you can open the view again and compare it
+with live data. This works for the Waveform tool.
+
 .. _canopy-log-screen:
 
-Log a screen
-------------
+Log a screen or a tool's view
+-----------------------------
 
 To put a screen into the logbook, open the **More** menu (**⋯**) in the
 screen's header and choose **Log this screen**. The Logbook panel opens with a
 new draft: the subject is the screen's title, the text names the control
 target and the capture time, and a picture of the screen and its data are
 attached. Complete the draft and press **Submit**. Nothing is in the logbook
-before that. If your terminal has no Logbook panel, the menu does not offer
-the action.
+before that. If your terminal has no Logbook panel, the action is not offered.
 
-To add a further screen to the same entry, leave the draft unsent, go to that
-screen and choose **Add to open draft** in its **More** menu. The text you
-typed stays, but files you attached by hand are dropped, so attach those last.
-An entry holds up to eight screens. The draft expires an hour after the last
-screen was added.
+To log a waveform, open **Waveform Plot** in the **SCREENS** panel's sidebar,
+type the channel into **Add Live PV** and press Enter (in the demo, for example
+``SR:MAG:SEPTUM:01:CURRENT:WAVEFORM``). When the curve is drawn, press **Log
+this view** in the bar above the panel. If the panel is split into tiles, the
+action is in the **Log** menu (the notebook) in the bar of the tool's own tile.
+The draft opens as it does for a screen, with the channels in the subject. To
+log one particular shot, choose **Pause** in the **⋯** menu of the bar first:
+the entry then keeps the paused curve and the time it was taken.
+
+To add a further screen or view to the same entry, leave the draft unsent, go to
+that screen or view and choose **Add to open draft**, next to the log action.
+The text you typed stays, but files you attached by hand are dropped, so attach
+those last. An entry holds up to eight screens and views together. The draft
+expires an hour after the last one was added.
 
 For each screen the entry holds:
 
@@ -40,13 +52,27 @@ For each screen the entry holds:
   the list starts anew. Reloading the screen from its menu keeps the list;
   reloading the browser page does not.
 
-Data larger than 1 MiB is cut to that size. What an operator can set on the
-screen is dropped last, and the entry says that the record was cut.
+For each view the entry holds:
 
-The entry lists the control target, the capture time and the writes under its
-text. For a write to an array it shows the first eight changed elements and
-counts the rest. A logbook search for a channel's full name also finds the
-entries whose logged screens show that channel.
+- the picture;
+- the tool's settings, its drawings and the statistics it showed;
+- every curve as it was drawn, with the time of its data and the reference it
+  was compared with. A disconnected channel is listed as such.
+
+The entry can keep fewer points of a curve than the channel has. Waveform draws
+at most 4096 points of a curve unless you change **Decimation** (under
+**Acquisition**, **More**), and only drawn points are kept. The entry's
+**Signals** table gives the number of points at the source, drawn and kept for
+each curve, and a notice says when points are missing.
+
+Data larger than 1 MiB is cut to that size, and the entry says that the record
+was cut. Of a screen, what an operator can set is dropped last. Of a view, only
+points of the curves are left out, and the peaks stay.
+
+The entry lists the control target, the capture time and a screen's writes or a
+view's settings under its text. For a write to an array it shows the first eight
+changed elements and counts the rest. A logbook search for a channel's full name
+also finds the entries whose logged screens or views hold that channel.
 
 A facility logbook that takes only text receives only the text. The Logbook
 panel keeps the picture and the data.
@@ -91,3 +117,40 @@ If the screen was recorded on another control target, or its values were not
 live, the entry says so and offers only **Reopen screen**. A screen from a
 personal store, or one that is no longer in the library, has neither button. A
 user without the CANOPY panel sees neither button on any entry.
+
+.. _canopy-open-logged-view:
+
+Open a logged view again
+------------------------
+
+Open the entry in the Logbook panel. Each logged view in it has two buttons.
+Both open the view in a tab of the **SCREENS** panel, and neither writes to the
+machine:
+
+- **Show recorded** draws the curves as they were logged. Nothing in the tab is
+  live, so it needs no connection to the machine. A line above the view gives
+  the time of the data, in your browser's time zone.
+- **Reopen live** shows the same channels live, with the logged settings. A
+  reference channel is live too, and a rolling mean starts anew. A snapshot
+  taken as reference, a frozen shot and curves that already came from the
+  logbook are taken from the entry.
+
+To compare a logged waveform with live data:
+
+1. Press **Show recorded**.
+2. Under **Signals**, type the channel into **Add Live PV** and press Enter. It
+   can be the channel of a recorded curve: the live curve is drawn beside the
+   recorded one, whose name in the legend ends with the time of its data.
+3. If the view was logged with a reference subtracted, switch **Subtract
+   reference** off to see both curves as measured. While it is on, the recorded
+   curve has the logged reference subtracted. The live curve has the same
+   snapshot subtracted, or else the present value of the reference channel or
+   its own new rolling mean.
+4. To keep the comparison, press **Log this view**. In the new entry each
+   recorded curve keeps its time and control target and names the entry it came
+   from.
+
+Both buttons also work when you are on another control target than the recorded
+one. The entry says so, and live curves come from the target you are on. If
+CANOPY cannot open a view, the entry gives the reason in place of the buttons. A
+user without the CANOPY panel sees neither button.

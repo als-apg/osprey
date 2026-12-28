@@ -607,7 +607,7 @@ login (not offered when the <code class="docutils literal notranslate"><span cla
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">browse</span></code></p></td>
 <td><p>Browse entries with pagination and filters; <code class="docutils literal notranslate"><span class="pre">channel</span></code> keeps the
-entries with a screen record that lists that channel (full name,
+entries with a screen or tool record that lists that channel (full name,
 case-sensitive)</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">filter_options</span></code></p></td>
@@ -629,8 +629,8 @@ case-sensitive)</p></td>
 <td><p>Batch retrieve multiple entries by their IDs</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">entry_screen_record</span></code></p></td>
-<td><p>Read one of an entry’s screen records in pages: the channels, values and
-writes of a logged screen</p></td>
+<td><p>Read one of an entry’s records in pages: the channels, values and writes
+of a logged screen, or the settings, channels and curves of a logged tool</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">attachment_view</span></code></p></td>
 <td><p>Return one viewable picture attached to an entry, with its summary</p></td>
@@ -643,7 +643,7 @@ the ARIEL web panel</p></td>
 <td><p>Copy one viewable picture into the artifact gallery and select it there</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">entry_create</span></code></p></td>
-<td><p>Create a new logbook entry</p></td>
+<td><p>Create a new logbook entry, or add files to the open draft</p></td>
 </tr>
 </tbody>
 </table>
@@ -664,30 +664,98 @@ Search and embeddings read the stored text unchanged.</p>
 <p><code class="docutils literal notranslate"><span class="pre">entries_by_ids</span></code> names each requested ID the logbook does not hold under
 <code class="docutils literal notranslate"><span class="pre">missing</span></code>, mapped to <code class="docutils literal notranslate"><span class="pre">null</span></code>; when it holds none of them the call fails as
 <code class="docutils literal notranslate"><span class="pre">nothing_answered</span></code>. See <a class="reference internal" href="partial-answers.html"><span class="doc">Partial Answers</span></a>.</p>
-<section id="screen-records">
-<h3>Screen records<a class="headerlink" href="#screen-records" title="Link to this heading">#</a></h3>
+<section id="screen-and-tool-records">
+<h3>Screen and tool records<a class="headerlink" href="#screen-and-tool-records" title="Link to this heading">#</a></h3>
 <p>A screen record says what one control screen showed when it was captured: every
-widget shown, with its channels and values, and the writes sent from it. A file attached
-to an entry is taken as a record by its content. An entry holds up to 8 records,
-numbered from 1 and stored in one attachment, <code class="docutils literal notranslate"><span class="pre">screen-records.json</span></code>.</p>
+widget shown, with its channels and values, and the writes sent from it. A tool
+record says what one view of a CANOPY tool showed: its settings, its channels,
+the curves as drawn, and the statistics and fits as shown. <code class="docutils literal notranslate"><span class="pre">kind</span></code> is <code class="docutils literal notranslate"><span class="pre">tool</span></code>
+in a tool record and absent from a screen’s. A file attached to an entry is taken as a record by its content.
+An entry holds up to 8 records of both kinds together, numbered from 1 and stored
+in one attachment, <code class="docutils literal notranslate"><span class="pre">screen-records.json</span></code>.</p>
 <p>An entry with records carries <code class="docutils literal notranslate"><span class="pre">record_count</span></code> and <code class="docutils literal notranslate"><span class="pre">channel_count</span></code>, the number of
 distinct channels its records list, in every tool that returns entries. <code class="docutils literal notranslate"><span class="pre">entry_get</span></code>
 also describes each record in <code class="docutils literal notranslate"><span class="pre">metadata.screen_records</span></code>: its number <code class="docutils literal notranslate"><span class="pre">n</span></code>, the
-<code class="docutils literal notranslate"><span class="pre">screen</span></code>, the control <code class="docutils literal notranslate"><span class="pre">target</span></code>, <code class="docutils literal notranslate"><span class="pre">capturedAt</span></code> and whether the record was cut
-(<code class="docutils literal notranslate"><span class="pre">truncated</span></code>). It leaves out the channel names. <code class="docutils literal notranslate"><span class="pre">sql_query</span></code> does the same for a
-row that selects <code class="docutils literal notranslate"><span class="pre">metadata</span></code>; <code class="docutils literal notranslate"><span class="pre">metadata-&gt;'screen_records'</span></code> returns the names.</p>
+control <code class="docutils literal notranslate"><span class="pre">target</span></code>, <code class="docutils literal notranslate"><span class="pre">capturedAt</span></code> and whether the record was cut (<code class="docutils literal notranslate"><span class="pre">truncated</span></code>). A
+screen adds <code class="docutils literal notranslate"><span class="pre">screen</span></code>. A tool adds <code class="docutils literal notranslate"><span class="pre">kind</span></code>, <code class="docutils literal notranslate"><span class="pre">tool</span></code> (its <code class="docutils literal notranslate"><span class="pre">id</span></code>, <code class="docutils literal notranslate"><span class="pre">title</span></code> and
+<code class="docutils literal notranslate"><span class="pre">settingsVersion</span></code>), <code class="docutils literal notranslate"><span class="pre">mode</span></code> (<code class="docutils literal notranslate"><span class="pre">live</span></code>, <code class="docutils literal notranslate"><span class="pre">paused</span></code> or <code class="docutils literal notranslate"><span class="pre">recorded</span></code>), <code class="docutils literal notranslate"><span class="pre">summary</span></code>
+(the settings in words), <code class="docutils literal notranslate"><span class="pre">stripCharts</span></code> and <code class="docutils literal notranslate"><span class="pre">curve_count</span></code>, which leaves out trails.</p>
+<p><code class="docutils literal notranslate"><span class="pre">entry_get</span></code> leaves out the lists that name channels: <code class="docutils literal notranslate"><span class="pre">channels</span></code> and, for a tool,
+<code class="docutils literal notranslate"><span class="pre">curves</span></code>. A tool’s <code class="docutils literal notranslate"><span class="pre">title</span></code> and <code class="docutils literal notranslate"><span class="pre">summary</span></code> stay as shown and can name a channel.
+<code class="docutils literal notranslate"><span class="pre">sql_query</span></code> does the same for a row that selects <code class="docutils literal notranslate"><span class="pre">metadata</span></code>;
+<code class="docutils literal notranslate"><span class="pre">metadata-&gt;'screen_records'</span></code> returns the lists. An item of <code class="docutils literal notranslate"><span class="pre">curves</span></code> there has
+<code class="docutils literal notranslate"><span class="pre">label</span></code>, <code class="docutils literal notranslate"><span class="pre">channel</span></code>, <code class="docutils literal notranslate"><span class="pre">role</span></code>, <code class="docutils literal notranslate"><span class="pre">connected</span></code>, <code class="docutils literal notranslate"><span class="pre">time</span></code>, <code class="docutils literal notranslate"><span class="pre">counts</span></code>, <code class="docutils literal notranslate"><span class="pre">reference</span></code>,
+<code class="docutils literal notranslate"><span class="pre">recorded</span></code> and <code class="docutils literal notranslate"><span class="pre">trails</span></code>, the number of its trails.</p>
 <p><code class="docutils literal notranslate"><span class="pre">entry_screen_record</span></code> takes an <code class="docutils literal notranslate"><span class="pre">entry_id</span></code> and a <code class="docutils literal notranslate"><span class="pre">record</span></code> number (default 1).
-Without <code class="docutils literal notranslate"><span class="pre">part</span></code> it returns <code class="docutils literal notranslate"><span class="pre">{available,</span> <span class="pre">record,</span> <span class="pre">record_count,</span> <span class="pre">header,</span> <span class="pre">channels,</span>
-<span class="pre">next?}</span></code>: the header has the record’s <code class="docutils literal notranslate"><span class="pre">widgetCount</span></code>, <code class="docutils literal notranslate"><span class="pre">writeCount</span></code> and
-<code class="docutils literal notranslate"><span class="pre">channelCount</span></code>, and <code class="docutils literal notranslate"><span class="pre">channels</span></code> is the first page of channel names. With <code class="docutils literal notranslate"><span class="pre">part</span></code>
-<code class="docutils literal notranslate"><span class="pre">channels</span></code>, <code class="docutils literal notranslate"><span class="pre">widgets</span></code> or <code class="docutils literal notranslate"><span class="pre">writes</span></code> it returns one page, <code class="docutils literal notranslate"><span class="pre">{available,</span> <span class="pre">record,</span>
-<span class="pre">record_count,</span> <span class="pre">part,</span> <span class="pre">offset,</span> <span class="pre">total,</span> <span class="pre">items,</span> <span class="pre">next?}</span></code>; <code class="docutils literal notranslate"><span class="pre">offset</span></code> and <code class="docutils literal notranslate"><span class="pre">limit</span></code> choose
-the page, and <code class="docutils literal notranslate"><span class="pre">channels</span></code> narrows <code class="docutils literal notranslate"><span class="pre">widgets</span></code> to those holding one of the named
-channels. A reply is at most 16384 bytes. <code class="docutils literal notranslate"><span class="pre">next</span></code> holds the arguments of the
-following page and is absent on the last. An item too large for one reply comes as
-<code class="docutils literal notranslate"><span class="pre">{chunk,</span> <span class="pre">chunks,</span> <span class="pre">text}</span></code>, and the texts of its chunks joined give the item; a header
-too large is <code class="docutils literal notranslate"><span class="pre">null</span></code> beside <code class="docutils literal notranslate"><span class="pre">headerChunks</span></code> and is read with <code class="docutils literal notranslate"><span class="pre">part</span></code> <code class="docutils literal notranslate"><span class="pre">header</span></code>.
-An unknown entry or record number is <code class="docutils literal notranslate"><span class="pre">not_found</span></code>.</p>
+Without <code class="docutils literal notranslate"><span class="pre">part</span></code> it returns <code class="docutils literal notranslate"><span class="pre">{available,</span> <span class="pre">record,</span> <span class="pre">record_count,</span> <span class="pre">source?,</span> <span class="pre">header,</span>
+<span class="pre">channels,</span> <span class="pre">next?}</span></code>. The header is the record without the items of its other parts, plus
+their numbers: <code class="docutils literal notranslate"><span class="pre">widgetCount</span></code>, <code class="docutils literal notranslate"><span class="pre">writeCount</span></code> and <code class="docutils literal notranslate"><span class="pre">channelCount</span></code> for a screen,
+<code class="docutils literal notranslate"><span class="pre">channelCount</span></code> and <code class="docutils literal notranslate"><span class="pre">curveCount</span></code> (trails included) for a tool. <code class="docutils literal notranslate"><span class="pre">channels</span></code> is the
+first page of that part. <code class="docutils literal notranslate"><span class="pre">source</span></code>, for a tool only, opens the logged view again: the
+<code class="docutils literal notranslate"><span class="pre">open_tool</span></code> command of CANOPY’s <code class="docutils literal notranslate"><span class="pre">set_workspace</span></code> takes it as <code class="docutils literal notranslate"><span class="pre">record</span></code>, with <code class="docutils literal notranslate"><span class="pre">show</span></code>
+set to <code class="docutils literal notranslate"><span class="pre">live</span></code> or <code class="docutils literal notranslate"><span class="pre">recorded</span></code>.</p>
+<p>With <code class="docutils literal notranslate"><span class="pre">part</span></code> it returns one page, <code class="docutils literal notranslate"><span class="pre">{available,</span> <span class="pre">record,</span> <span class="pre">record_count,</span> <span class="pre">part,</span> <span class="pre">offset,</span>
+<span class="pre">total,</span> <span class="pre">items,</span> <span class="pre">next?}</span></code>; <code class="docutils literal notranslate"><span class="pre">offset</span></code> and <code class="docutils literal notranslate"><span class="pre">limit</span></code> choose the page. The parts depend on
+the kind of the record:</p>
+<div class="pst-scrollable-table-container"><table class="table">
+<colgroup>
+<col style="width: 15.0%" />
+<col style="width: 15.0%" />
+<col style="width: 70.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Record</p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">part</span></code></p></th>
+<th class="head"><p>Items</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Screen</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">channels</span></code></p></td>
+<td><p>The distinct channel names</p></td>
+</tr>
+<tr class="row-odd"><td></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">widgets</span></code></p></td>
+<td><p>The widgets; the argument <code class="docutils literal notranslate"><span class="pre">channels</span></code> narrows them to those holding one of the
+named channels</p></td>
+</tr>
+<tr class="row-even"><td></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">writes</span></code></p></td>
+<td><p>The writes sent from the screen</p></td>
+</tr>
+<tr class="row-odd"><td><p>Tool</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">channels</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{name,</span> <span class="pre">role,</span> <span class="pre">connected,</span> <span class="pre">units}</span></code>, one item for each role of a channel;
+<code class="docutils literal notranslate"><span class="pre">connected</span></code> is <code class="docutils literal notranslate"><span class="pre">false</span></code> for a disconnected channel and <code class="docutils literal notranslate"><span class="pre">null</span></code> when not known</p></td>
+</tr>
+<tr class="row-even"><td></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">curves</span></code></p></td>
+<td><p>The curves without their numbers. <code class="docutils literal notranslate"><span class="pre">data</span></code> names the columns of a curve,
+<code class="docutils literal notranslate"><span class="pre">counts</span></code> its points at the <code class="docutils literal notranslate"><span class="pre">source</span></code> (<code class="docutils literal notranslate"><span class="pre">null</span></code> when not known), <code class="docutils literal notranslate"><span class="pre">drawn</span></code>
+and <code class="docutils literal notranslate"><span class="pre">kept</span></code>. <code class="docutils literal notranslate"><span class="pre">recorded</span></code> is <code class="docutils literal notranslate"><span class="pre">null</span></code> for a curve measured in this view, else
+it says where the curve was first logged</p></td>
+</tr>
+<tr class="row-odd"><td></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">column</span></code></p></td>
+<td><p>The numbers of the column named by the argument <code class="docutils literal notranslate"><span class="pre">column</span></code>, an id from a curve’s
+<code class="docutils literal notranslate"><span class="pre">data</span></code>. They are the kept points only</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A reply is at most 16384 bytes. <code class="docutils literal notranslate"><span class="pre">next</span></code> holds the arguments of the following page and
+is absent on the last. An item too large for one reply comes as <code class="docutils literal notranslate"><span class="pre">{chunk,</span> <span class="pre">chunks,</span>
+<span class="pre">text}</span></code>, and the texts of its chunks joined give the item; a header too large is
+<code class="docutils literal notranslate"><span class="pre">null</span></code> beside <code class="docutils literal notranslate"><span class="pre">headerChunks</span></code> and is read with <code class="docutils literal notranslate"><span class="pre">part</span></code> <code class="docutils literal notranslate"><span class="pre">header</span></code>. An unknown entry
+or record number is <code class="docutils literal notranslate"><span class="pre">not_found</span></code>.</p>
+<p><code class="docutils literal notranslate"><span class="pre">entry_create</span></code> logs a captured screen or tool when its record and picture are among
+<code class="docutils literal notranslate"><span class="pre">file_paths</span></code>. With <code class="docutils literal notranslate"><span class="pre">add_to_open_draft</span></code> it creates nothing and adds the files to the
+open draft: the operator’s newest unsent draft made from a logged screen or tool, in
+CANOPY or by this tool. <code class="docutils literal notranslate"><span class="pre">subject</span></code> and <code class="docutils literal notranslate"><span class="pre">details</span></code> are then ignored, only
+<code class="docutils literal notranslate"><span class="pre">file_paths</span></code> and <code class="docutils literal notranslate"><span class="pre">artifact_ids</span></code> are accepted beside it, and the draft’s own values
+stay as they are. It is refused as a <code class="docutils literal notranslate"><span class="pre">validation_error</span></code> whose <code class="docutils literal notranslate"><span class="pre">details.code</span></code> is
+<code class="docutils literal notranslate"><span class="pre">no_open_draft</span></code> when there is no such draft, and <code class="docutils literal notranslate"><span class="pre">too_many</span></code> when the draft would
+hold more than 8 records.</p>
 </section>
 <section id="attachment-summaries">
 <h3>Attachment summaries<a class="headerlink" href="#attachment-summaries" title="Link to this heading">#</a></h3>
@@ -1020,7 +1088,7 @@ REST API</label><div class="sd-tab-content docutils" id="sd-tab-item-0-content">
 </tr>
 <tr class="row-even"><td><p>GET</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">/api/entries/{entry_id}/screen-records/{n}</span></code></p></td>
-<td><p>One of the entry’s screen records in full, by its number (404
+<td><p>One of the entry’s screen or tool records in full, by its number (404
 when the entry has no record of that number)</p></td>
 </tr>
 <tr class="row-odd"><td><p>POST</p></td>
@@ -1068,14 +1136,14 @@ entry field</p></td>
 </tr>
 <tr class="row-odd"><td><p>POST</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">/api/drafts/screen</span></code></p></td>
-<td><p>Create a draft from a screen, from multipart form data. A file
-sent under <code class="docutils literal notranslate"><span class="pre">records</span></code> must be a valid screen record (422
+<td><p>Create a draft from a logged screen or tool, from multipart form data. A
+file sent under <code class="docutils literal notranslate"><span class="pre">records</span></code> must be a valid screen or tool record (422
 <code class="docutils literal notranslate"><span class="pre">invalid_record</span></code>); more than an entry holds is 409 <code class="docutils literal notranslate"><span class="pre">too_many</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p>GET</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">/api/drafts/screen</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">{draft}</span></code>: the id of the caller’s newest unsent draft made from
-a screen, or <code class="docutils literal notranslate"><span class="pre">null</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{draft}</span></code>: the id of the caller’s open draft, the newest unsent one
+made from a logged screen or tool, or <code class="docutils literal notranslate"><span class="pre">null</span></code></p></td>
 </tr>
 <tr class="row-odd"><td><p>POST</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">/api/drafts/files</span></code></p></td>
@@ -1160,8 +1228,8 @@ dimensions are <code class="docutils literal notranslate"><span class="pre">auth
 declared <code class="docutils literal notranslate"><span class="pre">facet:</span> <span class="pre">true</span></code>, and <code class="docutils literal notranslate"><span class="pre">enhancement</span></code> (enabled enhancement
 modules); <code class="docutils literal notranslate"><span class="pre">capabilities.filter_dimensions</span></code> lists them. The key
 <code class="docutils literal notranslate"><span class="pre">channel</span></code> is no dimension: it takes full channel names, matches them
-case-sensitively, and keeps the entries with a screen record that lists
-one of them. On
+case-sensitively, and keeps the entries with a screen or tool record that
+lists one of them. On
 <code class="docutils literal notranslate"><span class="pre">/api/search</span></code> the filter is ANDed with the legacy author, source and
 date fields. <code class="docutils literal notranslate"><span class="pre">/api/entries</span></code> pages by an opaque <code class="docutils literal notranslate"><span class="pre">cursor</span></code>: each page
 returns <code class="docutils literal notranslate"><span class="pre">next_cursor</span></code>, null on the last; <code class="docutils literal notranslate"><span class="pre">page</span></code> keeps offset paging
@@ -1181,7 +1249,7 @@ enabled module also gets a <code class="docutils literal notranslate"><span clas
 instead (<code class="xref py py-class docutils literal notranslate"><span class="pre">RowResponse</span></code>):
 no <code class="docutils literal notranslate"><span class="pre">raw_text</span></code>, a <code class="docutils literal notranslate"><span class="pre">snippet</span></code>, the entry’s <code class="docutils literal notranslate"><span class="pre">facets</span></code> values, its
 <code class="docutils literal notranslate"><span class="pre">enhancements</span></code> states, and <code class="docutils literal notranslate"><span class="pre">record_count</span></code> and <code class="docutils literal notranslate"><span class="pre">channel_count</span></code>, both
-0 for an entry without screen records.</p>
+0 for an entry without screen or tool records.</p>
 <p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/health</span></code> at the root level is the one route the sign-in gate leaves open. It
 reports <code class="docutils literal notranslate"><span class="pre">status</span></code> (<code class="docutils literal notranslate"><span class="pre">healthy</span></code> or <code class="docutils literal notranslate"><span class="pre">degraded</span></code>), a fixed <code class="docutils literal notranslate"><span class="pre">message</span></code>, <code class="docutils literal notranslate"><span class="pre">config_status</span></code>,
 and a <code class="docutils literal notranslate"><span class="pre">service</span></code> object carrying <code class="docutils literal notranslate"><span class="pre">entry_count</span></code>, <code class="docutils literal notranslate"><span class="pre">last_ingestion</span></code>,
@@ -1792,7 +1860,7 @@ the compose sheet, <code class="docutils literal notranslate"><span class="pre">
     <ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#integration-architecture">Integration Architecture</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#ariel-mcp-tools">ARIEL MCP Tools</a><ul class="pst-show_toc_level nav section-nav flex-column">
-<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#screen-records">Screen records</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#screen-and-tool-records">Screen and tool records</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#attachment-summaries">Attachment summaries</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#captions-and-picture-search-availability">Captions and picture search availability</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#entry-fields">Entry fields</a></li>

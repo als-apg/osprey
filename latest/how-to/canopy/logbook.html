@@ -602,20 +602,30 @@
 <p>A logbook entry can hold a screen as it was: its picture, the values it
 showed and the writes sent from it. From the entry you can open the screen
 again and return to its recorded setpoints.</p>
-<section id="log-a-screen">
-<span id="canopy-log-screen"></span><h2>Log a screen<a class="headerlink" href="#log-a-screen" title="Link to this heading">#</a></h2>
+<p>An entry can also hold the view of a CANOPY tool: its picture, its settings and
+the curves it drew. From the entry you can open the view again and compare it
+with live data. This works for the Waveform tool.</p>
+<section id="log-a-screen-or-a-tool-s-view">
+<span id="canopy-log-screen"></span><h2>Log a screen or a tool’s view<a class="headerlink" href="#log-a-screen-or-a-tool-s-view" title="Link to this heading">#</a></h2>
 <p>To put a screen into the logbook, open the <strong>More</strong> menu (<strong>⋯</strong>) in the
 screen’s header and choose <strong>Log this screen</strong>. The Logbook panel opens with a
 new draft: the subject is the screen’s title, the text names the control
 target and the capture time, and a picture of the screen and its data are
 attached. Complete the draft and press <strong>Submit</strong>. Nothing is in the logbook
-before that. If your terminal has no Logbook panel, the menu does not offer
-the action.</p>
-<p>To add a further screen to the same entry, leave the draft unsent, go to that
-screen and choose <strong>Add to open draft</strong> in its <strong>More</strong> menu. The text you
-typed stays, but files you attached by hand are dropped, so attach those last.
-An entry holds up to eight screens. The draft expires an hour after the last
-screen was added.</p>
+before that. If your terminal has no Logbook panel, the action is not offered.</p>
+<p>To log a waveform, open <strong>Waveform Plot</strong> in the <strong>SCREENS</strong> panel’s sidebar,
+type the channel into <strong>Add Live PV</strong> and press Enter (in the demo, for example
+<code class="docutils literal notranslate"><span class="pre">SR:MAG:SEPTUM:01:CURRENT:WAVEFORM</span></code>). When the curve is drawn, press <strong>Log
+this view</strong> in the bar above the panel. If the panel is split into tiles, the
+action is in the <strong>Log</strong> menu (the notebook) in the bar of the tool’s own tile.
+The draft opens as it does for a screen, with the channels in the subject. To
+log one particular shot, choose <strong>Pause</strong> in the <strong>⋯</strong> menu of the bar first:
+the entry then keeps the paused curve and the time it was taken.</p>
+<p>To add a further screen or view to the same entry, leave the draft unsent, go to
+that screen or view and choose <strong>Add to open draft</strong>, next to the log action.
+The text you typed stays, but files you attached by hand are dropped, so attach
+those last. An entry holds up to eight screens and views together. The draft
+expires an hour after the last one was added.</p>
 <p>For each screen the entry holds:</p>
 <ul class="simple">
 <li><p>the picture;</p></li>
@@ -630,12 +640,25 @@ screen reloads itself, for example after you pick an entry in a macro chooser,
 the list starts anew. Reloading the screen from its menu keeps the list;
 reloading the browser page does not.</p></li>
 </ul>
-<p>Data larger than 1 MiB is cut to that size. What an operator can set on the
-screen is dropped last, and the entry says that the record was cut.</p>
-<p>The entry lists the control target, the capture time and the writes under its
-text. For a write to an array it shows the first eight changed elements and
-counts the rest. A logbook search for a channel’s full name also finds the
-entries whose logged screens show that channel.</p>
+<p>For each view the entry holds:</p>
+<ul class="simple">
+<li><p>the picture;</p></li>
+<li><p>the tool’s settings, its drawings and the statistics it showed;</p></li>
+<li><p>every curve as it was drawn, with the time of its data and the reference it
+was compared with. A disconnected channel is listed as such.</p></li>
+</ul>
+<p>The entry can keep fewer points of a curve than the channel has. Waveform draws
+at most 4096 points of a curve unless you change <strong>Decimation</strong> (under
+<strong>Acquisition</strong>, <strong>More</strong>), and only drawn points are kept. The entry’s
+<strong>Signals</strong> table gives the number of points at the source, drawn and kept for
+each curve, and a notice says when points are missing.</p>
+<p>Data larger than 1 MiB is cut to that size, and the entry says that the record
+was cut. Of a screen, what an operator can set is dropped last. Of a view, only
+points of the curves are left out, and the peaks stay.</p>
+<p>The entry lists the control target, the capture time and a screen’s writes or a
+view’s settings under its text. For a write to an array it shows the first eight
+changed elements and counts the rest. A logbook search for a channel’s full name
+also finds the entries whose logged screens or views hold that channel.</p>
 <p>A facility logbook that takes only text receives only the text. The Logbook
 panel keeps the picture and the data.</p>
 </section>
@@ -673,6 +696,40 @@ are not undone.</p>
 live, the entry says so and offers only <strong>Reopen screen</strong>. A screen from a
 personal store, or one that is no longer in the library, has neither button. A
 user without the CANOPY panel sees neither button on any entry.</p>
+</section>
+<section id="open-a-logged-view-again">
+<span id="canopy-open-logged-view"></span><h2>Open a logged view again<a class="headerlink" href="#open-a-logged-view-again" title="Link to this heading">#</a></h2>
+<p>Open the entry in the Logbook panel. Each logged view in it has two buttons.
+Both open the view in a tab of the <strong>SCREENS</strong> panel, and neither writes to the
+machine:</p>
+<ul class="simple">
+<li><p><strong>Show recorded</strong> draws the curves as they were logged. Nothing in the tab is
+live, so it needs no connection to the machine. A line above the view gives
+the time of the data, in your browser’s time zone.</p></li>
+<li><p><strong>Reopen live</strong> shows the same channels live, with the logged settings. A
+reference channel is live too, and a rolling mean starts anew. A snapshot
+taken as reference, a frozen shot and curves that already came from the
+logbook are taken from the entry.</p></li>
+</ul>
+<p>To compare a logged waveform with live data:</p>
+<ol class="arabic simple">
+<li><p>Press <strong>Show recorded</strong>.</p></li>
+<li><p>Under <strong>Signals</strong>, type the channel into <strong>Add Live PV</strong> and press Enter. It
+can be the channel of a recorded curve: the live curve is drawn beside the
+recorded one, whose name in the legend ends with the time of its data.</p></li>
+<li><p>If the view was logged with a reference subtracted, switch <strong>Subtract
+reference</strong> off to see both curves as measured. While it is on, the recorded
+curve has the logged reference subtracted. The live curve has the same
+snapshot subtracted, or else the present value of the reference channel or
+its own new rolling mean.</p></li>
+<li><p>To keep the comparison, press <strong>Log this view</strong>. In the new entry each
+recorded curve keeps its time and control target and names the entry it came
+from.</p></li>
+</ol>
+<p>Both buttons also work when you are on another control target than the recorded
+one. The entry says so, and live curves come from the target you are on. If
+CANOPY cannot open a view, the entry gives the reason in place of the buttons. A
+user without the CANOPY panel sees neither button.</p>
 </section>
 </section>
 
@@ -723,8 +780,9 @@ user without the CANOPY panel sees neither button on any entry.</p>
   </div>
   <nav id="pst-page-toc-nav" class="page-toc" aria-labelledby="pst-page-navigation-heading-2">
     <ul class="pst-show_toc_level nav section-nav flex-column">
-<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#log-a-screen">Log a screen</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#log-a-screen-or-a-tool-s-view">Log a screen or a tool’s view</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#restore-setpoints-from-an-entry">Restore setpoints from an entry</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#open-a-logged-view-again">Open a logged view again</a></li>
 </ul>
   </nav></div>
 

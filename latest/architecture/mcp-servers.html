@@ -893,11 +893,11 @@ and entry creation with attachments.</p>
 <li><p><code class="docutils literal notranslate"><span class="pre">sql_query</span></code> – Execute a read-only SQL query against the logbook database.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">entry_get</span></code> – Get a single logbook entry by its ID.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">entries_by_ids</span></code> – Get multiple logbook entries by their IDs in a single call.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">entry_screen_record</span></code> – Read one of an entry’s screen records in pages: the channels, values and writes of a logged screen.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">entry_screen_record</span></code> – Read one of an entry’s records in pages: the channels, values and writes of a logged screen, or the settings, channels and curves of a logged tool.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">attachment_view</span></code> – Look at one viewable picture attached to an entry (hidden when <code class="docutils literal notranslate"><span class="pre">ariel.attachments.view.enabled</span></code> is off).</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">entry_open</span></code> – Show an entry, and optionally one of its pictures enlarged, in the ARIEL web panel.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">attachment_to_artifact</span></code> – Copy one viewable picture into the artifact gallery and select it there (hidden when <code class="docutils literal notranslate"><span class="pre">ariel.attachments.view.enabled</span></code> is off).</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">entry_create</span></code> – Create a new logbook entry, optionally with file attachments.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">entry_create</span></code> – Create a new logbook entry, optionally with file attachments, or add files to the open draft of logged screens and tools.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">entry_publish</span></code> – Publish an existing ARIEL entry to the facility logbook.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">capabilities</span></code> – Report available ARIEL search capabilities.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">status</span></code> – Get ARIEL service health, database connectivity, and statistics.</p></li>
