@@ -1,5 +1,5 @@
 {
-  "canopy": "9aebbee3c20e5ff690a0057f78b21869a172cb6e",
+  "canopy": "d04b8473000c18b65f5a65947c3eec0ceda8b8d6",
   "copies": [
     {
       "canopy_path": "tests/canopy_mcp/fixtures/ir-map.json",
@@ -29,12 +29,32 @@
     {
       "canopy_path": "src/canopy_mcp/skill/operator/SKILL.md",
       "osprey_path": "src/osprey/templates/claude_code/claude/skills/canopy-operator/SKILL.md",
-      "blob": "4cd5fffc7e17bd1625697d5a2c87886f69e71145"
+      "blob": "dc2c0e57654cfa57d76316585bd554c57a5aeefb"
     },
     {
       "canopy_path": "src/canopy_mcp/data/screen-record.schema.json",
       "osprey_path": "src/osprey/services/ariel_search/screen-record.schema.json",
-      "blob": "0160c51591e95df5d2d351c04ced2cf193ae8c61"
+      "blob": "1c02d961e5303b0ce58d99c8ac96c9a8d4f2814a"
+    },
+    {
+      "canopy_path": "tests/canopy_mcp/fixtures/tool-records/correlation.json",
+      "osprey_path": "tests/services/ariel_search/fixtures/tool-records/correlation.json",
+      "blob": "1e0f5090c54b33e3059b8ebec8c7e7bb66b950fa"
+    },
+    {
+      "canopy_path": "tests/canopy_mcp/fixtures/tool-records/trace.json",
+      "osprey_path": "tests/services/ariel_search/fixtures/tool-records/trace.json",
+      "blob": "00e7ace192ced1542e43a45ebf86c26b000af100"
+    },
+    {
+      "canopy_path": "tests/canopy_mcp/fixtures/tool-records/waveform.json",
+      "osprey_path": "tests/services/ariel_search/fixtures/tool-records/waveform.json",
+      "blob": "3fe41e261c6704ee012d6e026f79e302ab963c38"
+    },
+    {
+      "canopy_path": "tests/canopy_mcp/fixtures/tool-records/waveform-from-record.json",
+      "osprey_path": "tests/services/ariel_search/fixtures/tool-records/waveform-from-record.json",
+      "blob": "5c31f08d9a372b1f511a2dea7f5edebf96c9bef9"
     }
   ]
 }
