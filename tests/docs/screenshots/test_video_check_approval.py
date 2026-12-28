@@ -6,6 +6,7 @@ the client faked; safe for CI.
 
 from __future__ import annotations
 
+import json
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -187,3 +188,32 @@ def test_record_log_refuses_an_unanswered_read(monkeypatch, project, fake):
 
     with pytest.raises(vca.RecordUnavailable):
         vca.find_asks(vca.record_log(project), MARK)
+
+
+# --- what a gated call was given ----------------------------------------------
+
+
+def _transcript(tmp_path, *blocks: dict):
+    lines = [json.dumps({"message": {"content": [block]}}) for block in blocks]
+    path = tmp_path / "session.jsonl"
+    path.write_text("\n".join(["not json", json.dumps({"type": "summary"}), *lines]) + "\n")
+    return path
+
+
+def test_tool_input_is_read_from_the_call_in_the_transcript(tmp_path):
+    transcript = _transcript(
+        tmp_path,
+        {"type": "tool_use", "id": "toolu_1", "input": {"subject": "one"}},
+        {"type": "tool_use", "id": "toolu_2", "input": {"subject": "two"}},
+        {"type": "tool_use", "id": "toolu_3", "input": "text"},
+    )
+    assert vca.tool_input(transcript, "toolu_2") == {"subject": "two"}
+    assert vca.tool_input(transcript, "toolu_3") == {}
+
+
+def test_tool_input_is_none_until_the_call_is_written(tmp_path):
+    transcript = _transcript(tmp_path, {"type": "tool_use", "id": "toolu_1", "input": {}})
+    assert vca.tool_input(transcript, "toolu_9") is None
+    assert vca.tool_input(transcript, None) is None
+    assert vca.tool_input(None, "toolu_1") is None
+    assert vca.tool_input(tmp_path / "missing.jsonl", "toolu_1") is None
