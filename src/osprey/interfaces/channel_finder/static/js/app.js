@@ -22,6 +22,7 @@ import { mountChannels, unmountChannels } from './channels.js';
 import { mountAlarms, unmountAlarms } from './alarms.js';
 import { mountArchive, unmountArchive } from './archive.js';
 import { mountServers, unmountServers } from './servers.js';
+import { mountMachineState, unmountMachineState } from './machine-state.js';
 import { activeSummary } from './alarms-render.js';
 import { fetchActiveAlarms } from './directory-api.js';
 import { mountChannelPage, unmountChannelPage } from './channel-page.js';
@@ -50,6 +51,7 @@ const VIEWS = {
   alarms: { mount: mountAlarms, unmount: unmountAlarms },
   archive: { mount: mountArchive, unmount: unmountArchive },
   servers: { mount: mountServers, unmount: unmountServers },
+  'machine-state': { mount: mountMachineState, unmount: unmountMachineState },
   channel: { mount: mountChannelPage, unmount: unmountChannelPage },
   server: { mount: mountServerPage, unmount: unmountServerPage },
 };
@@ -93,6 +95,7 @@ async function init() {
       state.dbPath = info.db_path || null;
       state.setGraphInfo(info.tools, info.graph_store);
       state.directory = info.directory ?? null;
+      state.machineState = info.machine_state === true;
       renderProvenance();
       updatePipelineBadge(info.pipeline_type);
       buildPipelineDropdown();
@@ -144,6 +147,7 @@ function viewAvailable(view) {
   if (view === 'alarms' && !alarmsConfigured()) return false;
   if (view === 'archive' && !archiveConfigured()) return false;
   if (view === 'servers' && !fleetConfigured()) return false;
+  if (view === 'machine-state' && !state.machineState) return false;
   // The graph paradigm answers from the facility graph and keeps no hints.
   if (view === 'feedback' && state.pipelineType === 'graph') return false;
   return !DIRECTORY_VIEWS.has(view) || state.directory !== null;
@@ -217,9 +221,10 @@ function activateView(viewName, params) {
 
 /**
  * The view switch's buttons, in the one order the panel has: Curated · All PVs
- * · IOCs · Alarms · Archive · Feedback, each kept while viewAvailable says so (Curated
- * is whichever paradigm runs). Without the directory descriptor Curated reads
- * Explore, and only it and Feedback remain (Feedback outside the graph paradigm).
+ * · IOCs · Alarms · Archive · Machine state · Feedback, each kept while
+ * viewAvailable says so (Curated is whichever paradigm runs). Without the
+ * directory descriptor Curated reads Explore, and only it, Machine state and
+ * Feedback remain (Feedback outside the graph paradigm).
  * @returns {{ id: string, label: string }[]}
  */
 function viewTabs() {
@@ -231,6 +236,7 @@ function viewTabs() {
     { id: 'servers', label: LABELS.serversView },
     { id: 'alarms', label: 'Alarms' },
     { id: 'archive', label: 'Archive' },
+    { id: 'machine-state', label: 'Machine state' },
     { id: 'feedback', label: 'Feedback' },
   ];
   return order.filter(({ id }) => viewAvailable(id));
@@ -400,6 +406,7 @@ async function switchPipeline(newType) {
     state.dbPath = info.db_path || null;
     state.setGraphInfo(info.tools, info.graph_store);
     state.directory = info.directory ?? null;
+    state.machineState = info.machine_state === true;
     renderViewSwitch();
     void readAlarmCounts();
     renderProvenance();

@@ -1,0 +1,379 @@
+/**
+ * OSPREY Channel Finder — Machine state view
+ *
+ * The Alarms view's parts (alarms.css): the sidebar, the band of tiles, and the
+ * rows beside the details. Here are the saved states, the two sides, and the
+ * columns of the comparison.
+ */
+
+/* ---- Saved states ---- */
+
+.ms-side {
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+
+.ms-save {
+  flex: none;
+  justify-content: center;
+  width: 100%;
+}
+
+.ms-none {
+  padding: 0 var(--space-2);
+}
+
+.ms-past {
+  margin-top: auto;
+  font-size: var(--text-base);
+}
+
+.ms-st {
+  position: relative;
+}
+
+.ms-st-main {
+  display: block;
+  width: 100%;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-md);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ms-st-main:hover {
+  background: var(--surface-hover);
+}
+
+.ms-st-main[aria-pressed='true'] {
+  background: var(--surface-selected);
+}
+
+.ms-st-main:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.ms-st-name {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.ms-st-main small,
+.ms-pick small {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.ms-tag {
+  flex: none;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  color: var(--color-accent);
+  font-size: var(--text-sm);
+}
+
+/* The actions of a saved state show on the row under the pointer or the focus. */
+.ms-st-more {
+  position: absolute;
+  right: var(--space-1);
+  bottom: var(--space-1);
+  opacity: 0;
+}
+
+.ms-st:hover .ms-st-more,
+.ms-st:focus-within .ms-st-more {
+  opacity: 1;
+}
+
+/* ---- The two sides ---- */
+
+.ms-compare {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) 0;
+}
+
+.ms-pick {
+  min-width: 230px;
+  max-width: 320px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xl);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-md);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ms-pick:hover:enabled {
+  background: var(--surface-hover);
+}
+
+.ms-pick:disabled {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.ms-pick > b {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-weight: var(--weight-semibold);
+}
+
+.ms-pick .osprey-ic {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--text-muted);
+}
+
+.ms-pick-name,
+.ms-col {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ms-systems {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--text-md);
+}
+
+/* A button that waits for an answer keeps the focus and does nothing. */
+.ms-compare .osprey-btn[aria-disabled='true'],
+.ms-dialog .osprey-btn[aria-disabled='true'] {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* ---- Tiles, statements and rows ---- */
+
+.ms .alarms-tile {
+  min-width: 92px;
+}
+
+.ms .alarms-tile-n {
+  font-size: var(--text-xl);
+}
+
+/* A statement gives one fact per line. */
+.ms .osprey-state-detail {
+  max-width: 72ch;
+  white-space: pre-line;
+}
+
+.ms-sys td {
+  background: var(--surface-hover);
+  font-weight: var(--weight-semibold);
+}
+
+.ms-fold {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ms-fold .osprey-ic {
+  width: 12px;
+  height: 12px;
+  color: var(--text-muted);
+}
+
+.ms-num {
+  font-family: var(--font-mono);
+}
+
+.ms .alarms-table .ms-num {
+  text-align: right;
+}
+
+.ms td.ms-num {
+  max-width: 24ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ms-col {
+  display: inline-block;
+  max-width: 24ch;
+  vertical-align: bottom;
+}
+
+.ms-chan,
+.ms-chan a {
+  color: var(--text-primary);
+  font-family: var(--cf-font-pv);
+}
+
+.ms-lab {
+  display: block;
+  color: var(--text-muted);
+  font-family: var(--font-display);
+  font-size: var(--text-sm);
+}
+
+/* ---- The menus and the dialogs ---- */
+
+.ms-menu {
+  width: 300px;
+}
+
+/* A long list of states scrolls by itself, so the past time stays in the window. */
+.ms-menu [role='menu'] {
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.ms-menu .ms-item {
+  display: block;
+  height: auto;
+  padding: var(--space-2);
+  font-size: var(--text-md);
+}
+
+.ms-menu .ms-item[aria-disabled='true'],
+.ms-menu .ms-item[aria-disabled='true']:hover {
+  background: none;
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.ms-menu .ms-item[aria-checked='true'] {
+  background: var(--surface-selected);
+}
+
+.ms-menu small,
+.ms-dialog small {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+  overflow-wrap: anywhere;
+}
+
+.ms-at {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2);
+}
+
+.ms-at-refused {
+  margin: 0;
+  color: var(--color-error);
+  font-size: var(--text-sm);
+}
+
+.ms-dialog {
+  width: min(440px, calc(100vw - 2 * var(--space-4)));
+  max-height: calc(100vh - 2 * var(--space-4));
+  /* base.css clears every margin, which would pin the dialog to a corner. */
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-xl);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-dialog);
+}
+
+.ms-dialog::backdrop {
+  background: var(--overlay-black-30);
+}
+
+.ms-form,
+.ms-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  overflow-wrap: anywhere;
+}
+
+.ms-form {
+  padding: var(--space-4);
+}
+
+.ms-fields {
+  padding: 0;
+}
+
+.ms-fields p {
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.ms-dialog-title {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: var(--weight-medium);
+}
+
+.ms-field,
+.ms-checks {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.ms-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: var(--text-md);
+}
+
+.ms-check input {
+  flex: none;
+  accent-color: var(--color-accent);
+}
+
+.ms-dialog-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+/* Where the rows and the details do not fit side by side, the details go below. */
+@container panel (max-width: 1080px) {
+  .ms .alarms-body {
+    flex-direction: column;
+  }
+
+  .ms .alarms-inspector:not([hidden]) {
+    display: flex;
+    width: auto;
+    max-height: 40%;
+    border-top: 1px solid var(--surface-hairline);
+    border-left: 0;
+  }
+}
