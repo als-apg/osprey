@@ -192,9 +192,11 @@ DEMO_PULLABLE = [
     "web/canopy/library/screens/storage-ring/",
     "web/canopy/library/screens/storage-ring/rf-phoebus/",
     "web/canopy/library/screens/storage-ring/sectors/",
+    "web/canopy/library/screens/storage-ring/vacuum-caqtdm/",
     "web/canopy/sources/",
     "web/canopy/sources/storage-ring/",
     "web/canopy/sources/storage-ring/rf-phoebus/",
+    "web/canopy/sources/storage-ring/vacuum-caqtdm/",
     "web/canopy/theme/",
     "web/landing/",
     "agent/code_review/reviewer.md",
@@ -291,8 +293,12 @@ DEMO_PULLABLE = [
         f"web/canopy/library/screens/storage-ring/sectors/sector-{n:02d}.screen.json"
         for n in range(1, 13)
     ),
+    "web/canopy/library/screens/storage-ring/vacuum-caqtdm/_sector.screen.json",
+    "web/canopy/library/screens/storage-ring/vacuum-caqtdm/storage-ring-vacuum.screen.json",
     "web/canopy/sources/storage-ring/rf-phoebus/_cavity.bob",
     "web/canopy/sources/storage-ring/rf-phoebus/storage-ring-rf.bob",
+    "web/canopy/sources/storage-ring/vacuum-caqtdm/_sector.ui",
+    "web/canopy/sources/storage-ring/vacuum-caqtdm/storage-ring-vacuum.ui",
     "web/canopy/theme/osprey.json",
     "web/landing/working-safely.md",
 ]

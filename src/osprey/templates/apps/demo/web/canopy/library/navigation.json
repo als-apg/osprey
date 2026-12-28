@@ -32,6 +32,10 @@
         "label": "RF (Phoebus)"
       },
       {
+        "screen": "library/storage-ring/vacuum-caqtdm/storage-ring-vacuum",
+        "label": "Vacuum (caQtDM)"
+      },
+      {
         "label": "Sectors",
         "children": [
           {

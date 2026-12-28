@@ -55,7 +55,7 @@ _MIRROR = "https://github.com/als-apg/canopy-osprey-mirror-"
 #: it. Recorded so the payload can be rebuilt, never judged: the stage check
 #: reads :data:`PROVEN_COMMITS` alone.
 PAYLOAD_COMMITS: dict[str, str] = {
-    "canopy-screen-runtime": "260d491f4466fabfdce104af1a13358fde37d081",
+    "canopy-screen-runtime": "a5dd662192895f7ee4d754f470fe5c33df8bfa8d",
     "react-trace": "ce4cd1ea806ce3f8f2679095732a0235f1b5a477",
     "canopy-sdk-js": "d4eff19cf6fee02e0a39d76a3716dbdb5836e85f",
     "builder": "d04b8473000c18b65f5a65947c3eec0ceda8b8d6",

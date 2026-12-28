@@ -4,7 +4,7 @@
     "canopy_version": "0.0.2.dev628+gd04b84730"
   },
   "files": {
-    "digest": "sha256:7347592ccfc9b78a7d13eb7e3c18f5288b407339be56539fc0fdd9bc830042e9",
+    "digest": "sha256:aad7ac483e603c24aa05e0dc3cee7cf124ed83bfd80c11c6bd97798627afa7fa",
     "list": [
       {
         "path": "screens/end-station/sample-stage.screen.json",
@@ -209,6 +209,14 @@
       {
         "path": "screens/storage-ring/sectors/sector-12.screen.json",
         "sha256": "cbe0fb4b9e88f80fdc8b8cd3ddf3d26ef12d58979b87d36d261fbfab7a90c761"
+      },
+      {
+        "path": "screens/storage-ring/vacuum-caqtdm/_sector.screen.json",
+        "sha256": "3e0b224bb7823750517b83ca2bca2d8a54f292819e804cb219839e7a82fbcc2b"
+      },
+      {
+        "path": "screens/storage-ring/vacuum-caqtdm/storage-ring-vacuum.screen.json",
+        "sha256": "17241a3cbf2a2695aa57b89a2bc58d4e3ecdc698ba01840e523402cb58df3168"
       }
     ]
   },
@@ -257,7 +265,9 @@
     "storage-ring/sectors/sector-09",
     "storage-ring/sectors/sector-10",
     "storage-ring/sectors/sector-11",
-    "storage-ring/sectors/sector-12"
+    "storage-ring/sectors/sector-12",
+    "storage-ring/vacuum-caqtdm/_sector",
+    "storage-ring/vacuum-caqtdm/storage-ring-vacuum"
   ],
   "templates": [
     {
@@ -693,6 +703,39 @@
       "screen": "storage-ring/sectors/sector-12",
       "role": "manifest",
       "sha256": "cbe0fb4b9e88f80fdc8b8cd3ddf3d26ef12d58979b87d36d261fbfab7a90c761",
+      "declaredMacros": [],
+      "referencedMacros": []
+    },
+    {
+      "path": "screens/storage-ring/vacuum-caqtdm/_sector.screen.json",
+      "screen": "storage-ring/vacuum-caqtdm/_sector",
+      "role": "manifest",
+      "sha256": "3e0b224bb7823750517b83ca2bca2d8a54f292819e804cb219839e7a82fbcc2b",
+      "declaredMacros": [
+        {
+          "name": "S",
+          "default": "${S}"
+        },
+        {
+          "name": "V1",
+          "default": "${V1}"
+        },
+        {
+          "name": "V2",
+          "default": "${V2}"
+        }
+      ],
+      "referencedMacros": [
+        "S",
+        "V1",
+        "V2"
+      ]
+    },
+    {
+      "path": "screens/storage-ring/vacuum-caqtdm/storage-ring-vacuum.screen.json",
+      "screen": "storage-ring/vacuum-caqtdm/storage-ring-vacuum",
+      "role": "manifest",
+      "sha256": "17241a3cbf2a2695aa57b89a2bc58d4e3ecdc698ba01840e523402cb58df3168",
       "declaredMacros": [],
       "referencedMacros": []
     }
@@ -2605,6 +2648,170 @@
         }
       ],
       "urlMacros": [],
+      "unresolvedRefs": [],
+      "unresolvedMacros": []
+    },
+    {
+      "id": "storage-ring/vacuum-caqtdm/_sector",
+      "path": "screens/storage-ring/vacuum-caqtdm/_sector.screen.json",
+      "instances": [
+        {
+          "instance": "",
+          "screen": "storage-ring/vacuum-caqtdm/_sector",
+          "hidden": false
+        }
+      ],
+      "urlMacros": [
+        {
+          "name": "S",
+          "default": "${S}",
+          "declared": true,
+          "referencedIn": [
+            "storage-ring/vacuum-caqtdm/_sector"
+          ]
+        },
+        {
+          "name": "V1",
+          "default": "${V1}",
+          "declared": true,
+          "referencedIn": [
+            "storage-ring/vacuum-caqtdm/_sector"
+          ]
+        },
+        {
+          "name": "V2",
+          "default": "${V2}",
+          "declared": true,
+          "referencedIn": [
+            "storage-ring/vacuum-caqtdm/_sector"
+          ]
+        }
+      ],
+      "unresolvedRefs": [],
+      "unresolvedMacros": [
+        {
+          "screen": "storage-ring/vacuum-caqtdm/_sector",
+          "instance": "",
+          "nodeId": "w-004"
+        },
+        {
+          "screen": "storage-ring/vacuum-caqtdm/_sector",
+          "instance": "",
+          "nodeId": "w-005"
+        },
+        {
+          "screen": "storage-ring/vacuum-caqtdm/_sector",
+          "instance": "",
+          "nodeId": "w-006"
+        },
+        {
+          "screen": "storage-ring/vacuum-caqtdm/_sector",
+          "instance": "",
+          "nodeId": "w-007"
+        },
+        {
+          "screen": "storage-ring/vacuum-caqtdm/_sector",
+          "instance": "",
+          "nodeId": "w-008"
+        }
+      ]
+    },
+    {
+      "id": "storage-ring/vacuum-caqtdm/storage-ring-vacuum",
+      "path": "screens/storage-ring/vacuum-caqtdm/storage-ring-vacuum.screen.json",
+      "instances": [
+        {
+          "instance": "",
+          "screen": "storage-ring/vacuum-caqtdm/storage-ring-vacuum",
+          "hidden": false
+        },
+        {
+          "instance": "/0:w-014",
+          "screen": "storage-ring/vacuum-caqtdm/_sector",
+          "hidden": false
+        },
+        {
+          "instance": "/1:w-015",
+          "screen": "storage-ring/vacuum-caqtdm/_sector",
+          "hidden": false
+        },
+        {
+          "instance": "/2:w-016",
+          "screen": "storage-ring/vacuum-caqtdm/_sector",
+          "hidden": false
+        },
+        {
+          "instance": "/3:w-017",
+          "screen": "storage-ring/vacuum-caqtdm/_sector",
+          "hidden": false
+        },
+        {
+          "instance": "/4:w-018",
+          "screen": "storage-ring/vacuum-caqtdm/_sector",
+          "hidden": false
+        },
+        {
+          "instance": "/5:w-019",
+          "screen": "storage-ring/vacuum-caqtdm/_sector",
+          "hidden": false
+        },
+        {
+          "instance": "/6:w-020",
+          "screen": "storage-ring/vacuum-caqtdm/_sector",
+          "hidden": false
+        },
+        {
+          "instance": "/7:w-021",
+          "screen": "storage-ring/vacuum-caqtdm/_sector",
+          "hidden": false
+        },
+        {
+          "instance": "/8:w-022",
+          "screen": "storage-ring/vacuum-caqtdm/_sector",
+          "hidden": false
+        },
+        {
+          "instance": "/9:w-023",
+          "screen": "storage-ring/vacuum-caqtdm/_sector",
+          "hidden": false
+        },
+        {
+          "instance": "/10:w-024",
+          "screen": "storage-ring/vacuum-caqtdm/_sector",
+          "hidden": false
+        },
+        {
+          "instance": "/11:w-025",
+          "screen": "storage-ring/vacuum-caqtdm/_sector",
+          "hidden": false
+        }
+      ],
+      "urlMacros": [
+        {
+          "name": "S",
+          "default": null,
+          "declared": false,
+          "referencedIn": [
+            "storage-ring/vacuum-caqtdm/_sector"
+          ]
+        },
+        {
+          "name": "V1",
+          "default": null,
+          "declared": false,
+          "referencedIn": [
+            "storage-ring/vacuum-caqtdm/_sector"
+          ]
+        },
+        {
+          "name": "V2",
+          "default": null,
+          "declared": false,
+          "referencedIn": [
+            "storage-ring/vacuum-caqtdm/_sector"
+          ]
+        }
+      ],
       "unresolvedRefs": [],
       "unresolvedMacros": []
     }
@@ -6215,6 +6422,17 @@
       "kind": "write_pv",
       "pvAsWritten": "SR:VAC:VALVE:24:OPEN:SP",
       "pvResolved": "SR:VAC:VALVE:24:OPEN:SP",
+      "local": false,
+      "unresolvedMacro": false
+    },
+    {
+      "top": "storage-ring/vacuum-caqtdm/storage-ring-vacuum",
+      "screen": "storage-ring/vacuum-caqtdm/storage-ring-vacuum",
+      "instance": "",
+      "nodeId": "w-042",
+      "kind": "pv-checkbox",
+      "pvAsWritten": "SR:VAC:VALVE:03:OPEN:SP",
+      "pvResolved": "SR:VAC:VALVE:03:OPEN:SP",
       "local": false,
       "unresolvedMacro": false
     }

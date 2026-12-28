@@ -1312,12 +1312,16 @@ def _capture_web_terminal_panel(browser: Browser, project_dir: Path, shot: DocSh
 
     Logs in with ``?token=`` on a first visit, then opens
     ``/?open=<panel>``, the address a direct visit to a panel lands on. The
-    recipe's wait selectors and sub-view clicks run inside the panel's frame;
-    the shot is the whole viewport, once per theme and view.
+    recipe's wait selectors and sub-view clicks run inside the panel's frame,
+    and a sub-view's ``driver`` takes the terminal's page. The shot is the whole
+    viewport, or in element mode the recipe's ``element_selector`` inside the
+    panel's frame at 2x, once per theme and view.
     """
     from playwright.sync_api import expect
 
     frame_selector = f'iframe.panel-iframe[data-panel-id="{shot.panel}"]'
+    # Element crops render at 2x device scale, like capture_shot's.
+    device_scale = 2 if shot.capture_mode == "element" else 1
     with web_terminal(project_dir) as web:
         token = urllib.parse.quote(web.operator_secret, safe="")
         dest_dir = output_dir()
@@ -1329,6 +1333,7 @@ def _capture_web_terminal_panel(browser: Browser, project_dir: Path, shot: DocSh
             for view in _views(shot):
                 page = browser.new_page(
                     viewport={"width": shot.viewport[0], "height": shot.viewport[1]},
+                    device_scale_factor=device_scale,
                 )
                 try:
                     page.goto(
@@ -1344,13 +1349,19 @@ def _capture_web_terminal_panel(browser: Browser, project_dir: Path, shot: DocSh
                     frame = page.frame_locator(frame_selector)
                     if view.click_selector:
                         frame.locator(view.click_selector).click(timeout=30_000)
+                    if view.driver:
+                        _resolve_app_factory(view.driver)(page)
                     for selector in view.wait_selectors:
                         expect(frame.locator(selector)).to_be_attached(timeout=30_000)
                     page.wait_for_timeout(600)
                     reject_error_state(page, f"{shot.name} ({view.out}, {theme})")
 
                     dest = dest_dir / _output_filename(view.out, theme, n_themes)
-                    dest.write_bytes(page.screenshot())
+                    if shot.capture_mode == "element":
+                        png = frame.locator(shot.element_selector).screenshot()
+                    else:
+                        png = page.screenshot()
+                    dest.write_bytes(png)
                     written.append(dest)
                 finally:
                     page.close()
