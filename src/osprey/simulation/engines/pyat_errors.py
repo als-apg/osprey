@@ -183,8 +183,10 @@ ERROR_BOUNDS: dict[str, tuple[float, float]] = {
 #: The misalignment fields of an element error, each at its identity.
 MISALIGNMENT_IDENTITY: dict[str, float] = {"dx": 0.0, "dy": 0.0, "roll": 0.0}
 
-#: The largest transverse offset an element error may state, in metres.
-MAX_ELEMENT_OFFSET_M = 0.01
+#: The largest transverse offset an element error may state, in metres. A guard
+#: against a value typed in the wrong unit, not a physical aperture: it leaves
+#: room to move a vacuum chamber's wall to the beam.
+MAX_ELEMENT_OFFSET_M = 0.02
 #: The largest roll an element error may state, in radians.
 MAX_ELEMENT_ROLL_RAD = 0.1
 

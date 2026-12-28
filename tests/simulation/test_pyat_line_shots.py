@@ -632,6 +632,55 @@ class TestTheChargeAtAnElement:
             line(charges()).model.set({TORO1: 1.0})
 
 
+class TestAShiftedDrift:
+    """A drift shifted with its chamber takes part of the beam and does not steer it."""
+
+    #: The chamber's half width and a shift that brings its wall to the axis.
+    RADIUS = 0.0126
+
+    def _shot(
+        self, line: Callable[..., Line], shift: float, launch: float = 0.0, emittance: float = 1e-6
+    ) -> Line:
+        shot = line(
+            [*wiring(), *charges()],
+            {"D3/dx": shift},
+            solve={**LINE, "error_elements": [{"element": "D3"}]},
+            particles=400,
+            emittance_x=emittance,
+            twiss={"beta": [10.0, 10.0], "alpha": [0.0, 0.0], "dispersion": [0.0] * 4},
+            launch={"x": launch},
+            apertures=[{"element": "D3", "x": self.RADIUS, "y": 0.05}],
+        )
+        shot.arm()
+        shot.shoot()
+        return shot
+
+    def _shares(self, shot: Line) -> list[float]:
+        return [shot.read(SUM[name])[TRIGGER] / CHARGE for name in MONITORS]
+
+    def test_it_takes_half_the_beam_with_its_wall_on_the_axis(self, line):
+        clear, cut = self._shot(line, 0.0), self._shot(line, self.RADIUS)
+        assert self._shares(clear) == pytest.approx([1.0, 1.0, 1.0], abs=0.02)
+        before, *behind = self._shares(cut)
+        assert before == pytest.approx(1.0)
+        assert behind == pytest.approx([0.5, 0.5], abs=0.1)
+        assert (cut.read(TORO1), cut.read(TORO2)) == pytest.approx((CHARGE, behind[1] * CHARGE))
+
+    def test_a_beam_moved_off_the_wall_passes_and_one_moved_onto_it_does_not(self, line):
+        away, onto = (self._shot(line, self.RADIUS, launch) for launch in (6.0e-3, -6.0e-3))
+        assert self._shares(away)[1] > 0.9
+        assert self._shares(onto)[1] < 0.1
+
+    def test_it_does_not_steer(self, line):
+        # A narrow beam clears the wall, so nothing but a kick could move it.
+        clear, shifted = (self._shot(line, shift, LAUNCH_X, 0.0) for shift in (0.0, self.RADIUS))
+        assert self._shares(shifted) == pytest.approx([1.0, 1.0, 1.0])
+        for name in MONITORS:
+            np.testing.assert_allclose(
+                shifted.read(X[name])[TRIGGER], clear.read(X[name])[TRIGGER], atol=1e-12
+            )
+
+
 class TestTheStatusWord:
     """``armed_word`` is the monitor's armed flag as one bit of a word."""
 
