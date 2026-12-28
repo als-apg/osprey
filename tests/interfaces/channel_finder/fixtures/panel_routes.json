@@ -25,5 +25,15 @@
   {"route":{"view":"server","params":{"name":"a(b)!*'~"}},"hash":"#/server/a(b)!*'~"},
   {"route":{"view":"channels","params":{"q":"a+b"}},"hash":"#/channels?q=a%2Bb"},
   {"route":{"view":"channels","params":{"q":"x&q=y"}},"hash":"#/channels?q=x%26q%3Dy"},
-  {"route":{"view":"channels","params":{"q":"","origin":["curated","directory"],"record_type":["ai","bo"]}},"hash":"#/channels?q=&origin=curated&origin=directory&record_type=ai&record_type=bo"}
+  {"route":{"view":"channels","params":{"q":"","origin":["curated","directory"],"record_type":["ai","bo"]}},"hash":"#/channels?q=&origin=curated&origin=directory&record_type=ai&record_type=bo"},
+  {"route":{"view":"machine-state","params":{"a":"reference","b":"now"}},"hash":"#/machine-state?a=reference&b=now"},
+  {"route":{"view":"machine-state","params":{"a":"reference","b":"now","show":"different"}},"hash":"#/machine-state?a=reference&b=now&show=different"},
+  {"route":{"view":"machine-state","params":{"a":"state:s1","b":"now","system":["RF"],"show":"readings_different"}},"hash":"#/machine-state?a=state%3As1&b=now&system=RF&show=readings_different"},
+  {"route":{"view":"machine-state","params":{"a":"state:2027-01-05_before-startup","b":"state:s2","system":["RF","Magnets"],"show":"same"}},"hash":"#/machine-state?a=state%3A2027-01-05_before-startup&b=state%3As2&system=RF&system=Magnets&show=same"},
+  {"route":{"view":"machine-state","params":{"a":"at:2027-01-05T08:00:00+00:00","b":"now","show":"not_comparable"}},"hash":"#/machine-state?a=at%3A2027-01-05T08%3A00%3A00%2B00%3A00&b=now&show=not_comparable"},
+  {"route":{"view":"machine-state","params":{"a":"at:2027-01-05T08:00:00.250-08:00","b":"at:2027-01-05T09:00:00Z","system":["RF & power +1%"],"show":"no_answer"}},"hash":"#/machine-state?a=at%3A2027-01-05T08%3A00%3A00.250-08%3A00&b=at%3A2027-01-05T09%3A00%3A00Z&system=RF%20%26%20power%20%2B1%25&show=no_answer"},
+  {"route":{"view":"machine-state","params":{"a":"reference","b":"at:2027-01-05T08:00:00+00:00","system":["a/b?c=d#e"],"show":"not_archived"}},"hash":"#/machine-state?a=reference&b=at%3A2027-01-05T08%3A00%3A00%2B00%3A00&system=a%2Fb%3Fc%3Dd%23e&show=not_archived"},
+  {"route":{"view":"machine-state","params":{"a":"now","b":"reference","system":["x&system=y","a(b)!*'~"],"show":"no_value_then"}},"hash":"#/machine-state?a=now&b=reference&system=x%26system%3Dy&system=a(b)!*'~&show=no_value_then"},
+  {"route":{"view":"machine-state","params":{"a":"now","b":"state:s1","system":["ÄÖ","X[0]<1>;"],"show":"archive_unclear"}},"hash":"#/machine-state?a=now&b=state%3As1&system=%C3%84%C3%96&system=X%5B0%5D%3C1%3E%3B&show=archive_unclear"},
+  {"route":{"view":"machine-state","params":{"a":"state:s1","b":"at:2027-01-05T08:00:00+00:00","show":"not_in_list"}},"hash":"#/machine-state?a=state%3As1&b=at%3A2027-01-05T08%3A00%3A00%2B00%3A00&show=not_in_list"}
 ]
