@@ -101,7 +101,8 @@ def _show_tool(operator: Operator, tool: str, query: str | None = None) -> str:
     args = {"tool": tool} if query is None else {"tool": tool, "query": query}
     call = {
         "name": f"mcp__{CANOPY}__set_workspace",
-        "input": {"commands": [{"cmd": "open_tool", "args": args}]},
+        # A window that just opened may still be drawing its first screen.
+        "input": {"commands": [{"cmd": "open_tool", "args": args}], "wait_s": 10},
     }
     with scripted_agent(operator.stack, [call]) as run:
         events = operator.chat("Open the tool.")
