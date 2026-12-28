@@ -40,12 +40,12 @@
       {
         "key": "web/canopy/library/",
         "label": "web:canopy-library",
-        "digest": "656c087ac0bd45334e372096089a661129461adb33f65831e1f38451d0c72bb8"
+        "digest": "7b7145d7d1622208d079c41fee7a1d9909c4697baed1f5e653eb938ea06ed56c"
       },
       {
         "key": "web/canopy/collections/",
         "label": "web:canopy-collections",
-        "digest": "a0c8ff449aff5240a00d1c7745d86d28eb8a6d95b838f2a84e1a530abadde7e8"
+        "digest": "2e8609e6dbe65c99e62afa02561fb89b590b191a78c802fbbe07afca5bdddc78"
       },
       {
         "key": "web/canopy/theme/",
@@ -108,7 +108,7 @@
         "digest": "2122f815ff79e73d7584bb69876dbad2734760a21be8851dee18fe67ebe1162b"
       }
     ],
-    "profile_hash": "sha256:9b9eb54b57d82f2f0704fe953c7a412bfaa3b5324f0d1fe4f2115fe308bfbbb0",
+    "profile_hash": "sha256:bb77d86c6cf7e4096cc58153bd44768dce40a7b8de6650b83b21d1631aef9c4c",
     "preset_hash": "sha256:f69b3674849e2e8a5b0b52c7b5d64e9dd88c16dda853e5d1d6e8d7c6ea4ea8b3"
   }
 }

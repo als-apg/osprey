@@ -38,6 +38,9 @@ runs for you.
   and free host ports 26000–26999, 27064 and 27075 (its own port block, so a
   deployment on the default one can keep running). The `--now` anchor freezes the seeded dates, so
   repeat captures are byte-stable.
+  `demo_displays`, the demo's two converted displays, also needs a CANOPY
+  payload on the host (as the canopy video does, below) and waits five minutes
+  per theme for a strip chart to fill.
   A recipe that names `init_sets` is captured on a stack of its own, after the
   shared one.
 - `SCREENSHOTOPTS=--agentic` — the Web Terminal hero. Sends its prompt through

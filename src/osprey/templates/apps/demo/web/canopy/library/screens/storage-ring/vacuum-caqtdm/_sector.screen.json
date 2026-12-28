@@ -1,0 +1,293 @@
+{
+  "schemaVersion": "1.0",
+  "kind": "screen",
+  "id": "_sector",
+  "metadata": {
+    "title": "Sector vacuum",
+    "source": {
+      "type": "caqtdm-converter",
+      "sourceFile": "storage-ring/vacuum-caqtdm/_sector.ui"
+    },
+    "size": {
+      "width": 370,
+      "height": 30
+    },
+    "colorMode": "light"
+  },
+  "macros": [
+    {
+      "name": "S",
+      "default": "${S}"
+    },
+    {
+      "name": "V1",
+      "default": "${V1}"
+    },
+    {
+      "name": "V2",
+      "default": "${V2}"
+    }
+  ],
+  "root": {
+    "id": "w-001",
+    "type": "absolute-canvas",
+    "props": {
+      "width": 370,
+      "height": 30,
+      "backgroundColor": "#f4f6f8"
+    },
+    "geometry": {
+      "x": 0,
+      "y": 0,
+      "width": 370,
+      "height": 30
+    },
+    "children": [
+      {
+        "id": "w-002",
+        "type": "rectangle",
+        "props": {
+          "lineColor": "#b0bac5",
+          "lineWidth": 1,
+          "lineStyle": "solid",
+          "fill": true,
+          "fillColor": "#ffffff"
+        },
+        "geometry": {
+          "x": 0,
+          "y": 0,
+          "width": 370,
+          "height": 30
+        }
+      },
+      {
+        "id": "w-003",
+        "type": "text-label",
+        "props": {
+          "text": "Sector",
+          "align": "left",
+          "foregroundColor": "#1e293b",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 13
+        },
+        "geometry": {
+          "x": 10,
+          "y": 6,
+          "width": 46,
+          "height": 18
+        }
+      },
+      {
+        "id": "w-004",
+        "type": "text-label",
+        "props": {
+          "text": "${S=--}",
+          "align": "left",
+          "foregroundColor": "#1e293b",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 13
+        },
+        "geometry": {
+          "x": 56,
+          "y": 6,
+          "width": 50,
+          "height": 18
+        }
+      },
+      {
+        "id": "w-005",
+        "type": "pv-label",
+        "props": {
+          "pv": "SR:VAC:GAUGE:SR${S}:PRESSURE:RB",
+          "precision": 2,
+          "precisionFromPV": false,
+          "showUnits": false,
+          "format": "exponential",
+          "foregroundColor": "#ffffff",
+          "backgroundColor": "#18212d",
+          "fontSize": 16,
+          "align": "right",
+          "exponentForm": "printf",
+          "fitText": true,
+          "fontFace": "fixed-width",
+          "arrayText": "first",
+          "hoverShowsChannels": true
+        },
+        "geometry": {
+          "x": 108,
+          "y": 4,
+          "width": 98,
+          "height": 22
+        },
+        "rules": [
+          {
+            "id": "r-001",
+            "name": "alarm color",
+            "targetProperty": "foregroundColor",
+            "pvs": [
+              {
+                "name": "SR:VAC:GAUGE:SR${S}:PRESSURE:RB",
+                "trigger": true
+              }
+            ],
+            "conditions": [
+              {
+                "expression": "severity({0})==0",
+                "value": "#00cd00"
+              },
+              {
+                "expression": "severity({0})==1",
+                "value": "#ffff00"
+              },
+              {
+                "expression": "severity({0})==2",
+                "value": "#ff0000"
+              },
+              {
+                "expression": "severity({0})==3",
+                "value": "#ffffff"
+              }
+            ],
+            "default": "#ffffff"
+          }
+        ]
+      },
+      {
+        "id": "w-006",
+        "type": "pv-multi-state-led",
+        "props": {
+          "pv": "SR:VAC:GAUGE:SR${S}:STATUS:VALID",
+          "states": [
+            {
+              "value": 1,
+              "label": "",
+              "color": "#2e7d32"
+            },
+            {
+              "value": 0,
+              "label": "",
+              "color": "#c62828"
+            }
+          ],
+          "fallbackLabel": "",
+          "fallbackColor": "#ffffff",
+          "lineColor": "#000000",
+          "gradient": false,
+          "hoverShowsChannels": true
+        },
+        "geometry": {
+          "x": 218,
+          "y": 7,
+          "width": 16,
+          "height": 16
+        }
+      },
+      {
+        "id": "w-007",
+        "type": "pv-multi-state-led",
+        "props": {
+          "pv": "SR:VAC:VALVE:${V1}:POSITION:OPEN",
+          "states": [
+            {
+              "value": 1,
+              "label": "",
+              "color": "#2e7d32"
+            },
+            {
+              "value": 0,
+              "label": "",
+              "color": "#e69100"
+            }
+          ],
+          "fallbackLabel": "",
+          "fallbackColor": "#ffffff",
+          "lineColor": "#000000",
+          "gradient": false,
+          "hoverShowsChannels": true
+        },
+        "geometry": {
+          "x": 252,
+          "y": 7,
+          "width": 16,
+          "height": 16
+        }
+      },
+      {
+        "id": "w-008",
+        "type": "pv-multi-state-led",
+        "props": {
+          "pv": "SR:VAC:VALVE:${V2}:POSITION:OPEN",
+          "states": [
+            {
+              "value": 1,
+              "label": "",
+              "color": "#2e7d32"
+            },
+            {
+              "value": 0,
+              "label": "",
+              "color": "#e69100"
+            }
+          ],
+          "fallbackLabel": "",
+          "fallbackColor": "#ffffff",
+          "lineColor": "#000000",
+          "gradient": false,
+          "hoverShowsChannels": true
+        },
+        "geometry": {
+          "x": 276,
+          "y": 7,
+          "width": 16,
+          "height": 16
+        }
+      },
+      {
+        "id": "w-009",
+        "type": "text-label",
+        "props": {
+          "text": "CHECK",
+          "align": "center",
+          "foregroundColor": "#a64d00",
+          "backgroundColor": "#ffffff00",
+          "fontSize": 13,
+          "hoverShowsChannels": true
+        },
+        "geometry": {
+          "x": 300,
+          "y": 6,
+          "width": 64,
+          "height": 18
+        },
+        "rules": [
+          {
+            "id": "r-002",
+            "name": "Visibility",
+            "targetProperty": "visible",
+            "pvs": [
+              {
+                "name": "SR:VAC:GAUGE:SR${S}:PRESSURE:RB",
+                "trigger": true
+              },
+              {
+                "name": "SR:VAC:GAUGE:SR${S}:STATUS:VALID",
+                "trigger": true
+              },
+              {
+                "name": "SR:VAC:GAUGE:SR${S}:STATUS:TRIP",
+                "trigger": true
+              }
+            ],
+            "conditions": [
+              {
+                "expression": "{2} == 1 or ({0} > 2e-09 and {1} == 1)",
+                "value": true
+              }
+            ],
+            "default": false
+          }
+        ]
+      }
+    ]
+  }
+}

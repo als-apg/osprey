@@ -5,8 +5,9 @@ by machine area: the generated landing page ``facility/overview``; under ``injec
 the transfer-line panels ``injector/gtl/gtl`` and ``injector/bts/bts`` with the screens
 and images they embed, and the booster screen ``injector/booster/booster``; under
 ``storage-ring/`` the orbit-feedback screen, the converted Phoebus display
-``storage-ring/rf-phoebus/storage-ring-rf`` with the cavity block it embeds, and the sector screens
-``storage-ring/sectors/sector-NN``. Beside them are ``navigation.json``, which orders
+``storage-ring/rf-phoebus/storage-ring-rf`` with the cavity block it embeds, the converted
+caQtDM display ``storage-ring/vacuum-caqtdm/storage-ring-vacuum`` with the sector row it
+embeds, and the sector screens ``storage-ring/sectors/sector-NN``. Beside them are ``navigation.json``, which orders
 the sidebar, and the two
 ``LIBRARY-REPORT`` files CANOPY generated for it. Two checks stand between that library and a running container, and a
 fresh project has to pass both without anyone regenerating anything:
@@ -77,7 +78,10 @@ IMAGES = ("Light off", "Light on", "Paddle in", "Paddle out", "TV off", "TV on")
 # The converted Phoebus display and the cavity block it embeds once per cavity.
 PHOEBUS = "storage-ring/rf-phoebus/storage-ring-rf"
 PHOEBUS_CAVITY = "storage-ring/rf-phoebus/_cavity"
-LIBRARY_FILES = 6 + len(SECTORS) + len(DETAILS) + len(PANELS) + len(EMBEDDED) + len(IMAGES)
+# The converted caQtDM display and the row it embeds once per sector.
+CAQTDM = "storage-ring/vacuum-caqtdm/storage-ring-vacuum"
+CAQTDM_SECTOR = "storage-ring/vacuum-caqtdm/_sector"
+LIBRARY_FILES = 8 + len(SECTORS) + len(DETAILS) + len(PANELS) + len(EMBEDDED) + len(IMAGES)
 
 
 def _panel_files() -> list[str]:
@@ -93,7 +97,7 @@ def _panel_files() -> list[str]:
 
 
 def _storage_ring(top: str) -> bool:
-    """A sector, a sector's detail or orbit feedback; not the converted RF display."""
+    """A sector, a sector's detail or orbit feedback; not a converted display."""
     return top == "storage-ring/orbit-feedback" or top.startswith("storage-ring/sectors/")
 
 
@@ -145,6 +149,9 @@ class TestWhatTheTemplateShips:
                 "screens/storage-ring/rf-phoebus",
                 f"screens/{PHOEBUS}.screen.json",
                 f"screens/{PHOEBUS_CAVITY}.screen.json",
+                "screens/storage-ring/vacuum-caqtdm",
+                f"screens/{CAQTDM}.screen.json",
+                f"screens/{CAQTDM_SECTOR}.screen.json",
                 "screens/storage-ring/sectors",
                 *(f"screens/{sector}.screen.json" for sector in SECTORS),
                 *(f"screens/{detail}.screen.json" for detail in DETAILS),
@@ -192,6 +199,8 @@ class TestWhatTheTemplateShips:
                 "storage-ring/orbit-feedback",
                 PHOEBUS,
                 PHOEBUS_CAVITY,
+                CAQTDM,
+                CAQTDM_SECTOR,
                 *SECTORS,
                 *DETAILS,
             ]
@@ -234,9 +243,9 @@ class TestWhatTheTemplateShips:
         vacuum = {n: len(_sector_writes(n)) for n in range(1, 13)}
         # The three after the sector-1 two: _tv and _knob-device on their own, their
         # macro-only names left unresolved. A button's readback is not a write. The six
-        # at the end: each cavity's voltage and tuner setpoints, and the cavity block's
-        # two on its own.
-        assert len(tops) == 2 + 161 + 2 * sum(vacuum.values()) + 2 + 3 + 6
+        # after them: each cavity's voltage and tuner setpoints, and the cavity block's
+        # two on its own. The last one: the caQtDM display's gate valve.
+        assert len(tops) == 2 + 161 + 2 * sum(vacuum.values()) + 2 + 3 + 6 + 1
         assert {top: tops.count(top) for top in set(tops)} == {
             "injector/gtl/gtl": 113,
             "injector/bts/bts": 47,
@@ -246,6 +255,7 @@ class TestWhatTheTemplateShips:
             "end-station/sample-stage": 2,
             PHOEBUS: 4,
             PHOEBUS_CAVITY: 2,
+            CAQTDM: 1,
             **{
                 f"storage-ring/sectors/sector-{n:02d}": w + (2 if n == 1 else 0)
                 for n, w in vacuum.items()

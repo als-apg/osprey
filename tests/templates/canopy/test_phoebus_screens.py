@@ -79,7 +79,9 @@ def converted(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 def test_every_source_is_a_phoebus_display() -> None:
-    sources = sorted(p.relative_to(SOURCES).as_posix() for p in SOURCES.rglob("*") if p.is_file())
+    sources = sorted(
+        p.relative_to(SOURCES).as_posix() for p in (SOURCES / FOLDER).rglob("*") if p.is_file()
+    )
     assert sources == [f"{FOLDER}/_cavity.bob", f"{FOLDER}/storage-ring-rf.bob"]
     for name in sources:
         root = ET.parse(SOURCES / name).getroot()
