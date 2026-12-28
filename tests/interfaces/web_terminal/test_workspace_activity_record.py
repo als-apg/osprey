@@ -3,7 +3,7 @@
 A ``get_screen_record`` call that asks for a new capture without a ``ref`` reads
 the operator's window, and reaches CANOPY through the terminal's panel proxy
 (the CANOPY agent hop) like every other CANOPY call. The hop observes it beside
-``set_workspace``: one row per call, naming the screen when the read succeeded,
+``set_workspace``: one row per call, naming the screen or tool when the read succeeded,
 the reason when the window was unavailable, ``error`` when the tool failed and
 ``unanswered`` when the hop never saw its answer. A headless read (``ref``) and
 a page of a held capture (``capture``) add nothing, and the reply is relayed
@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections import deque
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import httpx
@@ -54,6 +55,8 @@ SCREEN = {
 }
 ROW_SCREEN = {"category": "library", "id": "storage-ring/rf", "title": "Storage ring RF"}
 
+TOOL_RECORDS = Path(__file__).parents[2] / "services" / "ariel_search" / "fixtures" / "tool-records"
+
 
 def _call(call_id=7, *, name="get_screen_record", arguments: dict | None = None) -> dict:
     params: dict = {"name": name}
@@ -72,6 +75,24 @@ def _read(screen: dict | None = SCREEN) -> dict:
     }
     if screen is None:
         document["headerChunks"] = 3
+    return document
+
+
+def _read_tool(name: str = "waveform", *, title: str | None = None, chunked: bool = False) -> dict:
+    """The first reply for a tool's record: its header, and its channels as objects."""
+    record = json.loads((TOOL_RECORDS / f"{name}.json").read_text())
+    items = {part: record.pop(part) for part in ("channels", "curves", "columns")}
+    if title is not None:
+        record["tool"]["title"] = title
+    counts = {"channelCount": len(items["channels"]), "curveCount": len(items["curves"])}
+    document: dict = {
+        "available": True,
+        "capture": {"id": "c-0123456789abcdef", "image_path": "/captures/c.png"},
+        "header": None if chunked else {**record, **counts},
+        "channels": items["channels"],
+    }
+    if chunked:
+        document["headerChunks"] = 2
     return document
 
 
@@ -159,6 +180,28 @@ OUTCOMES = [
     pytest.param(_read(), {"status": "read", "screen": ROW_SCREEN}, id="read"),
     pytest.param(_read(None), {"status": "read"}, id="read-header-in-chunks"),
     pytest.param(
+        _read_tool(),
+        {"status": "read", "tool": {"id": "waveform", "title": "Orbit"}, "mode": "live"},
+        id="read-tool",
+    ),
+    pytest.param(
+        _read_tool("trace"),
+        {"status": "read", "tool": {"id": "trace", "title": "Beam and cavity"}, "mode": "paused"},
+        id="read-tool-paused",
+    ),
+    pytest.param(
+        _read_tool("waveform-from-record"),
+        {
+            "status": "read",
+            "tool": {"id": "waveform", "title": "Turn by turn"},
+            "mode": "recorded",
+        },
+        id="read-tool-recorded",
+    ),
+    pytest.param(
+        _read_tool(chunked=True), {"status": "read", "tool": {}}, id="read-tool-header-in-chunks"
+    ),
+    pytest.param(
         _unavailable("no_window"), {"status": "unavailable", "reason": "no_window"}, id="no-window"
     ),
     pytest.param(
@@ -175,6 +218,11 @@ OUTCOMES = [
         _unavailable("screen_failed", "load error"),
         {"status": "unavailable", "reason": "screen_failed"},
         id="screen-failed",
+    ),
+    pytest.param(
+        _unavailable("capture_failed"),
+        {"status": "unavailable", "reason": "capture_failed"},
+        id="capture-failed",
     ),
     pytest.param(
         _unavailable("workspace_off"),
@@ -306,6 +354,27 @@ class TestEachWindowReadYieldsOneRow:
         assert screen["title"] == "T" * MAX_ROW_TEXT
         assert screen["id"] == "x" * MAX_ROW_TEXT
 
+    def test_window_read_tool_strings_are_capped(self, hop):
+        app, client = hop
+        document = _read_tool(title="T" * (MAX_ROW_TEXT * 4))
+        _reply_json(app, json.dumps(_answer(document=document)).encode())
+
+        _post(client)
+
+        [row] = _rows(app)
+        assert _record(row)["tool"]["title"] == "T" * MAX_ROW_TEXT
+
+    def test_window_read_tool_reply_that_is_cut_off_reads_unanswered(self, hop):
+        app, client = hop
+        reply = json.dumps(_answer(document=_read_tool())).encode()[:-20]
+        _reply_json(app, reply)
+
+        resp = _post(client)
+
+        assert resp.content == reply
+        [row] = _rows(app)
+        assert _record(row) == {"status": "unanswered"}
+
     def test_window_read_and_set_workspace_in_one_batch_yield_a_row_each(self, hop):
         app, client = hop
         workspace = {
@@ -387,6 +456,12 @@ class TestWindowReadPieces:
     def test_record_outcome_of_a_document_without_available_is_error(self):
         message = _answer(document={"something": "else"})
         assert record_outcome(message) == {"status": "error"}
+
+    @pytest.mark.parametrize("tool", [None, "waveform", {"id": 5, "title": ["x"]}])
+    def test_record_outcome_of_a_tool_the_header_does_not_name(self, tool):
+        header = {"kind": "tool", "tool": tool, "mode": {"not": "text"}}
+        message = _answer(document={"available": True, "header": header, "channels": []})
+        assert record_outcome(message) == {"status": "read", "tool": {}}
 
     def test_window_read_observer_records_once_and_never_raises(self):
         class _State:

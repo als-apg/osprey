@@ -1,4 +1,4 @@
-"""The setpoint values of a logged screen, answered by the terminal that hosts the viewer.
+"""What the viewer opens again of a logged screen or tool view, answered by its host.
 
 The terminal reads the record from the logbook as the caller. The logbook here
 is its real record route behind an ASGI transport, so every record the terminal
@@ -7,6 +7,7 @@ gets is one the logbook has checked against the record's schema.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -22,6 +23,7 @@ from osprey.profiles.sidecar_panels import CANOPY_PANEL_ID
 from osprey.services.ariel_search.screen_record import digest, parse_record, write_record_list
 from tests.interfaces.ariel._attachments import ATT_ID, attachment_entry
 from tests.interfaces.ariel._routes_app import routes_app
+from tests.services.ariel_search import test_screen_record
 from tests.services.ariel_search.test_screen_record import _bytes, _widget
 from tests.services.ariel_search.test_screen_record import _record as record_document
 
@@ -31,6 +33,8 @@ from .test_screen_log_route import CONFIG, LOGBOOK, VIEWER, _upstream
 ROUTE = "/panel/canopy/record-restore"
 ENTRY = "2026-12-21-a"
 TARGET = {"label": "Virtual accelerator", "binding": "va@3"}
+ELSEWHERE = {"label": "Storage ring", "binding": "live@1"}
+TOOL_RECORDS = Path(test_screen_record.__file__).parent / "fixtures" / "tool-records"
 
 
 def _channel(name: str, **changes: Any) -> dict[str, Any]:
@@ -72,6 +76,64 @@ def _screen(category: str = "library") -> dict[str, Any]:
     }
 
 
+def _tool_record(*taken_on: Any, **changes: Any) -> dict[str, Any]:
+    """A Waveform record taken on ``TARGET`` with one curve per item of *taken_on*.
+
+    ``"here"`` is a curve measured in the view; anything else is the target of a
+    curve that came from an earlier record.
+    """
+    record = json.loads((TOOL_RECORDS / "waveform.json").read_text(encoding="utf-8"))
+    measured = record["curves"][0]
+    earlier = {
+        "source": "2-2026-12-20-b",
+        "valueSource": "live",
+        "capturedAt": "2026-12-20T11:20:05.250Z",
+    }
+    record["curves"] = [
+        measured
+        | {"id": f"c{i}", "recorded": None if where == "here" else earlier | {"target": where}}
+        for i, where in enumerate(taken_on or ("here",))
+    ]
+    return record | {"target": TARGET, "statistics": []} | changes
+
+
+#: What the viewer's own server says of its tools.
+VIEWER_CONFIG = {
+    "apiUrl": "api",
+    "waveform": {
+        "path": "trace/waveform.html",
+        "query": "",
+        "records": {"settingsVersions": [1]},
+    },
+}
+
+#: Configurations that cannot open the record above, each with the reason.
+CANNOT_OPEN = {
+    "no such tool": ({"apiUrl": "api"}, "tool_missing"),
+    "a tool that is off": ({"waveform": None, "apiUrl": "api"}, "tool_missing"),
+    "a tool without records": (
+        {"waveform": {"path": "trace/waveform.html", "query": ""}},
+        "tool_missing",
+    ),
+    "records of another tool": (
+        {"trace": VIEWER_CONFIG["waveform"], "waveform": {"path": "trace/waveform.html"}},
+        "tool_missing",
+    ),
+    "another settings version": (
+        {"waveform": {"path": "trace/waveform.html", "records": {"settingsVersions": [2, 3]}}},
+        "settings_version",
+    ),
+}
+
+#: Answers of the viewer that say nothing about its tools.
+NO_CONFIG = {
+    "unreachable": httpx.ConnectError("down"),
+    "failing": httpx.Response(500),
+    "no JSON": httpx.Response(200, content=b"<html>"),
+    "no object": httpx.Response(200, json=["no configuration"]),
+}
+
+
 @pytest.fixture
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """The terminal on target ``va`` with the viewer and the logbook behind it, driven by alice."""
@@ -100,9 +162,26 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         setattr(app.state, _PANEL_STATE_MAP["ariel"], LOGBOOK)
         test_client.state = app.state
         test_client.upstream = _upstream(app, logbook)
+        test_client.config = httpx.Response(200, json=VIEWER_CONFIG)
+        test_client.upstream.side_effect = _with_config(test_client)
         test_client.log = log
         _serve(monkeypatch, "va")
         yield test_client
+
+
+def _with_config(client):
+    """The upstream of *client*, with a viewer that answers only its configuration."""
+    to_logbook = client.upstream.side_effect
+
+    async def request(**kwargs):
+        if not kwargs["url"].startswith(VIEWER):
+            return await to_logbook(**kwargs)
+        assert kwargs["url"] == f"{VIEWER}/config.json"
+        if isinstance(client.config, Exception):
+            raise client.config
+        return client.config
+
+    return request
 
 
 def _serve(monkeypatch: pytest.MonkeyPatch, target: str | None) -> None:
@@ -383,3 +462,141 @@ def test_without_the_viewer_there_is_no_route(client) -> None:
     setattr(client.state, _PANEL_STATE_MAP[CANOPY_PANEL_ID], None)
 
     assert client.get(f"{ROUTE}/1-{ENTRY}").status_code == 404
+
+
+def _asked(client) -> list[str]:
+    return [call.kwargs["url"] for call in client.upstream.await_args_list]
+
+
+def test_a_logged_tool_view_gives_its_whole_record(client) -> None:
+    record = _tool_record()
+    client.log(record)
+
+    # The record was taken at generation 3; the terminal is at 7. There are no
+    # setpoint values beside it.
+    assert _ask(client) == {
+        "source": f"1-{ENTRY}",
+        "targets": [TARGET],
+        "sameTarget": True,
+        "record": record,
+    }
+
+
+VA_LATER = {"label": "Virtual accelerator", "binding": "va@7"}
+UNKNOWN = {"label": None, "binding": None}
+
+
+@pytest.mark.parametrize(
+    ("taken_on", "target", "targets", "same_target"),
+    [
+        (["here"], TARGET, [TARGET], True),
+        (["here"], ELSEWHERE, [ELSEWHERE], False),
+        (["here"], None, [UNKNOWN], False),
+        (["here"], {"label": "va", "binding": "va"}, [{"label": "va", "binding": "va"}], False),
+        # The record's own target describes none of the data.
+        ([TARGET, TARGET], ELSEWHERE, [TARGET], True),
+        ([ELSEWHERE, ELSEWHERE], TARGET, [ELSEWHERE], False),
+        ([TARGET, ELSEWHERE], TARGET, [TARGET, ELSEWHERE], False),
+        ([None], TARGET, [UNKNOWN], False),
+        (["here", ELSEWHERE], TARGET, [TARGET, ELSEWHERE], False),
+        (["here", TARGET], ELSEWHERE, [ELSEWHERE, TARGET], False),
+        (["here", None], TARGET, [TARGET, UNKNOWN], False),
+        # Another generation is the same target.
+        (["here", VA_LATER], TARGET, [TARGET], True),
+    ],
+    ids=[
+        "measured here",
+        "measured elsewhere",
+        "measured without a target",
+        "measured on a target without a generation",
+        "all recorded here",
+        "all recorded elsewhere",
+        "all recorded on two targets",
+        "recorded without a target",
+        "measured here and recorded elsewhere",
+        "measured elsewhere and recorded here",
+        "measured here and recorded without a target",
+        "two generations of one target",
+    ],
+)
+def test_a_tool_record_names_every_target_of_its_data(
+    client, taken_on, target, targets, same_target
+) -> None:
+    record = _tool_record(*taken_on, target=target)
+    client.log(record)
+
+    answer = _ask(client)
+
+    assert (answer["targets"], answer["sameTarget"]) == (targets, same_target)
+    assert answer["record"] == record
+
+
+def test_a_tool_view_without_curves_was_taken_on_no_target(client) -> None:
+    client.log(_tool_record(curves=[]))
+
+    answer = _ask(client)
+
+    assert (answer["targets"], answer["sameTarget"]) == ([], True)
+
+
+@pytest.mark.parametrize("served", [None, "live"])
+def test_a_tool_record_is_handed_over_on_any_target(client, monkeypatch, served) -> None:
+    record = _tool_record()
+    client.log(record)
+    _serve(monkeypatch, served)
+
+    answer = _ask(client)
+
+    assert answer["sameTarget"] is False
+    assert answer["record"] == record
+
+
+@pytest.mark.parametrize("value_source", ["mock", "fixture"])
+def test_a_tool_record_without_live_values_is_handed_over(client, value_source: str) -> None:
+    client.log(_tool_record(valueSource=value_source, target=None))
+
+    assert _ask(client)["record"]["valueSource"] == value_source
+
+
+@pytest.mark.parametrize(("config", "reason"), CANNOT_OPEN.values(), ids=CANNOT_OPEN)
+def test_a_tool_record_the_viewer_cannot_open_is_refused(client, config, reason) -> None:
+    client.log(_tool_record("here", ELSEWHERE))
+    client.config = httpx.Response(200, json=config)
+
+    assert _ask(client) == {
+        "source": f"1-{ENTRY}",
+        "targets": [TARGET, ELSEWHERE],
+        "refused": reason,
+    }
+
+
+@pytest.mark.parametrize("reply", NO_CONFIG.values(), ids=NO_CONFIG)
+def test_a_viewer_that_does_not_answer_is_an_error_not_a_missing_tool(client, reply) -> None:
+    client.log(_tool_record())
+    client.config = reply
+    response = client.get(f"{ROUTE}/1-{ENTRY}")
+
+    assert response.status_code == 502
+    assert response.json()["detail"]["code"] == "viewer_unavailable"
+
+
+def test_half_a_character_pair_in_a_recorded_text_is_handed_over(client) -> None:
+    record = _tool_record(summary=["\ud83d"])
+    client.upstream.side_effect = [
+        httpx.Response(200, content=json.dumps(record)),
+        client.config,
+    ]
+
+    assert _ask(client)["record"]["summary"] == ["\ud83d"]
+
+
+def test_the_viewer_is_asked_only_about_a_tool_record(client) -> None:
+    client.log(_record(_channel("A")), _tool_record())
+    records = f"{LOGBOOK}/api/entries/{ENTRY}/screen-records"
+
+    _ask(client, f"1-{ENTRY}")
+    assert _asked(client) == [f"{records}/1"]
+
+    client.upstream.reset_mock()
+    _ask(client, f"2-{ENTRY}")
+    assert _asked(client) == [f"{records}/2", f"{VIEWER}/config.json"]

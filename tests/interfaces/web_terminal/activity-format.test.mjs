@@ -2,8 +2,9 @@
 /**
  * Unit tests for activity-format.js — how an agent_activity frame is worded.
  * Covers the get_screen_record row (a read of the operator's window): the
- * screen read by title and ref, a header that named no screen, each reason
- * the window was unavailable, and the proxy's own error and unanswered.
+ * screen or tool read by name, a header that named neither, each reason the
+ * window was unavailable, and the proxy's own error and unanswered. Covers the
+ * set_workspace row for a tool opened with or without a record.
  *
  *   npx vitest run tests/interfaces/web_terminal/activity-format.test.mjs
  */
@@ -13,6 +14,7 @@ import { test, expect, describe } from 'vitest';
 import {
   AGENT_ACTIVITY_FRAME,
   RECORD_TOOL,
+  WORKSPACE_TOOL,
   formatActivity,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/activity-format.js';
 
@@ -32,6 +34,20 @@ function readFrame(record) {
     type: AGENT_ACTIVITY_FRAME,
     tool: RECORD_TOOL,
     target: { kind: 'panel', panel: 'canopy', record },
+    ts: 1,
+  };
+}
+
+/**
+ * A history row for one batch, as routes/workspace_activity.py records it.
+ * @param {object} workspace
+ * @returns {any}
+ */
+function batchFrame(workspace) {
+  return {
+    type: AGENT_ACTIVITY_FRAME,
+    tool: WORKSPACE_TOOL,
+    target: { kind: 'panel', panel: 'canopy', workspace },
     ts: 1,
   };
 }
@@ -56,6 +72,23 @@ describe('get_screen_record rows', () => {
     ['screen with a title alone', { status: 'read', screen: { title: 'X' } }, 'X'],
     ['header named no screen', { status: 'read' }, 'the open screen'],
     [
+      'tool with live data',
+      { status: 'read', tool: { id: 'waveform', title: 'Orbit' }, mode: 'live' },
+      'Orbit (waveform)',
+    ],
+    [
+      'tool while paused',
+      { status: 'read', tool: { id: 'trace', title: 'Beam' }, mode: 'paused' },
+      'Beam (trace)',
+    ],
+    [
+      'tool with recorded data',
+      { status: 'read', tool: { id: 'waveform', title: 'Orbit' }, mode: 'recorded' },
+      'Orbit (waveform), recorded data',
+    ],
+    ['tool with no title', { status: 'read', tool: { id: 'trace' } }, 'trace'],
+    ['header named no tool', { status: 'read', tool: {} }, 'the open tool'],
+    [
       'no window',
       { status: 'unavailable', reason: 'no_window' },
       'the open screen (unavailable: no_window)',
@@ -74,6 +107,11 @@ describe('get_screen_record rows', () => {
       'no answer',
       { status: 'unavailable', reason: 'no_answer' },
       'the open screen (unavailable: no_answer)',
+    ],
+    [
+      'capture failed',
+      { status: 'unavailable', reason: 'capture_failed' },
+      'the open screen (unavailable: capture_failed)',
     ],
     ['unavailable, reason not shown', { status: 'unavailable' }, 'the open screen (unavailable)'],
     ['tool error', { status: 'error' }, 'the open screen (error)'],
@@ -94,21 +132,49 @@ describe('get_screen_record rows', () => {
     const title = '<img src=x onerror=alert(1)>';
     const { subject } = formatActivity(readFrame({ status: 'read', screen: { title } }), opts());
     expect(subject).toBe(title);
+    const tool = formatActivity(readFrame({ status: 'read', tool: { title } }), opts());
+    expect(tool.subject).toBe(title);
   });
 
   test('a set_workspace row is still worded as a batch', () => {
-    const frame = /** @type {any} */ ({
-      type: AGENT_ACTIVITY_FRAME,
-      tool: 'set_workspace',
-      target: {
-        kind: 'panel',
-        panel: 'canopy',
-        workspace: { commands: [{ cmd: 'close_all' }], status: 'done' },
-      },
-    });
+    const frame = batchFrame({ commands: [{ cmd: 'close_all' }], status: 'done' });
     expect(formatActivity(frame, opts())).toEqual({
       verb: 'agent sent SCREENS',
       subject: 'close all (done)',
     });
+  });
+});
+
+describe('set_workspace rows for open_tool', () => {
+  const open = { cmd: 'open_tool', key: 'waveform' };
+
+  test.each([
+    ['no record', open, 'open tool waveform (done)'],
+    [
+      'a record with live data',
+      { ...open, record: { n: 2, entry: '20261224-orbit', show: 'live' } },
+      'open tool waveform from record 2 of entry 20261224-orbit with live data (done)',
+    ],
+    [
+      'a record with its recorded data',
+      { ...open, record: { n: 1, entry: 'e-1', show: 'recorded' } },
+      'open tool waveform from record 1 of entry e-1 with recorded data (done)',
+    ],
+    [
+      'a record, how it is shown not named',
+      { ...open, record: { n: 1, entry: 'e-1' } },
+      'open tool waveform from record 1 of entry e-1 (done)',
+    ],
+  ])('%s', (_name, command, subject) => {
+    const frame = batchFrame({ commands: [command], status: 'done' });
+    expect(formatActivity(frame, opts())).toEqual({ verb: 'agent sent SCREENS', subject });
+  });
+
+  test('a refused batch names the record and the reason', () => {
+    const command = { ...open, record: { n: 1, entry: '<b>e</b>', show: 'live' } };
+    const frame = batchFrame({ commands: [command], status: 'refused', reason: 'no_window' });
+    expect(formatActivity(frame, opts()).subject).toBe(
+      'open tool waveform from record 1 of entry <b>e</b> with live data (refused: no_window)'
+    );
   });
 });
