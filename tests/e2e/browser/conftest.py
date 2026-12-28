@@ -312,8 +312,12 @@ class Operator:
             f'iframe.panel-iframe[data-panel-id="{CANOPY}"]', state="attached", timeout=60_000
         ).content_frame()
         assert frame is not None, "the SCREENS panel holds no frame"
+        # Polled on a timer: the default polls on animation frames, which a frame
+        # that is still coming into view may not get.
         frame.wait_for_function(
-            "() => !!(window.__canopy && window.__canopy.screenRecord)", timeout=60_000
+            "() => !!(window.__canopy && window.__canopy.screenRecord)",
+            timeout=60_000,
+            polling=250,
         )
         self.canopy = frame
         return frame
@@ -420,6 +424,7 @@ def operator(demo_stack: DemoStack) -> Iterator[Operator]:
     from playwright.sync_api import sync_playwright
 
     from tests._playwright import chromium_available
+    from tests.interfaces.conftest import _DISMISS_TOUR
 
     if not chromium_available():
         pytest.fail("Playwright Chromium is not installed; this lane needs it")
@@ -429,6 +434,14 @@ def operator(demo_stack: DemoStack) -> Iterator[Operator]:
             context = browser.new_context(viewport={"width": 1440, "height": 900})
             page = context.new_page()
             sign_in(page, demo_stack.terminal)
+            # The lane is served over HTTP/1.1, where a browser holds six connections
+            # to a host. BLUESKY keeps two streams open: with the hub's, CANOPY's and
+            # the chat's they take all six, and the window cannot answer the agent.
+            # The hub may open BLUESKY by itself when it starts.
+            context.route("**/panel/bluesky/**", lambda route: route.abort())
+            # The first-visit tour covers the page 700 ms after it loads; no test
+            # here is about it, and a click that comes later would never land.
+            context.add_init_script(_DISMISS_TOUR)
             # The driver: a same-origin page of the terminal that opens no window.
             page.goto(  # page-ready: /health is a JSON document, not a page OSPREY dresses
                 f"{demo_stack.terminal}/health", wait_until="load"

@@ -110,7 +110,7 @@ def _show_tool(operator: Operator, tool: str, query: str | None = None) -> str:
     (answer,) = run.calls[0].objects()
     assert answer["batch"]["status"] == "done", answer
     key = answer["state"]["active"]
-    assert key.startswith(f"@{tool}"), answer
+    assert key and key.startswith(f"@{tool}"), answer
     expect(operator.canopy.locator(f'iframe[data-tab-key="{key}"]')).to_be_visible()
     return key
 

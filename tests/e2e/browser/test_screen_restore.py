@@ -277,6 +277,10 @@ def _holds(operator: Operator, ref: str, channel: str, value: float) -> None:
     raise AssertionError(f"{channel} holds {held}, not {value}")
 
 
+#: The notice of a write the window refused because its screen had just changed.
+_REFUSED = "screen just changed, nothing sent"
+
+
 def _dialog(operator: Operator) -> Any:
     return operator.canopy.locator('[data-testid="canopy-write-dialog"]:visible')
 
@@ -296,9 +300,19 @@ def _run_ends(operator: Operator, dialog: Any) -> None:
 
 def _set(operator: Operator, ref: str, channel: str, value: float) -> None:
     """Enter *value* in the text input of *channel*, as an operator does, and confirm it."""
+    from playwright.sync_api import expect
+
     field = operator.canopy.locator(f'[data-pv~="{channel}"] input:visible')
     field.fill(str(value))
     field.press("Enter")
+    # For a moment after a screen changed the window sends nothing and says so;
+    # the operator then enters the value again.
+    refused = operator.canopy.get_by_test_id("canopy-write-toast").filter(has_text=_REFUSED)
+    expect(_dialog(operator).or_(refused).first).to_be_visible()
+    if refused.count():
+        expect(refused).to_have_count(0, timeout=60_000)
+        field.fill(str(value))
+        field.press("Enter")
     _run_ends(operator, _dialog(operator))
     _holds(operator, ref, channel, value)
 
