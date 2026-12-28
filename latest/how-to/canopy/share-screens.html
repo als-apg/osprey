@@ -720,15 +720,20 @@ library’s <code class="docutils literal notranslate"><span class="pre">navigat
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">facility/overview</span></code>: a plan of the machine that opens each part’s screen.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">injector/</span></code>: <code class="docutils literal notranslate"><span class="pre">gtl/gtl</span></code>, <code class="docutils literal notranslate"><span class="pre">booster/booster</span></code> and <code class="docutils literal notranslate"><span class="pre">bts/bts</span></code>.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">storage-ring/</span></code>: <code class="docutils literal notranslate"><span class="pre">orbit-feedback</span></code>, <code class="docutils literal notranslate"><span class="pre">rf-phoebus/storage-ring-rf</span></code> and
-<code class="docutils literal notranslate"><span class="pre">sectors/sector-01</span></code> to <code class="docutils literal notranslate"><span class="pre">sectors/sector-12</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">storage-ring/</span></code>: <code class="docutils literal notranslate"><span class="pre">orbit-feedback</span></code>, <code class="docutils literal notranslate"><span class="pre">rf-phoebus/storage-ring-rf</span></code>,
+<code class="docutils literal notranslate"><span class="pre">vacuum-caqtdm/storage-ring-vacuum</span></code> and <code class="docutils literal notranslate"><span class="pre">sectors/sector-01</span></code> to
+<code class="docutils literal notranslate"><span class="pre">sectors/sector-12</span></code>.</p></li>
 </ul>
 <p>They are a starting point to replace with your facility’s own.
 <code class="docutils literal notranslate"><span class="pre">rf-phoebus/storage-ring-rf</span></code> is a Phoebus display that PyDMConverter
 converted from the Display Builder files (<code class="docutils literal notranslate"><span class="pre">.bob</span></code>) in
-<code class="docutils literal notranslate"><span class="pre">web/canopy/sources/storage-ring/rf-phoebus</span></code>, beside the library. After editing those, convert them again and regenerate
-the report (<a class="reference internal" href="#canopy-library-report"><span class="std std-ref">Regenerate the report</span></a>):</p>
+<code class="docutils literal notranslate"><span class="pre">web/canopy/sources/storage-ring/rf-phoebus</span></code>, beside the library.
+<code class="docutils literal notranslate"><span class="pre">vacuum-caqtdm/storage-ring-vacuum</span></code> is a caQtDM display converted the same way
+from the <code class="docutils literal notranslate"><span class="pre">.ui</span></code> files in <code class="docutils literal notranslate"><span class="pre">web/canopy/sources/storage-ring/vacuum-caqtdm</span></code>.
+After editing either, convert again and regenerate the report
+(<a class="reference internal" href="#canopy-library-report"><span class="std std-ref">Regenerate the report</span></a>):</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>-m<span class="w"> </span>pydmconverter<span class="w"> </span>web/canopy/sources<span class="w"> </span>web/canopy/library/screens<span class="w"> </span>bob<span class="w"> </span>--target<span class="w"> </span>react<span class="w"> </span>--override
+python<span class="w"> </span>-m<span class="w"> </span>pydmconverter<span class="w"> </span>web/canopy/sources<span class="w"> </span>web/canopy/library/screens<span class="w"> </span>ui<span class="w"> </span>--target<span class="w"> </span>react<span class="w"> </span>--override
 </pre></div>
 </div>
 <div class="admonition warning">

@@ -19,6 +19,11 @@
     "kind": "static",
     "osprey_version": "2026.9.0b3.post6984+ge42fbe736.d20261111"
   },
+  "demo_displays": {
+    "captured_utc": "2026-12-27T23:57:50.300280+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post2435+g1be7ca984.d20261227"
+  },
   "display_menu": {
     "captured_utc": "2026-11-11T16:53:46.824174+00:00",
     "kind": "static",

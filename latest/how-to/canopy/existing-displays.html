@@ -632,7 +632,11 @@ their meaning.</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">.edl</span></code></p></td>
 <td></td>
 </tr>
-<tr class="row-odd"><td><p>PyDM (Qt Designer)</p></td>
+<tr class="row-odd"><td><p>caQtDM</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">.ui</span></code></p></td>
+<td><p>Told apart from a PyDM file by the caQtDM widgets in it.</p></td>
+</tr>
+<tr class="row-even"><td><p>PyDM (Qt Designer)</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">.ui</span></code></p></td>
 <td></td>
 </tr>
@@ -641,10 +645,44 @@ their meaning.</p></td>
 </div>
 <p>The list grows with the converter, <strong>PyDMConverter</strong>, which comes with the
 CANOPY payload.</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">demo</span></code> preset has two converted displays, one from Phoebus and one from
+caQtDM. Both open from the <em>Demo</em> collection in the <strong>Screens</strong> panel.</p>
+<figure class="only-light align-default" id="id1">
+<a class="only-light reference internal image-reference" href="../../_images/demo_display_phoebus_light.png"><img alt="The storage ring RF display on a CANOPY screen: the beam current and lifetime above two boxes, one per cavity, with voltage, tuner, power and temperature values and the status lamps." class="only-light" src="../../_images/demo_display_phoebus_light.png" style="width: 100%;" />
+</a>
+<figcaption>
+<p><span class="caption-text">Storage ring RF, converted from Phoebus. Captured with OSPREY
+v2026.11.1.post2435+g1be7ca984.d20261227.</span><a class="headerlink" href="#id1" title="Link to this image">#</a></p>
+</figcaption>
+</figure>
+<figure class="only-dark align-default" id="id2">
+<a class="only-dark reference internal image-reference" href="../../_images/demo_display_phoebus_dark.png"><img alt="The storage ring RF display on a CANOPY screen: the beam current and lifetime above two boxes, one per cavity, with voltage, tuner, power and temperature values and the status lamps." class="only-dark" src="../../_images/demo_display_phoebus_dark.png" style="width: 100%;" />
+</a>
+<figcaption>
+<p><span class="caption-text">Storage ring RF, converted from Phoebus. Captured with OSPREY
+v2026.11.1.post2435+g1be7ca984.d20261227.</span><a class="headerlink" href="#id2" title="Link to this image">#</a></p>
+</figcaption>
+</figure>
+<figure class="only-light align-default" id="id3">
+<a class="only-light reference internal image-reference" href="../../_images/demo_display_caqtdm_light.png"><img alt="The storage ring vacuum display on a CANOPY screen: a row per sector with its pressure and lamps, sector 3 marked CHECK, a chart of the beam current and the sector 3 pressure, and the controls of gate valve 3." class="only-light" src="../../_images/demo_display_caqtdm_light.png" style="width: 100%;" />
+</a>
+<figcaption>
+<p><span class="caption-text">Storage ring vacuum, converted from caQtDM. Captured with OSPREY
+v2026.11.1.post2435+g1be7ca984.d20261227.</span><a class="headerlink" href="#id3" title="Link to this image">#</a></p>
+</figcaption>
+</figure>
+<figure class="only-dark align-default" id="id4">
+<a class="only-dark reference internal image-reference" href="../../_images/demo_display_caqtdm_dark.png"><img alt="The storage ring vacuum display on a CANOPY screen: a row per sector with its pressure and lamps, sector 3 marked CHECK, a chart of the beam current and the sector 3 pressure, and the controls of gate valve 3." class="only-dark" src="../../_images/demo_display_caqtdm_dark.png" style="width: 100%;" />
+</a>
+<figcaption>
+<p><span class="caption-text">Storage ring vacuum, converted from caQtDM. Captured with OSPREY
+v2026.11.1.post2435+g1be7ca984.d20261227.</span><a class="headerlink" href="#id4" title="Link to this image">#</a></p>
+</figcaption>
+</figure>
 <p>Not everything a display tool can do has a counterpart on a CANOPY screen. A
 widget or a rule the converter cannot express stays on the screen with a
 warning on its node, and a script the converter cannot translate is kept as a
-comment and does not run.
+comment and does not run. Shell commands do not run either.
 Read the warnings before you rely on a converted screen.</p>
 </section>
 <section id="convert-one-display-with-the-agent">
@@ -661,12 +699,13 @@ name. To give the screen to everyone, ask for it to join the library
 <h2>Convert a whole tree for the library<a class="headerlink" href="#convert-a-whole-tree-for-the-library" title="Link to this heading">#</a></h2>
 <p>To bring in many displays at once, convert the directory that holds them
 straight into the deployment’s library, and commit the result. The <code class="docutils literal notranslate"><span class="pre">demo</span></code>
-preset does this for one Phoebus display: its sources are in
+preset does this for one Phoebus and one caQtDM display: their sources are in
 <code class="docutils literal notranslate"><span class="pre">web/canopy/sources</span></code>, beside the library.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>-m<span class="w"> </span>pydmconverter<span class="w"> </span>web/canopy/sources<span class="w"> </span>web/canopy/library/screens<span class="w"> </span>bob<span class="w"> </span>--target<span class="w"> </span>react<span class="w"> </span>--override
+python<span class="w"> </span>-m<span class="w"> </span>pydmconverter<span class="w"> </span>web/canopy/sources<span class="w"> </span>web/canopy/library/screens<span class="w"> </span>ui<span class="w"> </span>--target<span class="w"> </span>react<span class="w"> </span>--override
 </pre></div>
 </div>
-<p>The third argument is the file type to convert. Run the command from an
+<p>The third argument limits a run to one file type. Run the commands from an
 environment that has the PyDMConverter wheel of your build
 (<a class="reference internal" href="share-screens.html#canopy-library-dev-server"><span class="std std-ref">Build screens on your own machine</span></a> shows how to make one), then regenerate the
 library’s report and commit both together (<a class="reference internal" href="share-screens.html#canopy-library-report"><span class="std std-ref">Regenerate the report</span></a>).
