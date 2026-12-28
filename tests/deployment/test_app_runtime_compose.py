@@ -18,6 +18,7 @@ What is load-bearing about its shape:
 from __future__ import annotations
 
 import copy
+import json
 from pathlib import Path
 from typing import Any
 
@@ -522,8 +523,11 @@ def test_it_renders_with_none_of_the_keys_it_reads() -> None:
 #: The simulator's Channel Access port the reading tests deploy it on.
 VA_PORT = 5071
 
-#: The control tree and guarded-run directory a reading container is never handed.
-WRITE_ONLY_NAMES = ("OSPREY_GUARDED_RUN_DIR", "OSPREY_CONTROL_CONTEXT_TREE")
+#: Where a container's control tree is named: a read by it follows each login's machine.
+TREE_NAME = "OSPREY_CONTROL_CONTEXT_TREE"
+
+#: The guarded-run directory a reading container is never handed.
+GUARDED_RUN_NAME = "OSPREY_GUARDED_RUN_DIR"
 
 
 def _render_against_the_target(
@@ -590,11 +594,23 @@ def test_a_container_that_reads_the_target_reaches_it_over_channel_access() -> N
 def test_a_container_that_reads_the_target_is_handed_nothing_a_write_needs() -> None:
     _, svc = _render_against_the_target(_reader())
 
-    for name in WRITE_ONLY_NAMES:
-        assert name not in svc["environment"], name
+    assert GUARDED_RUN_NAME not in svc["environment"]
     assert _bridge_urls(svc) == {}
     assert "stop_grace_period" not in svc
-    assert not [v for v in svc["volumes"] if "guarded" in v or "control" in v]
+    assert not [v for v in svc["volumes"] if "guarded" in v]
+
+
+@pytest.mark.parametrize("network", ["bridge", "host"])
+def test_a_container_that_reads_the_target_holds_the_control_tree_read_only(network: str) -> None:
+    """The bind and the variable that names it, exactly as a driving container has them."""
+    _, reading = _render_against_the_target(_reader(network=network))
+    _, driving = _render_against_the_target(_row(drives_target=True, network=network))
+
+    target = reading["environment"][TREE_NAME]
+    binds = [v for v in reading["volumes"] if v.split(":")[1] == target]
+    assert binds == [f"./var/agent_data/control_target:{target}:ro"]
+    assert driving["environment"][TREE_NAME] == target
+    assert [v for v in driving["volumes"] if v.split(":")[1] == target] == binds
 
 
 def test_a_container_that_reads_the_target_builds_with_no_simulator_deployed() -> None:
@@ -619,7 +635,7 @@ def test_a_container_that_drives_the_target_renders_as_before() -> None:
 
     assert with_key == without_key
     assert "OSPREY_EXECUTION_MODE" not in svc["environment"]
-    for name in WRITE_ONLY_NAMES:
+    for name in (TREE_NAME, GUARDED_RUN_NAME):
         assert name in svc["environment"], name
     assert svc["environment"]["EPICS_CA_NAME_SERVERS"] == f"virtual-accelerator:{VA_PORT}"
 
@@ -646,7 +662,7 @@ def test_the_bundled_panel_builder_container_neither_reads_nor_drives_the_target
 
         assert "OSPREY_EXECUTION_MODE" not in svc["environment"]
         assert not [name for name in svc["environment"] if name.startswith("EPICS_CA_")]
-        for name in WRITE_ONLY_NAMES:
+        for name in (TREE_NAME, GUARDED_RUN_NAME):
             assert name not in svc["environment"], name
 
 
@@ -667,3 +683,63 @@ def test_a_connector_write_in_the_reading_container_answers_readonly_run(
 
     assert not verdict.allowed
     assert verdict.reason == "readonly_run"
+
+
+#: A deployment on its simulator whose real machine a login may write to.
+SECTION: dict[str, Any] = {
+    "type": "virtual_accelerator",
+    "writes": "allowed",
+    "connector": {"epics": {}},
+    "login_tiers": {"alice": "allowed"},
+}
+
+
+@pytest.fixture
+def in_the_reading_container(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """The rendered environment over a tree in which alice is on the live machine, armed.
+
+    Returns the name of the variable that makes the run read-only.
+    """
+    from osprey_connectors import control_context, posture_store
+    from osprey_connectors.posture_env import POSTURE_ENV_VAR
+
+    _, svc = _render_against_the_target(_reader())
+    bind = next(v for v in svc["volumes"] if v.split(":")[1] == svc["environment"][TREE_NAME])
+    tree = tmp_path / bind.split(":")[0]
+    record = control_context.ControlContext(
+        target="live", generation=1, switch={"live": "allowed"}, switch_epoch=1
+    )
+    (tree / "alice").mkdir(parents=True)
+    (tree / posture_store.CONTROL_TREE_MARKER_NAME).write_text("provisioned\n", encoding="utf-8")
+    (tree / "alice" / control_context.RECORD_FILENAME).write_text(
+        json.dumps(record.to_payload()), encoding="utf-8"
+    )
+    monkeypatch.setenv(TREE_NAME, str(tree))
+    monkeypatch.setenv(POSTURE_ENV_VAR, svc["environment"][POSTURE_ENV_VAR])
+    return POSTURE_ENV_VAR
+
+
+@pytest.mark.usefixtures("in_the_reading_container")
+def test_a_backend_in_the_reading_container_learns_the_logins_machine() -> None:
+    from osprey.apps.sdk import owner_target
+
+    assert owner_target(SECTION, "alice") == "live"
+    assert owner_target(SECTION, "bob") == "va"
+
+
+def test_an_owned_write_in_the_reading_container_answers_readonly_run(
+    in_the_reading_container: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The tree arms nothing: even an armed record and a login map leave the write refused."""
+    from osprey_connectors.posture_store import write_verdict
+
+    verdict = write_verdict(SECTION, "live", owner="alice")
+
+    assert not verdict.allowed
+    assert verdict.reason == "readonly_run"
+    # The read-only run is what refuses: without it, this record and map allow the write.
+    monkeypatch.delenv(in_the_reading_container)
+    assert write_verdict(SECTION, "live", owner="alice").allowed
+    # The login map is not in this container's config, and without it no owned write is allowed.
+    mapless = {key: value for key, value in SECTION.items() if key != "login_tiers"}
+    assert write_verdict(mapless, "live", owner="alice").reason == "owner_unknown"
