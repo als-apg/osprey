@@ -1,9 +1,9 @@
 """The browser lane's demo stack: CANOPY deployed, an operator signed in, a scripted agent.
 
 One ``osprey init`` + ``build`` + ``up`` of the demo preset per session, with the
-CANOPY payload ``OSPREY_CANOPY_PAYLOAD`` names, on a compose project and port block
-of its own (never the stack on port 10000). Every module of this directory reuses
-it: the screen-record tools, the logbook and the restore lanes.
+CANOPY payload ``OSPREY_CANOPY_PAYLOAD`` names, on a compose project, port block and
+simulator of its own (never the stack on port 10000). Every module of this directory
+reuses it: the screen-record tools, the logbook and the restore lanes.
 
 The agent under test is the real one: the operator's chat in the deployed web
 terminal of ``alice``, which reaches CANOPY through the terminal's own panel proxy
@@ -68,11 +68,19 @@ PORT_BASE = 17000
 #: Where the scripted model listens inside the operator's web-terminal container:
 #: the last port of the block, which no layout slot takes.
 SCRIPTED_PORT = PORT_BASE + 999
+#: The simulator's Channel Access and pvAccess ports. ``port_base`` does not move
+#: them, and at their defaults, 5064 and 5075, the web terminals, which share the
+#: host's network, would reach another stack's simulator. Not neighbours: Docker
+#: lists neighbouring ports as one range, which the port check of a second
+#: ``osprey up`` does not read, so it would take the stack's own ports for busy.
+CA_PORT, PVA_PORT = PORT_BASE + 998, PORT_BASE + 996
 #: One deployment of this lane per host at a time.
 STACK_LOCK = Path(tempfile.gettempdir()) / f"osprey-{PROJECT_NAME}.lock"
 #: The operator: demo's roster, whose passwords are the user names.
 OPERATOR = "alice"
 OPERATOR_PASSWORD = "alice"
+#: A shared login of the demo whose own lists hold no logbook panel.
+NO_LOGBOOK = "channel-finder"
 #: The CANOPY panel's id, which names the agent's tools ``mcp__canopy__<tool>``.
 CANOPY = "canopy"
 
@@ -107,6 +115,8 @@ class DemoStack:
     web_container: str
     #: The interpreter that runs OSPREY inside that container.
     container_python: str
+    #: The environment the stack's own ``osprey`` verbs run in.
+    env: dict[str, str] = field(repr=False)
 
 
 def _real_home() -> Path:
@@ -174,7 +184,7 @@ def _container_python(container: str) -> str:
 def demo_stack(tmp_path_factory: pytest.TempPathFactory) -> Iterator[DemoStack]:
     """The demo preset deployed with CANOPY on this lane's own project and ports."""
     payload = _payload()
-    assert SCRIPTED_PORT not in layout_ports(PORT_BASE).values()
+    assert not {SCRIPTED_PORT, CA_PORT, PVA_PORT} & set(layout_ports(PORT_BASE).values())
     base = tmp_path_factory.mktemp("browser-canopy")
     repo = base / PROJECT_NAME
     home, config_dir = base / "home", base / "claude-config"
@@ -206,7 +216,13 @@ def demo_stack(tmp_path_factory: pytest.TempPathFactory) -> Iterator[DemoStack]:
                     "demo",
                     "--no-git",
                     *e2e_scenario_pin("demo"),
-                    *set_pairs({"port_base": PORT_BASE, "provider": "als-apg"}),
+                    *set_pairs(
+                        {
+                            "port_base": PORT_BASE,
+                            "provider": "als-apg",
+                            "virtual_accelerator": {"port": CA_PORT, "pva_port": PVA_PORT},
+                        }
+                    ),
                 ],
                 base,
                 env,
@@ -235,6 +251,7 @@ def demo_stack(tmp_path_factory: pytest.TempPathFactory) -> Iterator[DemoStack]:
                 terminal=f"{origin}/u/{OPERATOR}",
                 web_container=container,
                 container_python=_container_python(container),
+                env=env,
             )
         finally:
             down = _run([str(osprey), "down"], repo, env) if repo.is_dir() else None
@@ -242,6 +259,27 @@ def demo_stack(tmp_path_factory: pytest.TempPathFactory) -> Iterator[DemoStack]:
                 print(format_failure("osprey down", down))
             remove_project_volumes(PROJECT_NAME, runtime=RUNTIME)
             shutil.rmtree(repo / "build" / ".venv", ignore_errors=True)
+
+
+@pytest.fixture(scope="session")
+def no_logbook_terminal(demo_stack: DemoStack) -> str:
+    """The terminal of a login that has the CANOPY panel and not the logbook's.
+
+    The demo has no such login. This adds the CANOPY panel to :data:`NO_LOGBOOK`
+    and deploys the stack again, unless an earlier module did.
+    """
+    tier = demo_stack.repo / "tiers" / f"{NO_LOGBOOK}.yml"
+    text = tier.read_text(encoding="utf-8")
+    panels = yaml.safe_load(text)["web_panels"]
+    assert "ariel" not in panels, f"{tier} has the logbook panel"
+    if CANOPY not in panels:
+        listed = f"\nweb_panels:\n  - {NO_LOGBOOK}"
+        assert text.count(listed) == 1, f"{tier} no longer lists its panels as expected"
+        tier.write_text(text.replace(listed, f"{listed}\n  - {CANOPY}"), encoding="utf-8")
+        osprey = find_osprey_console_script()
+        _verb(osprey, ["build", "--dev"], demo_stack.repo, demo_stack.env)
+        _verb(osprey, ["up", "-d", "--dev"], demo_stack.repo, demo_stack.env)
+    return f"{demo_stack.origin}/u/{NO_LOGBOOK}"
 
 
 # --------------------------------------------------------------------------- #
@@ -361,13 +399,27 @@ async ({prompt, chat_id}) => {
 """
 
 
+def sign_in(page: Any, terminal: str) -> None:
+    """Open *terminal* in *page* and sign in as the operator."""
+    from tests.interfaces._browser import wait_for_page_ready
+
+    page.goto(f"{terminal}/", wait_until="load")
+    wait_for_page_ready(page)
+    # An own card states the user and asks only for the password; a shared card
+    # also asks the opener's name.
+    if page.locator("#username").count():
+        page.fill("#username", OPERATOR)
+    page.fill("#password", OPERATOR_PASSWORD)
+    with page.expect_navigation():
+        page.click("button.login-submit")
+
+
 @pytest.fixture
 def operator(demo_stack: DemoStack) -> Iterator[Operator]:
     """``alice`` signed in at the gateway, with a driver page on her terminal."""
     from playwright.sync_api import sync_playwright
 
     from tests._playwright import chromium_available
-    from tests.interfaces._browser import wait_for_page_ready
 
     if not chromium_available():
         pytest.fail("Playwright Chromium is not installed; this lane needs it")
@@ -376,15 +428,7 @@ def operator(demo_stack: DemoStack) -> Iterator[Operator]:
         try:
             context = browser.new_context(viewport={"width": 1440, "height": 900})
             page = context.new_page()
-            page.goto(f"{demo_stack.terminal}/", wait_until="load")
-            wait_for_page_ready(page)
-            # An own card states the user and asks only for the password; a
-            # shared card also asks the opener's name.
-            if page.locator("#username").count():
-                page.fill("#username", OPERATOR)
-            page.fill("#password", OPERATOR_PASSWORD)
-            with page.expect_navigation():
-                page.click("button.login-submit")
+            sign_in(page, demo_stack.terminal)
             # The driver: a same-origin page of the terminal that opens no window.
             page.goto(  # page-ready: /health is a JSON document, not a page OSPREY dresses
                 f"{demo_stack.terminal}/health", wait_until="load"
