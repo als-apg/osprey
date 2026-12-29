@@ -32,6 +32,7 @@ from osprey.services.python_executor.execution.wrapper import (
     READONLY_REFUSAL_MARKER,
     ExecutionWrapper,
 )
+from osprey.utils.workspace import RUNTIME_DIR_RELPATH
 
 _BYPASS = ("site-packages", "lib/python", sys.prefix)
 _SECRET_DETAIL = "Secret files and process environments cannot be opened by executed code."
@@ -166,6 +167,30 @@ def test_a_secret_spelled_in_another_case_is_refused(layout, posture):
 
     for label, outcome in results.items():
         assert "read denied" in outcome, (label, outcome)
+        assert _SECRET_DETAIL in outcome, (label, outcome)
+
+
+@pytest.mark.parametrize("posture", ["denylist", "allowlist"])
+def test_a_key_the_deployment_minted_is_refused(layout, posture):
+    guard = (_denylist if posture == "denylist" else _allowlist)(layout)
+    key = layout["project"] / RUNTIME_DIR_RELPATH / "bluesky_curve" / "bridge" / "proxy.key_secret"
+    key.parent.mkdir(parents=True)
+    key.write_text("secret-key")
+    recased = layout["project"] / str(key.relative_to(layout["project"])).upper()
+
+    results = _probe(
+        layout["tmp"],
+        guard,
+        {
+            "read key": f"open({str(key)!r}).read()",
+            "write key": f"open({str(key)!r}, 'a').close()",
+            "read KEY": f"open({str(recased)!r}).read()",
+        },
+    )
+
+    for label, outcome in results.items():
+        verb = label.split(" ", 1)[0]
+        assert f"{verb} denied" in outcome, (label, outcome)
         assert _SECRET_DETAIL in outcome, (label, outcome)
 
 

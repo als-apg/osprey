@@ -77,6 +77,34 @@ def test_a_link_to_an_env_file_is_refused(zones):
         readable_file(link)
 
 
+@pytest.mark.parametrize(
+    "name",
+    ["var/runtime/bluesky_curve/bridge/proxy.key_secret", "var/state/x.json", "VAR/runtime/x"],
+)
+def test_the_deployments_own_state_is_refused(zones, name):
+    path = zones["project"] / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("secret-key")
+    with pytest.raises(PermissionError):
+        readable_file(name)
+
+
+def test_agent_data_inside_the_state_folder_is_returned(zones, monkeypatch):
+    data = zones["project"] / "var" / "agent_data"
+    data.mkdir(parents=True)
+    monkeypatch.setattr("osprey_connectors.workspace.resolve_agent_data_root", lambda: data)
+    assert readable_file("var/agent_data/plot.png") == (data / "plot.png").resolve()
+
+
+def test_the_configured_private_key_is_refused(zones, monkeypatch):
+    security = {"certificate": "certs/client.pem", "private_key": "certs/client.key.pem"}
+    config = {"control_system": {"connector": {"opcua": {"security": security}}}}
+    monkeypatch.setattr("osprey_connectors.workspace.load_osprey_config", lambda: config)
+    with pytest.raises(PermissionError):
+        readable_file("certs/client.key.pem")
+    assert readable_file("certs/client.pem") == (zones["project"] / "certs/client.pem").resolve()
+
+
 @pytest.mark.usefixtures("zones")
 @pytest.mark.parametrize("path", ["/proc/self/environ", "/proc/1/cmdline", "/etc/passwd"])
 def test_a_system_file_is_refused(path):

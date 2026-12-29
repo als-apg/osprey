@@ -42,8 +42,10 @@ Both postures (protected paths)
 
 Both postures (the secrets zone)
     Any open, read or write, of a ``.env`` or ``.env.*`` file under
-    ``secret_roots`` (at any depth) or of a ``/proc/<...>/environ`` or
-    ``/proc/<...>/cmdline`` file raises ``PermissionError``. This check runs
+    ``secret_roots`` (at any depth), of anything under a secret root's
+    ``var/runtime`` (the private keys ``osprey up`` mints) or of a
+    ``/proc/<...>/environ`` or ``/proc/<...>/cmdline`` file raises
+    ``PermissionError``. This check runs
     before the bypass markers and the permitted roots, so nothing carves a
     secret file back out, and under ``write_modes_only_targets`` it still
     applies to reads.
@@ -304,8 +306,9 @@ def render_fs_guard(
     :param refusal_prefix: Leading text on every refusal. Defaults to
         ``Sandbox:`` under ``default_deny`` and ``Protected path:`` otherwise.
     :param secret_roots: Both postures — a ``.env`` or ``.env.*`` file at any
-        depth under one of these is refused for read and write, ahead of every
-        other rule. ``/proc/<...>/environ`` and ``/proc/<...>/cmdline`` are
+        depth under one of these, and anything under its
+        :data:`~osprey.utils.workspace.RUNTIME_DIR_RELPATH`, is refused for
+        read and write, ahead of every other rule. ``/proc/<...>/environ`` and ``/proc/<...>/cmdline`` are
         refused whatever this holds.
     :param protected_paths: Both postures — resolved locations a write may not
         land in, nor a delete or move hold, checked ahead of the bypass
@@ -355,6 +358,11 @@ def render_fs_guard(
         from osprey.utils.workspace import protected_write_paths
 
         protected_paths = protected_write_paths()
+
+    from osprey.utils.workspace import RUNTIME_DIR_RELPATH
+
+    secret_roots = _root_tuple(secret_roots)
+    secret_dirs = _root_tuple(Path(root) / RUNTIME_DIR_RELPATH for root in secret_roots)
 
     # (dotted, kind, path-arg spec, write-modes-only) — one row per rebound
     # name, consumed by a single loop in the emitted code.
@@ -410,7 +418,8 @@ def render_fs_guard(
         _OSPREY_FS_WRITE_DETAIL = {write_detail!r}
         _OSPREY_FS_ACCESS_DETAIL = {_ACCESS_DETAIL_ALLOWLIST!r}
         _OSPREY_FS_WRITE_MODE_CHARS = {_WRITE_MODE_CHARS!r}
-        _OSPREY_FS_SECRET_ROOTS = {_root_tuple(secret_roots)!r}
+        _OSPREY_FS_SECRET_ROOTS = {secret_roots!r}
+        _OSPREY_FS_SECRET_DIRS = {secret_dirs!r}
         _OSPREY_FS_SECRET_DETAIL = {_SECRET_DETAIL!r}
         _OSPREY_FS_TARGETS = {tuple(table)!r}
         _OSPREY_FS_MODULES = {{{modules_literal}}}
@@ -515,7 +524,7 @@ def render_fs_guard(
 
 
         def _osprey_fs_is_secret(path):
-            """True for an env-chain file under a secret root or a /proc environment.
+            """True for an env-chain file, a minted key or a /proc environment.
 
             The name and the secret roots are compared casefolded. On a
             case-insensitive filesystem (macOS's default) ``.ENV`` and
@@ -525,8 +534,11 @@ def render_fs_guard(
             refusal to files spelled like a secret.
             """
             _name = path.name.casefold()
+            _folded = _OspreyGuardPath(str(path).casefold())
+            _dirs = tuple(str(_dir).casefold() for _dir in _OSPREY_FS_SECRET_DIRS)
+            if _osprey_fs_under(_folded, _dirs):
+                return True
             if _name == ".env" or _name.startswith(".env."):
-                _folded = _OspreyGuardPath(str(path).casefold())
                 _roots = tuple(str(_root).casefold() for _root in _OSPREY_FS_SECRET_ROOTS)
                 if _osprey_fs_under(_folded, _roots):
                     return True
