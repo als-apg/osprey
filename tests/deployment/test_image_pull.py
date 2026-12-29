@@ -68,6 +68,11 @@ TRANSIENT = [
     b' Image ghcr.io/bluesky/tiled:0.2.18 Error failed to resolve reference "ghcr.io/bluesky/'
     b'tiled:0.2.18": unexpected status from GET request to https://ghcr.io/v2/bluesky/tiled/'
     b"manifests/0.2.18: 503 Service Unavailable\n",
+    # A connection dropped in the middle of a layer, from a CI log: no image, no address
+    # of the registry, only the containerd copy that ended.
+    b" Image ghcr.io/bluesky/tiled:0.2.18 Pulling \n 217c54e8a037 Downloading 286MB\n"
+    b"failed to copy: read tcp 10.0.143.242:47900->185.199.111.154:443: read: connection "
+    b"reset by peer\n",
     # Not from our logs: the daemon naming the registry request that failed, with Go's
     # own texts for each cause.
     b'Error response from daemon: Get "https://registry-1.docker.io/v2/": net/http: TLS '
@@ -125,6 +130,9 @@ PERMANENT = [
     b"#9 3.2 E: Failed to fetch http://deb.debian.org/debian/pool/main/c/curl.deb  "
     b"502  Bad Gateway\n",
     b"Error response from daemon: received unexpected HTTP status: 504 Gateway Timeout\n",
+    # The same copy failing on this host, and a build step's own line.
+    b"failed to copy: write /var/lib/containerd/ingest/1/data: no space left on device\n",
+    b"#12 1.4 rsync: failed to copy: connection reset by peer\n",
     # One image's registry failed in passing, another's pull was denied: the
     # step fails again however the registry answers.
     BAD_GATEWAY + DENIED,

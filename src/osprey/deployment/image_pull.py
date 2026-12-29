@@ -47,6 +47,8 @@ MIN_ATTEMPT_S = 60.0
 #: * ``failed to resolve source metadata for docker.io/library/python:...``
 #:   (BuildKit, for a base image);
 #: * ``initializing source docker://python:3.11-slim: ...`` (podman);
+#: * ``failed to copy: read tcp ...`` or ``failed to copy: httpReadSeeker: ...``
+#:   (containerd, for a layer whose download broke off; it names no image);
 #: * a request to a registry's own API, ``https://<host>/v2/...``, which is
 #:   how BuildKit's ``#5 ERROR: unexpected status from HEAD request to ...``
 #:   and the classic store's ``Get "https://registry-1.docker.io/v2/": ...``
@@ -56,6 +58,7 @@ _PULL_FAILURE_LINE = re.compile(
     rb"failed to resolve reference "
     rb"|failed to resolve source metadata for "
     rb"|initializing source docker://"
+    rb"|failed to copy: (?:read tcp |httpReadSeeker: )"
     rb'|https?://[^/\s"]+/v2/'
 )
 
