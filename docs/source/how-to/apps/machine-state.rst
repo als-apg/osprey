@@ -12,15 +12,10 @@ A **machine state** is the values of a list of channels at one moment. Your
 facility writes the list. Each side of a comparison is the machine now, a state
 you saved, or a past time read from the archiver.
 
-The app never writes to the machine, so it does not put a state back. Restore
-settings with the tools your facility uses for it. The **Save** and **Restore**
-buttons of a CANOPY screen are something else: they keep a few values of that
-screen (:doc:`/how-to/canopy/use-screens`).
+The app never writes to the machine, so it does not put a state back.
 
 Machine states exist for the real machine only, the target the
-:ref:`control-target chip <web-terminal-session-posture>` calls **Live**. On a
-login that is on the simulator or the stand-in, the app says so and shows
-nothing.
+:ref:`control-target chip <web-terminal-session-posture>` calls **Live**.
 
 Switch it on
 ============
@@ -34,19 +29,16 @@ The app ships with OSPREY and is off by default.
 
 The **Machine state** view is then in the Channels panel of every login that
 shows the app. Without a list, or without a real machine configured, the build
-goes through and the view is missing. On a new ``demo`` deployment the view opens,
-but says that the login is on the simulator.
+goes through and the view is missing.
 
-The app reads the machine from a container of its own. Where the container
-network does not reach your control system, give that container ``network: host``
-(:doc:`build-your-own-app`).
+Where the container network does not reach your control system, give the app's
+container ``network: host`` (:doc:`build-your-own-app`).
 
 Write the list
 ==============
 
 List what somebody would have to set again: timing, RF, magnets, feedback
-switches. A few hundred channels are fine. A setting that is no channel, such as
-a knob on a front panel or a cable, cannot be listed.
+switches.
 
 ``facility/machine_state.yaml`` holds one entry per channel. This one uses
 channels of the example facility:
@@ -85,8 +77,7 @@ channels of the example facility:
 ``kind``
    ``setting`` (the default) is a value somebody sets. ``switch`` is a setting
    that selects a state, such as on or off. ``reading`` is a value the machine
-   reports. Readings change with beam, so they are counted apart from the
-   settings that differ.
+   reports, and is counted apart from the settings.
 
 ``limit``
    The largest change that still counts as the same: ``absolute`` in the
@@ -103,20 +94,17 @@ Tune the list
 Some settings change all the time, because a feedback or a program writes them.
 Find them before you rely on the list:
 
-1. Compare two past times of the same run, for example an hour apart, between
-   which nobody changed the machine. Without :ref:`past times
-   <machine-state-past-times>`, save two states an hour apart and compare those.
-2. Look at each channel under *different*. Give it a ``limit`` above its normal
-   movement, make it a ``reading``, or take it out. Then run
-   ``osprey build`` and ``osprey up`` again.
-3. Repeat with two other moments until few channels are left.
+1. Compare two moments, for example an hour apart, between which nobody changed
+   the machine.
+2. Give each channel under *different* a ``limit`` above its normal movement,
+   make it a ``reading``, or take it out. Then run ``osprey build`` and
+   ``osprey up`` again.
 
 Save a state
 ============
 
-Press **Save state now…**, give a name and, if you like, a comment. The app
-reads the whole list and says how many channels gave no value. The values of a
-saved state cannot be changed afterwards.
+Press **Save state now…** and give a name. The app says how many channels gave no
+value. The saved values cannot be changed afterwards.
 
 To save a past moment, compare that time first (next section). The button then
 reads **Save state…** and offers that time beside now.
@@ -125,10 +113,9 @@ Mark the state everybody should compare with as the **reference**, in the save
 dialog or under the ⋯ button of a saved state. There is one reference for all
 logins.
 
-Saved states are shared: every login that shows the app sees them, with the
-person who saved each. **Delete…** under the ⋯ button removes a state for
-everybody, for good. On a login whose tier is ``never`` the view compares and
-cannot save, mark or delete (:doc:`/how-to/web-terminal/multi-user/tiers`).
+Every login that shows the app sees the same states. **Delete…** under the ⋯
+button removes a state for everybody, for good. On a login whose tier is
+``never`` the view only compares (:doc:`/how-to/web-terminal/multi-user/tiers`).
 
 The states are files in ``var/state/machine-state/machine-state/`` of the
 deployment. A build, a restart and ``osprey reset`` leave them there.
@@ -152,9 +139,8 @@ The Machine state view on channels of the example facility, with made-up
 values. Captured with OSPREY |captured_machine_state|.
 
 The view opens with the reference on the left, or the newest state when none is
-marked, and the machine now on the right. Press a side to choose now, a saved
-state or a past time. The values shown are those of the last read: press **Read
-again** for new ones.
+marked, and the machine now on the right. Press a side to choose another moment,
+and **Read again** for new values.
 
 Every channel is in exactly one group. Press a group to see its channels:
 
@@ -178,12 +164,11 @@ Every channel is in exactly one group. Press a group to see its channels:
    * - same
      - Compared, and not different.
 
-Select a channel for the reason it was not compared, the time each value was
-sampled, its alarm and, where the deployment has a put log, who wrote it last.
+Select a channel for its details.
 
 **No difference does not mean that the machine is the same.** It means that the
 channels that were compared agree. Look at the groups that were not compared as
-well, and remember what the list does not hold.
+well.
 
 After a shutdown
 ----------------
@@ -191,22 +176,15 @@ After a shutdown
 Before the shutdown, save a state during good operation and mark it as the
 reference. If nobody did, pick that time from the archiver and save it.
 
-Compare when a system is back on, not while it is being switched on. Equipment
-that is off shows up as many settings at zero, and the heading of each system
-counts them. Go through one system at a time: type its name into the search
-box, or ask the agent to compare that system alone. Compare the whole list once
-beam is back.
-
-.. _machine-state-past-times:
+Compare one system at a time, once it is back on: type its name into the search
+box. Compare the whole list once beam is back.
 
 Past times
 ==========
 
 Past times are read from the EPICS Archiver Appliance that the deployment's
-``archiver`` section names (:doc:`/how-to/control-systems/use-connectors`). The
-app takes the last value from the year before the time you ask for. With another
-archiver, or with none, the view says that past times are not available. Saving,
-and comparing saved states with now, work without one.
+``archiver`` section names (:doc:`/how-to/control-systems/use-connectors`).
+Without an appliance, saved states still work.
 
 If the ``archiver`` section names an ``auth`` variable or a ``tls.ca_bundle``,
 give both to the app's container too, under the same name and the same path:
@@ -228,9 +206,7 @@ From the agent
 
 Ask in your own words: *what is different from the reference*, *which RF
 settings changed since Monday morning*, *save the machine state as "before RF
-work"*. The agent reads the same states and the same comparison as the view, and
-gives a link that opens the comparison there.
+work"*. The agent links to the comparison in the view.
 
 Saving a state and marking the reference ask you to confirm every time, also on
-a login whose tier is ``never``. The agent cannot delete a state or remove the
-reference mark.
+a login whose tier is ``never``. The agent cannot delete a state.
