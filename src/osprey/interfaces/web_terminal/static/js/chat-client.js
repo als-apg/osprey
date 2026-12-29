@@ -601,8 +601,8 @@ export async function fetchMcpServers() {
 /**
  * Whether voice input can work here, and how the deployment offers it:
  * `inputs` lists the ways of talking switched on, in the server's own,
- * already settled form, and `key` is the chord held for the `key` input.
- * @typedef {{ available: boolean, inputs: string[], key: string }} SpeechStatus
+ * already settled form, and `shortcut` is the chord held for the `key` input.
+ * @typedef {{ available: boolean, inputs: string[], shortcut: string }} SpeechStatus
  */
 
 /**
@@ -616,7 +616,7 @@ export async function fetchSpeechStatus() {
   return {
     available: Boolean(body?.available),
     inputs: Array.isArray(body?.inputs) ? body.inputs.map(String) : [],
-    key: typeof body?.key === 'string' ? body.key : '',
+    shortcut: typeof body?.shortcut === 'string' ? body.shortcut : '',
   };
 }
 

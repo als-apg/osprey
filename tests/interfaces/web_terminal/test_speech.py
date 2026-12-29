@@ -95,7 +95,7 @@ def test_status_offers_voice_when_the_server_has_all_it_needs(client):
         "model": "small.en",
         "reason": "",
         "inputs": ["button"],
-        "key": "Ctrl+Shift+Space",
+        "shortcut": "Ctrl+Shift+Space",
     }
 
 
@@ -224,7 +224,7 @@ def test_the_worker_ends_with_a_web_process_that_is_killed(server):
         (
             {
                 "inputs": ["key"],
-                "key": "F8",
+                "shortcut": "F8",
                 "model": "base.en",
                 "model_dir": "/opt/whisper",
                 "threads": 8,
@@ -232,7 +232,7 @@ def test_the_worker_ends_with_a_web_process_that_is_killed(server):
             },
             {
                 "inputs": ("key",),
-                "key": "F8",
+                "shortcut": "F8",
                 "model": "base.en",
                 "model_dir": Path("/opt/whisper"),
                 "threads": 8,
@@ -264,7 +264,7 @@ def test_web_voice_is_read_and_a_mistake_in_it_gives_the_default(
     )
     defaults = {
         "inputs": ("button",),
-        "key": "Ctrl+Shift+Space",
+        "shortcut": "Ctrl+Shift+Space",
         "model": "small.en",
         "model_dir": Path("/srv/cache/whisper"),
         "threads": 4,

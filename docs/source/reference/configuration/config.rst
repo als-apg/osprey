@@ -712,12 +712,12 @@ operator who does not use voice input costs nothing.
    * - ``web.voice.inputs``
      - ``[button]``
      - The ways to talk. ``button``: hold the mic icon. ``key``: hold
-       ``web.voice.key``. ``mic``: click the icon to listen, for a
+       ``web.voice.shortcut``. ``mic``: click the icon to listen, for a
        push-to-talk microphone whose own button gates the sound. ``button``
        and ``mic`` both use the icon, so a list with both uses ``mic``.
        ``[]`` turns voice input off. Unknown entries are ignored with a
        warning in the server log.
-   * - ``web.voice.key``
+   * - ``web.voice.shortcut``
      - ``Ctrl+Shift+Space``
      - The key to hold for the ``key`` input: modifiers and one key joined by
        ``+`` (for example ``F8`` or ``Alt+M``). The chat refuses a key that the

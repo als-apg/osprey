@@ -11,7 +11,7 @@
  *
  *   button  click and hold the icon (or Space/Enter while it has focus),
  *           speak, release.
- *   key     hold the keyboard chord `web.voice.key` anywhere on this page
+ *   key     hold the keyboard chord `web.voice.shortcut` anywhere on this page
  *           (a panel is a page of its own), speak, release. Ignored while `mic` is listening, and while
  *           focus is in another input or in an open menu or dialog. A chord
  *           the page cannot use (chat-voice-shortcut.js) turns this input
@@ -110,11 +110,11 @@ export async function initChatVoice({ textarea, sendBtn, container }) {
   const inputs = new Set(
     status.inputs.filter((kind) => (kind === 'mic' ? window.AudioContext : window.MediaRecorder))
   );
-  const shortcut = inputs.has('key') ? parseShortcut(status.key) : null;
+  const shortcut = inputs.has('key') ? parseShortcut(status.shortcut) : null;
   if (inputs.has('key') && !shortcut) {
     inputs.delete('key');
     tell(
-      `The talk key "${status.key}" cannot be used here (it is empty, or the page already uses it); the key input is off.`
+      `The talk key "${status.shortcut}" cannot be used here (it is empty, or the page already uses it); the key input is off.`
     );
   }
   if (inputs.size === 0) return;

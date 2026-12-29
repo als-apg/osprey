@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * OSPREY Web Terminal — the key held to talk in voice input's `key` mode
- * (chat-voice.js): `web.voice.key` parsed into a combination, and matched
+ * (chat-voice.js): `web.voice.shortcut` parsed into a combination, and matched
  * against key events.
  *
  * A letter, digit or Space is matched by its physical key (`event.code`), so
@@ -22,7 +22,7 @@ import { KEY_BINDINGS } from './key-bindings.js';
  *   meta: boolean, label: string, aria: string }} Shortcut
  */
 
-/** Modifier names `web.voice.key` may use, by the flag each sets. */
+/** Modifier names `web.voice.shortcut` may use, by the flag each sets. */
 const MODIFIERS = /** @type {Record<string, 'ctrl' | 'alt' | 'shift' | 'meta'>} */ ({
   ctrl: 'ctrl',
   control: 'ctrl',

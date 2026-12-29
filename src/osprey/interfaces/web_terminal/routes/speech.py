@@ -2,7 +2,7 @@
 
 ``GET /api/speech/status`` tells the page whether voice input can work here
 (the mic button is shown only when it can) and how the operator talks to it
-(``web.voice.inputs`` and ``web.voice.key``, checked at start-up: the page
+(``web.voice.inputs`` and ``web.voice.shortcut``, checked at start-up: the page
 takes them as given). ``POST /api/speech/transcribe`` takes one recorded clip
 as the raw request body and answers ``{"text": ...}`` for the operator to
 review in the input box; nothing is sent to the agent from here. See
@@ -70,7 +70,7 @@ async def speech_status(request: Request) -> dict:
         "model": settings.model,
         "reason": reason,
         "inputs": list(settings.inputs),
-        "key": settings.key,
+        "shortcut": settings.shortcut,
     }
 
 

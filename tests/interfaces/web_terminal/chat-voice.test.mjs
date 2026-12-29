@@ -101,7 +101,7 @@ const settle = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 
 /** Start voice with *inputs* on; the icon, when there is one, is `icon`. */
 async function start(/** @type {string[]} */ inputs, more = {}) {
-  status = { available: true, inputs, key: 'Ctrl+Shift+Space', ...more };
+  status = { available: true, inputs, shortcut: 'Ctrl+Shift+Space', ...more };
   const sendBtn = /** @type {HTMLButtonElement} */ (container.querySelector('.op-send-btn'));
   await initChatVoice({ textarea, sendBtn, container });
   icon = /** @type {HTMLButtonElement} */ (container.querySelector('.op-mic-btn'));
@@ -204,7 +204,7 @@ describe('whether there is voice input', () => {
   test.each([
     ['the server cannot transcribe', () => start(['button'], { available: false })],
     ['the deployment turns voice off', () => start([])],
-    ['its only key is one the page uses', () => start(['key'], { key: 'Ctrl+K' })],
+    ['its only key is one the page uses', () => start(['key'], { shortcut: 'Ctrl+K' })],
     [
       'the page is not secure, so it has no microphone',
       () => {
@@ -226,7 +226,7 @@ describe('whether there is voice input', () => {
   });
 
   test('a talk key the page already uses is turned off with a notice; the icon stays', async () => {
-    await start(['button', 'key'], { key: 'Ctrl+K' });
+    await start(['button', 'key'], { shortcut: 'Ctrl+K' });
     expect(notices).toEqual([expect.stringMatching(/^The talk key "Ctrl\+K" cannot be used here/)]);
     expect(key('keydown', { key: 'k', code: 'KeyK', shiftKey: false }).defaultPrevented).toBe(
       false

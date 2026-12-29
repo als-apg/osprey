@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * Unit tests for chat-voice-shortcut.js, the key held to talk (`web.voice.key`):
+ * Unit tests for chat-voice-shortcut.js, the key held to talk (`web.voice.shortcut`):
  *   npx vitest run tests/interfaces/web_terminal/chat-voice-shortcut.test.mjs
  */
 

@@ -71,10 +71,10 @@ _MODEL_FILE_ALIASES = {"large": "large-v3", "turbo": "large-v3-turbo"}
 VOICE_INPUTS = ("button", "key", "mic")
 DEFAULT_INPUTS = ("button",)
 
-#: The key held to talk with the ``key`` input (``web.voice.key``): modifiers
+#: The key held to talk with the ``key`` input (``web.voice.shortcut``): modifiers
 #: and a key joined by ``+``, parsed by the browser. Ctrl+Space is not the
 #: default because macOS, Windows IMEs and IBus take it for switching input.
-DEFAULT_KEY = "Ctrl+Shift+Space"
+DEFAULT_SHORTCUT = "Ctrl+Shift+Space"
 
 #: PyTorch threads for one transcription (``web.voice.threads``).
 DEFAULT_THREADS = 4
@@ -104,7 +104,7 @@ class VoiceSettings:
     """How the chat offers voice input and how it transcribes (``web.voice``)."""
 
     inputs: tuple[str, ...] = DEFAULT_INPUTS
-    key: str = DEFAULT_KEY
+    shortcut: str = DEFAULT_SHORTCUT
     model: str = DEFAULT_MODEL
     model_dir: Path = field(default_factory=_default_model_dir)
     threads: int = DEFAULT_THREADS
@@ -195,7 +195,7 @@ def voice_settings() -> VoiceSettings:
     model_dir = str(voice.get("model_dir") or "").strip()
     return VoiceSettings(
         inputs=_voice_inputs(voice.get("inputs")),
-        key=str(voice.get("key") or DEFAULT_KEY).strip() or DEFAULT_KEY,
+        shortcut=str(voice.get("shortcut") or DEFAULT_SHORTCUT).strip() or DEFAULT_SHORTCUT,
         model=_model(voice.get("model")),
         model_dir=resolve_config_relative_path(model_dir) if model_dir else _default_model_dir(),
         threads=int(_number(voice, "threads", DEFAULT_THREADS, 1)),
