@@ -8,6 +8,7 @@ laid over the recorded period, returns after a reload and reads the new control 
 after a change of it.
 The comparison is logged with the origin of each recorded curve. "Reopen live" brings
 back every setting: a fixed range on the same period, a relative one on the present.
+The formula curve covers the whole period of its plot, whatever was asked for before.
 
 The agent logs the tab, opens the entry and adds a live curve to its second plot. A
 record of the first release with tool records still opens.
@@ -27,7 +28,7 @@ import json
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from functools import cache
+from itertools import pairwise
 from typing import Any
 from urllib.parse import parse_qsl, quote
 
@@ -159,14 +160,9 @@ def _query(first_range: dict[str, str], second_range: dict[str, str]) -> str:
     return f"pv={BEAM}&{times}&plot={_json(first)}&plots={_json(others)}"
 
 
-@cache
-def _fixed() -> tuple[dict[str, str], dict[str, str]]:
-    """The ranges of the two plots: a quarter of an hour of the past, and the hour it begins.
-
-    The same for every test. CANOPY's formula engine reads the archive of a channel once,
-    for the first period it is asked for, and cuts a formula off outside of it.
-    """
-    start = datetime.now(UTC).replace(second=0, microsecond=0) - timedelta(minutes=FROM_MIN)
+def _fixed(from_min: int = FROM_MIN) -> tuple[dict[str, str], dict[str, str]]:
+    """The ranges of the two plots: a quarter of an hour of the past, and the hour it begins."""
+    start = datetime.now(UTC).replace(second=0, microsecond=0) - timedelta(minutes=from_min)
     ends = (start + timedelta(minutes=minutes) for minutes in (15, FROM_MIN - TO_MIN))
     first, second = (
         {"range": "custom", "from": f"{start:%FT%TZ}", "to": f"{end:%FT%TZ}"} for end in ends
@@ -383,6 +379,17 @@ def _span(curve: dict[str, Any]) -> tuple[datetime, datetime]:
     return _ends(curve["time"])
 
 
+def _covers_its_period(view: dict[str, Any]) -> None:
+    """Assert that the formula curve of *view* goes on as long as its input's, without a hole."""
+    beam = _curve(view, BEAM)
+    (mirror,) = (curve for curve in view["curves"] if curve["expression"] == MIRROR)
+    step = timedelta(seconds=30)  # About three samples.
+    for has, asked in zip(_span(mirror), _span(beam), strict=True):
+        assert abs(has - asked) < step, (mirror["time"], beam["time"])
+    times = view["columns"][mirror["data"]["t"]]
+    assert max(b - a for a, b in pairwise(times)) < step.total_seconds() * 1000
+
+
 def _laid_over(curve: dict[str, Any], end: str) -> None:
     """Assert that the live *curve* ends at the present and is drawn at *end*, that of its plot."""
     _, last = _span(curve)
@@ -477,7 +484,7 @@ def _draws(operator: Operator, key: str, record: dict[str, Any] | None = None) -
 
         # A live curve has more points than its plot is wide, and the chart leaves some out.
         whole = 0.9 if curve in _live(view) and _origins(view) else 1
-        return seen(curve, *above) >= whole * len(points) and seen(curve) > len(points) / 10
+        return seen(curve, *above) >= whole * len(points) and seen(curve) > len(points) / 4
 
     def drawn() -> bool:
         view = record or _shows(operator, key, _complete)
@@ -531,9 +538,7 @@ def test_a_view_of_two_plots_is_logged(operator: Operator) -> None:
     roles = {(channel["name"], channel["role"]) for channel in record["channels"]}
     assert roles == {(BEAM, "curve"), (BEAM, "input"), (SEPTUM, "curve")}
     assert [_span(beam), _span(septum)] == [_ends(plot) for plot in ranges]
-    # The formula has a point per sample of its input, so its ends are a sample's.
-    for has, asked in zip(_span(mirror), _span(beam), strict=True):
-        assert abs(has - asked) < timedelta(seconds=30), mirror["time"]
+    _covers_its_period(record)
     counts = septum["counts"]
     assert counts["source"] > counts["drawn"] >= counts["kept"] > BINS / 2
 
@@ -579,6 +584,18 @@ def test_a_view_of_two_plots_is_logged(operator: Operator) -> None:
     _draws(operator, key, record)
 
 
+def test_a_formula_covers_every_period_it_is_asked_for(operator: Operator) -> None:
+    """A later period, then an earlier one that ends before the first begins."""
+    _open_wide(operator)
+    for from_min in (FROM_MIN - 20, FROM_MIN):
+        ranges = _fixed(from_min)
+        key = _two_plots(operator, *ranges)
+        view = _shows(operator, key, _complete)
+        assert _span(_curve(view, BEAM)) == _ends(ranges[0])
+        _covers_its_period(view)
+        _draws(operator, key, view)
+
+
 def test_show_recorded_draws_both_plots(operator: Operator) -> None:
     from playwright.sync_api import expect
 
@@ -620,6 +637,7 @@ def test_a_screens_channel_menu_adds_a_live_curve_to_the_plot_in_front(
         view = _shows(operator, key, lambda view: _compares(view) and _complete(view))
         (live,) = _live(view)
         assert (live["channel"], live["plot"]) == (SEPTUM, SECOND_PLOT)
+        assert len(_on_plot(view, live)) > BINS / 2
         _told_apart(view)
         _laid_over(live, ranges[1]["to"])
         assert _arranged(view)
@@ -640,6 +658,7 @@ def test_a_comparison_is_logged_with_the_origin_of_its_curves(operator: Operator
     before = _shows(operator, key, lambda view: _compares(view) and _complete(view))
     (live,) = _live(before)
     assert (live["channel"], live["plot"]) == (SEPTUM, SECOND_PLOT)
+    assert len(_on_plot(before, live)) > BINS / 2
     _told_apart(before)
     _draws(operator, key)
     _wait(lambda: SEPTUM in _query_of(operator, key), "CANOPY does not keep the live curve")
@@ -647,6 +666,7 @@ def test_a_comparison_is_logged_with_the_origin_of_its_curves(operator: Operator
     view = _shows(operator, key, lambda view: _compares(view) and _complete(view))
     (live,) = _live(view)
     assert (live["channel"], live["plot"]) == (SEPTUM, SECOND_PLOT)
+    assert len(_on_plot(view, live)) > BINS / 2
     _told_apart(view)
     _laid_over(live, ranges[1]["to"])
     assert _facts(view) == _facts(record)
@@ -717,10 +737,7 @@ def test_reopen_live_shows_the_present_of_a_relative_range(operator: Operator) -
     view = _shows(
         operator,
         key,
-        lambda view: (
-            _complete(view)
-            and all(_span(curve)[1] > logged for curve in view["curves"] if curve["channel"])
-        ),
+        lambda view: _complete(view) and all(_span(curve)[1] > logged for curve in view["curves"]),
     )
     assert view["mode"] == "live"
     assert _arranged(view)
@@ -737,6 +754,8 @@ def test_reopen_live_shows_the_present_of_a_relative_range(operator: Operator) -
     ]
     assert min(ends[1]) > max(ends[0])
     assert _lacks(shown, wanted) == []
+    _covers_its_period(record)
+    _covers_its_period(view)
     _draws(operator, key)
 
 
