@@ -5,16 +5,17 @@
  * One mic icon beside Send. How the operator talks through it is the
  * deployment's choice, `web.voice.inputs` in its config, which the server
  * settles and sends with GET /api/speech/status: a list of the ways of
- * talking that are switched on, each acting only on its own input. An empty
- * list is no voice input, and the icon is hidden.
+ * talking that are switched on, each acting only on its own input. Without
+ * speech-to-text on the server, or with an empty list, there is no icon and
+ * nothing else of this module runs.
  *
  *   button  click and hold the icon (or Space/Enter while it has focus),
  *           speak, release.
- *   key     hold the keyboard chord `web.voice.key` anywhere on the Simple
- *           view, speak, release. Ignored while `mic` is listening, while
- *           focus is in another input, and while a dialog or the palette is
- *           open. A chord the page cannot use (chat-voice-shortcut.js) turns
- *           this input off, with a notice.
+ *   key     hold the keyboard chord `web.voice.key` anywhere on this page
+ *           (a panel is a page of its own), speak, release. Ignored while `mic` is listening, and while
+ *           focus is in another input or in an open menu or dialog. A chord
+ *           the page cannot use (chat-voice-shortcut.js) turns this input
+ *           off, with a notice.
  *   mic     click the icon to turn listening on or off, for a push-to-talk
  *           microphone whose own button only lets sound through while held:
  *           speech starts a clip and the quiet after it ends one
@@ -22,7 +23,8 @@
  *           minutes without speech, when the page is hidden, when the chat
  *           leaves the screen, when the microphone goes away, and after
  *           three clips in a row that ran to the longest length (a loud room,
- *           not speech). With `button` listed too, the icon is `mic`'s.
+ *           not speech). The server never lists it with `button`: both use
+ *           the icon.
  *
  * The icon is red while the microphone is live: pulsing while it records,
  * steady while `mic` listens between clips. Each clip goes to the server's
@@ -34,22 +36,21 @@
  *
  * With `button` and `key` the microphone is opened when the hold starts and
  * released when it ends; Esc cancels a recording, and one runs at most a
- * minute. The icon is shown only when the server says voice input can work
- * there. Browsers allow the microphone only on secure pages (https, or
- * localhost), and ask the operator's permission the first time.
+ * minute. Browsers allow the microphone only on secure pages (https, or
+ * localhost), so there is no icon on any other, and ask the operator's
+ * permission the first time.
  *
  * @module chat-voice
  */
 
-import { isTerminalSurface, onSurfaceChange } from './agent-surface.js';
+import { isTerminalSurface } from './agent-surface.js';
 import { fetchSpeechStatus, transcribeSpeech } from './chat-client.js';
 import { emitChat, postChatNotice } from './chat-events.js';
 import { chatIcon } from './chat-icons.js';
 import { createListener } from './chat-voice-listen.js';
-import { createHoldRecorder } from './chat-voice-record.js';
+import { createHoldRecorder, MIC_REFUSED } from './chat-voice-record.js';
 import { parseShortcut, matchesShortcut, releasesShortcut } from './chat-voice-shortcut.js';
-import { isFeedbackModalOpen } from './feedback-modal.js';
-import { isOpen as isPaletteOpen } from './palette.js';
+import { tabIsTaken } from './sidebar-tab-key.js';
 
 /** Listening (`mic`) turns itself off after this long without speech. */
 export const LISTEN_IDLE_MS = 5 * 60_000;
@@ -58,60 +59,35 @@ export const MAX_PENDING_CLIPS = 3;
 /** Listening turns itself off after this many full-length clips in a row. */
 export const MAX_FULL_CLIPS = 3;
 
-/** The ways of talking this page implements; the server's list is kept to them. */
-export const VOICE_INPUTS = Object.freeze(['button', 'key', 'mic']);
-/** @typedef {'button' | 'key' | 'mic'} VoiceInputKind */
-
-const IDLE_PLACEHOLDER = 'Message the agent…';
-const LISTEN_PLACEHOLDER = 'Listening: hold your mic’s button and speak';
-
-/**
- * Whether *el* takes typed text: an input, a text area, a select or an
- * editable region. Realm-safe (a panel's elements belong to its window), so
- * no `instanceof`.
- * @param {Element | null} el
- * @returns {boolean}
- */
-function isEditable(el) {
-  if (!el || el.nodeType !== 1) return false;
-  if (/** @type {HTMLElement} */ (el).isContentEditable) return true;
-  const tag = el.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
-}
+/** @param {string} message - shown in the chat's log and spoken (chat-announce.js) */
+const tell = (message) => void postChatNotice(message);
+/** @param {string} text - spoken only: a change of state */
+const announce = (text) => emitChat('notice', { text });
 
 /**
  * Insert *text* into *textarea* at its cursor (in place of a selection), with
  * a space either side where it would otherwise run into a word, and leave the
- * cursor after it. Focus moves to the box unless another input has it. The
- * browser's own insert command is used where it works, so the operator can
- * undo the insertion; otherwise the value is edited and an `input` event is
- * sent, as chat.js listens for when resizing the box.
+ * cursor after it. While the box has focus the browser's own insert command is
+ * used where it works, so the operator can undo the insertion; otherwise the
+ * value is edited and an `input` event is sent, as chat.js listens for when
+ * resizing the box.
  * @param {HTMLTextAreaElement} textarea
  * @param {string} text
  */
-export function insertAtCursor(textarea, text) {
-  const { value } = textarea;
-  const start = textarea.selectionStart ?? value.length;
-  const end = textarea.selectionEnd ?? value.length;
+function insertAtCursor(textarea, text) {
+  const { value, selectionStart: start, selectionEnd: end } = textarea;
   const before = value.slice(0, start);
   const after = value.slice(end);
   const lead = before && !/\s$/.test(before) ? ' ' : '';
   const trail = after && !/^\s/.test(after) ? ' ' : '';
   const insert = `${lead}${text}${trail}`;
-  const active = document.activeElement;
-  if (active === textarea || !isEditable(active)) textarea.focus();
   const expected = `${before}${insert}${after}`;
-  let done = false;
-  if (document.activeElement === textarea && typeof document.execCommand === 'function') {
-    textarea.setSelectionRange(start, end);
-    try {
-      done = document.execCommand('insertText', false, insert) && textarea.value === expected;
-    } catch {
-      done = false;
-    }
-  }
-  if (!done) {
-    textarea.setRangeText(insert, start, end, 'end');
+  const typed =
+    document.activeElement === textarea &&
+    document.execCommand?.('insertText', false, insert) &&
+    textarea.value === expected;
+  if (!typed) {
+    textarea.value = expected;
     textarea.dispatchEvent(new Event('input', { bubbles: true }));
   }
   const cursor = before.length + insert.length;
@@ -119,82 +95,48 @@ export function insertAtCursor(textarea, text) {
 }
 
 /**
- * Whether a layer that owns the keyboard is in front: the feedback modal, the
- * command palette, or any dialog (a confirm, the tour).
- * @returns {boolean}
+ * Start voice input as one of the chat's features (chat-features.js): ask the
+ * server whether and how the operator may talk here, and put the mic icon in
+ * front of Send. Problems are told in the chat's log. Voice waits while the
+ * message box is locked (a hand-off in progress), as typing does.
+ * @param {{ textarea: HTMLTextAreaElement, sendBtn: HTMLButtonElement, container: HTMLElement }} ctx
+ * @returns {Promise<void>} settled once the icon is in place, or is not to be
  */
-function layerOpen() {
-  return (
-    isFeedbackModalOpen() || isPaletteOpen() || document.querySelector('[role="dialog"]') !== null
+export async function initChatVoice({ textarea, sendBtn, container }) {
+  const status = await fetchSpeechStatus().catch(() => null);
+  if (!status?.available || !navigator.mediaDevices) return;
+
+  /** The inputs switched on that this browser can serve. */
+  const inputs = new Set(
+    status.inputs.filter((kind) => (kind === 'mic' ? window.AudioContext : window.MediaRecorder))
   );
-}
-
-/**
- * @typedef {object} VoiceInputOptions
- * @property {HTMLTextAreaElement} textarea - where transcripts go
- * @property {HTMLElement} [container] - the chat's root: the talk key is
- *   left alone while focus is in an input outside it
- * @property {(message: string) => void} [onError] - shows a problem to the operator
- * @property {(text: string) => void} [announce] - says a change of state for
- *   a screen reader
- * @property {(constraints?: MediaTrackConstraints) => Promise<MediaStream>} [getMicrophone]
- *   - opens the microphone
- * @property {any} [Recorder] - the MediaRecorder constructor
- * @property {any} [AudioContextImpl] - the AudioContext constructor (`mic`)
- * @property {() => boolean} [isActive] - whether the chat is showing, so the
- *   talk key acts and listening goes on (it is ignored while another view is
- *   in front)
- */
-
-/**
- * @typedef {object} VoiceInput
- * @property {HTMLButtonElement} button - the mic icon, hidden until available
- * @property {() => Promise<boolean>} checkAvailability - ask the server; sets
- *   the inputs and shows the icon when voice input can work here
- * @property {() => VoiceInputKind[]} inputs - the inputs switched on
- * @property {(disabled: boolean) => void} setDisabled - follow the message
- *   box's locked state (a hand-off in progress)
- * @property {() => void} cancel - stop and discard any recording
- * @property {() => void} dispose - stop recording and listening, and drop the
- *   page-wide listeners
- */
-
-/**
- * Create the mic icon for the chat's input box.
- * @param {VoiceInputOptions} options
- * @returns {VoiceInput}
- */
-export function createVoiceInput(options) {
-  const { textarea, container } = options;
-  const onError = options.onError ?? (() => {});
-  const announce = options.announce ?? (() => {});
-  const getMicrophone =
-    options.getMicrophone ??
-    ((constraints) => navigator.mediaDevices.getUserMedia({ audio: constraints ?? true }));
-  const Recorder = options.Recorder ?? globalThis.MediaRecorder;
-  const AudioContextImpl = options.AudioContextImpl ?? globalThis.AudioContext;
-  const isActive = options.isActive ?? (() => true);
-
-  /** @type {Set<VoiceInputKind>} */
-  let inputs = new Set();
-  /** @type {import('./chat-voice-shortcut.js').Shortcut | null} */
-  let shortcut = null;
-  /** Whether the message box is locked; voice waits with it. */
-  let locked = false;
-  let disposed = false;
+  const shortcut = inputs.has('key') ? parseShortcut(status.key) : null;
+  if (inputs.has('key') && !shortcut) {
+    inputs.delete('key');
+    tell(
+      `The talk key "${status.key}" cannot be used here (it is empty, or the page already uses it); the key input is off.`
+    );
+  }
+  if (inputs.size === 0) return;
+  /** What the icon does: turn listening on and off, be held, or only show the talk key's state. */
+  const role = inputs.has('mic') ? 'toggle' : inputs.has('button') ? 'hold' : 'indicator';
 
   const button = /** @type {HTMLButtonElement} */ (document.createElement('button'));
   button.type = 'button';
   button.className = 'op-mic-btn';
+  button.dataset.role = role;
   button.append(chatIcon('mic'));
-  button.hidden = true;
 
   // The box's own hint, kept: voice only adds how to talk to it.
-  const basePlaceholder = textarea.placeholder || IDLE_PLACEHOLDER;
-  let idlePlaceholder = basePlaceholder;
+  const holds = [role === 'hold' ? 'the mic' : '', shortcut?.label ?? ''].filter(Boolean);
+  const ways = [
+    role === 'toggle' ? 'click the mic to listen' : '',
+    holds.length ? `hold ${holds.join(' or ')} to talk` : '',
+  ].filter(Boolean);
+  const idlePlaceholder = `${textarea.placeholder} (${ways.join(', or ')})`;
 
-  /** The icon is held with `button` only when `mic` does not own it. */
-  const holdsIcon = () => inputs.has('button') && !inputs.has('mic');
+  /** Whether the chat is what the Agent tile shows, and the tile is on screen. */
+  const onScreen = () => !isTerminalSurface() && container.getClientRects().length > 0;
 
   // ---- Transcription, one clip at a time in the order spoken ---- //
 
@@ -203,27 +145,31 @@ export function createVoiceInput(options) {
 
   /**
    * Transcribe a clip and put the text in the input box, or say why there is
-   * none.
+   * none. The box takes the focus only from the icon, or when nothing has it:
+   * a key on its way to a card's button or to a hold must not land in the box.
    * @param {Blob} clip
    */
   async function deliver(clip) {
     try {
       const text = (await transcribeSpeech(clip)).trim();
       if (!text) {
-        onError('No speech was recognised. Try again, closer to the microphone.');
+        tell('No speech was recognised. Try again, closer to the microphone.');
         return;
       }
+      const active = document.activeElement;
+      const free = !active || active === document.body || active === button;
+      if (free && !recorder.held()) textarea.focus();
       insertAtCursor(textarea, text);
       announce(`Transcribed: ${text}`);
     } catch (err) {
-      onError(/** @type {Error} */ (err).message || 'The recording could not be transcribed.');
+      tell(/** @type {Error} */ (err).message || 'The recording could not be transcribed.');
     }
   }
 
   /** @param {Blob} clip */
   function enqueue(clip) {
     if (pendingClips >= MAX_PENDING_CLIPS) {
-      onError('Too many clips are waiting to be transcribed; the last one was dropped.');
+      tell('Too many clips are waiting to be transcribed; the last one was dropped.');
       return;
     }
     pendingClips += 1;
@@ -239,35 +185,33 @@ export function createVoiceInput(options) {
 
   // ---- Hold to talk (`button` and `key`) ---- //
 
-  /** What started the hold in progress: the icon or the talk key. */
-  /** @type {'button' | 'key'} */
-  let heldBy = 'button';
+  /**
+   * What the hold in progress is held with, and so what ends it: the pointer
+   * on the icon, Space or Enter on the focused icon, or the talk key.
+   * @type {'pointer' | 'icon' | 'key'}
+   */
+  let heldBy = 'pointer';
   const recorder = createHoldRecorder({
-    getMicrophone: () => getMicrophone(),
-    Recorder,
     onClip: enqueue,
     onTooShort: () =>
-      onError(
-        heldBy === 'key' && shortcut
-          ? `Hold ${shortcut.label} while you speak.`
-          : 'Hold the mic button while you speak.'
-      ),
-    onError,
+      tell(`Hold ${heldBy === 'key' ? shortcut?.label : 'the mic button'} while you speak.`),
+    onError: tell,
     onChange: () => {
       render();
       if (recorder.state() === 'recording') announce('Recording');
     },
   });
-  const recState = () => recorder.state();
 
-  /** @param {'button' | 'key'} source */
-  function start(source) {
-    if (recState() !== 'idle' || locked || listenState !== 'off' || !inputs.has(source)) return;
-    heldBy = source;
+  /** @param {'pointer' | 'icon' | 'key'} by */
+  function hold(by) {
+    if (recorder.state() !== 'idle' || textarea.disabled || listenState !== 'off') return;
+    heldBy = by;
     void recorder.start();
   }
-  const stop = () => recorder.stop();
-  const cancel = () => recorder.cancel();
+  /** @param {'pointer' | 'icon' | 'key'} by */
+  function release(by) {
+    if (recorder.held() && heldBy === by) recorder.stop();
+  }
 
   // ---- Listening (`mic`) ---- //
 
@@ -284,7 +228,7 @@ export function createVoiceInput(options) {
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
       stopListening();
-      onError('Listening turned off after five minutes without speech.');
+      tell('Listening turned off after five minutes without speech.');
     }, LISTEN_IDLE_MS);
   }
 
@@ -304,34 +248,25 @@ export function createVoiceInput(options) {
    * @param {boolean} full - cut at the longest length rather than ended by quiet
    */
   function onListenClip(clip, full) {
-    if (listenState === 'off') return;
     listenState = 'listening';
     render();
-    if (!isActive()) {
-      stopListening(); // the chat is no longer the view in front
-      return;
-    }
     fullClips = full ? fullClips + 1 : 0;
     if (fullClips >= MAX_FULL_CLIPS) {
       stopListening();
-      onError('Listening turned off: the microphone hears steady sound, not speech.');
-      return;
+      tell('Listening turned off: the microphone hears steady sound, not speech.');
+    } else if (textarea.disabled) {
+      tell('The message box is locked for a moment; that was not transcribed.');
+    } else {
+      enqueue(clip);
     }
-    if (locked) {
-      onError('The message box is locked for a moment; that was not transcribed.');
-      return;
-    }
-    enqueue(clip);
   }
 
   async function startListening() {
-    if (listenState !== 'off' || recState() !== 'idle') return;
+    if (recorder.state() !== 'idle') return;
     listenState = 'starting';
     render();
     try {
       const opened = await createListener({
-        getMicrophone,
-        AudioContextImpl,
         onStart: () => {
           armIdleTimer();
           listenState = 'hearing';
@@ -339,18 +274,16 @@ export function createVoiceInput(options) {
         },
         onClip: onListenClip,
         onDrop: () => {
-          if (listenState === 'hearing') {
-            listenState = 'listening';
-            render();
-          }
+          listenState = 'listening';
+          render();
         },
         onEnded: () => {
           stopListening();
-          onError('The microphone went away; listening turned off.');
+          tell('The microphone went away; listening turned off.');
         },
       });
       // Read through a cast: TypeScript cannot see listenState change across the await.
-      if (/** @type {string} */ (listenState) !== 'starting' || disposed) {
+      if (/** @type {string} */ (listenState) !== 'starting') {
         opened.stop(); // turned off while the microphone was opening
         return;
       }
@@ -362,7 +295,7 @@ export function createVoiceInput(options) {
     } catch {
       listenState = 'off';
       render();
-      onError('The microphone could not be opened. Check that this page may use it.');
+      tell(MIC_REFUSED);
     }
   }
 
@@ -371,252 +304,110 @@ export function createVoiceInput(options) {
   /**
    * Show the state on the icon and in the box's placeholder:
    * `recording`/`hearing` pulse red, `listening` is steady red,
-   * `starting`/`transcribing` the accent colour. The icon's role follows the
-   * inputs: a listening toggle with `mic`, held with `button`, else only an
-   * indicator for the talk key.
+   * `starting`/`transcribing` the accent colour.
    */
   function render() {
-    const shown =
-      recState() !== 'idle'
-        ? recState()
-        : listenState !== 'off'
-          ? listenState
-          : pendingClips > 0
-            ? 'transcribing'
-            : 'idle';
-    button.dataset.state = shown;
+    const holding = recorder.state();
+    const listening = listenState !== 'off';
+    const waiting = pendingClips > 0;
+    button.dataset.state =
+      holding !== 'idle' ? holding : listening ? listenState : waiting ? 'transcribing' : 'idle';
     textarea.placeholder =
-      recState() === 'starting'
-        ? 'Starting the microphone…'
-        : recState() === 'recording'
+      holding === 'starting'
+        ? 'Starting the microphone'
+        : holding === 'recording'
           ? 'Listening… release to finish, Esc to cancel'
-          : pendingClips > 0
+          : waiting
             ? 'Transcribing…'
-            : listenState !== 'off'
-              ? LISTEN_PLACEHOLDER
+            : listening
+              ? 'Listening: hold your mic’s button and speak'
               : idlePlaceholder;
-    const role = inputs.has('mic') ? 'toggle' : inputs.has('button') ? 'hold' : 'indicator';
-    button.dataset.role = role;
-    const orKey = shortcut ? ` (or hold ${shortcut.label})` : '';
-    if (role === 'toggle') {
-      const on = listenState !== 'off';
-      button.setAttribute('aria-pressed', String(on));
-      button.setAttribute('aria-label', on ? 'Stop listening' : 'Start listening');
-      button.title = on
-        ? 'Listening for your microphone: click to stop'
-        : `Click to listen for your push-to-talk microphone${orKey}`;
-    } else {
-      // A held button is momentary, not a toggle: no pressed state.
-      button.removeAttribute('aria-pressed');
-      if (role === 'hold') {
-        button.setAttribute('aria-label', 'Hold to talk');
-        button.title = `Hold to talk${orKey}`;
-      } else {
-        const hint = shortcut ? `hold ${shortcut.label} to talk` : 'off';
-        button.setAttribute('aria-label', `Voice input: ${hint}`);
-        button.title = shortcut ? `Hold ${shortcut.label} to talk` : 'Voice input is off';
-      }
-    }
-    if (shortcut) button.setAttribute('aria-keyshortcuts', shortcut.aria);
-    else button.removeAttribute('aria-keyshortcuts');
+    if (role !== 'toggle') return;
+    button.setAttribute('aria-pressed', String(listening));
+    button.setAttribute('aria-label', listening ? 'Stop listening' : 'Start listening');
+    button.title = listening
+      ? 'Listening for your microphone: click to stop'
+      : `Click to listen for your push-to-talk microphone${orKey}`;
   }
 
-  /**
-   * Take the server's inputs and key: keep the inputs this page implements
-   * and this browser can serve, and say how to talk in the box.
-   * @param {string[]} serverInputs
-   * @param {string} serverKey
-   * @param {boolean} available - whether the server can transcribe at all
-   */
-  function applyInputs(serverInputs, serverKey, available) {
-    const next = new Set(
-      /** @type {VoiceInputKind[]} */ (
-        VOICE_INPUTS.filter(
-          (kind) =>
-            serverInputs.includes(kind) &&
-            (kind === 'mic' ? Boolean(AudioContextImpl) : Boolean(Recorder))
-        )
-      )
-    );
-    shortcut = null;
-    if (next.has('key')) {
-      shortcut = parseShortcut(serverKey);
-      if (!shortcut) {
-        next.delete('key');
-        if (available) {
-          onError(
-            `The talk key "${serverKey}" cannot be used here (it is empty, or the page already uses it); the key input is off.`
-          );
-        }
-      }
-    }
-    if (inputs.has('mic') && !next.has('mic')) stopListening();
-    inputs = next;
-    const ways = [
-      inputs.has('mic') ? 'click the mic to listen' : '',
-      holdsIcon() && shortcut
-        ? `hold the mic or ${shortcut.label} to talk`
-        : holdsIcon()
-          ? 'hold the mic to talk'
-          : shortcut
-            ? `hold ${shortcut.label} to talk`
-            : '',
-    ].filter(Boolean);
-    idlePlaceholder =
-      available && ways.length ? `${basePlaceholder} (${ways.join(', or ')})` : basePlaceholder;
-    button.disabled = locked && !inputs.has('mic');
-  }
-
-  // `button`: hold the icon. Pointer down starts, up (or leaving it) stops.
-  const holdingIcon = () => recorder.held() && heldBy === 'button';
-  button.addEventListener('pointerdown', (e) => {
-    if (!holdsIcon()) return;
-    e.preventDefault();
-    void start('button');
-  });
-  for (const type of ['pointerup', 'pointerleave', 'pointercancel']) {
-    button.addEventListener(type, () => {
-      if (holdingIcon()) stop();
-    });
-  }
-  // The same from the keyboard while the icon has focus.
-  button.addEventListener('keydown', (e) => {
-    if (!holdsIcon()) return;
-    if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+  const orKey = shortcut ? ` (or hold ${shortcut.label})` : '';
+  if (shortcut) button.setAttribute('aria-keyshortcuts', shortcut.aria);
+  // `button`: hold the icon, with the pointer or from the keyboard. It is
+  // momentary, not a toggle, so it has no pressed state.
+  if (role === 'hold') {
+    button.setAttribute('aria-label', 'Hold to talk');
+    button.title = `Hold to talk${orKey}`;
+    button.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
       e.preventDefault();
-      void start('button');
+      hold('pointer');
+    });
+    for (const type of ['pointerup', 'pointerleave', 'pointercancel']) {
+      button.addEventListener(type, () => release('pointer'));
     }
-  });
-  button.addEventListener('keyup', (e) => {
-    if (holdingIcon() && (e.key === ' ' || e.key === 'Enter')) stop();
-  });
-  // `mic`: a click turns listening on or off. With only `key`, the icon only
-  // shows the state, so a click says which key to hold.
-  button.addEventListener('click', () => {
-    if (inputs.has('mic')) {
+    button.addEventListener('keydown', (e) => {
+      if (e.key !== ' ' && e.key !== 'Enter') return;
+      e.preventDefault();
+      if (!e.repeat) hold('icon');
+    });
+    // Without the focus the icon does not hear the key let go.
+    for (const type of ['keyup', 'blur']) button.addEventListener(type, () => release('icon'));
+  }
+  // `mic`: a click turns listening on or off.
+  if (role === 'toggle') {
+    button.addEventListener('click', () => {
       if (listenState === 'off') void startListening();
       else stopListening();
-    } else if (!inputs.has('button') && shortcut) {
-      onError(`Hold ${shortcut.label} to talk.`);
-    }
-  });
+    });
+  }
+  // Only `key`: the icon shows the state, and a click says which key to hold.
+  if (role === 'indicator') {
+    button.title = `Hold ${shortcut?.label} to talk`;
+    button.setAttribute('aria-label', `Voice input: hold ${shortcut?.label} to talk`);
+    button.addEventListener('click', () => tell(`Hold ${shortcut?.label} to talk.`));
+  }
 
-  /**
-   * Whether the talk key is this chat's to take now: no layer in front, and
-   * focus not in an input outside the chat.
-   */
-  function keyIsFree() {
-    if (layerOpen()) return false;
+  // ---- The page around it ---- //
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') recorder.cancel();
+    // The talk key never types; repeats are ignored.
+    if (!shortcut || !matchesShortcut(e, shortcut) || e.isComposing) return;
+    if (textarea.disabled || listenState !== 'off' || !onScreen()) return;
     const active = document.activeElement;
-    if (!isEditable(active) || active === textarea) return true;
-    return Boolean(container && active && container.contains(active));
-  }
-
-  /** @param {KeyboardEvent} e */
-  function onKeyDown(e) {
-    if (e.key === 'Escape' && recState() !== 'idle') {
-      cancel();
-      return;
-    }
-    // `key`: the talk key down starts, letting go of it or one of its
-    // modifiers stops. It never types; repeats are ignored.
-    if (!shortcut || !inputs.has('key') || !matchesShortcut(e, shortcut)) return;
-    if (button.hidden || locked || listenState !== 'off' || e.isComposing) return;
-    if (!isActive() || !keyIsFree()) return;
+    if (tabIsTaken(active) && !container.contains(active)) return;
     e.preventDefault();
-    if (e.repeat || recState() !== 'idle') return;
-    void start('key');
-  }
-  /** @param {KeyboardEvent} e */
-  function onKeyUp(e) {
-    if (recorder.held() && heldBy === 'key' && shortcut && releasesShortcut(e, shortcut)) stop();
-  }
-  // Switching window mid-hold loses the key-up: stop rather than record on.
-  function onBlur() {
-    if (recorder.held() && heldBy === 'key') stop();
-  }
-  // A hidden page (another tab, a minimised window) stops the microphone.
-  function onVisibility() {
-    if (document.hidden) {
-      cancel();
-      stopListening();
-    }
-  }
-  // So does the chat leaving the screen (the terminal in its place).
-  function onSurface() {
-    if (!disposed && !isActive()) {
-      cancel();
-      stopListening();
-    }
-  }
-  document.addEventListener('keydown', onKeyDown);
-  document.addEventListener('keyup', onKeyUp);
-  window.addEventListener('blur', onBlur);
-  document.addEventListener('visibilitychange', onVisibility);
-  onSurfaceChange(onSurface);
-
-  render();
-
-  return {
-    button,
-    inputs: () => [...inputs],
-    async checkAvailability() {
-      /** @type {import('./chat-client.js').SpeechStatus | null} */
-      let status = null;
-      try {
-        status = await fetchSpeechStatus();
-      } catch {
-        status = null;
-      }
-      const available = Boolean(status?.available);
-      applyInputs(status?.inputs ?? [], status?.key ?? '', available);
-      button.hidden = !(available && inputs.size > 0);
-      render();
-      return !button.hidden;
-    },
-    setDisabled(disabled) {
-      locked = disabled;
-      button.disabled = disabled && !inputs.has('mic');
-      if (disabled) cancel();
-    },
-    cancel,
-    dispose() {
-      disposed = true;
-      cancel();
-      stopListening();
-      document.removeEventListener('keydown', onKeyDown);
-      document.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', onBlur);
-      document.removeEventListener('visibilitychange', onVisibility);
-    },
-  };
-}
-
-/**
- * Start voice input as one of the chat's features (chat-features.js): the
- * mic icon sits before Send, problems are told in the chat's log, changes of
- * state are spoken through the chat's live region (chat-announce.js), the
- * talk key acts only while the chat is the surface on screen, and voice
- * pauses whenever the message box is locked (a hand-off), as typing does.
- * @param {{ textarea: HTMLTextAreaElement, sendBtn: HTMLButtonElement, container: HTMLElement }} ctx
- * @returns {VoiceInput}
- */
-export function initChatVoice(ctx) {
-  const { textarea, sendBtn, container } = ctx;
-  const voice = createVoiceInput({
-    textarea,
-    container,
-    onError: (message) => void postChatNotice(message),
-    announce: (text) => emitChat('notice', { text }),
-    isActive: () => !isTerminalSurface() && container.getClientRects().length > 0,
+    if (!e.repeat) hold('key');
   });
-  sendBtn.parentElement?.prepend(voice.button);
-  const follow = () => voice.setDisabled(textarea.disabled);
-  new MutationObserver(follow).observe(textarea, {
+  document.addEventListener('keyup', (e) => {
+    if (shortcut && releasesShortcut(e, shortcut)) release('key');
+  });
+  // Another window in front does not tell this one what was let go there.
+  window.addEventListener('blur', () => recorder.stop());
+
+  /** The operator cannot see the icon: the microphone goes off. */
+  function leave() {
+    recorder.cancel();
+    stopListening();
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) leave();
+  });
+  // The terminal in the chat's place, or the Agent tile closed.
+  new ResizeObserver(() => {
+    if (!onScreen()) leave();
+  }).observe(container);
+
+  // The box locks for a hand-off. Listening can still be turned off.
+  function followLock() {
+    button.disabled = textarea.disabled && role !== 'toggle';
+    if (textarea.disabled) recorder.cancel();
+  }
+  new MutationObserver(followLock).observe(textarea, {
     attributes: true,
     attributeFilter: ['disabled'],
   });
-  follow();
-  void voice.checkAvailability();
-  return voice;
+  followLock();
+  render();
+  sendBtn.parentElement?.prepend(button);
 }

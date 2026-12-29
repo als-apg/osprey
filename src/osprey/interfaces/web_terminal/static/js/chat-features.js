@@ -52,8 +52,8 @@ export function initChatFeatures(ctx) {
   initChatAttachments(ctx);
   initChatTasks(ctx);
   initChatMcp(ctx);
-  // Hold-to-talk and Listen mode beside Send (local Whisper on the server).
-  initChatVoice(ctx);
+  // The mic beside Send, once the server says it can transcribe.
+  void initChatVoice(ctx);
   // Message and log context menus: Copy, Quote in prompt; Scroll to latest,
   // Export conversation, New session.
   installChatMenus({ ...ctx, onExport: exportConversation });

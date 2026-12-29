@@ -14,24 +14,15 @@
 /** The longest recording, after which it stops by itself. */
 export const MAX_RECORDING_MS = 60_000;
 /** A press shorter than this is taken as a tap, not speech, and dropped. */
-export const MIN_RECORDING_MS = 300;
+const MIN_RECORDING_MS = 300;
 
-const MIC_REFUSED = 'The microphone could not be opened. Check that this page may use it.';
+export const MIC_REFUSED = 'The microphone could not be opened. Check that this page may use it.';
 
 /**
- * The recording format to ask the browser for: Opus in WebM where supported
- * (Chrome, Edge, Firefox), else whatever the browser records by default.
- * @param {any} Recorder - the MediaRecorder constructor
- * @returns {string}
+ * The recording formats to ask the browser for, the best first: Opus in WebM
+ * (Chrome, Edge, Firefox); with none supported it records its own default.
  */
-export function pickMimeType(Recorder) {
-  for (const type of ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus']) {
-    if (typeof Recorder?.isTypeSupported === 'function' && Recorder.isTypeSupported(type)) {
-      return type;
-    }
-  }
-  return '';
-}
+const FORMATS = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'];
 
 /** @typedef {'idle' | 'starting' | 'recording'} RecordState */
 
@@ -49,8 +40,6 @@ export function pickMimeType(Recorder) {
 /**
  * Make the recorder behind the hold-to-talk inputs.
  * @param {{
- *   getMicrophone: () => Promise<MediaStream>,
- *   Recorder: any,
  *   onClip: (clip: Blob) => void,
  *   onTooShort: () => void,
  *   onError: (message: string) => void,
@@ -60,14 +49,7 @@ export function pickMimeType(Recorder) {
  *   change of state
  * @returns {HoldRecorder}
  */
-export function createHoldRecorder({
-  getMicrophone,
-  Recorder,
-  onClip,
-  onTooShort,
-  onError,
-  onChange,
-}) {
+export function createHoldRecorder({ onClip, onTooShort, onError, onChange }) {
   /** @type {RecordState} */
   let state = 'idle';
   let held = false;
@@ -75,7 +57,7 @@ export function createHoldRecorder({
   let startedAt = 0;
   /** @type {MediaStream | null} */
   let stream = null;
-  /** @type {any} */
+  /** @type {MediaRecorder | null} */
   let recorder = null;
   /** @type {Blob[]} */
   let chunks = [];
@@ -113,14 +95,14 @@ export function createHoldRecorder({
     /** @type {MediaStream} */
     let opened;
     try {
-      opened = await getMicrophone();
+      opened = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
       held = false;
       setState('idle');
       onError(MIC_REFUSED);
       return;
     }
-    if (!held || cancelled) {
+    if (!held) {
       // Released (or cancelled) while permission was being granted: nothing said.
       for (const track of opened.getTracks()) track.stop();
       setState('idle');
@@ -128,12 +110,12 @@ export function createHoldRecorder({
     }
     stream = opened;
     try {
-      const mimeType = pickMimeType(Recorder);
-      const made = new Recorder(stream, mimeType ? { mimeType } : undefined);
+      const mimeType = FORMATS.find((type) => MediaRecorder.isTypeSupported(type));
+      const made = new MediaRecorder(stream, { mimeType });
       recorder = made;
       chunks = [];
-      made.addEventListener('dataavailable', (/** @type {any} */ e) => {
-        if (e.data && e.data.size) chunks.push(e.data);
+      made.addEventListener('dataavailable', (e) => {
+        if (e.data.size) chunks.push(e.data);
       });
       made.addEventListener('stop', () => {
         if (recorder === made) finish();
@@ -154,36 +136,29 @@ export function createHoldRecorder({
   }
 
   function stop() {
+    if (!held) return;
     held = false;
-    if (state === 'recording' && recorder) recorder.stop();
     // Released while the microphone was still opening: start() sees `held`
     // gone and records nothing.
+    if (state === 'recording') recorder?.stop();
   }
 
   function cancel() {
     cancelled = true;
-    held = false;
-    if (state === 'recording' && recorder) recorder.stop();
+    stop();
   }
 
   /** The recorder stopped: hand the clip over, or say why there is none. */
   function finish() {
-    const stopped = recorder;
+    const clip = new Blob(chunks, { type: recorder?.mimeType });
     recorder = null;
-    releaseMicrophone();
-    const tooShort = Date.now() - startedAt < MIN_RECORDING_MS;
-    if (cancelled || tooShort || chunks.length === 0) {
-      chunks = [];
-      setState('idle');
-      if (tooShort && !cancelled) onTooShort();
-      return;
-    }
-    const clip = new Blob(chunks, {
-      type: stopped?.mimeType || chunks[0].type || 'audio/webm',
-    });
     chunks = [];
+    held = false;
+    releaseMicrophone();
     setState('idle');
-    onClip(clip);
+    if (cancelled) return;
+    if (Date.now() - startedAt < MIN_RECORDING_MS) onTooShort();
+    else if (clip.size) onClip(clip);
   }
 
   return {

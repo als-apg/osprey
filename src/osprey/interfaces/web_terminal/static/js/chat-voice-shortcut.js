@@ -7,8 +7,7 @@
  * A letter, digit or Space is matched by its physical key (`event.code`), so
  * a chord like Alt + M still matches on macOS, where Option + M types `µ`;
  * any other key (F8, Pause) is matched by its name. A chord the page already
- * answers to (key-bindings.js, the command palette) is refused, so the talk
- * key never shadows it.
+ * answers to (key-bindings.js) is refused, so the talk key never shadows it.
  *
  * @module chat-voice-shortcut
  */
@@ -56,8 +55,7 @@ function codeFor(key) {
 
 /**
  * Whether the page already answers to *shortcut*: a chord of key-bindings.js
- * (sidebar toggle, terminal copy), or the command palette's Ctrl + K / ⌘K
- * (palette-boot.js), which is kept on every platform.
+ * on the operator's platform.
  * @param {Shortcut} shortcut
  * @returns {boolean}
  */
@@ -73,13 +71,7 @@ function claimedElsewhere(shortcut) {
       metaKey: shortcut.meta,
     })
   );
-  if (Object.values(KEY_BINDINGS).some((binding) => binding.matcher(event))) return true;
-  return (
-    shortcut.key.toLowerCase() === 'k' &&
-    (shortcut.ctrl || shortcut.meta) &&
-    !shortcut.alt &&
-    !shortcut.shift
-  );
+  return Object.values(KEY_BINDINGS).some((binding) => binding.matcher(event));
 }
 
 /**

@@ -1,165 +1,160 @@
 // @ts-check
 /**
- * Unit tests for chat-voice.js and chat-voice-record.js -- the Simple-view
- * chat's mic icon in its `button` and `key` inputs (`mic` is in
- * chat-voice-listen.test.mjs):
- *   ./node_modules/.bin/vitest run tests/interfaces/web_terminal/chat-voice.test.mjs
+ * Unit tests for chat-voice.js, the Simple-view chat's voice input, down to
+ * the browser and the server it talks to (chat-voice-record.js,
+ * chat-voice-listen.js and chat-client.js are the real ones):
+ *   npx vitest run tests/interfaces/web_terminal/chat-voice.test.mjs
  *
- * The browser's microphone and MediaRecorder are stood in for: the microphone
- * is a stream whose tracks record whether they were stopped, and the recorder
- * hands back one fixed chunk when stopped. The server is the chat transport
- * (chat-client.js), stubbed. What is pinned: the button shows only when the
- * server can transcribe; holding records and releasing sends the clip; the
- * transcript lands in the input box (never sent) where the cursor is when it
- * arrives; taps, Esc, refusals and failures say why and leave the box as it
- * was; the microphone is always released; the talk key is left alone where
- * it is not the chat's to take.
+ * The microphone, MediaRecorder, AudioContext, ResizeObserver and `fetch` are
+ * stood in for. Listening is fed frames of one level: silence, or speech.
  */
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import {
-  createVoiceInput,
-  insertAtCursor,
-} from '../../../src/osprey/interfaces/web_terminal/static/js/chat-voice.js';
+  onChat,
+  setChatNoticeSink,
+} from '../../../src/osprey/interfaces/web_terminal/static/js/chat-events.js';
 import {
-  MAX_RECORDING_MS,
-  pickMimeType,
-} from '../../../src/osprey/interfaces/web_terminal/static/js/chat-voice-record.js';
+  LISTEN_IDLE_MS,
+  MAX_FULL_CLIPS,
+  MAX_PENDING_CLIPS,
+  initChatVoice,
+} from '../../../src/osprey/interfaces/web_terminal/static/js/chat-voice.js';
+import { LISTEN } from '../../../src/osprey/interfaces/web_terminal/static/js/chat-voice-listen.js';
+import { MAX_RECORDING_MS } from '../../../src/osprey/interfaces/web_terminal/static/js/chat-voice-record.js';
 
-/** The server, as the chat transport reaches it. */
-const server = {
-  status: vi.fn(),
-  transcribe: vi.fn(),
-};
-vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/chat-client.js', () => ({
-  fetchSpeechStatus: () => server.status(),
-  transcribeSpeech: (/** @type {Blob} */ clip) => server.transcribe(clip),
-}));
+// ---- the browser's audio ---- //
 
-/** Layers that own the keyboard while open, and the Agent tile's surface. */
-const page = {
-  feedbackModal: false,
-  palette: false,
-  surface: /** @type {Array<() => void>} */ ([]),
-};
-vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/feedback-modal.js', () => ({
-  isFeedbackModalOpen: () => page.feedbackModal,
-}));
-vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/palette.js', () => ({
-  isOpen: () => page.palette,
-}));
-vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/agent-surface.js', () => ({
-  isTerminalSurface: () => false,
-  onSurfaceChange: (/** @type {() => void} */ fn) => page.surface.push(fn),
-}));
-
-/** A microphone stream whose tracks remember being stopped. */
-function fakeStream() {
-  const track = {
-    stopped: false,
-    stop() {
-      this.stopped = true;
-    },
-  };
-  return { track, stream: /** @type {any} */ ({ getTracks: () => [track] }) };
+/** Every microphone track handed out, in order. */
+/** @type {Array<{ live: boolean, stop: () => void, onended: (() => void) | null }>} */
+let tracks = [];
+const micIsOn = () => tracks.some((track) => track.live);
+const getUserMedia = vi.fn();
+/** The browser hands over a microphone. */
+function openMicrophone() {
+  const track = { live: true, stop: () => void (track.live = false), onended: null };
+  tracks.push(track);
+  return { getTracks: () => [track] };
 }
 
-/** A MediaRecorder stand-in: one chunk of "audio" per recording. */
+/** One chunk of "audio" per recording. */
 class FakeRecorder extends EventTarget {
   /** @type {FakeRecorder[]} */
   static made = [];
+  static breaks = false;
   /** @param {string} type */
   static isTypeSupported(type) {
-    return type === 'audio/webm;codecs=opus';
+    return type === 'audio/webm';
   }
-  /** @param {any} stream @param {{ mimeType?: string }} [options] */
-  constructor(stream, options) {
+  /** @param {any} _stream @param {{ mimeType: string }} options */
+  constructor(_stream, { mimeType }) {
     super();
-    this.stream = stream;
-    this.mimeType = options?.mimeType ?? '';
-    this.state = 'inactive';
+    this.mimeType = mimeType;
     FakeRecorder.made.push(this);
   }
   start() {
-    this.state = 'recording';
+    if (FakeRecorder.breaks) throw new DOMException('The track is ended', 'InvalidStateError');
   }
   stop() {
-    this.state = 'inactive';
-    const data = new Blob(['audio-bytes'], { type: 'audio/webm' });
-    this.dispatchEvent(Object.assign(new Event('dataavailable'), { data }));
-    this.dispatchEvent(new Event('stop'));
-  }
-  /** The browser's recording failed (the device went away). */
-  fail() {
-    this.state = 'inactive';
-    this.dispatchEvent(new Event('error'));
+    this.dispatchEvent(Object.assign(new Event('dataavailable'), { data: new Blob(['audio']) }));
     this.dispatchEvent(new Event('stop'));
   }
 }
 
-/** @type {HTMLDivElement} */
+/** The processor is driven by hand. */
+class FakeAudioContext {
+  /** @type {FakeAudioContext[]} */
+  static made = [];
+  /** What `resume()` leaves the context in; a browser may refuse to run it. */
+  static resumesTo = 'running';
+  sampleRate = 16_000;
+  state = 'suspended';
+  destination = {};
+  /** @type {any} */
+  node = { connect() {}, disconnect() {} };
+  constructor() {
+    FakeAudioContext.made.push(this);
+  }
+  async resume() {
+    this.state = FakeAudioContext.resumesTo;
+  }
+  async close() {
+    this.state = 'closed';
+  }
+  createMediaStreamSource = () => ({ connect() {}, disconnect() {} });
+  createScriptProcessor = () => this.node;
+}
+
+const SILENCE = 0;
+const SPEECH = 0.05;
+/** Play *ms* of sound to the listening page. */
+function play(/** @type {number} */ amplitude, /** @type {number} */ ms) {
+  const inputBuffer = { getChannelData: () => new Float32Array(800).fill(amplitude) };
+  const { node } = /** @type {FakeAudioContext} */ (FakeAudioContext.made.at(-1));
+  for (let t = 0; t < ms; t += 50) node.onaudioprocess?.({ inputBuffer });
+}
+/** The microphone's own button held for *ms* of speech, then let go. */
+function speak(ms = 800) {
+  play(SILENCE, 500);
+  play(SPEECH, ms);
+  play(SILENCE, 1_000);
+}
+
+// ---- the page and the server ---- //
+
+/** @type {HTMLElement} */
 let container;
 /** @type {HTMLTextAreaElement} */
 let textarea;
-/** @type {import('vitest').Mock<(message: string) => void>} */
-let onError;
-/** @type {import('vitest').Mock<(text: string) => void>} */
-let announce;
-/** @type {ReturnType<typeof fakeStream>} */
-let mic;
-/** Every voice input a test built, disposed after it so none keep listening. */
-/** @type {import('../../../src/osprey/interfaces/web_terminal/static/js/chat-voice.js').VoiceInput[]} */
-let built = [];
+/** @type {HTMLButtonElement} */
+let icon;
+/** Whether the chat is on screen, and the ResizeObserver callbacks told when that changes. */
+let shown = true;
+/** @type {Array<() => void>} */
+let resized = [];
+/** Lines in the chat's log, and what the screen reader heard. */
+/** @type {string[]} */
+let notices = [];
+/** @type {string[]} */
+let spoken = [];
+/** @type {any} */
+let status;
+/** The server's answers to the clips; each call gets the request. */
+const transcribe = vi.fn();
+/** Undone after each test. */
+/** @type {Array<() => void>} */
+let undo = [];
 
-/**
- * The server: voice is available with *inputs* and *key*, and a clip is
- * answered with *transcript*, or refused with *error*.
- * @param {{ transcript?: string, error?: string, inputs?: string[], key?: string, available?: boolean }} [answer]
- */
-function serverSays(answer = {}) {
-  const { inputs = ['button'], key = 'Ctrl+Shift+Space', available = true } = answer;
-  server.status.mockResolvedValue({ available, model: 'base.en', reason: null, inputs, key });
-  server.transcribe.mockImplementation(async () => {
-    if (answer.error) throw new Error(answer.error);
-    return answer.transcript ?? '';
-  });
+const answer = (/** @type {any} */ body, code = 200) => ({
+  ok: code < 400,
+  status: code,
+  statusText: '',
+  json: async () => body,
+});
+const settle = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+
+/** Start voice with *inputs* on; the icon, when there is one, is `icon`. */
+async function start(/** @type {string[]} */ inputs, more = {}) {
+  status = { available: true, inputs, key: 'Ctrl+Shift+Space', ...more };
+  const sendBtn = /** @type {HTMLButtonElement} */ (container.querySelector('.op-send-btn'));
+  await initChatVoice({ textarea, sendBtn, container });
+  icon = /** @type {HTMLButtonElement} */ (container.querySelector('.op-mic-btn'));
 }
 
-/** Build the input with every browser piece stood in. */
-function build(overrides = {}) {
-  const voice = createVoiceInput({
-    textarea,
-    container,
-    onError: (/** @type {string} */ m) => onError(m),
-    announce: (/** @type {string} */ t) => announce(t),
-    getMicrophone: async () => mic.stream,
-    Recorder: FakeRecorder,
-    ...overrides,
-  });
-  built.push(voice);
-  return voice;
+const press = (init = {}) =>
+  icon.dispatchEvent(new PointerEvent('pointerdown', { button: 0, cancelable: true, ...init }));
+/** Hold the icon for *ms*, then release it. */
+async function hold(ms = 1_000) {
+  press();
+  await settle(ms);
+  icon.dispatchEvent(new PointerEvent('pointerup'));
+  await settle();
 }
 
-/** Build, and make voice available as the server says. */
-async function ready(overrides = {}) {
-  const voice = build(overrides);
-  await voice.checkAvailability();
-  return voice;
-}
-
-/** Hold the button for *ms*, then release it, letting promises settle. */
-async function hold(/** @type {HTMLButtonElement} */ button, ms = 1_000) {
-  button.dispatchEvent(new Event('pointerdown', { cancelable: true }));
-  await vi.advanceTimersByTimeAsync(0);
-  await vi.advanceTimersByTimeAsync(ms);
-  button.dispatchEvent(new Event('pointerup'));
-  await vi.advanceTimersByTimeAsync(0);
-}
-
-/** The default talk key, Ctrl + Shift + Space, as a key event. */
-const chord = (/** @type {string} */ type, /** @type {Record<string, any>} */ init = {}) =>
-  new KeyboardEvent(type, {
+/** The talk key as a key event; returned to see whether the page took it. */
+function key(/** @type {string} */ type, init = {}) {
+  const event = new KeyboardEvent(type, {
     key: ' ',
     code: 'Space',
     ctrlKey: true,
@@ -168,603 +163,471 @@ const chord = (/** @type {string} */ type, /** @type {Record<string, any>} */ in
     bubbles: true,
     ...init,
   });
+  (document.activeElement ?? document.body).dispatchEvent(event);
+  return event;
+}
 
-/** Hold the talk key for *ms*, then let go. */
-async function holdKey(ms = 1_000) {
-  document.dispatchEvent(chord('keydown'));
-  await vi.advanceTimersByTimeAsync(0);
-  await vi.advanceTimersByTimeAsync(ms);
-  document.dispatchEvent(chord('keyup'));
-  await vi.advanceTimersByTimeAsync(0);
+function leaveScreen() {
+  shown = false;
+  for (const callback of resized) callback();
+}
+function hidePage() {
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  document.dispatchEvent(new Event('visibilitychange'));
 }
 
 beforeEach(() => {
   vi.useFakeTimers();
-  container = document.createElement('div');
-  textarea = document.createElement('textarea');
-  container.append(textarea);
-  document.body.append(container);
-  server.status.mockReset();
-  server.transcribe.mockReset();
-  onError = vi.fn();
-  announce = vi.fn();
-  mic = fakeStream();
+  document.body.innerHTML = `
+    <div id="chat">
+      <textarea placeholder="Message the agent…"></textarea>
+      <div class="op-input-controls"><button class="op-send-btn"></button></div>
+    </div>
+    <input id="elsewhere">
+    <!-- The page always holds its popovers and drawers, closed. -->
+    <div role="dialog" hidden><button id="in-a-dialog"></button></div>`;
+  container = /** @type {HTMLElement} */ (document.getElementById('chat'));
+  container.getClientRects = () => /** @type {any} */ (shown ? [{}] : []);
+  textarea = /** @type {HTMLTextAreaElement} */ (container.querySelector('textarea'));
+
+  tracks = [];
+  shown = true;
+  resized = [];
+  notices = [];
+  spoken = [];
   FakeRecorder.made = [];
-  page.feedbackModal = false;
-  page.palette = false;
-  page.surface = [];
-  serverSays({ transcript: 'read the beam current' });
+  FakeRecorder.breaks = false;
+  FakeAudioContext.made = [];
+  FakeAudioContext.resumesTo = 'running';
+  getUserMedia.mockReset().mockImplementation(async () => openMicrophone());
+  transcribe.mockReset().mockResolvedValue(answer({ text: 'read the beam current' }));
+  vi.stubGlobal('MediaRecorder', FakeRecorder);
+  vi.stubGlobal('AudioContext', FakeAudioContext);
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(/** @type {() => void} */ callback) {
+        resized.push(callback);
+      }
+      observe() {}
+    }
+  );
+  vi.stubGlobal('fetch', async (/** @type {string} */ url, /** @type {any} */ init) =>
+    url === '/api/speech/status' ? answer(status) : transcribe(url, init)
+  );
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
+
+  setChatNoticeSink((text) => Boolean(notices.push(text)));
+  undo = [onChat('notice', ({ text }) => void spoken.push(text))];
+  // Voice input lives as long as its page, so it never takes these back.
+  for (const target of [document, window]) {
+    const add = target.addEventListener.bind(target);
+    vi.spyOn(target, 'addEventListener').mockImplementation(
+      (/** @type {any} */ type, /** @type {any} */ listener, /** @type {any} */ options) => {
+        add(type, listener, options);
+        undo.push(() => target.removeEventListener(type, listener, options));
+      }
+    );
+  }
 });
 
 afterEach(() => {
-  for (const voice of built) voice.dispose();
-  built = [];
+  for (const fn of undo) fn();
+  setChatNoticeSink(null);
+  Reflect.deleteProperty(navigator, 'mediaDevices');
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.useRealTimers();
-  document.body.replaceChildren();
 });
 
-describe('insertAtCursor', () => {
+describe('whether there is voice input', () => {
   test.each([
-    ['', 0, 'read it', 'read it'],
-    ['please', 6, 'read it', 'please read it'],
-    ['please now', 6, 'read it', 'please read it now'],
-    ['please ', 7, 'read it', 'please read it'],
-  ])('%j with the cursor at %i, inserting %j, gives %j', (value, at, text, result) => {
+    ['the server cannot transcribe', () => start(['button'], { available: false })],
+    ['the deployment turns voice off', () => start([])],
+    ['its only key is one the page uses', () => start(['key'], { key: 'Ctrl+K' })],
+    [
+      'the page is not secure, so it has no microphone',
+      () => {
+        Reflect.deleteProperty(navigator, 'mediaDevices');
+        return start(['button']);
+      },
+    ],
+    [
+      'the server does not answer',
+      () => {
+        vi.stubGlobal('fetch', () => Promise.reject(new Error('network down')));
+        return start(['button']);
+      },
+    ],
+  ])('there is no icon, and the box keeps its hint, when %s', async (_why, begin) => {
+    await begin();
+    expect(icon).toBeNull();
+    expect(textarea.placeholder).toBe('Message the agent…');
+  });
+
+  test('a talk key the page already uses is turned off with a notice; the icon stays', async () => {
+    await start(['button', 'key'], { key: 'Ctrl+K' });
+    expect(notices).toEqual([expect.stringMatching(/^The talk key "Ctrl\+K" cannot be used here/)]);
+    expect(key('keydown', { key: 'k', code: 'KeyK', shiftKey: false }).defaultPrevented).toBe(
+      false
+    );
+    await hold();
+    expect(textarea.value).toBe('read the beam current');
+  });
+});
+
+describe('holding the icon', () => {
+  test('records until the release, and puts the text in the box where the cursor is by then', async () => {
+    /** @type {(response: any) => void} */
+    let reply = () => {};
+    transcribe.mockReturnValue(new Promise((resolve) => (reply = resolve)));
+    await start(['button']);
+    press();
+    await settle(1_000);
+    expect(icon.dataset.state).toBe('recording');
+    expect(micIsOn()).toBe(true);
+
+    icon.dispatchEvent(new PointerEvent('pointerup'));
+    await settle();
+    expect(micIsOn()).toBe(false);
+    expect(icon.dataset.state).toBe('transcribing');
+    const [url, request] = transcribe.mock.calls[0];
+    expect(url).toBe('/api/speech/transcribe');
+    expect(request).toMatchObject({ method: 'POST', headers: { 'Content-Type': 'audio/webm' } });
+    expect(request.body.size).toBe('audio'.length);
+
+    // The operator typed on while the server worked.
+    textarea.value = 'please now';
+    textarea.setSelectionRange(6, 6);
+    const resize = vi.fn();
+    textarea.addEventListener('input', resize);
+    reply(answer({ text: ' read it ' }));
+    await settle();
+    expect(textarea.value).toBe('please read it now');
+    expect(textarea.selectionStart).toBe('please read it'.length);
+    expect(document.activeElement).toBe(textarea);
+    expect(resize).toHaveBeenCalled();
+    expect(icon.dataset.state).toBe('idle');
+    expect(spoken).toEqual(['Recording', 'Transcribing', 'Transcribed: read it']);
+  });
+
+  test.each([
+    ['', 0, 0, 'read it'],
+    ['please ', 7, 7, 'please read it'],
+    ['please drop this now', 7, 16, 'please read it now'],
+  ])('into %j, with %i to %i selected, the text gives %j', async (value, from, to, result) => {
+    transcribe.mockResolvedValue(answer({ text: 'read it' }));
+    await start(['button']);
     textarea.value = value;
-    textarea.setSelectionRange(at, at);
-    insertAtCursor(textarea, text);
+    textarea.setSelectionRange(from, to);
+    await hold();
     expect(textarea.value).toBe(result);
   });
 
-  test('leaves the cursor after the inserted text and announces an input', () => {
-    const onInput = vi.fn();
-    textarea.addEventListener('input', onInput);
-    textarea.value = 'ab';
-    textarea.setSelectionRange(1, 1);
-    insertAtCursor(textarea, 'X');
-    expect(textarea.value).toBe('a X b');
-    expect(textarea.selectionStart).toBe(4);
-    expect(onInput).toHaveBeenCalled();
-  });
-
-  test('takes the place of a selection', () => {
-    textarea.value = 'read the old value now';
-    textarea.setSelectionRange(9, 18);
-    insertAtCursor(textarea, 'beam current');
-    expect(textarea.value).toBe('read the beam current now');
-  });
-
-  test('focuses the box unless another input has focus', () => {
-    insertAtCursor(textarea, 'one');
-    expect(document.activeElement).toBe(textarea);
-    const other = document.createElement('input');
-    document.body.append(other);
-    other.focus();
-    insertAtCursor(textarea, 'two');
-    expect(document.activeElement).toBe(other);
-    expect(textarea.value).toBe('one two');
-  });
-});
-
-describe('pickMimeType', () => {
-  test('prefers Opus in WebM where the browser records it', () => {
-    expect(pickMimeType(FakeRecorder)).toBe('audio/webm;codecs=opus');
-  });
-
-  test('falls back to the browser default otherwise', () => {
-    expect(pickMimeType({ isTypeSupported: () => false })).toBe('');
-  });
-});
-
-describe('the hold-to-talk mic', () => {
-  test('is hidden until the server says it can transcribe', async () => {
-    const voice = build();
-    expect(voice.button.hidden).toBe(true);
-    expect(await voice.checkAvailability()).toBe(true);
-    expect(voice.button.hidden).toBe(false);
-  });
-
-  test('stays hidden when the server cannot, the browser cannot record, or the server fails', async () => {
-    serverSays({ available: false });
-    expect(await build().checkAvailability()).toBe(false);
-    serverSays();
-    const noRecorder = build({ Recorder: undefined });
-    expect(await noRecorder.checkAvailability()).toBe(false);
-    expect(noRecorder.button.hidden).toBe(true);
-    server.status.mockRejectedValue(new Error('HTTP 500'));
-    expect(await build().checkAvailability()).toBe(false);
-  });
-
-  test('holding records; releasing sends the clip and puts the text in the box, unsent', async () => {
-    const voice = await ready();
-    textarea.value = 'please';
-    textarea.setSelectionRange(6, 6);
-    await hold(voice.button);
-
-    expect(FakeRecorder.made.length).toBe(1);
-    expect(server.transcribe).toHaveBeenCalledTimes(1);
-    const clip = server.transcribe.mock.calls[0][0];
-    expect(clip.type).toBe('audio/webm;codecs=opus');
-    expect(textarea.value).toBe('please read the beam current');
-    expect(mic.track.stopped).toBe(true);
-    expect(voice.button.dataset.state).toBe('idle');
-    expect(announce.mock.calls.map(([t]) => t)).toEqual([
-      'Recording',
-      'Transcribing',
-      'Transcribed: read the beam current',
-    ]);
-  });
-
-  test('shows that it is recording, then transcribing', async () => {
-    let answer = /** @type {(text: string) => void} */ (() => {});
-    server.transcribe.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
-    const voice = await ready();
-    voice.button.dispatchEvent(new Event('pointerdown', { cancelable: true }));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(voice.button.dataset.state).toBe('recording');
-    // A held button is momentary, not a toggle.
-    expect(voice.button.hasAttribute('aria-pressed')).toBe(false);
-    expect(textarea.placeholder).toMatch(/^Listening/);
-
-    await vi.advanceTimersByTimeAsync(1_000);
-    voice.button.dispatchEvent(new Event('pointerup'));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(voice.button.dataset.state).toBe('transcribing');
-    expect(textarea.placeholder).toBe('Transcribing…');
-
-    answer('ok');
-    await vi.advanceTimersByTimeAsync(0);
-    expect(voice.button.dataset.state).toBe('idle');
-  });
-
-  test('a quick tap is not sent, and says to hold', async () => {
-    const voice = await ready();
-    await hold(voice.button, 100);
-    expect(server.transcribe).not.toHaveBeenCalled();
-    expect(onError).toHaveBeenCalledWith('Hold the mic button while you speak.');
-    expect(mic.track.stopped).toBe(true);
-  });
-
-  test('Esc cancels a recording: nothing is sent and the box is untouched', async () => {
-    const voice = await ready();
-    textarea.value = 'draft';
-    voice.button.dispatchEvent(new Event('pointerdown', { cancelable: true }));
-    await vi.advanceTimersByTimeAsync(1_000);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(server.transcribe).not.toHaveBeenCalled();
-    expect(textarea.value).toBe('draft');
-    expect(mic.track.stopped).toBe(true);
-  });
-
-  test('releasing before the microphone opens records nothing', async () => {
-    /** @type {(s: any) => void} */
-    let grant = () => {};
-    const voice = await ready({ getMicrophone: () => new Promise((resolve) => (grant = resolve)) });
-    voice.button.dispatchEvent(new Event('pointerdown', { cancelable: true }));
-    voice.button.dispatchEvent(new Event('pointerup'));
-    grant(mic.stream);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(FakeRecorder.made.length).toBe(0);
-    expect(mic.track.stopped).toBe(true);
-  });
-
-  test('a refused microphone says so, and the next hold is a fresh one', async () => {
-    let refuse = true;
-    const voice = await ready({
-      getMicrophone: async () => {
-        if (refuse) throw new Error('NotAllowedError');
-        return mic.stream;
-      },
-    });
-    await hold(voice.button);
-    expect(onError).toHaveBeenCalledWith(
-      'The microphone could not be opened. Check that this page may use it.'
-    );
-    expect(voice.button.dataset.state).toBe('idle');
-    refuse = false;
-    await hold(voice.button);
-    expect(server.transcribe).toHaveBeenCalledTimes(1);
-  });
-
-  test('a recorder that cannot start releases the microphone and says so', async () => {
-    class Broken extends FakeRecorder {
-      start() {
-        throw new DOMException('The track is ended', 'InvalidStateError');
-      }
-    }
-    const voice = await ready({ Recorder: Broken });
-    await hold(voice.button);
-    expect(mic.track.stopped).toBe(true);
-    expect(voice.button.dataset.state).toBe('idle');
-    expect(textarea.placeholder).not.toMatch(/Starting/);
-    expect(onError).toHaveBeenCalledWith('Recording could not start: The track is ended');
-    expect(server.transcribe).not.toHaveBeenCalled();
-    // Not stuck: the next hold opens the microphone again.
-    mic = fakeStream();
-    await hold(voice.button);
-    expect(FakeRecorder.made.length).toBe(2);
-  });
-
-  test('a recording that fails midway releases the microphone and says so', async () => {
-    const voice = await ready();
-    voice.button.dispatchEvent(new Event('pointerdown', { cancelable: true }));
-    await vi.advanceTimersByTimeAsync(1_000);
-    FakeRecorder.made[0].fail();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(mic.track.stopped).toBe(true);
-    expect(voice.button.dataset.state).toBe('idle');
-    expect(onError).toHaveBeenCalledWith(expect.stringMatching(/^Recording failed/));
-    expect(server.transcribe).not.toHaveBeenCalled();
-    voice.button.dispatchEvent(new Event('pointerup'));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(server.transcribe).not.toHaveBeenCalled();
-  });
-
-  test("the server's error is shown, and the box is untouched", async () => {
-    serverSays({ error: 'Whisper is not installed on the server.' });
-    const voice = await ready();
-    textarea.value = 'draft';
-    await hold(voice.button);
-    expect(onError).toHaveBeenCalledWith('Whisper is not installed on the server.');
-    expect(textarea.value).toBe('draft');
-  });
-
-  test('no speech recognised is said, not inserted', async () => {
-    serverSays({ transcript: '   ' });
-    const voice = await ready();
-    await hold(voice.button);
-    expect(textarea.value).toBe('');
-    expect(onError).toHaveBeenCalledWith(
-      'No speech was recognised. Try again, closer to the microphone.'
-    );
-  });
-
-  test('a recording stops by itself at the time limit, and is sent', async () => {
-    const voice = await ready();
-    voice.button.dispatchEvent(new Event('pointerdown', { cancelable: true }));
-    await vi.advanceTimersByTimeAsync(MAX_RECORDING_MS + 10);
-    expect(server.transcribe).toHaveBeenCalledTimes(1);
-    expect(mic.track.stopped).toBe(true);
-  });
-
-  test('the keyboard works too: hold Space on the focused button', async () => {
-    const voice = await ready();
-    voice.button.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
-    await vi.advanceTimersByTimeAsync(1_000);
-    voice.button.dispatchEvent(new KeyboardEvent('keyup', { key: ' ' }));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(server.transcribe).toHaveBeenCalledTimes(1);
-  });
-
-  test('locking the box (a hand-off in flight) cancels a recording and blocks new ones', async () => {
-    const voice = await ready();
-    voice.button.dispatchEvent(new Event('pointerdown', { cancelable: true }));
-    await vi.advanceTimersByTimeAsync(1_000);
-    voice.setDisabled(true);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(server.transcribe).not.toHaveBeenCalled();
-    expect(mic.track.stopped).toBe(true);
-    expect(voice.button.disabled).toBe(true);
-
-    await hold(voice.button);
-    expect(FakeRecorder.made.length).toBe(1);
-    voice.setDisabled(false);
-    mic = fakeStream();
-    await hold(voice.button);
-    expect(FakeRecorder.made.length).toBe(2);
-  });
-
-  test('a hold while the last clip is still transcribing records again; the texts land in order', async () => {
-    /** @type {Array<(text: string) => void>} */
-    const answers = [];
-    server.transcribe.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
-    const voice = await ready();
-    await hold(voice.button);
-    expect(voice.button.dataset.state).toBe('transcribing');
-    mic = fakeStream();
-    await hold(voice.button);
-    expect(FakeRecorder.made.length).toBe(2);
-    expect(mic.track.stopped).toBe(true);
-    // The second clip waits for the first, whichever the server answers first.
-    expect(answers).toHaveLength(1);
-    answers[0]('first');
-    await vi.advanceTimersByTimeAsync(0);
-    expect(answers).toHaveLength(2);
-    answers[1]('second');
-    await vi.advanceTimersByTimeAsync(0);
-    expect(textarea.value).toBe('first second');
-    expect(voice.button.dataset.state).toBe('idle');
-  });
-
-  test('a transcript goes where the cursor is when it arrives, not where it was', async () => {
-    let answer = /** @type {(text: string) => void} */ (() => {});
-    server.transcribe.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
-    const voice = await ready();
-    textarea.value = 'start';
-    textarea.setSelectionRange(5, 5);
-    await hold(voice.button);
-    // Typing on while the server works.
-    textarea.value = 'start and end';
-    textarea.setSelectionRange(9, 9);
-    answer('middle');
-    await vi.advanceTimersByTimeAsync(0);
-    expect(textarea.value).toBe('start and middle end');
-  });
-
-  test('a hidden page drops the recording', async () => {
-    const voice = await ready();
-    voice.button.dispatchEvent(new Event('pointerdown', { cancelable: true }));
-    await vi.advanceTimersByTimeAsync(1_000);
-    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
-    document.dispatchEvent(new Event('visibilitychange'));
-    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(mic.track.stopped).toBe(true);
-    expect(server.transcribe).not.toHaveBeenCalled();
-  });
-});
-
-describe('the key input: the chord the server names', () => {
-  beforeEach(() => serverSays({ transcript: 'read the beam current', inputs: ['key'] }));
-
-  test('holding it records; letting go transcribes into the box', async () => {
-    const voice = await ready();
-    textarea.focus();
-    const down = chord('keydown');
-    document.dispatchEvent(down);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(down.defaultPrevented).toBe(true);
-    expect(voice.button.dataset.state).toBe('recording');
-
-    await vi.advanceTimersByTimeAsync(1_000);
-    document.dispatchEvent(chord('keyup'));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(server.transcribe).toHaveBeenCalledTimes(1);
-    expect(textarea.value).toBe('read the beam current');
-  });
-
-  test('letting go of a modifier first also stops it', async () => {
-    await ready();
-    document.dispatchEvent(chord('keydown'));
-    await vi.advanceTimersByTimeAsync(1_000);
-    document.dispatchEvent(new KeyboardEvent('keyup', { key: 'Control' }));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(server.transcribe).toHaveBeenCalledTimes(1);
-  });
-
-  test('key repeats while held do not start it again', async () => {
-    await ready();
-    document.dispatchEvent(chord('keydown'));
-    await vi.advanceTimersByTimeAsync(0);
-    for (let i = 0; i < 5; i += 1) document.dispatchEvent(chord('keydown', { repeat: true }));
-    await vi.advanceTimersByTimeAsync(0);
-    for (let i = 0; i < 5; i += 1) document.dispatchEvent(chord('keydown'));
-    await vi.advanceTimersByTimeAsync(1_000);
-    document.dispatchEvent(chord('keyup'));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(FakeRecorder.made.length).toBe(1);
-    expect(server.transcribe).toHaveBeenCalledTimes(1);
-  });
-
-  test('switching windows mid-hold stops it, rather than recording on', async () => {
-    await ready();
-    document.dispatchEvent(chord('keydown'));
-    await vi.advanceTimersByTimeAsync(1_000);
-    window.dispatchEvent(new Event('blur'));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(server.transcribe).toHaveBeenCalledTimes(1);
-    expect(mic.track.stopped).toBe(true);
-  });
-
-  test('Space alone still types; the chord is left alone when voice is unavailable', async () => {
-    const voice = build();
-    const unavailable = chord('keydown');
-    document.dispatchEvent(unavailable);
-    expect(unavailable.defaultPrevented).toBe(false);
-    expect(voice.button.dataset.state).toBe('idle');
-
-    await voice.checkAvailability();
-    const plainSpace = chord('keydown', { ctrlKey: false, shiftKey: false });
-    document.dispatchEvent(plainSpace);
-    expect(plainSpace.defaultPrevented).toBe(false);
-    expect(voice.button.dataset.state).toBe('idle');
-  });
-
-  test('it does nothing while the chat is not the view in front, or while the box is locked', async () => {
-    let active = false;
-    const voice = await ready({ isActive: () => active });
-    document.dispatchEvent(chord('keydown'));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(FakeRecorder.made.length).toBe(0);
-
-    active = true;
-    voice.setDisabled(true);
-    document.dispatchEvent(chord('keydown'));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(FakeRecorder.made.length).toBe(0);
-  });
-
-  test('it is left alone while focus is in an input outside the chat', async () => {
-    await ready();
-    const other = document.createElement('input');
-    document.body.append(other);
-    other.focus();
-    const down = chord('keydown');
-    document.dispatchEvent(down);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(down.defaultPrevented).toBe(false);
-    expect(FakeRecorder.made.length).toBe(0);
-
-    // An input inside the chat (a question card's own box) is the chat's.
-    const inside = document.createElement('input');
-    container.append(inside);
-    inside.focus();
-    await holdKey();
-    expect(server.transcribe).toHaveBeenCalledTimes(1);
+  test.each([
+    ['Esc', () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))],
+    ['a hidden page', hidePage],
+    ['the chat leaving the screen', leaveScreen],
+    ['a lock of the message box', () => void (textarea.disabled = true)],
+    ['a recorder that fails midway', () => FakeRecorder.made[0].dispatchEvent(new Event('error'))],
+  ])('%s turns the microphone off and drops the recording', async (_what, end) => {
+    await start(['button']);
+    press();
+    await settle(1_000);
+    end();
+    await settle();
+    icon.dispatchEvent(new PointerEvent('pointerup'));
+    await settle();
+    expect(micIsOn()).toBe(false);
+    expect(icon.dataset.state).toBe('idle');
+    expect(transcribe).not.toHaveBeenCalled();
   });
 
   test.each([
-    ['the feedback modal', () => (page.feedbackModal = true)],
-    ['the command palette', () => (page.palette = true)],
     [
-      'a dialog',
-      () => document.body.append(Object.assign(document.createElement('div'), { role: 'dialog' })),
+      'a refused microphone',
+      () => getUserMedia.mockRejectedValueOnce(new DOMException('', 'NotAllowedError')),
+      /^The microphone could not be opened/,
     ],
-  ])('it is left alone while %s is open', async (_layer, open) => {
-    await ready();
-    open();
-    const down = chord('keydown');
-    document.dispatchEvent(down);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(down.defaultPrevented).toBe(false);
-    expect(FakeRecorder.made.length).toBe(0);
+    [
+      'a recorder that cannot start',
+      () => (FakeRecorder.breaks = true),
+      /^Recording could not start: The track is ended/,
+    ],
+  ])('%s is said, and the next hold starts afresh', async (_what, fail, message) => {
+    await start(['button']);
+    fail();
+    await hold();
+    expect(micIsOn()).toBe(false);
+    expect(notices).toEqual([expect.stringMatching(message)]);
+    FakeRecorder.breaks = false;
+    await hold();
+    expect(textarea.value).toBe('read the beam current');
   });
 
-  test('it is left alone while an input method is composing', async () => {
-    await ready();
-    const down = chord('keydown', { isComposing: true });
-    document.dispatchEvent(down);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(down.defaultPrevented).toBe(false);
-    expect(FakeRecorder.made.length).toBe(0);
+  test('a release before the microphone opened leaves it off', async () => {
+    /** @type {(stream: any) => void} */
+    let grant = () => {};
+    getUserMedia.mockReturnValue(new Promise((resolve) => (grant = resolve)));
+    await start(['button']);
+    await hold();
+    grant(openMicrophone());
+    await settle();
+    expect(micIsOn()).toBe(false);
+    expect(icon.dataset.state).toBe('idle');
   });
 
-  test('the icon and the input box name the key once voice is available', async () => {
-    // The box keeps its own hint; voice only adds how to talk to it.
-    textarea.placeholder = 'Message the agent…';
-    const voice = build();
-    expect(textarea.placeholder).toBe('Message the agent…');
-    await voice.checkAvailability();
-    expect(voice.inputs()).toEqual(['key']);
-    expect(voice.button.title).toBe('Hold Ctrl + Shift + Space to talk');
-    expect(voice.button.getAttribute('aria-keyshortcuts')).toBe('Control+Shift+Space');
-    expect(textarea.placeholder).toBe('Message the agent… (hold Ctrl + Shift + Space to talk)');
+  test('a recording ends by itself after a minute, and is sent', async () => {
+    await start(['button']);
+    press();
+    await settle(MAX_RECORDING_MS);
+    expect(micIsOn()).toBe(false);
+    expect(transcribe).toHaveBeenCalledTimes(1);
   });
 
-  test('the icon only shows the state: holding it records nothing, a click names the key', async () => {
-    const voice = await ready();
-    await hold(voice.button);
-    expect(FakeRecorder.made.length).toBe(0);
-    voice.button.click();
-    expect(onError).toHaveBeenCalledWith('Hold Ctrl + Shift + Space to talk.');
+  test('only the main button of the pointer holds it', async () => {
+    await start(['button']);
+    press({ button: 2 });
+    await settle();
+    expect(getUserMedia).not.toHaveBeenCalled();
   });
 
-  test('a letter chord is matched by its physical key: Option + M on macOS types µ', async () => {
-    serverSays({ transcript: 'ok', inputs: ['key'], key: 'Alt+M' });
-    const voice = await ready();
-    expect(voice.button.title).toBe('Hold Alt + M to talk');
-    document.dispatchEvent(chord('keydown'));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(FakeRecorder.made.length).toBe(0);
-    document.dispatchEvent(
-      chord('keydown', { key: 'µ', code: 'KeyM', ctrlKey: false, shiftKey: false, altKey: true })
-    );
-    await vi.advanceTimersByTimeAsync(1_000);
-    document.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt' }));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(server.transcribe).toHaveBeenCalledTimes(1);
+  test.each([
+    ['a refusal', answer({ error: 'Whisper is not installed.' }, 503), 'Whisper is not installed.'],
+    ['no speech', answer({ text: ' ' }), /^No speech was recognised/],
+  ])('%s is said, and the box is left as it was', async (_what, response, message) => {
+    transcribe.mockResolvedValue(response);
+    await start(['button']);
+    textarea.value = 'draft';
+    await hold();
+    expect(textarea.value).toBe('draft');
+    expect(notices).toEqual([expect.stringMatching(message)]);
   });
 
-  test.each([['Enter'], ['Ctrl+K'], ['Ctrl+\\'], ['Ctrl+Shift+C'], ['']])(
-    'a key it cannot use (%j) turns the key input off, and says so',
-    async (key) => {
-      serverSays({ inputs: ['button', 'key'], key });
-      const voice = await ready();
-      expect(voice.inputs()).toEqual(['button']);
-      expect(voice.button.title).toBe('Hold to talk');
-      expect(onError).toHaveBeenCalledWith(
-        expect.stringMatching(/^The talk key .* cannot be used here/)
-      );
-      const down = chord('keydown');
-      document.dispatchEvent(down);
-      expect(down.defaultPrevented).toBe(false);
+  test('more can be said while a clip is transcribed: the texts land in order, up to a limit', async () => {
+    /** @type {Array<(response: any) => void>} */
+    const replies = [];
+    transcribe.mockImplementation(() => new Promise((resolve) => replies.push(resolve)));
+    await start(['button']);
+    for (let i = 0; i <= MAX_PENDING_CLIPS; i += 1) await hold();
+    expect(notices).toEqual([expect.stringMatching(/^Too many clips/)]);
+    for (let i = 0; i < MAX_PENDING_CLIPS; i += 1) {
+      expect(replies).toHaveLength(i + 1); // one at a time
+      replies[i](answer({ text: `part${i}` }));
+      await settle();
     }
-  );
-
-  test('with only the key, and a key it cannot use, the icon stays hidden', async () => {
-    serverSays({ inputs: ['key'], key: 'Tab' });
-    const voice = await ready();
-    expect(voice.button.hidden).toBe(true);
+    expect(textarea.value).toBe('part0 part1 part2');
   });
 
-  test('nothing is said about the key while voice is unavailable anyway', async () => {
-    serverSays({ inputs: ['key'], key: 'Enter', available: false });
-    await ready();
-    expect(onError).not.toHaveBeenCalled();
-  });
-});
+  test('from the keyboard: a text that arrives in the next hold leaves the focus, so the release is heard', async () => {
+    /** @type {Array<(response: any) => void>} */
+    const replies = [];
+    transcribe.mockImplementation(() => new Promise((resolve) => replies.push(resolve)));
+    await start(['button']);
+    icon.focus();
+    const plain = { ctrlKey: false, shiftKey: false };
+    key('keydown', plain);
+    await settle(1_000);
+    key('keyup', plain);
+    await settle();
 
-describe('the inputs the server switches on', () => {
-  test('the button alone: the icon is held, and the chord does nothing', async () => {
-    textarea.placeholder = 'Message the agent…';
-    const voice = await ready();
-    expect(voice.inputs()).toEqual(['button']);
-    expect(textarea.placeholder).toBe('Message the agent… (hold the mic to talk)');
-    const down = chord('keydown');
-    document.dispatchEvent(down);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(down.defaultPrevented).toBe(false);
-    expect(FakeRecorder.made.length).toBe(0);
-  });
+    key('keydown', plain);
+    await settle(1_000);
+    replies[0](answer({ text: 'first' }));
+    await settle();
+    expect(textarea.value).toBe('first');
+    expect(document.activeElement).toBe(icon);
+    key('keyup', plain);
+    await settle();
+    expect(micIsOn()).toBe(false);
 
-  test("the server's list is taken as it is: an empty one hides the icon, an unknown entry is skipped", async () => {
-    serverSays({ inputs: [] });
-    textarea.placeholder = 'Message the agent…';
-    const voice = build();
-    expect(await voice.checkAvailability()).toBe(false);
-    expect(voice.button.hidden).toBe(true);
-    expect(textarea.placeholder).toBe('Message the agent…');
-
-    serverSays({ inputs: ['always-on', 'key'] });
-    const other = await ready();
-    expect(other.inputs()).toEqual(['key']);
+    // The chat takes the focus at the end of a turn: that ends a hold too.
+    key('keydown', plain);
+    await settle(1_000);
+    textarea.focus();
+    await settle();
+    expect(micIsOn()).toBe(false);
   });
 
-  test('button and key together: both hold to talk, each its own way', async () => {
-    serverSays({ transcript: 'ok', inputs: ['button', 'key'] });
-    textarea.placeholder = 'Message the agent…';
-    const voice = await ready();
-    expect(textarea.placeholder).toBe(
-      'Message the agent… (hold the mic or Ctrl + Shift + Space to talk)'
-    );
-    expect(voice.button.title).toBe('Hold to talk (or hold Ctrl + Shift + Space)');
-
-    await hold(voice.button);
-    expect(server.transcribe).toHaveBeenCalledTimes(1);
-
-    mic = fakeStream();
-    await holdKey();
-    expect(server.transcribe).toHaveBeenCalledTimes(2);
-  });
-
-  test('a quick tap of the key says to hold the key', async () => {
-    serverSays({ inputs: ['button', 'key'] });
-    await ready();
-    await holdKey(100);
-    expect(onError).toHaveBeenCalledWith('Hold Ctrl + Shift + Space while you speak.');
-  });
-
-  test('the chat leaving the screen drops a recording', async () => {
-    let active = true;
-    const voice = await ready({ isActive: () => active });
-    voice.button.dispatchEvent(new Event('pointerdown', { cancelable: true }));
-    await vi.advanceTimersByTimeAsync(1_000);
-    active = false;
-    for (const fn of page.surface) fn();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(mic.track.stopped).toBe(true);
-    expect(server.transcribe).not.toHaveBeenCalled();
+  test('a text leaves the focus on another control: a key meant for it must not land in the box', async () => {
+    await start(['button']);
+    press();
+    await settle(1_000);
+    const other = /** @type {HTMLElement} */ (container.querySelector('.op-send-btn'));
+    other.focus();
+    icon.dispatchEvent(new PointerEvent('pointerup'));
+    await settle();
+    expect(textarea.value).toBe('read the beam current');
+    expect(document.activeElement).toBe(other);
   });
 });
 
-test('dispose stops it listening for the chord', async () => {
-  serverSays({ inputs: ['key'] });
-  const voice = await ready();
-  voice.dispose();
-  const down = chord('keydown');
-  document.dispatchEvent(down);
-  await vi.advanceTimersByTimeAsync(0);
-  expect(down.defaultPrevented).toBe(false);
-  expect(FakeRecorder.made.length).toBe(0);
+describe('holding the talk key', () => {
+  test('records from anywhere in the chat until the key or a modifier is let go', async () => {
+    await start(['key']);
+    const own = document.createElement('input'); // a question card's own box
+    container.append(own);
+    own.focus();
+    expect(key('keydown').defaultPrevented).toBe(true);
+    await settle(1_000);
+    expect(key('keydown', { repeat: true }).defaultPrevented).toBe(true);
+    key('keyup', { key: 'Control', code: 'ControlLeft' });
+    await settle();
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(textarea.value).toBe('read the beam current');
+
+    // The icon only shows the state.
+    press();
+    await settle();
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+  });
+
+  test('a switch to another window ends the hold: the key-up goes there', async () => {
+    await start(['key']);
+    key('keydown');
+    await settle(1_000);
+    window.dispatchEvent(new Event('blur'));
+    await settle();
+    expect(micIsOn()).toBe(false);
+    expect(transcribe).toHaveBeenCalledTimes(1);
+  });
+
+  test('a tap of it says to hold it', async () => {
+    await start(['key']);
+    key('keydown');
+    await settle(100);
+    key('keyup');
+    await settle();
+    expect(notices).toEqual(['Hold Ctrl + Shift + Space while you speak.']);
+    expect(transcribe).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['focus is in an input outside the chat', () => document.getElementById('elsewhere')?.focus()],
+    ['focus is in an open dialog', () => document.getElementById('in-a-dialog')?.focus()],
+    ['the message box is locked', () => void (textarea.disabled = true)],
+    ['the chat is not on screen', () => void (shown = false)],
+  ])('it is left alone while %s', async (_when, arrange) => {
+    await start(['key']);
+    arrange();
+    expect(key('keydown').defaultPrevented).toBe(false);
+    await settle();
+    expect(getUserMedia).not.toHaveBeenCalled();
+  });
+});
+
+describe('listening for a push-to-talk microphone', () => {
+  /** Start with *inputs* and click the icon. */
+  async function listen(inputs = ['mic']) {
+    await start(inputs);
+    icon.click();
+    await settle();
+  }
+
+  test('a click listens, speech is transcribed into the box, and another click ends it', async () => {
+    await listen();
+    // Automatic gain would lift the quiet level that the detection learns.
+    expect(getUserMedia.mock.calls[0][0].audio).toMatchObject({ autoGainControl: false });
+    expect(icon.dataset.state).toBe('listening');
+    play(SILENCE, 500);
+    play(SPEECH, 800);
+    expect(icon.dataset.state).toBe('hearing');
+    play(SILENCE, 1_000);
+    expect(icon.dataset.state).toBe('listening');
+    await settle();
+    expect(transcribe.mock.calls[0][1].headers).toEqual({ 'Content-Type': 'audio/wav' });
+    expect(textarea.value).toBe('read the beam current');
+
+    icon.click();
+    expect(micIsOn()).toBe(false);
+    expect(FakeAudioContext.made[0].state).toBe('closed');
+    expect(icon.dataset.state).toBe('idle');
+  });
+
+  test.each([
+    ['five minutes without speech', () => settle(LISTEN_IDLE_MS), /five minutes/],
+    [
+      'steady sound that is no speech',
+      () => {
+        play(SILENCE, 500);
+        // The quiet level is learned again after each full clip, so each
+        // needs a louder room.
+        for (let i = 1; i <= MAX_FULL_CLIPS; i += 1) play(0.003 * 10 ** i, LISTEN.maxClipMs + 100);
+      },
+      /steady sound, not speech/,
+    ],
+    ['a microphone that goes away', () => tracks[0].onended?.(), /microphone went away/],
+    ['a hidden page', hidePage, null],
+    ['the chat leaving the screen', leaveScreen, null],
+  ])('%s turns it off', async (_what, happen, message) => {
+    await listen();
+    await happen();
+    expect(micIsOn()).toBe(false);
+    await settle();
+    expect(icon.dataset.state).toBe('idle');
+    expect(notices).toEqual(message ? [expect.stringMatching(message)] : []);
+  });
+
+  test('speech restarts the five minutes', async () => {
+    await listen();
+    await settle(LISTEN_IDLE_MS - 1_000);
+    speak();
+    await settle(2_000);
+    expect(icon.dataset.state).toBe('listening');
+  });
+
+  test.each([
+    [
+      'a refused microphone',
+      () => getUserMedia.mockRejectedValue(new DOMException('', 'NotAllowedError')),
+    ],
+    ['audio that the browser will not run', () => (FakeAudioContext.resumesTo = 'suspended')],
+  ])('%s leaves it off, and is said', async (_what, fail) => {
+    fail();
+    await listen();
+    expect(micIsOn()).toBe(false);
+    expect(FakeAudioContext.made[0].state).toBe('closed');
+    expect(icon.dataset.state).toBe('idle');
+    expect(notices).toEqual([expect.stringMatching(/^The microphone could not be opened/)]);
+  });
+
+  test('turned off while the microphone was opening, it stays off', async () => {
+    /** @type {(stream: any) => void} */
+    let grant = () => {};
+    getUserMedia.mockReturnValue(new Promise((resolve) => (grant = resolve)));
+    await listen();
+    icon.click();
+    grant(openMicrophone());
+    await settle();
+    expect(micIsOn()).toBe(false);
+    expect(icon.dataset.state).toBe('idle');
+  });
+
+  test('while the message box is locked a clip is refused, and the icon still turns it off', async () => {
+    await listen();
+    textarea.disabled = true;
+    await settle();
+    speak();
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(notices).toEqual([expect.stringMatching(/^The message box is locked/)]);
+    icon.click();
+    expect(micIsOn()).toBe(false);
+  });
+
+  test('with the talk key on too, only one of the two has the microphone', async () => {
+    await start(['key', 'mic']);
+    key('keydown');
+    await settle(1_000);
+    icon.click();
+    await settle();
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    key('keyup');
+    await settle();
+
+    icon.click();
+    await settle();
+    expect(key('keydown').defaultPrevented).toBe(false);
+    await settle();
+    expect(getUserMedia).toHaveBeenCalledTimes(2);
+  });
 });

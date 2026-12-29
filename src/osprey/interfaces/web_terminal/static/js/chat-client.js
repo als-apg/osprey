@@ -599,12 +599,10 @@ export async function fetchMcpServers() {
 }
 
 /**
- * Whether voice input can work here (`available`; `reason` says why not and
- * `model` names the speech model), and how the deployment offers it:
+ * Whether voice input can work here, and how the deployment offers it:
  * `inputs` lists the ways of talking switched on, in the server's own,
  * already settled form, and `key` is the chord held for the `key` input.
- * @typedef {{ available: boolean, model: string | null, reason: string | null,
- *   inputs: string[], key: string }} SpeechStatus
+ * @typedef {{ available: boolean, inputs: string[], key: string }} SpeechStatus
  */
 
 /**
@@ -617,39 +615,27 @@ export async function fetchSpeechStatus() {
   const body = await fetchJSON(SPEECH_STATUS_ENDPOINT);
   return {
     available: Boolean(body?.available),
-    model: typeof body?.model === 'string' ? body.model : null,
-    reason: typeof body?.reason === 'string' ? body.reason : null,
     inputs: Array.isArray(body?.inputs) ? body.inputs.map(String) : [],
     key: typeof body?.key === 'string' ? body.key : '',
   };
 }
 
 /**
- * Transcribe one recorded clip. The clip's bytes are the request body, typed
- * as the clip is (without codec parameters). Resolves with the text, which
- * may be empty when nothing was recognised. A refusal rejects with an Error
- * whose message is the server's own (`{error}`, the status line when the
- * body has none) and whose `status` is the HTTP status.
+ * Transcribe one recorded clip, sent as the request body. Resolves with the
+ * text, which may be empty when nothing was recognised. A refusal rejects with
+ * the server's own message.
  * @param {Blob} clip
  * @returns {Promise<string>}
  */
 export async function transcribeSpeech(clip) {
   const res = await fetch(withPrefix(SPEECH_TRANSCRIBE_ENDPOINT), {
     method: 'POST',
-    headers: { 'Content-Type': clip.type.split(';')[0] || 'audio/webm' },
+    headers: { 'Content-Type': clip.type },
     body: clip,
   });
   const body = await res.json().catch(() => null);
-  if (!res.ok) {
-    const message =
-      typeof body?.error === 'string' && body.error
-        ? body.error
-        : `HTTP ${res.status}: ${res.statusText}`;
-    const err = /** @type {Error & { status: number }} */ (new Error(message));
-    err.status = res.status;
-    throw err;
-  }
-  return typeof body?.text === 'string' ? body.text : '';
+  if (!res.ok) throw new Error(body?.error || `HTTP ${res.status}: ${res.statusText}`);
+  return body?.text ?? '';
 }
 
 /**

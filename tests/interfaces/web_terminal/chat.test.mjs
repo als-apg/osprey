@@ -52,7 +52,6 @@ const transport = {
   uploadChatAttachment: vi.fn(),
   removeChatAttachment: vi.fn(),
   fetchSpeechStatus: vi.fn(),
-  transcribeSpeech: vi.fn(),
   queuePrompt: vi.fn(),
   fetchQueue: vi.fn(),
   takeBackQueued: vi.fn(),
@@ -82,7 +81,6 @@ vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/chat-client.js', 
   removeChatAttachment: (/** @type {any} */ key, /** @type {any} */ name, /** @type {any} */ o) =>
     transport.removeChatAttachment(key, name, o),
   fetchSpeechStatus: () => transport.fetchSpeechStatus(),
-  transcribeSpeech: (/** @type {any} */ clip) => transport.transcribeSpeech(clip),
 }));
 
 // terminal.js is xterm glue; the console only needs its panel broadcast, and
@@ -217,10 +215,7 @@ beforeEach(() => {
     }));
   transport.removeChatAttachment.mockReset().mockResolvedValue(undefined);
   // No speech-to-text on the server unless a test says so.
-  transport.fetchSpeechStatus
-    .mockReset()
-    .mockResolvedValue({ available: false, model: null, reason: 'off', inputs: [], key: '' });
-  transport.transcribeSpeech.mockReset();
+  transport.fetchSpeechStatus.mockReset().mockResolvedValue({ available: false });
   transport.queuePrompt.mockReset().mockResolvedValue({});
   transport.fetchQueue.mockReset().mockResolvedValue([]);
   transport.takeBackQueued.mockReset().mockRejectedValue(transportError(404, 'not_queued'));
@@ -361,43 +356,17 @@ async function busModule() {
   );
 }
 
-describe('voice input', () => {
-  /** A browser that can record, as far as the mic icon needs to know. */
-  class Recorder {
-    static isTypeSupported() {
-      return false;
-    }
-  }
-
-  test('the mic icon stands before Send once the server says it can transcribe', async () => {
-    vi.stubGlobal('MediaRecorder', Recorder);
-    transport.fetchSpeechStatus.mockResolvedValue({
-      available: true,
-      model: 'base.en',
-      reason: null,
-      inputs: ['button'],
-      key: 'Ctrl+Shift+Space',
-    });
-    try {
-      await mountChat({ pointer: 'K1' });
-      const mic = /** @type {HTMLButtonElement} */ (one('.op-input-controls .op-mic-btn'));
-      await vi.waitFor(() => expect(mic.hidden).toBe(false));
-      expect(mic.nextElementSibling?.nextElementSibling).toBe(one('.op-send-btn'));
-      expect(mic.title).toBe('Hold to talk');
-      expect(one('.op-input-area textarea')?.getAttribute('placeholder')).toMatch(
-        /hold the mic to talk/
-      );
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  test('without speech-to-text on the server there is no mic icon, and the box keeps its hint', async () => {
+test('the mic icon stands in the composer controls once the server says it can transcribe', async () => {
+  vi.stubGlobal('MediaRecorder', class {});
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {} });
+  transport.fetchSpeechStatus.mockResolvedValue({ available: true, inputs: ['button'], key: '' });
+  try {
     await mountChat({ pointer: 'K1' });
-    await vi.waitFor(() => expect(transport.fetchSpeechStatus).toHaveBeenCalled());
-    expect(/** @type {HTMLElement} */ (one('.op-mic-btn')).hidden).toBe(true);
-    expect(one('.op-input-area textarea')?.getAttribute('placeholder')).toBe('Message the agent…');
-  });
+    await vi.waitFor(() => expect(one('.op-input-controls .op-mic-btn')).not.toBeNull());
+  } finally {
+    Reflect.deleteProperty(navigator, 'mediaDevices');
+    vi.unstubAllGlobals();
+  }
 });
 
 describe('the busy signal', () => {
@@ -855,6 +824,13 @@ describe('a message sent during a turn', () => {
     type(follow);
     await settle();
   }
+
+  test('an Enter held down since before the box had the focus sends nothing', async () => {
+    await mountChat({ pointer: 'K1' });
+    textarea().value = 'a text still to be read';
+    textarea().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true }));
+    expect(transport.sendPrompt).not.toHaveBeenCalled();
+  });
 
   test('the box stays open while a turn runs, and Enter queues on the server', async () => {
     await sentDuringTurn();
