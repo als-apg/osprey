@@ -86,6 +86,7 @@ import {
   SWITCH_APPLIED,
   displayName,
   reasonPhrase,
+  STOP_NOT_TAKEN_SENTENCE,
   switchConfirm,
   TURN_ON_SENTENCE,
   turnOnConfirm,
@@ -175,11 +176,14 @@ const gestureNotes = new Map();
  */
 let statusNote = null;
 
-/** Whether a POST from this popover is in flight (one gesture at a time). */
+/** Whether a POST from this popover is in flight or queued (one at a time). */
 let posting = false;
-/** A stop pressed while another POST was out, run when that one settles. */
-/** @type {(() => Promise<void>)|null} */
-let queuedStop = null;
+/**
+ * The stops pressed while another POST was out, by the target they name, in
+ * the order they were pressed. Each runs in its turn ({@link takeQueuedStop}).
+ * @type {Map<string, () => Promise<void>>}
+ */
+const queuedStops = new Map();
 const GESTURE_DEADLINE_MS = 15000;
 const BUSY_SENTENCE = 'Another change is still being sent. Try again in a moment.';
 const DEADLINE_SENTENCE = 'No answer from the server. The re-read shows what the record holds.';
@@ -278,7 +282,7 @@ export function teardownControlTargetPopover() {
   popover?.remove();
   popover = null;
   posting = false;
-  queuedStop = null;
+  queuedStops.clear();
   pendingTarget = null;
   pendingRequestId = null;
   confirmingMove = null;
@@ -580,7 +584,7 @@ function restoreFocus(key) {
 /* ---- gestures ---- */
 
 /**
- * POST one gesture and settle the UI around it, then re-read.
+ * Run one gesture and every stop pressed while it was out, then re-read.
  *
  * The re-read is the whole point: the store is shared by every tab and
  * survives a restart, so what the popover shows next is what the server says,
@@ -591,19 +595,26 @@ function restoreFocus(key) {
  * on `noteKey`'s row — the server's own sentence is more specific than
  * anything this module could invent. The one refusal that closes the confirm
  * is one that says the question it asked no longer holds (`close`).
+ *
+ * One request at a time: a stop sent beside a turn-on of the same machine
+ * could reach the record first and be undone by it. A stop pressed meanwhile
+ * is kept until it is sent, whatever the requests before it came back with,
+ * and only a new gesture clears the notes they left.
  * @param {() => Promise<any>} send  the request
  * @param {string} noteKey  the row a dialog-less refusal lands on
  * @param {ConfirmUi|undefined} ui  the confirm this gesture came from, if any
  * @param {(body: any) => void} onAccepted  what this gesture means, applied
  *   before the confirm is dismissed and the state re-read
  * @param {(err: unknown) => {message: string, close: boolean}} [refusal]
+ * @param {boolean} [stop]  a stop of `noteKey`: queued rather than refused
  * @returns {Promise<void>}
  */
 async function postGesture(send, noteKey, ui, onAccepted, refusal = plainRefusal, stop = false) {
+  const run = () => sendGesture(send, noteKey, ui, onAccepted, refusal, stop);
   if (posting) {
-    // A stop is never dropped: it runs the moment the outstanding POST
-    // settles. Anything else waits for a fresh click, and a confirm says why.
-    if (stop) queuedStop = () => postGesture(send, noteKey, ui, onAccepted, refusal, true);
+    // A stop is never dropped. Anything else waits for a fresh click, and a
+    // confirm says why.
+    if (stop) queuedStops.set(noteKey, run);
     else if (ui) {
       ui.error.textContent = BUSY_SENTENCE;
       ui.error.hidden = false;
@@ -612,6 +623,58 @@ async function postGesture(send, noteKey, ui, onAccepted, refusal = plainRefusal
   }
   posting = true;
   gestureNotes.clear();
+  await run();
+  for (let next = takeQueuedStop(); next; next = takeQueuedStop()) await next();
+  posting = false;
+  // A refusal may itself be news about the render, so every outcome re-reads.
+  await refetch();
+  render();
+}
+
+/**
+ * Take the next queued stop: all-off before any named one, because it reaches
+ * the most, then the named ones in the order they were pressed.
+ * @returns {(() => Promise<void>)|undefined}
+ */
+function takeQueuedStop() {
+  const target = queuedStops.has(ALL_TARGETS) ? ALL_TARGETS : [...queuedStops.keys()][0];
+  const next = queuedStops.get(target);
+  queuedStops.delete(target);
+  return next;
+}
+
+/**
+ * What a stop the server took settles besides itself. All-off turns every
+ * machine off and revokes every program's authorization, so it covers the named
+ * stops that were queued when it left. One pressed after that is still sent:
+ * another tab can have turned its machine on again in between. A note that says
+ * writes are still on is no longer true for what was stopped.
+ * @param {string} target
+ * @param {[string, () => Promise<void>][]} queuedBefore  the queue when it left
+ */
+function settleStop(target, queuedBefore) {
+  const all = target === ALL_TARGETS;
+  for (const [named, run] of all ? queuedBefore : []) {
+    if (queuedStops.get(named) === run) queuedStops.delete(named);
+  }
+  for (const key of all ? [...gestureNotes.keys()] : [target]) {
+    if (gestureNotes.get(key) === STOP_NOT_TAKEN_SENTENCE) gestureNotes.delete(key);
+  }
+}
+
+/**
+ * POST one gesture and settle the UI around it: {@link postGesture}'s
+ * parameters, for one request.
+ * @param {() => Promise<any>} send
+ * @param {string} noteKey
+ * @param {ConfirmUi|undefined} ui
+ * @param {(body: any) => void} onAccepted
+ * @param {(err: unknown) => {message: string, close: boolean}} refusal
+ * @param {boolean} stop
+ * @returns {Promise<void>}
+ */
+async function sendGesture(send, noteKey, ui, onAccepted, refusal, stop) {
+  const queuedBefore = [...queuedStops];
   statusNote = null;
   if (ui) {
     ui.confirm.disabled = true;
@@ -619,6 +682,7 @@ async function postGesture(send, noteKey, ui, onAccepted, refusal = plainRefusal
   }
   try {
     onAccepted(await withDeadline(send()));
+    if (stop) settleStop(noteKey, queuedBefore);
     ui?.done();
   } catch (err) {
     const { message, close } = refusal(err);
@@ -630,16 +694,10 @@ async function postGesture(send, noteKey, ui, onAccepted, refusal = plainRefusal
     } else {
       ui?.done();
       gestureNotes.set(noteKey, message);
+      // Shown now: the stops still queued can each take the whole deadline.
+      render();
     }
   }
-  posting = false;
-  const next = queuedStop;
-  queuedStop = null;
-  // The queued stop re-reads and renders on its own way out.
-  if (next) return next();
-  // A refusal may itself be news about the render, so every outcome re-reads.
-  await refetch();
-  render();
 }
 
 /**
