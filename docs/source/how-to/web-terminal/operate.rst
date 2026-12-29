@@ -87,8 +87,9 @@ agent's output and the selection is already on your clipboard, with no key to
 press.
 
 To grab raw screen text instead (say, while the agent is busy), hold Option
-(macOS) or Shift while dragging. Then copy with Cmd+C or Ctrl+Shift+C. Plain
-Ctrl+C always interrupts the agent.
+(macOS) or Shift while dragging. Then copy with Cmd+C or Ctrl+Shift+C. In the
+terminal, plain Ctrl+C interrupts the agent instead of copying. In the chat it
+does not: use **Stop** there (see :ref:`web-terminal-chat-queue`).
 
 Serve the terminal over HTTPS for copying to work in every browser. On a plain
 ``http://`` page, copying falls back to an older browser mechanism that Safari
