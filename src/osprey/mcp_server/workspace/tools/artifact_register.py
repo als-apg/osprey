@@ -9,12 +9,12 @@ Listing artifacts and reading one (metadata, file path and content) live in
 
 import json
 import logging
-from pathlib import Path
 
 from fastmcp.exceptions import ToolError
 
 from osprey.mcp_server.errors import make_error
 from osprey.mcp_server.http import gallery_url
+from osprey.mcp_server.workspace.readable_file import readable_file
 from osprey.mcp_server.workspace.server import mcp
 
 logger = logging.getLogger("osprey.mcp_server.tools.artifact_register")
@@ -59,7 +59,8 @@ async def artifact_register(
     Args:
         title: Human-readable title for the artifact.
         description: Optional longer description.
-        file_path: Path to an existing file to register as an artifact.
+        file_path: Path to an existing file in the project, the agent data or the
+                   temporary folder. Env files are refused.
         content: Literal text to store (markdown, HTML, plain text, or JSON).
         content_type: Required with ``content`` — "markdown", "html", "text",
                       or "json". Ignored when file_path is provided.
@@ -100,19 +101,14 @@ async def artifact_register(
 
     try:
         if file_path:
-            source = Path(file_path)
-            if not source.is_absolute():
-                # Anchored on the deployment repo root, NOT this server's cwd.
-                # The two are different processes with different working
-                # directories: the agent CLI is spawned with cwd `build/` on a
-                # host launch and this server inherits it, while the agent's own
-                # code runs with cwd at the repo root and the artifact store
-                # hands out repo-root-relative pointers. A relative path the
-                # agent produced therefore resolved one zone too deep here —
-                # and only in containers, where the two coincide, did it work.
-                from osprey_connectors.workspace import load_osprey_config, resolve_project_root
-
-                source = resolve_project_root(load_osprey_config()) / source
+            try:
+                source = readable_file(file_path)
+            except PermissionError as exc:
+                return make_error(
+                    "permission_denied",
+                    f"Not registered: {exc}.",
+                    ["Register a file from the project, the agent data or the temporary folder."],
+                )
             entry = store.save_from_path(
                 source_path=source,
                 title=title,

@@ -862,7 +862,7 @@ class TestArtifactRegisterTool:
         with assert_raises_error(error_type="file_not_found"):
             await fn(
                 title="Missing",
-                file_path="/nonexistent/file.txt",
+                file_path=str(tmp_path / "gone.txt"),
             )
 
 
