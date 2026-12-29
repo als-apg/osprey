@@ -154,7 +154,7 @@ def test_a_name_that_is_not_bundled_is_refused_with_the_bundled_names(
 
     assert result.exit_code == 2
     assert "no-such-app is not a bundled application" in result.output
-    assert "lattice, panel-builder" in result.output
+    assert "lattice, machine-state, panel-builder" in result.output
     assert _tree(hello) == before
 
 

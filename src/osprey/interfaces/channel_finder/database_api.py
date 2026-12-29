@@ -513,8 +513,12 @@ async def get_info(request: Request):
     With the ``channel_directory`` section configured, the payload also carries the
     ``directory`` scope descriptor, computed per request so its label follows a
     target move; without it the key is absent and the payload is today's.
+
+    ``machine_state`` says whether the panel has the machine state view. The app
+    settles it once when it starts.
     """
     info = _pipeline_info(request)
+    info["machine_state"] = request.app.state.machine_state
     service = getattr(request.app.state, "directory_service", None)
     if service is not None:
         from osprey.interfaces.channel_finder.directory_api import directory_descriptor

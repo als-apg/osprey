@@ -304,6 +304,27 @@ REGISTRY: list[DocShot] = [
         themes=("light", "dark"),
         viewport=(1280, 750),
     ),
+    # The Machine state view of the Channels panel: the panel's own page over the
+    # example facility's channels before and after a shutdown, compared by the
+    # application's own code (docs/screenshots/machine_state.py). The backend is
+    # not run, because it reads a real machine and the example facility has none.
+    DocShot(
+        name="machine_state",
+        environment="standalone_interface",
+        kind="static",
+        app_factory="docs.screenshots.machine_state:create_app",
+        path="/panel/channel-finder/?embedded=true",
+        subviews=(
+            SubView(
+                "#/machine-state?a=reference&b=now",
+                "machine_state",
+                wait_selector=".alarms-list tr.sel",
+                driver="docs.screenshots.machine_state:select_row",
+            ),
+        ),
+        themes=("light", "dark"),
+        viewport=(1400, 600),
+    ),
     # ARIEL (opt-in ``--stack``), in the live web terminal. One tutorial stack →
     # one PNG of the one screen: rail, list and the seeded logbook's newest
     # entry, clicked into the reader. Single-theme (light) → no theme suffix;

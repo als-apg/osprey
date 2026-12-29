@@ -212,6 +212,12 @@ ROSTER: tuple[Reader, ...] = (
         "test_the_sdk_read_facts_refuses_a_v3_facility_file_as_a_value_error",
     ),
     Reader(
+        "osprey.apps.sdk._facts.machine_state_channels",
+        "refuse",
+        "tests/apps/test_sdk_wrappers.py::"
+        "test_machine_state_channels_refuses_a_v3_facility_file_naming_the_rebuild",
+    ),
+    Reader(
         "osprey.cli.build_injectors._inject_dispatch",
         "refuse",
         "tests/facility/test_identity_fallback_readers.py::"

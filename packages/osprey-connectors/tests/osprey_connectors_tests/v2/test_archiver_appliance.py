@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from osprey_connectors.v2.archive import Bin, Gap, History, Sample
+from osprey_connectors.v2.archive import Bin, Gap, History, NoValue, Sample
 from osprey_connectors.v2.archiver_appliance import ArchiverAppliance
 from osprey_connectors.v2.http import HttpService, NotFound
 from osprey_connectors.v2.service import Unavailable
@@ -18,6 +18,8 @@ from osprey_connectors.v2.service import Unavailable
 PV = "T:COUNT"
 DATA = "/retrieval/data/getData.json"
 VERSION = "/retrieval/bpl/getVersion"
+AT_TIME = "/retrieval/data/getDataAtTime"
+ARCHIVED = "/retrieval/bpl/filterArchivedPVs"
 SINCE = datetime(2026, 12, 23, 21, 53, 33, tzinfo=UTC)
 UNTIL = datetime(2026, 12, 23, 21, 54, 19, tzinfo=UTC)
 FIVE = timedelta(seconds=5)
@@ -340,3 +342,212 @@ async def test_the_probe_names_the_version(web, archive):
     assert _asked(web)[0][0] == VERSION
     web.answer([])
     assert isinstance(await archive.probe(5.0), Unavailable)
+
+
+# --- values at one moment -------------------------------------------------------------
+
+YEAR = timedelta(days=366)
+AT = datetime(2026, 12, 23, 21, 54, 19, 123999, tzinfo=UTC)
+VALUE = {"secs": 1798062813, "val": 155, "nanos": 535314999, "severity": 2, "status": 3}
+INSIDE_AT = SINCE + timedelta(microseconds=535314)
+FOUND = Sample(at=INSIDE_AT, value=155, severity=2)
+
+
+@pytest.fixture
+def values(web, archive):
+    """What *channels* had at one moment, when the appliance answers *found* and *archived*."""
+
+    async def ask(*channels: str, found=None, archived=(), at=AT, lookback=YEAR):
+        web.routes[AT_TIME] = json.dumps(found or {}).encode()
+        web.routes[ARCHIVED] = json.dumps(list(archived)).encode()
+        return await archive.values_at(channels, at, lookback=lookback, deadline=5.0)
+
+    return ask
+
+
+def _posted(web) -> list[tuple[str, list[str]]]:
+    return [
+        (urlsplit(target).path, json.loads(sent))
+        for method, target, _, sent in web.asked
+        if method == "POST"
+    ]
+
+
+async def test_every_channel_asked_for_has_an_answer_of_its_own(web, values):
+    answer = await values("T:C", "T:A", "T:B", found={"T:A": VALUE}, archived=["T:B"])
+    assert answer == {"T:C": None, "T:A": FOUND, "T:B": NoValue()}
+    assert list(answer) == ["T:C", "T:A", "T:B"]
+    assert _posted(web) == [(AT_TIME, ["T:C", "T:A", "T:B"]), (ARCHIVED, ["T:C", "T:B"])]
+
+
+async def test_the_moment_and_the_days_to_look_back_are_asked_for(web, values):
+    zone = timezone(timedelta(hours=-8))
+    await values(PV, found={PV: VALUE}, at=AT.astimezone(zone), lookback=timedelta(days=30))
+    asked = {"at": "2026-12-23T21:54:19.123Z", "searchPeriod": "P30D", "includeProxies": "false"}
+    assert _asked(web) == [(AT_TIME, asked)]
+
+
+async def test_no_channels_have_no_values_and_nothing_is_asked(web, values):
+    assert await values() == {}
+    assert web.asked == []
+
+
+async def test_a_name_with_val_is_asked_for_without_it(web, values):
+    answer = await values(
+        "T:A.VAL", "T:A", "T:B.VAL", "T:C.VAL", found={"T:A": VALUE}, archived=["T:B"]
+    )
+    assert answer == {"T:A.VAL": FOUND, "T:A": FOUND, "T:B.VAL": NoValue(), "T:C.VAL": None}
+    assert _posted(web) == [(AT_TIME, ["T:A", "T:B", "T:C"]), (ARCHIVED, ["T:B", "T:C"])]
+
+
+@pytest.mark.parametrize("channel", ["T:A.HIHI", "ca://T:A"])
+async def test_a_name_the_bulk_request_gets_wrong_is_asked_for_by_itself(web, values, channel):
+    web.routes[DATA] = _reply(BEFORE, INSIDE)
+    answer = await values(channel, "T:A", found={"T:A": {**VALUE, "val": 7}})
+    assert answer[channel] == FOUND
+    assert answer["T:A"].value == 7
+    assert _posted(web) == [(AT_TIME, ["T:A"])]
+    asked = {"pv": channel, "from": "2026-12-23T21:54:19.123Z", "to": "2026-12-23T21:54:19.124Z"}
+    assert (DATA, asked) in _asked(web)
+
+
+async def test_only_such_names_need_no_bulk_request(web, values):
+    web.routes[DATA] = _reply(BEFORE)
+    answer = await values("T:A.HIHI", "T:A.LOLO")
+    assert [sample.value for sample in answer.values()] == [154, 154]
+    assert _posted(web) == []
+
+
+async def test_a_field_can_have_no_value_or_not_be_archived(web, values):
+    web.routes[DATA] = _reply()
+    assert await values("T:A.HIHI") == {"T:A.HIHI": NoValue()}
+    web.missing = {DATA}
+    web.routes[VERSION] = b'{"version": "Archiver Appliance Version 2.5.0"}'
+    assert await values("T:A.HIHI") == {"T:A.HIHI": None}
+
+
+async def test_a_sample_from_before_the_lookback_is_no_value(web, values):
+    web.routes[DATA] = _reply({**INSIDE, "secs": 1798062813 - 86400})
+    entry = {**VALUE, "secs": 1798062813 - 86400}
+    day = timedelta(days=1)
+    asked = {"found": {"T:A": entry}, "lookback": day}
+    assert await values("T:A", "T:A.HIHI", **asked) == {"T:A": NoValue(), "T:A.HIHI": NoValue()}
+    edge = await values("T:A", "T:A.HIHI", at=INSIDE_AT, **asked)
+    assert [type(answer) for answer in edge.values()] == [Sample, Sample]
+
+
+@pytest.mark.parametrize("value", [154, 4.5, "hello", [1.5, 2.0], ["a", "b"], []])
+async def test_a_value_at_a_moment_keeps_its_kind(values, value):
+    kept = (await values(PV, found={PV: {**VALUE, "val": value}}))[PV].value
+    assert kept == (tuple(value) if isinstance(value, list) else value)
+    assert type(kept) is (tuple if isinstance(value, list) else type(value))
+
+
+async def test_a_null_is_not_a_number_and_leaves_the_others_alone(values):
+    answer = await values("T:A", "T:B", found={"T:A": {**VALUE, "val": None}, "T:B": VALUE})
+    assert math.isnan(answer["T:A"].value)
+    assert answer["T:A"].severity == 2
+    assert answer["T:B"] == FOUND
+
+
+async def test_a_field_that_is_not_a_number_is_kept(web, values):
+    web.routes[DATA] = _reply({**INSIDE, "val": math.nan})
+    assert math.isnan((await values("T:A.HIHI"))["T:A.HIHI"].value)
+
+
+async def test_what_the_engine_adds_to_a_value_is_no_part_of_it(values):
+    added = {"DBRType": "DBR_SCALAR_LONG", "cnxlostepsecs": "yesterday"}
+    found = {PV: {**VALUE, "fields": added, "meta": added}}
+    assert await values(PV, found=found) == {PV: FOUND}
+
+
+async def test_a_failed_second_request_leaves_open_what_it_was_for(web, values):
+    web.missing = {ARCHIVED}
+    answer = await values("T:A", "T:B", found={"T:A": VALUE})
+    assert answer == {"T:A": FOUND, "T:B": NotFound(reason="answered HTTP 404")}
+    assert await values("T:B") == {"T:B": NotFound(reason="answered HTTP 404")}
+
+
+async def test_a_field_that_cannot_be_read_leaves_the_others_alone(web, values):
+    web.routes[DATA] = _reply({**INSIDE, "val": None})
+    answer = await values("T:A.HIHI", "T:A", found={"T:A": VALUE})
+    assert isinstance(answer["T:A.HIHI"], Unavailable)
+    assert answer["T:A"] == FOUND
+
+
+async def test_an_answer_under_another_name_does_not_say_a_channel_is_not_archived(values):
+    answer = await values("T:ALIAS", "T:B", found={"T:REAL": VALUE}, archived=["T:B"])
+    assert isinstance(answer["T:ALIAS"], Unavailable)
+    assert "T:REAL" in answer["T:ALIAS"].reason
+    assert answer["T:B"] == NoValue()
+
+
+async def test_an_archive_that_does_not_answer_says_so_once(web, values):
+    web.missing = {AT_TIME}
+    assert await values("T:A", "T:A.HIHI") == NotFound(reason="answered HTTP 404")
+    assert [path for path, _ in _asked(web)] == [AT_TIME]
+    web.missing, web.status = set(), 503
+    assert await values("T:A") == Unavailable(reason="answered HTTP 503")
+    assert await values("T:A.HIHI", "T:A.LOLO") == Unavailable(reason="answered HTTP 503")
+
+
+@pytest.mark.parametrize("broken", [{"secs": "1798062813"}, {"val": {"a": 1}}, {"severity": None}])
+async def test_values_that_cannot_be_read_are_no_answer(values, broken):
+    answer = await values(PV, found={PV: {**VALUE, **broken}})
+    assert isinstance(answer, Unavailable)
+    assert "malformed response" in answer.reason
+
+
+@pytest.mark.parametrize(
+    ("channel", "at", "lookback", "why"),
+    [
+        ("", AT, YEAR, "not a channel"),
+        (".VAL", AT, YEAR, "not a channel"),
+        (f"mean_5({PV})", AT, YEAR, "not a channel"),
+        (PV, AT.replace(tzinfo=None), YEAR, "no zone"),
+        (PV, AT, timedelta(0), "whole number of days"),
+        (PV, AT, timedelta(days=-1), "whole number of days"),
+        (PV, AT, timedelta(days=1, seconds=1), "whole number of days"),
+    ],
+)
+async def test_a_moment_that_makes_no_sense_is_refused(web, values, channel, at, lookback, why):
+    with pytest.raises(ValueError, match=why):
+        await values("T:A", channel, at=at, lookback=lookback)
+    assert web.asked == []
+
+
+async def test_the_deadline_holds_for_all_the_requests(web, values, archive, monkeypatch):
+    left = []
+    ask, get = archive._http.ask, archive._http.get
+
+    def noted(request):
+        async def send(*args: object, deadline: float, **rest: object):
+            left.append(deadline)
+            return await request(*args, deadline=deadline, **rest)
+
+        return send
+
+    monkeypatch.setattr(archive._http, "ask", noted(ask))
+    monkeypatch.setattr(archive._http, "get", noted(get))
+    web.routes[DATA] = _reply(INSIDE)
+    await values("T:A", "T:A.HIHI")
+    assert left[0] <= 5.0
+    assert len(left) == 3
+    assert all(0 < deadline < left[0] for deadline in left[1:])
+
+
+async def test_only_a_few_fields_are_asked_for_at_a_time(values, archive, monkeypatch):
+    now = most = 0
+
+    async def history(*_: object, **__: object) -> History:
+        nonlocal now, most
+        now += 1
+        most = max(most, now)
+        await asyncio.sleep(0)
+        now -= 1
+        return History()
+
+    monkeypatch.setattr(archive, "history", history)
+    channels = [f"T:{number}.HIHI" for number in range(50)]
+    assert await values(*channels) == dict.fromkeys(channels, NoValue())
+    assert most == 10

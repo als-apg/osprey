@@ -226,8 +226,7 @@ _CONTAINER_PROJECT_ROOT = "/app/project"
 
 #: Where a reader container sees the read-only control-context TREE — the whole
 #: ``control_target/`` root, one directory per identity, which a container reads
-#: to learn whether the identity behind an owned write has narrowed itself to
-#: another machine.
+#: to learn which machine the identity behind a request is on.
 #:
 #: Deliberately OUTSIDE both ``/app/<project>`` and ``/app/project``, and so
 #: outside every container's own ``var/`` state zone. ``entrypoint.sh``'s
@@ -2553,7 +2552,9 @@ SERVICE_ROLE_CONTROL_IDENTITY = "control_identity"
 #: The container reads the target and writes nothing to it: its staged
 #: ``config.yml`` reaches the deployed machines across the compose network
 #: (:func:`_stage_in_network_gateways`), without the login→tier map a
-#: :data:`SERVICE_ROLE_DRIVES_TARGET` container judges writes by.
+#: :data:`SERVICE_ROLE_DRIVES_TARGET` container judges writes by. An
+#: application's container also binds the read-only control tree, so it reads
+#: the machine a request's owner is on.
 SERVICE_ROLE_READS_TARGET = "reads_target"
 
 #: The bundled templates' declaration of the same roles, by service key: every
@@ -3240,7 +3241,7 @@ def _inject_project_metadata(config):
     #
     # A reader container binds the WHOLE tree rather than one identity's
     # subdirectory, unlike the spool and state zones above: it does not know at render time
-    # which identity will own the write it has to judge — the owner arrives with
+    # which identity the request it answers belongs to — the owner arrives with
     # the request — so narrowing the mount per identity would mean a tree that
     # answers for nobody. Read-only for the same reason the mount exists: the
     # record is the terminal's to write and this container's only to read.
@@ -6835,12 +6836,12 @@ def _ensure_agent_data_structure(config):
     ensure_app_state_dirs(config, project_root, relative_to=project_root)
 
     # The control-context tree, for the spool zone's reason and one of its own.
-    # Every container that has to judge an owned write binds the tree READ-ONLY,
-    # so none of them can create a directory the deploy left out — and a bind
-    # source that does not exist is created empty by the container runtime, after
-    # which an unprovisioned tree is indistinguishable from a tree in which
-    # nobody has narrowed anything. The marker is what tells those apart, so it
-    # is written with the root rather than on any later path.
+    # Every container that judges an owned write or reads for a login binds the
+    # tree READ-ONLY, so none of them can create a directory the deploy left out
+    # — and a bind source that does not exist is created empty by the container
+    # runtime, after which an unprovisioned tree is indistinguishable from a tree
+    # in which nobody has narrowed anything. The marker is what tells those
+    # apart, so it is written with the root rather than on any later path.
     #
     # Gated on the root actually being there: an identity directory under a root
     # that could not be made cannot be made either, and a warning per identity

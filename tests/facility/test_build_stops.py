@@ -395,6 +395,21 @@ STOP_SENTENCES: tuple[tuple[str, str, str], ...] = (
     ("source_invalid__bare_noise", "source-invalid", "a bare-float seed `noise`"),
     ("source_invalid__seed_noise_abs", "source-invalid", "a seed `noise` stating `noise_abs`"),
     (
+        "source_invalid__machine_state_kind",
+        "source-invalid",
+        "machine_state.yaml entry with an unknown `kind`",
+    ),
+    (
+        "source_invalid__machine_state_twice",
+        "source-invalid",
+        "machine_state.yaml channel listed twice",
+    ),
+    (
+        "source_invalid__machine_state_limit",
+        "source-invalid",
+        "machine_state.yaml `limit` other than one positive number",
+    ),
+    (
         "layer_conflict__map_slot",
         "layer-conflict",
         "unequal layer values, a map slot compared whole",
@@ -424,6 +439,11 @@ STOP_SENTENCES: tuple[tuple[str, str, str], ...] = (
     ("reference_missing__place_parent", "reference-missing", "place parent path"),
     ("reference_missing__seed_address", "reference-missing", "behaviours.yaml address"),
     ("reference_missing__limit_address", "reference-missing", "limits.yaml record address"),
+    (
+        "reference_missing__machine_state_channel",
+        "reference-missing",
+        "machine_state.yaml `channel`",
+    ),
     ("reference_missing__override", "reference-missing", "scenario `overrides` address"),
     ("reference_missing__archiver", "reference-missing", "scenario `archiver` channel"),
     (
@@ -785,6 +805,16 @@ STOP_SENTENCES: tuple[tuple[str, str, str], ...] = (
         "`momentary` on a string or waveform command",
     ),
     ("value_invalid__momentary_for_s", "value-invalid", "`momentary.for_s` not > 0"),
+    (
+        "value_invalid__machine_state_limit",
+        "value-invalid",
+        "machine_state.yaml `limit` on a channel that is not numeric",
+    ),
+    (
+        "value_invalid__machine_state_array",
+        "value-invalid",
+        "machine_state.yaml listing a waveform channel",
+    ),
     (
         "seed_missing__band_excludes_zero",
         "behaviour-missing",
@@ -1154,6 +1184,33 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             "extra inputs are not permitted; fix: remove `noise_abs` from simulation/behaviours.yaml"
         ),
     ),
+    "source_invalid__machine_state_kind": (
+        _plain(put("machine_state.yaml", [{"channel": "Q1:SP", "kind": "knob"}])),
+        (
+            "facility: source-invalid: channel Q1:SP — machine_state.yaml `kind`: input should "
+            "be 'setting', 'switch' or 'reading'; fix: correct `kind` in machine_state.yaml"
+        ),
+    ),
+    "source_invalid__machine_state_twice": (
+        _plain(
+            put(
+                "machine_state.yaml",
+                [{"channel": "Q1:SP"}, {"channel": "Q1:RB"}, {"channel": "Q1:SP"}],
+            )
+        ),
+        (
+            "facility: source-invalid: channel Q1:SP — machine_state.yaml lists the channel "
+            "twice (entries 0 and 2); fix: keep one entry for Q1:SP"
+        ),
+    ),
+    "source_invalid__machine_state_limit": (
+        _plain(put("machine_state.yaml", [{"channel": "Q1:SP", "limit": {"absolute": 0}}])),
+        (
+            "facility: source-invalid: channel Q1:SP — machine_state.yaml `limit.absolute` is 0, "
+            "not a number greater than 0; fix: write `limit: {absolute: <x>}` or "
+            "`limit: {relative: <fraction>}`"
+        ),
+    ),
     "layer_conflict__map_slot": (
         _plain(
             put(
@@ -1445,6 +1502,13 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             "facility: reference-missing: limit Q9:SP — limits.yaml `records.address` names "
             "channel Q9:SP, which does not exist; fix: add channel Q9:SP or correct "
             "`records.address`"
+        ),
+    ),
+    "reference_missing__machine_state_channel": (
+        _plain(put("machine_state.yaml", [{"channel": "Q9:SP"}])),
+        (
+            "facility: reference-missing: channel Q9:SP — machine_state.yaml `channel` names "
+            "channel Q9:SP, which does not exist; fix: add channel Q9:SP or correct `channel`"
         ),
     ),
     "reference_missing__override": (
@@ -2787,6 +2851,26 @@ CASES: dict[str, tuple[Callable[[], Tree], str]] = {
             "facility: value-invalid: channel Q1:ON — `momentary.for_s` 0 is not a finite "
             "number > 0; fix: state `momentary.for_s` as the seconds the command reads a "
             "written value"
+        ),
+    ),
+    "value_invalid__machine_state_limit": (
+        _plain(
+            append("records/channels.yaml", {"id": "T", "value_type": "bool"}),
+            put("machine_state.yaml", [{"channel": "T", "limit": {"absolute": 1}}]),
+        ),
+        (
+            "facility: value-invalid: channel T — machine_state.yaml states a `limit` on a bool "
+            "channel; fix: remove `limit`; only a float or int channel carries one"
+        ),
+    ),
+    "value_invalid__machine_state_array": (
+        _plain(
+            append("records/channels.yaml", {"id": "T", "value_type": "waveform", "shape": [4]}),
+            put("machine_state.yaml", [{"channel": "T"}]),
+        ),
+        (
+            "facility: value-invalid: channel T — machine_state.yaml lists a waveform channel; "
+            "fix: remove the entry; the list holds channels of one value"
         ),
     ),
     "seed_missing__band_excludes_zero": (
