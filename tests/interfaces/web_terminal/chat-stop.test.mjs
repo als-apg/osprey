@@ -43,19 +43,21 @@ function held() {
   return answer;
 }
 
-/** A stop on session K1; *turn* is the turn on screen, none when left out. */
-function mount(/** @type {number | undefined} */ turn = undefined) {
+/**
+ * A stop on session K1; *turn* is the turn on screen, none when left out.
+ * *sending* says whether the tab's own request for a turn is open.
+ */
+function mount(/** @type {number | undefined} */ turn = undefined, sending = true) {
   const button = document.createElement('button');
-  const withdraw = vi.fn();
   /** @type {string[]} */
   const notices = [];
   const stop = createTurnStop(button, {
     key: () => 'K1',
-    withdraw,
+    sending: () => sending,
     notify: (/** @type {string} */ message) => void notices.push(message),
   });
   if (turn !== undefined) stop.frame({ type: 'turn_start', seq: turn });
-  return { stop, withdraw, notices, busy: () => button.getAttribute('aria-busy') === 'true' };
+  return { stop, notices, busy: () => button.getAttribute('aria-busy') === 'true' };
 }
 
 /** The turn each request so far named, in order. */
@@ -210,22 +212,23 @@ describe('the turn is over before the answer', () => {
 });
 
 describe('a stop pressed before the turn has started', () => {
-  test('withdraws the prompt once the server has answered', async () => {
-    const answer = held();
-    const { stop, withdraw, busy } = mount();
-    const asked = stop.stop();
-    expect(withdraw).not.toHaveBeenCalled();
-    answer.resolve({});
-
-    expect(await asked).toBe(true);
+  test.each([
+    ['is asked again, by number, if its turn starts all the same', true, [null, 7], true],
+    ["is not asked of another tab's turn once the request has closed", false, [null], false],
+  ])('%s', async (_what, sending, asked, busyAfter) => {
+    const { stop, busy } = mount(undefined, sending);
+    expect(await stop.stop()).toBe(true);
     expect(turns()).toEqual([null]);
-    expect(withdraw).toHaveBeenCalledTimes(1);
-    expect(busy()).toBe(false);
+    expect(busy()).toBe(true);
+
+    stop.frame({ type: 'turn_start', seq: 7 });
+    expect(turns()).toEqual(asked);
+    expect(busy()).toBe(busyAfter);
   });
 
   test('is asked again by number when the turn started meanwhile', async () => {
     const answer = held();
-    const { stop, withdraw, notices } = mount();
+    const { stop, notices } = mount();
     const asked = stop.stop();
     stop.frame({ type: 'turn_start', seq: 7 });
     expect(dropped(0)).toBe(false);
@@ -233,33 +236,22 @@ describe('a stop pressed before the turn has started', () => {
 
     expect(await asked).toBe(true);
     expect(turns()).toEqual([null, 7]);
-    expect(withdraw).not.toHaveBeenCalled();
     expect(notices).toEqual([]);
-  });
-
-  test('keeps the prompt when it failed', async () => {
-    interrupt.mockRejectedValue(REFUSED);
-    const { stop, withdraw, notices } = mount();
-
-    expect(await stop.stop()).toBe(false);
-    expect(withdraw).not.toHaveBeenCalled();
-    expect(notices).toEqual([stopNotice(REFUSED)]);
   });
 });
 
 test('a reset drops the request and forgets the turn', async () => {
   held();
-  const { stop, withdraw, notices, busy } = mount(7);
+  const { stop, notices, busy } = mount(7);
   void stop.stop();
   stop.reset();
   expect(dropped(0)).toBe(true);
   expect(busy()).toBe(false);
   expect(notices).toEqual([]);
 
-  // The next prompt's turn has not started: the stop names none, and withdraws it.
+  // The next prompt's turn has not started: the stop names none.
   await stop.stop();
   expect(turns()).toEqual([7, null]);
-  expect(withdraw).toHaveBeenCalledTimes(1);
 });
 
 describe('a log drawn again', () => {

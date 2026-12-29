@@ -958,6 +958,12 @@ class TurnEndedError(RuntimeError):
     """
 
 
+class PromptStoppedError(RuntimeError):
+    """Raised by :meth:`OperatorSession.send_prompt` when a stop came before the
+    prompt was handed to the agent, which never gets it.
+    """
+
+
 class TurnSilenceTimeout(RuntimeError):
     """Raised by :meth:`OperatorSession.run_turn` when the SDK goes silent past
     the turn deadline. Non-terminal: the turn is quiesced before this propagates.
@@ -1106,6 +1112,10 @@ class OperatorSession:
         # True while the main agent is idle waiting on a background agent's
         # report: a Stop then stops the agent and drains, never interrupts.
         self._idle_wait = False
+        # A stop came for the current prompt before the agent began to answer it:
+        # one not handed over yet is withheld (``send_prompt``), one handed over
+        # is interrupted when its response begins (``_pump``).
+        self._stop_asked = False
         # The last context-window reading this child sent, which a tab joining the
         # feed is shown with its snapshot.
         self._last_context: dict[str, Any] | None = None
@@ -1141,6 +1151,7 @@ class OperatorSession:
             raise TurnInProgressError("a turn is already in flight for this session")
         self._turn_epoch += 1
         self._active_token = self._turn_epoch
+        self._stop_asked = False
         return self._active_token
 
     def release_turn(self, token: int) -> bool:
@@ -1532,7 +1543,7 @@ class OperatorSession:
         """The messages waiting for the agent or held back from it, oldest first."""
         return [dict(item) for item in self._queued]
 
-    async def enqueue(self, text: str) -> dict[str, str]:
+    async def enqueue(self, text: str, *, held: bool = False) -> dict[str, str]:
         """Queue *text* behind the running turn, and tell every feed.
 
         The message is handed to the agent process at once. The CLI gives it to
@@ -1544,6 +1555,7 @@ class OperatorSession:
 
         Args:
             text: The operator's message.
+            held: Keep it from the agent from the start: a stop came before it.
 
         Returns:
             The queued entry: its ``id``, ``text`` and ``state``.
@@ -1554,9 +1566,13 @@ class OperatorSession:
         agent = self._connected_agent
         if agent is None:
             raise RuntimeError("Session not started")
-        item = {"id": str(uuid.uuid4()), "text": text, "state": QUEUE_WAITING}
+        item = {
+            "id": str(uuid.uuid4()),
+            "text": text,
+            "state": QUEUE_HELD if held else QUEUE_WAITING,
+        }
         self._queued.append(item)
-        if self.turn_running:
+        if self.turn_running and not held:
             await self._hand_over(agent, item)
         await self._queue_changed()
         return dict(item)
@@ -1694,6 +1710,8 @@ class OperatorSession:
         self._turn_prompt = None
         self._background.clear()
         self._idle_wait = False
+        # A stop meant for the prompt waiting behind this turn stays with it.
+        self._stop_asked = self._stop_asked and self._pending_turn
         self.last_activity = time.monotonic()
         if self._orphan_token is not None:
             self.release_turn(self._orphan_token)
@@ -1701,7 +1719,12 @@ class OperatorSession:
         self._turn_closed.set()
 
     async def send_prompt(self, prompt: str) -> None:
-        """Send a prompt; its response reaches the queue through :meth:`_pump`."""
+        """Send a prompt; its response reaches the queue through :meth:`_pump`.
+
+        Raises:
+            PromptStoppedError: When a stop came first. The prompt is withheld;
+                the messages queued after the stop still go to the agent.
+        """
         agent = self._connected_agent
         if agent is None:
             raise RuntimeError("Session not started")
@@ -1714,6 +1737,11 @@ class OperatorSession:
                 await asyncio.wait_for(
                     asyncio.shield(quiesce), timeout=_BACKGROUND_DRAIN_S + _QUIESCE_TIMEOUT_S
                 )
+
+        if self._stop_asked:
+            self._stop_asked = False
+            await self._hand_over_waiting(agent)
+            raise PromptStoppedError("the prompt was stopped before the agent had it")
 
         # Frames queued for a consumer that is gone belong to an earlier turn:
         # left queued, its result would end this turn at once.
@@ -1738,7 +1766,10 @@ class OperatorSession:
             self._pending_turn = False
             self._close_turn()
             raise
-        # Messages queued while this prompt was on its way out follow it.
+        await self._hand_over_waiting(agent)
+
+    async def _hand_over_waiting(self, agent: AgentSession) -> None:
+        """Hand over the messages queued while a prompt was on its way out: they follow it."""
         behind = [
             item
             for item in self._queued
@@ -1849,9 +1880,11 @@ class OperatorSession:
                         self._response_unprompted = (
                             not self._turn_open and not self._unanswered_prompts
                         )
-                        if not self._turn_open and self._queued_sent:
+                        if self._turn_open:
+                            await self._stop_if_asked(agent)
+                        elif self._queued_sent:
                             await self._open_queued_turn()
-                        elif not self._turn_open:
+                        else:
                             self._unprompted += 1
                             await self._emit({"type": "turn_start", "prompt": None})
                     if isinstance(event, PromptTakenEvent):
@@ -2180,11 +2213,41 @@ class OperatorSession:
         if turn is not None and self.turn_running and turn != self._turn_seq:
             raise TurnEndedError("the turn to stop has ended and another one runs")
 
+    def _note_early_stop(self, turn: int | None) -> None:
+        """Keep a stop whose turn the agent has not begun to answer.
+
+        The CLI acknowledges an interrupt that arrives before it has begun a
+        prompt, and then answers the prompt all the same; one that arrives during
+        an earlier response ends that response alone. A stop that names a turn is
+        for that turn, never for the prompt waiting behind it.
+        """
+        unbegun = self._turn_open and not self._in_response and not self._idle_wait
+        on_its_way = self.in_flight and (self._pending_turn or not self._turn_open)
+        if unbegun or (turn is None and on_its_way):
+            self._stop_asked = True
+
+    async def _stop_if_asked(self, agent: AgentSession) -> None:
+        """The open turn's response begins: interrupt it when a stop is waiting for it.
+
+        Awaited by the pump, so the turn cannot end, nor the next prompt go out,
+        before the agent has the interrupt.
+        """
+        if not self._stop_asked:
+            return
+        self._stop_asked = False
+        try:
+            await agent.interrupt()
+        except Exception:
+            logger.warning("Chat %s did not take the stop", self._session_key, exc_info=True)
+
     async def interrupt(self, *, send_queued: bool = False, turn: int | None = None) -> None:
         """Signal-only interrupt: forward the runner's interrupt if connected.
 
         Never touches the turn guard — the pump closes the turn when the
         interrupt's result arrives, and whoever holds the guard releases it.
+
+        A turn the agent has not begun to answer is stopped too: its prompt is
+        withheld, or interrupted as soon as its response begins.
 
         Args:
             send_queued: Leave the queued messages with the agent process: the
@@ -2192,7 +2255,7 @@ class OperatorSession:
                 interrupted one has ended. Without it they are held back, since
                 an operator who stops the agent has not asked it to go on.
             turn: The turn to stop, by the ``seq`` of its ``turn_start`` frame.
-                A later turn is left alone. ``None`` stops whatever runs.
+                A later turn is left alone. ``None`` stops whatever runs now.
 
         Raises:
             TurnEndedError: When *turn* is over and another one runs.
@@ -2202,6 +2265,9 @@ class OperatorSession:
                 delivered or not acknowledged.
         """
         self._require_turn(turn)
+        self._note_early_stop(turn)
+        if turn is None and self.turn_running and not self._pending_turn:
+            turn = self._turn_seq  # what runs now, not what may run after the waits below
         if not send_queued:
             await self._hold_queued(withdraw=True)
             self._require_turn(turn)

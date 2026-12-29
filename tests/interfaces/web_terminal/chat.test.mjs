@@ -1515,13 +1515,18 @@ describe('Stop', () => {
     expect(notices().at(-1)).toBe(stopNotice(new Error('no answer')));
   });
 
-  test('pressed before the turn starts: the prompt is withdrawn', async () => {
+  test('pressed before the turn starts: shows running until the server ends the request', async () => {
     const abort = await send();
     stopBtn().click();
     await settle();
 
     expect(asked()).toEqual([null]);
-    expect(abort).toHaveBeenCalledTimes(1);
+    expect(abort).not.toHaveBeenCalled();
+    expect(running()).toBe(true);
+    expect(stopBtn().getAttribute('aria-busy')).toBe('true');
+
+    sent().onClose();
+    expect(stopBtn().hidden).toBe(true);
   });
 
   test('a move to another session drops the stop', async () => {
