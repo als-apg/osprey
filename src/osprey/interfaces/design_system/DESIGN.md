@@ -439,7 +439,7 @@ high-contrast themes have no hue.
 |---|---|
 | `.osprey-ic` | 16 × 16 Lucide stroke icon (stroke width 1.75, `currentColor`); built by `icon(name)` in `icons.js` |
 | `.osprey-icon-btn` | 28 × 28 icon button: hover and press washes, `[aria-expanded="true"]` pressed, `:disabled` at 0.35 opacity |
-| `.osprey-btn`, `.osprey-btn.primary`, `.osprey-btn-label` | 28 px text button in the display font; `.primary` fills with the accent; put the text in `.osprey-btn-label` so a narrow container can hide it |
+| `.osprey-btn`, `.osprey-btn.primary`, `.osprey-btn-label` | 28 px text button in the display font; `.primary` fills with the accent; `[aria-pressed="true"]` is the on state of a button that stays on; `:disabled` at 0.35 opacity, and its `title` still shows; put the text in `.osprey-btn-label` so a narrow container can hide it |
 | `.osprey-mini`, `.osprey-mini-seg` | 20 × 20 row action with a 14 px icon; `.osprey-mini-seg` groups minis into a segmented control (`aria-pressed` marks the choice) |
 | `.osprey-nav-row` | 28 px sidebar row with `.osprey-nav-icon`, `.osprey-nav-label`, `.osprey-nav-badge`, `.osprey-nav-disc`; `.add` and `.parent` modifiers; `[aria-current="page"]` = selected wash and a 3 px accent bar; `[aria-expanded="true"]` turns the disclosure |
 | `.osprey-section-label` | 24 px group heading |
@@ -785,8 +785,10 @@ heading in brackets. Controls are `--control-h` (28px) tall, dense variants
 primary of a region (a form, a card foot, a drawer foot). The variants stack
 on it: `.ghost` has no border (Select all, prev / next), `.danger` is the
 error outline (Stop, Abort), `.sm` is the dense size and `.block` the full
-width. An icon-only button is `.osprey-icon-btn`; a key or count annotation
-is an `.osprey-kbd`.
+width. A button that stays on or off carries `aria-pressed`. A disabled
+button says why in its `title`. An icon-only button is `.osprey-icon-btn`; a
+key or count annotation is an `.osprey-kbd`. No page defines a `.btn` of its
+own.
 
 ### Field rows [Fields]
 

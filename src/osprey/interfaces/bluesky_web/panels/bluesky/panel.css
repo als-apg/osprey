@@ -166,8 +166,9 @@ body {
   justify-content: center;
 }
 
-/* Armed — the next click commits (the stop withdrawal, the abort, and the
-   Confirm of a Clear's note): the caution colour, whatever the resting look. */
+/* Armed — the next click commits (the stop withdrawal, the abort, the discard
+   of the shared draft, and the Confirm of a Clear's note): the caution colour,
+   whatever the resting look. */
 .osprey-btn.confirm,
 #stop-btn.confirm,
 #abort-btn.confirm {
@@ -243,30 +244,6 @@ body {
   color: var(--color-accent-light);
   background: var(--accent-tint-06);
   border-color: var(--border-accent);
-}
-
-/* ---- Buttons ---- */
-.btn {
-  flex: none;
-  font-family: var(--font-display);
-  font-size: var(--text-lg);
-  font-weight: var(--weight-semibold);
-  color: var(--color-on-accent);
-  background: var(--color-accent-light);
-  border: 1px solid transparent;
-  border-radius: var(--radius-lg);
-  padding: 7px 14px;
-  cursor: pointer;
-}
-.btn:hover:not(:disabled),
-.btn:focus-visible:not(:disabled) {
-  background: var(--color-accent);
-}
-.btn:disabled {
-  cursor: not-allowed;
-  color: var(--text-muted);
-  background: var(--bg-panel);
-  border-color: var(--border-default);
 }
 
 /* =========================================================================
@@ -410,30 +387,6 @@ body {
   border: 1px solid var(--color-success);
   border-radius: var(--radius-md);
   padding: 3px 8px;
-}
-.draft-discard-btn {
-  font-family: var(--font-display);
-  font-size: var(--text-base);
-  font-weight: var(--weight-semibold);
-  color: var(--text-muted);
-  background: transparent;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
-  padding: 1px 7px;
-  cursor: pointer;
-}
-.draft-discard-btn:hover,
-.draft-discard-btn:focus-visible {
-  color: var(--color-error);
-  border-color: var(--color-error);
-  outline: none;
-}
-/* Armed (second click deletes the shared draft): the danger colour is no
-   longer only a hover hint. */
-.draft-discard-btn.confirm {
-  color: var(--color-on-accent);
-  background: var(--color-error);
-  border-color: var(--color-error);
 }
 .draft-affordance {
   font-family: var(--font-mono);
@@ -1032,19 +985,6 @@ select.field-input { cursor: pointer; }
 }
 #unvalidated-note { font-family: var(--font-mono); }
 
-/* A quieter secondary button beside a primary one (the Results view's
-   "Remove from history"). */
-.btn-quiet {
-  color: var(--text-secondary);
-  background: transparent;
-  border-color: var(--border-default);
-}
-.btn-quiet:hover:not(:disabled),
-.btn-quiet:focus-visible:not(:disabled) {
-  color: var(--text-primary);
-  background: var(--neutral-tint-08);
-}
-
 .foot-actions {
   display: flex;
   align-items: center;
@@ -1425,7 +1365,7 @@ button.queue-label:focus-visible {
   position: relative;
 }
 
-.export-btn {
+#export-btn {
   position: absolute;
   top: 0;
   right: 0;

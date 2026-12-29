@@ -200,11 +200,11 @@ function renderPagination() {
   }
 
   pag.innerHTML = `
-    <button class="btn btn-secondary btn-sm" id="ic-prev" ${chunkIdx === 0 ? 'disabled' : ''}>
+    <button class="osprey-btn ghost sm" id="ic-prev" ${chunkIdx === 0 ? 'disabled' : ''}>
       &laquo; Prev
     </button>
     <span class="pagination-info">Chunk ${chunkIdx + 1} / ${totalChunks}</span>
-    <button class="btn btn-secondary btn-sm" id="ic-next" ${chunkIdx >= totalChunks - 1 ? 'disabled' : ''}>
+    <button class="osprey-btn ghost sm" id="ic-next" ${chunkIdx >= totalChunks - 1 ? 'disabled' : ''}>
       Next &raquo;
     </button>
   `;

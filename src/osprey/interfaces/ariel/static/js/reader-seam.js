@@ -116,7 +116,7 @@ export function renderActionButtons() {
   return seam.actions
     .map((a) => {
       const title = a.title ? ` title="${escapeHtml(a.title)}"` : '';
-      return `<button type="button" class="btn btn-secondary btn-sm" data-reader-action="${a.id}"${title}>${escapeHtml(a.label)}</button>`;
+      return `<button type="button" class="osprey-btn sm" data-reader-action="${a.id}"${title}>${escapeHtml(a.label)}</button>`;
     })
     .join('');
 }
@@ -129,7 +129,7 @@ export function renderActionButtons() {
 export function renderTabStrip() {
   if (seam.tabs.length === 0) return '';
   const tab = (/** @type {string} */ id, /** @type {string} */ label, selected = false) =>
-    `<button type="button" class="btn btn-secondary btn-sm" role="tab" data-reader-tab="${id}" aria-selected="${selected}">${escapeHtml(label)}</button>`;
+    `<button type="button" role="tab" data-reader-tab="${id}" aria-selected="${selected}">${escapeHtml(label)}</button>`;
   const tabs = seam.tabs.map((t) => tab(t.id, t.label)).join('');
   return `<div class="entry-detail-tabs" role="tablist">${tab('', 'Entry', true)}${tabs}</div>`;
 }

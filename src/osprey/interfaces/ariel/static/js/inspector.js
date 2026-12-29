@@ -160,7 +160,7 @@ export function renderModuleCard(card) {
   if (card.command) {
     command = `<div class="inspector-command" data-inspector-command>
         <code>${escapeHtml(card.command)}</code>
-        <button type="button" class="btn btn-secondary btn-sm" data-inspector-copy>Copy</button>
+        <button type="button" class="osprey-btn sm" data-inspector-copy>Copy</button>
       </div>`;
     if (card.module === 'text_embedding' && state === 'stale') {
       command += `<div class="inspector-note">${escapeHtml('`reembed` rebuilds the whole table, not just this entry.')}</div>`;

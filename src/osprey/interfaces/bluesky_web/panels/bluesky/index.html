@@ -199,7 +199,7 @@
                      two-step confirm note below all say so — an operator must
                      not be able to take the agent's draft away by mistaking
                      this for "clear my form" (that is Reset, in the footer). -->
-                <button type="button" id="draft-discard-btn" class="draft-discard-btn"
+                <button type="button" id="draft-discard-btn" class="osprey-btn sm"
                         title="Deletes the shared draft on the bridge — for every panel and for the agent.">
                   Discard shared draft
                 </button>
@@ -314,7 +314,7 @@
         <!-- Shown for a FINISHED run only (results-view.js). The write itself
              is the queue view's (`DELETE /runs/{id}`), so this file stays
              read-only; panel.js carries the click across. -->
-        <button type="button" id="run-remove-btn" class="btn btn-quiet" hidden>Remove from history</button>
+        <button type="button" id="run-remove-btn" class="osprey-btn" hidden>Remove from history</button>
       </div>
       <p id="run-meta" class="run-meta" hidden></p>
       <p id="run-note" class="run-note" hidden></p>
@@ -363,15 +363,15 @@
             -->
             <div id="cell-plot" class="cell-plot" hidden>
               <div class="cell-plot-head">
-                <button type="button" id="cell-plot-prev" class="btn btn-quiet">‹ Previous row</button>
-                <button type="button" id="cell-plot-next" class="btn btn-quiet">Next row ›</button>
-                <button type="button" id="cell-plot-close" class="btn btn-quiet">Close</button>
+                <button type="button" id="cell-plot-prev" class="osprey-btn ghost">‹ Previous row</button>
+                <button type="button" id="cell-plot-next" class="osprey-btn ghost">Next row ›</button>
+                <button type="button" id="cell-plot-close" class="osprey-btn ghost">Close</button>
               </div>
               <div id="cell-plot-panels"></div>
             </div>
             <p id="table-note" class="table-note" hidden></p>
           </details>
-          <button type="button" id="export-btn" class="btn export-btn">Export CSV</button>
+          <button type="button" id="export-btn" class="osprey-btn">Export CSV</button>
         </div>
         <p id="export-note" class="export-note" hidden></p>
       </div>

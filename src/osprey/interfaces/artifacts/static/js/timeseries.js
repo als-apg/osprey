@@ -298,11 +298,11 @@ export async function renderTimeseriesView(container, artifact) {
     html += '<span class="ts-toolbar-divider"></span>';
     html += '<div class="ts-toolbar-group">';
     html +=
-      '<button class="ts-action-btn" data-action="zoom-reset" title="Reset zoom">Reset Zoom</button>';
+      '<button class="osprey-btn sm" data-action="zoom-reset" title="Reset zoom">Reset Zoom</button>';
     html +=
-      '<button class="ts-action-btn ts-export-btn" data-action="export-csv" title="Export CSV">CSV</button>';
+      '<button class="osprey-btn sm" data-action="export-csv" title="Export CSV">CSV</button>';
     html +=
-      '<button class="ts-action-btn ts-export-btn" data-action="export-json" title="Export JSON">JSON</button>';
+      '<button class="osprey-btn sm" data-action="export-json" title="Export JSON">JSON</button>';
     html += '</div>';
     html += '</div>';
 
@@ -348,7 +348,7 @@ export async function renderTimeseriesView(container, artifact) {
       });
     });
 
-    container.querySelectorAll('.ts-action-btn').forEach((btn) => {
+    container.querySelectorAll('[data-action]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const action = /** @type {HTMLElement} */ (btn).dataset.action;
         if (action === 'zoom-reset' && chartEl) {
@@ -604,9 +604,9 @@ export async function renderTimeseriesTable(el, artifactId, offset) {
     html += '</tbody></table></div>';
 
     html += '<div class="ts-pagination">';
-    html += `<button class="btn btn-secondary btn-sm" data-ts-prev ${offset === 0 ? 'disabled' : ''}>Prev</button>`;
+    html += `<button class="osprey-btn ghost sm" data-ts-prev ${offset === 0 ? 'disabled' : ''}>Prev</button>`;
     html += `<span class="ts-page-info">Page ${currentPage} of ${totalPages}</span>`;
-    html += `<button class="btn btn-secondary btn-sm" data-ts-next ${offset + TS_TABLE_PAGE_SIZE >= tableData.total_rows ? 'disabled' : ''}>Next</button>`;
+    html += `<button class="osprey-btn ghost sm" data-ts-next ${offset + TS_TABLE_PAGE_SIZE >= tableData.total_rows ? 'disabled' : ''}>Next</button>`;
     html += '</div>';
 
     el.innerHTML = html;

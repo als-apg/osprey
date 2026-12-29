@@ -311,38 +311,6 @@ main.has-state > .view { display: none; }
   margin-left: 8px;
 }
 
-.btn {
-  background: transparent;
-  color: var(--text-secondary);
-  border: 1px solid var(--border-default);
-  font-family: inherit;
-  font-size: 12px;
-  padding: 4px 12px;
-  border-radius: 4px;
-  cursor: pointer;
-  flex-shrink: 0;
-  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
-}
-.btn:hover { color: var(--color-accent-light); border-color: var(--color-accent-light); }
-.btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.btn:disabled:hover { color: var(--text-secondary); border-color: var(--border-default); }
-.btn.primary {
-  background: var(--accent-tint-08);
-  color: var(--color-accent-light);
-  border-color: var(--accent-tint-30);
-}
-.btn.danger { color: var(--color-error); border-color: var(--error-tint-30); }
-.btn.danger:hover { background: var(--error-tint-08); border-color: var(--color-error); }
-/* A .btn may be an <a> when it leaves the app (see the run's history link).
-   Scoped to anchors on purpose: <button> needs none of this, and widening the
-   shared rule would restyle every existing button to fix one element. */
-a.btn {
-  display: inline-flex;
-  align-items: center;
-  text-decoration: none;
-  line-height: 1.4;
-}
-
 .detail-head {
   display: flex;
   align-items: center;
@@ -381,7 +349,7 @@ a.btn {
   word-break: break-word;
 }
 .field-value.mono { font-family: var(--font-mono); }
-.field-value .btn { margin-left: 8px; }
+.field-value .osprey-btn { margin-left: 8px; }
 
 .detail-block { margin-bottom: 20px; }
 .block-title {
@@ -1447,7 +1415,7 @@ function renderTriggerList() {
     row.appendChild(main);
 
     row.appendChild(el('button', {
-      className: 'btn',
+      className: 'osprey-btn sm',
       textContent: 'Fire',
       dataset: { fires: t.name, armed: !disabled },
       title: disabled ? 'Trigger is disabled' : 'Fire with an empty payload',
@@ -1500,7 +1468,7 @@ function renderTriggerDetail() {
     el('span', { textContent: disabled ? 'Disabled' : 'Armed' }),
   ]);
   statusCell.appendChild(el('button', {
-    className: 'btn' + (disabled ? '' : ' danger'),
+    className: 'osprey-btn sm' + (disabled ? '' : ' danger'),
     textContent: disabled ? 'Enable' : 'Disable',
     onclick: () => toggleTrigger(t.name, t.status),
   }));
@@ -1540,7 +1508,7 @@ function buildPayloadEditor(name) {
 
   const actions = el('div', { className: 'payload-actions' });
   const fireBtn = el('button', {
-    className: 'btn primary',
+    className: 'osprey-btn primary',
     textContent: 'Fire',
     dataset: { fires: name },
     onclick: () => {
@@ -1664,14 +1632,14 @@ function renderRunDetail() {
   const actions = el('div', { className: 'detail-actions' });
   if (run.status === 'pending') {
     actions.appendChild(el('button', {
-      className: 'btn danger',
+      className: 'osprey-btn danger',
       textContent: '✕ Cancel',
       title: 'Cancel is usually <1s; may take a few seconds if a tool call is in flight.',
       onclick: () => cancelRun(run.run_id),
     }));
   } else if (run.trigger_name) {
     actions.appendChild(el('button', {
-      className: 'btn',
+      className: 'osprey-btn',
       textContent: '↻ Re-fire',
       dataset: { fires: run.trigger_name },
       title: 'Dispatch this trigger again with an empty payload.',
@@ -1688,7 +1656,7 @@ function renderRunDetail() {
     && (state.triggers || []).some(t => t.name === run.trigger_name);
   if (linkedTrigger) {
     actions.appendChild(el('button', {
-      className: 'btn',
+      className: 'osprey-btn',
       textContent: '⌁ View trigger',
       title: 'Open the trigger that started this run.',
       onclick: () => navigate({ name: 'trigger', triggerName: run.trigger_name }),
@@ -1701,7 +1669,7 @@ function renderRunDetail() {
     // work, and the dashboard is embedded in an iframe in the web terminal, so
     // navigating in place would strand the operator inside it.
     actions.appendChild(el('a', {
-      className: 'btn',
+      className: 'osprey-btn',
       href: historyUrl,
       target: '_blank',
       rel: 'noopener noreferrer',

@@ -103,10 +103,6 @@
   flex: 1;
 }
 
-.servers-band .osprey-btn[aria-pressed='true'] {
-  border-color: var(--color-accent);
-}
-
 .servers-state {
   flex: 1;
 }

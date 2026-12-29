@@ -222,7 +222,7 @@ function renderLoadMore() {
   const label = info.kind === 'browse' ? 'Load older entries' : 'Load more results';
   return `
     <div class="ariel-load-older-row">
-      <button type="button" class="btn btn-secondary btn-sm ariel-load-older" data-load-more${
+      <button type="button" class="osprey-btn sm ariel-load-older" data-load-more${
         info.held ? ' disabled' : ''
       }>${label}</button>
     </div>

@@ -454,7 +454,7 @@ export function renderEntryDetail(container, entry) {
       <div class="entry-detail-header">
         <div class="entry-detail-title-row">
           <h2 class="entry-detail-title">${titleHtml}</h2>
-          <button type="button" class="btn btn-secondary btn-sm entry-follow-up"
+          <button type="button" class="osprey-btn sm entry-follow-up"
                   data-follow-up="${escapeHtml(entry.entry_id)}">\u21a9 Follow up</button>
           ${renderActionButtons()}
         </div>

@@ -105,9 +105,15 @@ button.osprey-search {
               filter var(--duration-fast);
 }
 
-.osprey-btn:hover {
+/* A disabled button does not react to the pointer but stays under it, so its
+   `title` can say why it is off. `:where()` adds no weight to the hover rules.
+   The colour and the decoration hold on an <a> too, where a page's own
+   `a:hover` would change them. */
+.osprey-btn:hover:where(:not(:disabled)) {
   background: var(--surface-hover);
   border-color: var(--border-default);
+  color: var(--text-primary);
+  text-decoration: none;
 }
 
 .osprey-btn.primary {
@@ -116,13 +122,13 @@ button.osprey-search {
   color: var(--color-on-accent);
 }
 
-.osprey-btn.primary:hover {
+.osprey-btn.primary:hover:where(:not(:disabled)) {
   filter: brightness(1.08);
 }
 
 .osprey-btn:disabled {
   opacity: 0.35;
-  pointer-events: none;
+  cursor: default;
 }
 
 .osprey-btn-label {
@@ -1541,13 +1547,14 @@ button.osprey-chip:focus-visible {
 
 /* Button variants. `.ghost` has no border (Select all, prev / next, close),
    `.danger` is the error outline (Stop, Abort), `.sm` the dense size and
-   `.block` the full width. An icon-only button is `.osprey-icon-btn`. */
+   `.block` the full width. `aria-pressed="true"` is the on state of a button
+   that stays on. An icon-only button is `.osprey-icon-btn`. */
 .osprey-btn.ghost {
   border-color: transparent;
   color: var(--text-secondary);
 }
 
-.osprey-btn.ghost:hover {
+.osprey-btn.ghost:hover:where(:not(:disabled)) {
   border-color: transparent;
   color: var(--text-primary);
 }
@@ -1557,9 +1564,17 @@ button.osprey-chip:focus-visible {
   color: var(--color-error);
 }
 
-.osprey-btn.danger:hover {
+.osprey-btn.danger:hover:where(:not(:disabled)) {
   border-color: var(--color-error);
   background: color-mix(in srgb, var(--color-error) 10%, transparent);
+  color: var(--color-error);
+}
+
+.osprey-btn[aria-pressed="true"],
+.osprey-btn[aria-pressed="true"]:hover {
+  background: var(--surface-selected);
+  border-color: var(--color-accent);
+  color: var(--text-primary);
 }
 
 .osprey-btn.sm {

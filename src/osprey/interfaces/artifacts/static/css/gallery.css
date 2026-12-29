@@ -20,13 +20,6 @@
    ================================================================ */
 
 :root {
-  /* === Local-only color shades ===
-     No canonical "-dark" accent step exists; it is close to a 70% mix toward
-     black of the canonical base, so it's expressed that way instead of a
-     hand-picked literal — same result, and it tracks the canonical color
-     automatically if that ever moves. */
-  --color-accent-dark: color-mix(in srgb, var(--color-accent) 70%, black);
-
   /* === Local-only surfaces ===
      Translucent modal/hover tints, composited from canonical bg
      tokens so they keep theming correctly without a local per-theme
@@ -325,56 +318,6 @@ code {
 }
 
 /* ================================================================
-   Buttons
-   ================================================================ */
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--art-space-1);
-  padding: 4px var(--art-space-3);
-  font-family: var(--font-mono);
-  font-size: var(--art-text-xs);
-  font-weight: 400;
-  letter-spacing: var(--tracking-wide);
-  border-radius: var(--art-radius-sm);
-  border: 1px solid transparent;
-  cursor: pointer;
-  transition: all var(--transition-fast);
-  white-space: nowrap;
-  text-decoration: none;
-  color: var(--text-primary);
-}
-
-.btn:hover {
-  text-decoration: none;
-}
-
-.btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.btn-secondary {
-  background: var(--bg-elevated);
-  color: var(--text-secondary);
-  border-color: var(--border-default);
-}
-
-.btn-secondary:hover:not(:disabled) {
-  background: var(--bg-elevated);
-  color: var(--text-primary);
-  border-color: var(--neutral-tint-35);
-}
-
-.btn-sm {
-  padding: 2px var(--art-space-2);
-  font-size: 10px;
-}
-
-
-/* ================================================================
    JSON Viewer (syntax-highlighted)
    ================================================================ */
 
@@ -617,33 +560,6 @@ code {
   border: 1px solid var(--neutral-tint-10);
 }
 
-.ts-action-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: var(--tracking-wide);
-  color: var(--text-muted);
-  background: var(--bg-elevated);
-  border: 1px solid var(--neutral-tint-10);
-  border-radius: var(--art-radius-sm);
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-
-.ts-action-btn:hover {
-  color: var(--text-secondary);
-  background: var(--art-surface-hover);
-  border-color: var(--neutral-tint-35);
-}
-
-.ts-export-btn:hover {
-  color: var(--color-accent-light);
-  border-color: var(--accent-tint-30);
-}
-
 /* ================================================================
    Logbook Composer Modal
    ================================================================ */
@@ -812,17 +728,6 @@ code {
   border-top: 1px solid var(--neutral-tint-10);
 }
 
-.logbook-btn {
-  font-family: var(--font-display);
-  font-size: var(--art-text-sm);
-  font-weight: 500;
-  padding: var(--art-space-2) var(--art-space-4);
-  border-radius: var(--art-radius-sm);
-  cursor: pointer;
-  border: 1px solid var(--border-default);
-  transition: all var(--transition-fast);
-}
-
 /* Another page of the data table is being read: the loading bar on the
    table's top edge (timeseries.js). */
 .ts-table-refresh {
@@ -899,8 +804,8 @@ code {
 }
 
 .logbook-detail-btn.active {
-  background: var(--color-accent-dark);
-  color: var(--text-primary);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
 }
 
 .logbook-nudge-input {
@@ -1053,21 +958,6 @@ code {
   justify-content: flex-end;
   gap: var(--art-space-3);
   width: 100%;
-}
-
-.logbook-btn-primary {
-  background: var(--color-accent-dark);
-  color: var(--text-primary);
-  border-color: var(--color-accent);
-}
-
-.logbook-btn-primary:hover {
-  background: var(--color-accent);
-}
-
-.logbook-btn-primary:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 /* ================================================================
