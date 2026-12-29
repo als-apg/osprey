@@ -606,6 +606,8 @@ def test_a_formula_covers_every_period_it_is_asked_for(operator: Operator) -> No
         assert _span(_curve(view, BEAM)) == _ends(ranges[0])
         _covers_its_period(view)
         _draws(operator, key, view)
+        # Two open windows would take all connections a browser has to one host.
+        operator.page.close()
 
 
 def test_show_recorded_draws_both_plots(operator: Operator) -> None:
