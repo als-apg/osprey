@@ -218,13 +218,15 @@ EXECUTOR_PATCH_TARGETS: tuple[str, ...] = (
     "shutil.rmtree",
 )
 
-#: What the visualization sandbox patches outright. ``io.open`` is *not* here
-#: — it belongs in ``write_modes_only_targets`` so pathlib reads keep passing.
-SANDBOX_PATCH_TARGETS: tuple[str, ...] = ("builtins.open",)
-
 #: The sandbox's write-modes-only set: closes ``Path.write_text`` without
 #: touching ``Path.read_text``.
-SANDBOX_WRITE_MODES_ONLY_TARGETS: tuple[str, ...] = ("io.open",)
+SANDBOX_WRITE_MODES_ONLY_TARGETS: tuple[str, ...] = ("io.open", "_io.open")
+
+#: What the visualization sandbox patches outright: the executor's entry points
+#: without the two above, so pathlib reads keep passing.
+SANDBOX_PATCH_TARGETS: tuple[str, ...] = tuple(
+    target for target in EXECUTOR_PATCH_TARGETS if target not in SANDBOX_WRITE_MODES_ONLY_TARGETS
+)
 
 _SUPPORTED_TARGETS: tuple[str, ...] = (
     *_MODE_BEARING_TARGETS,

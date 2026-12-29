@@ -439,8 +439,14 @@ async def test_readonly_secret_refusal_is_audited(monkeypatch):
 
 @pytest.mark.parametrize(
     "code",
-    ["print(open('.env').read())", "from pathlib import Path\nprint(Path('.env').read_text())"],
-    ids=["open", "read_text"],
+    [
+        "print(open('.env').read())",
+        "from pathlib import Path\nprint(Path('.env').read_text())",
+        "import os\nprint(os.read(os.open('.env', os.O_RDONLY), 99))",
+        "import os\nos.link('.env', 'var/agent_data/x')\nprint(open('var/agent_data/x').read())",
+        "from pathlib import Path\nprint(Path('.env').rename('var/agent_data/x').read_text())",
+    ],
+    ids=["open", "read_text", "os.open", "link", "rename"],
 )
 async def test_visualization_sandbox_refuses_env(mock_project, code):
     from osprey.mcp_server.workspace.execution.sandbox_executor import execute_sandbox_code
@@ -451,8 +457,27 @@ async def test_visualization_sandbox_refuses_env(mock_project, code):
     result = await execute_sandbox_code(code, execution_folder, timeout=120)
 
     assert not result.success
-    assert "Sandbox: read denied" in result.stderr + (result.error_message or "")
+    assert _SECRET_DETAIL in result.stderr + (result.error_message or "")
     assert "from-dotenv" not in result.stdout
+
+
+async def test_visualization_sandbox_removes_nothing_from_the_project(mock_project, monkeypatch):
+    from osprey.mcp_server.workspace.execution.sandbox_executor import execute_sandbox_code
+
+    # The project of a test lies in the temporary directory, where a delete is allowed.
+    (mock_project / "tmp").mkdir()
+    monkeypatch.setenv("TMPDIR", str(mock_project / "tmp"))
+    data = mock_project / "data.csv"
+    data.write_text("a,b\n1,2\n")
+    execution_folder = mock_project / "viz_run"
+    execution_folder.mkdir()
+
+    result = await execute_sandbox_code(
+        "from pathlib import Path\nPath('data.csv').unlink()", execution_folder, timeout=120
+    )
+
+    assert "Sandbox: write denied" in result.stderr + (result.error_message or "")
+    assert data.exists()
 
 
 async def test_visualization_sandbox_still_reads_project_data(mock_project):

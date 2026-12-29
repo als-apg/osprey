@@ -301,7 +301,7 @@ def _create_sandbox_wrapper(
     # Allowlist posture: only what a root names is reachable. ``read_roots``
     # carries the project tree (readable data files, refused writes);
     # ``permitted_roots`` carries the two zones sandboxed code may write.
-    # ``io.open`` is patched for write modes ONLY, which closes
+    # ``io.open`` is patched for write modes only, which closes
     # ``Path.write_text`` while leaving every pathlib *read* exactly as it is.
     fs_guard = render_fs_guard(
         default_deny=True,
@@ -332,6 +332,10 @@ from pathlib import Path
 from io import StringIO
 from datetime import datetime
 
+# Before the guard: tempfile finds its directory by writing a probe file into it.
+import tempfile as _tempfile
+_tempdir = str(Path(_tempfile.gettempdir()).resolve())
+
 # ---------------------------------------------------------------------------
 # Filesystem sandbox: allowlist guard, rendered by fs_guard.render_fs_guard
 # ---------------------------------------------------------------------------
@@ -343,10 +347,8 @@ from datetime import datetime
 # cache dirs are appended unconditionally: matplotlib creates them on a
 # first-run HOME, and a root that only counted once it already existed made
 # the very first render the one that got refused.
-import tempfile as _tempfile
-
 _OSPREY_FS_PERMITTED = _OSPREY_FS_PERMITTED + (
-    str(Path(_tempfile.gettempdir()).resolve()),
+    _tempdir,
     *(
         str((Path.home() / _cache_dir).resolve())
         for _cache_dir in (".matplotlib", ".config", ".cache", ".local")
