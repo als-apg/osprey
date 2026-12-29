@@ -28,7 +28,6 @@ import json
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from itertools import pairwise
 from typing import Any
 from urllib.parse import parse_qsl, quote
 
@@ -380,14 +379,19 @@ def _span(curve: dict[str, Any]) -> tuple[datetime, datetime]:
 
 
 def _covers_its_period(view: dict[str, Any]) -> None:
-    """Assert that the formula curve of *view* goes on as long as its input's, without a hole."""
-    beam = _curve(view, BEAM)
+    """Assert that the formula curve of *view* is there wherever its input's is, and nowhere else.
+
+    The input's curve can have a hole: the demo's archive begins to record a few minutes
+    after the last sample it was filled with.
+    """
     (mirror,) = (curve for curve in view["curves"] if curve["expression"] == MIRROR)
-    step = timedelta(seconds=30)  # About three samples.
-    for has, asked in zip(_span(mirror), _span(beam), strict=True):
-        assert abs(has - asked) < step, (mirror["time"], beam["time"])
-    times = view["columns"][mirror["data"]["t"]]
-    assert max(b - a for a, b in pairwise(times)) < step.total_seconds() * 1000
+    formula, beam = (
+        [t for t in view["columns"][curve["data"]["t"]] if t is not None]
+        for curve in (mirror, _curve(view, BEAM))
+    )
+    for have, want in ((formula, beam), (beam, formula)):
+        far = [t for t in want if min(abs(t - at) for at in have) >= 30_000]  # About three samples.
+        assert not far, [f"{datetime.fromtimestamp(t / 1000, UTC):%FT%TZ}" for t in far]
 
 
 def _laid_over(curve: dict[str, Any], end: str) -> None:
@@ -586,8 +590,8 @@ def test_a_view_of_two_plots_is_logged(operator: Operator) -> None:
 
 def test_a_formula_covers_every_period_it_is_asked_for(operator: Operator) -> None:
     """A later period, then an earlier one that ends before the first begins."""
-    _open_wide(operator)
     for from_min in (FROM_MIN - 20, FROM_MIN):
+        _open_wide(operator)
         ranges = _fixed(from_min)
         key = _two_plots(operator, *ranges)
         view = _shows(operator, key, _complete)
