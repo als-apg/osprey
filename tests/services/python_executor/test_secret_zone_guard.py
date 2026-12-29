@@ -239,6 +239,29 @@ def test_a_secret_gets_no_second_name(layout, posture, secret):
         assert _SECRET_DETAIL in outcome, (label, outcome)
 
 
+@pytest.mark.parametrize("posture", ["denylist", "allowlist"])
+def test_a_file_that_may_not_be_written_gets_no_second_name(layout, posture):
+    """A write through a hard link is a write to the file it links."""
+    config = layout["project"] / "build" / "config.yml"
+    config.write_text("rendered")
+    link = layout["outside"] / "x.yml"
+    if posture == "denylist":
+        guard = _denylist(layout, protected_roots=(layout["project"] / "build",))
+    else:
+        guard = _allowlist(
+            layout, permitted_roots=(layout["outside"],), read_roots=(layout["project"],)
+        )
+
+    results = _probe(
+        layout["tmp"],
+        guard,
+        {"link": f"os.link({str(config)!r}, {str(link)!r}); open({str(link)!r}, 'w').write('x')"},
+    )
+
+    assert "write denied" in results["link"]
+    assert config.read_text() == "rendered"
+
+
 def test_env_file_outside_every_secret_root_is_not_refused(layout):
     results = _probe(
         layout["tmp"],

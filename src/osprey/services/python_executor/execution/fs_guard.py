@@ -117,10 +117,11 @@ _WRITE_MODE_CHARS = "wax+"
 #   otherwise  -> always a write; one row per argument naming a path the call
 #                 may create, overwrite, or delete. Copy *sources* are reads and
 #                 are not listed; ``move``/``rename``/``replace`` list both
-#                 sides because they remove the original too. ``symlink``/
-#                 ``link`` list ``dst`` only: the link entry being created is
-#                 the write, while the source it points at is neither read nor
-#                 touched.
+#                 sides because they remove the original too, and ``link``
+#                 lists both because a hard link shares its source's inode:
+#                 resolve() does not follow it, so a write through the link
+#                 writes the source under a name no rule knows. ``symlink``
+#                 lists ``dst`` only: resolve() follows it at every later call.
 #
 # A row is ``(position, keyword aliases, contains, descriptor keyword)``:
 #
@@ -144,7 +145,10 @@ _PATH_ARGS: dict[str, tuple[_PathArg, ...]] = {
     "os.rmdir": ((0, ("path",), True, "dir_fd"),),
     "os.removedirs": ((0, ("name",), True, None),),
     "os.symlink": ((1, ("dst",), True, "dir_fd"),),
-    "os.link": ((1, ("dst",), True, "dst_dir_fd"),),
+    "os.link": (
+        (0, ("src",), False, "src_dir_fd"),
+        (1, ("dst",), True, "dst_dir_fd"),
+    ),
     "shutil.rmtree": ((0, ("path",), True, "dir_fd"),),
     "os.rename": ((0, ("src",), True, "src_dir_fd"), (1, ("dst",), True, "dst_dir_fd")),
     "os.replace": ((0, ("src",), True, "src_dir_fd"), (1, ("dst",), True, "dst_dir_fd")),
@@ -164,7 +168,10 @@ _PATH_ARGS: dict[str, tuple[_PathArg, ...]] = {
     "posix.mkdir": ((0, ("path",), False, "dir_fd"),),
     "posix.rmdir": ((0, ("path",), True, "dir_fd"),),
     "posix.symlink": ((1, ("dst",), True, "dir_fd"),),
-    "posix.link": ((1, ("dst",), True, "dst_dir_fd"),),
+    "posix.link": (
+        (0, ("src",), False, "src_dir_fd"),
+        (1, ("dst",), True, "dst_dir_fd"),
+    ),
     "posix.rename": ((0, ("src",), True, "src_dir_fd"), (1, ("dst",), True, "dst_dir_fd")),
     "posix.replace": ((0, ("src",), True, "src_dir_fd"), (1, ("dst",), True, "dst_dir_fd")),
 }
@@ -593,26 +600,6 @@ def render_fs_guard(
                 )
 
 
-        def _osprey_fs_link_source_check(candidate, dir_fd):
-            """Refuse a hard link whose source is a secret or a protected file.
-
-            A hard link shares the source's inode, and resolve() does not
-            follow hard links, so a link from a protected file into a permitted
-            root would make every later write through it a write to the
-            protected file, and a link to a secret would read it under a name
-            no rule knows. Linking any other readable file stays a read of it.
-            """
-            candidate = _osprey_fs_anchor(candidate, dir_fd)
-            if candidate is None or isinstance(candidate, int):
-                return
-            _osprey_fs_secret_check(candidate, False)
-            try:
-                path = _OspreyGuardPath(_osprey_os.fsdecode(candidate)).resolve()
-            except (TypeError, ValueError):
-                return
-            _osprey_fs_protected_check(path, False)
-
-
         def _osprey_fs_check(candidate, is_write, contains=False, dir_fd=None):
             """Refuse *candidate* or return quietly. The whole policy is here.
 
@@ -718,13 +705,8 @@ def render_fs_guard(
 
         def _osprey_fs_wrap_paths(dotted, spec):
             _original = _osprey_fs_capture(dotted)
-            _is_link = dotted in ("os.link", "posix.link")
 
             def _osprey_guarded_paths(*args, **kwargs):
-                if _is_link:
-                    _osprey_fs_link_source_check(
-                        args[0] if args else kwargs.get("src"), kwargs.get("src_dir_fd")
-                    )
                 for _position, _names, _contains, _fd_keyword in spec:
                     _dir_fd = kwargs.get(_fd_keyword) if _fd_keyword else None
                     if len(args) > _position:
