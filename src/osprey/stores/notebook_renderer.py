@@ -12,6 +12,7 @@ from pathlib import Path
 
 import nbformat
 
+from osprey.services.code_review.contract import fenced
 from osprey.utils.facility import to_facility_iso
 
 logger = logging.getLogger("osprey.stores.notebook_renderer")
@@ -54,9 +55,9 @@ def create_notebook_from_code(
     if stdout or stderr:
         parts = []
         if stdout:
-            parts.append(f"## Output\n\n```\n{stdout}\n```")
+            parts.append(f"## Output\n\n{fenced(stdout)}")
         if stderr:
-            parts.append(f"## Errors\n\n```\n{stderr}\n```")
+            parts.append(f"## Errors\n\n{fenced(stderr)}")
         cells.append(nbformat.v4.new_markdown_cell("\n\n".join(parts)))
 
     notebook: nbformat.NotebookNode = nbformat.v4.new_notebook()

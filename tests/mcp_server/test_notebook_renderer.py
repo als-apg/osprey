@@ -7,10 +7,13 @@ Covers:
 """
 
 import os
+import re
 from datetime import datetime
+from html import unescape
 from zoneinfo import ZoneInfo
 
 import nbformat
+import pytest
 
 from osprey.stores.notebook_renderer import (
     create_notebook_from_code,
@@ -120,6 +123,20 @@ class TestRenderNotebookToHtml:
 
         html = render_notebook_to_html(nb_path)
         assert "UNIQUE_OUTPUT_MARKER" in html
+
+    @pytest.mark.parametrize("stream", ["stdout", "stderr"])
+    @pytest.mark.parametrize("fence", ["```", "`````"])
+    def test_output_that_holds_a_code_fence_stays_one_block(self, tmp_path, stream, fence):
+        """Printed Markdown is shown as the program printed it, not rendered."""
+        printed = f"before\n{fence}\n# not a heading\n**x**\n{fence}\nafter"
+        nb = create_notebook_from_code(code="run()", description="Fence", **{stream: printed})
+        nb_path = tmp_path / "fence.ipynb"
+        nbformat.write(nb, nb_path)
+
+        html = render_notebook_to_html(nb_path, offline=True)
+
+        blocks = re.findall(r"<pre><code>(.*?)</code></pre>", html, re.DOTALL)
+        assert [unescape(block).strip() for block in blocks] == [printed]
 
 
 #: A URL the default nbconvert template links and an offline render cannot use.
