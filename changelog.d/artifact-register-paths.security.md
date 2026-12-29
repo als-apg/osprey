@@ -2,6 +2,7 @@
 temporary folder, and never an env file, the deployment's own state under
 `var/` or the OPC UA private key. Before, the agent could copy any file the
 server can read into the gallery or a chat. Agent code can no longer read the
-private keys `osprey up` mints under `var/runtime/`. `create_document` compiles
+private keys `osprey up` mints under `var/runtime/`, nor reach a secret file
+through a hard link, and plot code cannot read the OPC UA private key. `create_document` compiles
 without the server's credentials in its environment, and its LaTeX source
 cannot read files outside its build folder.

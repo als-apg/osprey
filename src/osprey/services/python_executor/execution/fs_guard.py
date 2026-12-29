@@ -284,6 +284,7 @@ def render_fs_guard(
     write_modes_only_targets: Iterable[str] = (),
     refusal_prefix: str | None = None,
     secret_roots: Iterable[str | Path] = (),
+    secret_paths: Iterable[str | Path] = (),
     protected_paths: Iterable[str | Path] | None = None,
 ) -> str:
     """Render the filesystem guard as source code to embed in a child script.
@@ -310,6 +311,9 @@ def render_fs_guard(
         :data:`~osprey.utils.workspace.RUNTIME_DIR_RELPATH`, is refused for
         read and write, ahead of every other rule. ``/proc/<...>/environ`` and ``/proc/<...>/cmdline`` are
         refused whatever this holds.
+    :param secret_paths: Both postures — further resolved files and folders
+        refused like the secret roots' own. The executor passes none: agent code
+        opens the configured private key there to connect.
     :param protected_paths: Both postures — resolved locations a write may not
         land in, nor a delete or move hold, checked ahead of the bypass
         markers and the permitted roots. Baked into the emitted source like
@@ -362,7 +366,10 @@ def render_fs_guard(
     from osprey.utils.workspace import RUNTIME_DIR_RELPATH
 
     secret_roots = _root_tuple(secret_roots)
-    secret_dirs = _root_tuple(Path(root) / RUNTIME_DIR_RELPATH for root in secret_roots)
+    secret_paths = (
+        *(str(Path(root) / RUNTIME_DIR_RELPATH) for root in secret_roots),
+        *_root_tuple(secret_paths),
+    )
 
     # (dotted, kind, path-arg spec, write-modes-only) — one row per rebound
     # name, consumed by a single loop in the emitted code.
@@ -419,7 +426,7 @@ def render_fs_guard(
         _OSPREY_FS_ACCESS_DETAIL = {_ACCESS_DETAIL_ALLOWLIST!r}
         _OSPREY_FS_WRITE_MODE_CHARS = {_WRITE_MODE_CHARS!r}
         _OSPREY_FS_SECRET_ROOTS = {secret_roots!r}
-        _OSPREY_FS_SECRET_DIRS = {secret_dirs!r}
+        _OSPREY_FS_SECRET_PATHS = {secret_paths!r}
         _OSPREY_FS_SECRET_DETAIL = {_SECRET_DETAIL!r}
         _OSPREY_FS_TARGETS = {tuple(table)!r}
         _OSPREY_FS_MODULES = {{{modules_literal}}}
@@ -535,8 +542,8 @@ def render_fs_guard(
             """
             _name = path.name.casefold()
             _folded = _OspreyGuardPath(str(path).casefold())
-            _dirs = tuple(str(_dir).casefold() for _dir in _OSPREY_FS_SECRET_DIRS)
-            if _osprey_fs_under(_folded, _dirs):
+            _paths = tuple(str(_path).casefold() for _path in _OSPREY_FS_SECRET_PATHS)
+            if _osprey_fs_under(_folded, _paths):
                 return True
             if _name == ".env" or _name.startswith(".env."):
                 _roots = tuple(str(_root).casefold() for _root in _OSPREY_FS_SECRET_ROOTS)
@@ -585,17 +592,18 @@ def render_fs_guard(
 
 
         def _osprey_fs_link_source_check(candidate, dir_fd):
-            """Refuse a hard link whose source is a protected file.
+            """Refuse a hard link whose source is a secret or a protected file.
 
             A hard link shares the source's inode, and resolve() does not
             follow hard links, so a link from a protected file into a permitted
             root would make every later write through it a write to the
-            protected file. Only the protected paths apply: linking any other
-            readable file stays a read of it.
+            protected file, and a link to a secret would read it under a name
+            no rule knows. Linking any other readable file stays a read of it.
             """
             candidate = _osprey_fs_anchor(candidate, dir_fd)
             if candidate is None or isinstance(candidate, int):
                 return
+            _osprey_fs_secret_check(candidate, False)
             try:
                 path = _OspreyGuardPath(_osprey_os.fsdecode(candidate)).resolve()
             except (TypeError, ValueError):

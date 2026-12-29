@@ -257,6 +257,7 @@ def _create_sandbox_wrapper(
     project_root: Path,
     *,
     secret_roots: tuple[Path, ...],
+    secret_paths: tuple[Path, ...] = (),
     data_path: str | None = None,
 ) -> str:
     """Generate a wrapped script with filesystem sandboxing and output capture.
@@ -318,6 +319,7 @@ def _create_sandbox_wrapper(
         patch_targets=SANDBOX_PATCH_TARGETS,
         write_modes_only_targets=SANDBOX_WRITE_MODES_ONLY_TARGETS,
         secret_roots=secret_roots,
+        secret_paths=secret_paths,
     )
 
     return f"""\
@@ -501,6 +503,7 @@ async def execute_sandbox_code(
 
     # 2. Generate wrapper
     from osprey.mcp_server.python_executor.executor import resolve_secret_roots
+    from osprey.mcp_server.workspace.readable_file import private_key_paths
     from osprey_connectors.workspace import (
         load_osprey_config,
         resolve_agent_data_root,
@@ -525,6 +528,8 @@ async def execute_sandbox_code(
         workspace_root,
         project_root,
         secret_roots=resolve_secret_roots(project_root),
+        # Plot code never connects to the machine, so it has no use for the key.
+        secret_paths=private_key_paths(osprey_config, Path(project_root)),
         data_path=data_path,
     )
 

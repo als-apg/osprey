@@ -7,7 +7,9 @@ and the temporary directory, without the deployment's own state and its secrets.
 """
 
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 
 def readable_file(file_path: str | Path) -> Path:
@@ -30,7 +32,6 @@ def readable_file(file_path: str | Path) -> Path:
     """
     from osprey.utils.workspace import STATE_DIR_NAME
     from osprey_connectors.workspace import (
-        dotted_config_str,
         load_osprey_config,
         resolve_agent_data_root,
         resolve_project_root,
@@ -50,10 +51,17 @@ def readable_file(file_path: str | Path) -> Path:
     name = path.name.casefold()
     if name == ".env" or name.startswith(".env."):
         raise PermissionError(f"'{file_path}' is an env file")
-    private_key = dotted_config_str(config, "control_system.connector.opcua.security.private_key")
-    if private_key and _names(path, project_root / private_key):
+    if any(_names(path, key) for key in private_key_paths(config, project_root)):
         raise PermissionError(f"'{file_path}' is a private key")
     return path
+
+
+def private_key_paths(config: Mapping[str, Any], project_root: Path) -> tuple[Path, ...]:
+    """The private keys the configuration names, with every link followed."""
+    from osprey_connectors.workspace import dotted_config_str
+
+    key = dotted_config_str(config, "control_system.connector.opcua.security.private_key")
+    return ((project_root / key).resolve(),) if key else ()
 
 
 def _names(path: Path, refused: Path) -> bool:
