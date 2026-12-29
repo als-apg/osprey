@@ -1811,7 +1811,7 @@ first element, a turn record on a ring without the block, a monitor record
 without a monitor ``element``, a ring record naming one, a setting not wired
 for write, an array that is not a waveform of the block's samples, any other
 turn record of a type its signal does not take, a status word with no ``bit``
-or with a ``background`` that sets it, a second ``delivery_delay``, a
+or with a ``background`` that sets it, a second ``delivery_delay`` or ``shot_turns``, a
 ``shot_turns`` whose ``start`` is not from ``1`` to the block's ``turns``, a second
 ``shot_fault`` on an element or one on an element no shot is read at, and an
 input whose

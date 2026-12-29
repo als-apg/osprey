@@ -1568,6 +1568,11 @@ class TestTheTurnsAShotTracks:
         with pytest.raises(FacilityBuildError, match=f"from 1 to the block's {TURNS}"):
             engine.start_values(demo["deck"], [record], _settings(demo))
 
+    def test_a_second_record_of_the_turns_stops_the_build(self, demo):
+        records = [_record("shot_turns", name, write=True) for name in (SHOT_TURNS, "SIM:AGAIN")]
+        with pytest.raises(FacilityBuildError, match="SIM:AGAIN both carry signal shot_turns"):
+            engine.start_values(demo["deck"], records, _settings(demo))
+
     def test_a_shot_no_monitor_reads_is_tracked_for_its_first_turn_alone(self, demo):
         charge = "SR:DIAG:CHARGE:01"
         record = _record("shot_turns", SHOT_TURNS, write=True)

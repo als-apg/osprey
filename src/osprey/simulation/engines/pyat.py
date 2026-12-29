@@ -962,7 +962,7 @@ def start_values(
     turn_records = [record for record in records if turn_settings.signal_of(record) is not None]
     records = [record for record in records if turn_settings.signal_of(record) is None]
     _check_turn_types(deck, turn_records, settings, value_types)
-    _check_rehearsals(deck, turn_records)
+    _check_single_settings(deck, turn_records)
     for record in records:
         address = field(record, "address")
         value_type = value_types.get(address, "float")
@@ -1092,10 +1092,11 @@ def _check_turn_types(
             )
 
 
-def _check_rehearsals(deck: Deck, records: list[Any]) -> None:
-    """Refuse a shot fault that would hold for nothing, and a second one of any rehearsal setting.
+def _check_single_settings(deck: Deck, records: list[Any]) -> None:
+    """Refuse a shot fault that would hold for nothing, and a second record of a single setting.
 
-    A shot fault is one per element, the delivery delay one per model.
+    A shot fault is one per element, the delivery delay and the turns a shot
+    tracks one per model.
 
     Raised before the deck is read, in record order.
     """
@@ -1106,7 +1107,11 @@ def _check_rehearsals(deck: Deck, records: list[Any]) -> None:
     held: dict[tuple[str, Any], str] = {}
     for record in records:
         signal = turn_settings.signal_of(record)
-        if signal not in (turn_settings.SHOT_FAULT, turn_settings.DELIVERY_DELAY):
+        if signal not in (
+            turn_settings.SHOT_FAULT,
+            turn_settings.DELIVERY_DELAY,
+            turn_settings.SHOT_TURNS,
+        ):
             continue
         address, element = str(field(record, "address")), field(record, "element")
         record_id = str(field(record, "id") or address)
