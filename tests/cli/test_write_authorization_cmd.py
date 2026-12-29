@@ -282,6 +282,20 @@ class TestLaptop:
         assert result.exit_code != 0
         assert wa.approved_grant(request.id) is None
 
+    def test_a_stop_while_the_review_is_on_screen_approves_nothing(self, monkeypatch):
+        def stop_then_yes(*_args, **_kwargs):
+            control_context.set_switch(["va"], "off")
+            return True
+
+        request = ask()
+        with monkeypatch.context() as during:
+            during.setattr("click.confirm", stop_then_yes)
+            result = run("approve", request.id)
+        assert result.exit_code != 0
+        assert "Nothing was approved. Run the command again." in result.output
+        assert wa.approved_grant(request.id) is None
+        assert run("approve", request.id, "--yes").exit_code == 0
+
     def test_a_declined_request_is_named_as_declined(self):
         request = ask()
         wa.decline_request(request, surface="chip")

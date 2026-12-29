@@ -39,6 +39,8 @@ import { reasonPhrase } from './control-target-facts.js';
  * @property {boolean} [approvable]
  * @property {Refusal|null} [refusal]
  * @property {string} [limits_note]
+ * @property {string|null} [view_id]  which write of the login's record the card
+ *   was read on; an approval sends it back
  */
 
 /**

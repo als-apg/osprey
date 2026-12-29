@@ -56,7 +56,7 @@ const viewOf = (o = {}) => ({
   owner: { kind: 'web_terminal', pid: 1, port: 1, self: true },
   servers: [],
   store_available: true,
-  switch_epoch: '12',
+  view_id: 'v-12',
   any_armed: true,
   locks: { readonly_run: false, tier: 'allowed' },
   execution_in_flight: [],

@@ -51,13 +51,11 @@
  * subtree, so {@link render} re-focuses the option that had focus, and a
  * dismissed confirm hands focus back to the option that raised it.
  *
- * **The epoch the chip read.** Every switch gesture carries the
- * `switch_epoch` of the payload the operator was shown, as the decimal string
- * it was read as — never a number, which would round it. A stop that landed
- * since refuses a widening (409 `stopped_since`): the popover re-reads and the
- * operator clicks again — a widening never silently re-arms after a stop. The
- * one exception is a 409 that says it just STAMPED the record's first epoch,
- * which is retried once with that epoch.
+ * **The view the operator clicked on.** Every switch gesture carries the
+ * `view_id` of the payload the operator was shown. A stop that landed since, or
+ * any other write of the record, refuses a widening (409 `stopped_since`): the
+ * popover re-reads and the operator clicks again — a widening never silently
+ * re-arms after a stop.
  *
  * **No process claims.** Beyond the confirm's own sentence about the position
  * being chosen, nothing rendered here says what limits apply — that is
@@ -740,11 +738,11 @@ function plainRefusal(err) {
 
 /**
  * POST one machine's position for this login, or every machine's off
- * (C-POST), carrying the `switch_epoch` of the payload the operator was shown
- * — {@link postSwitch} owns the one stamped retry. A stop that overtook a
- * widening closes its confirm and wants a new click on what the re-read shows;
- * a stop that was not taken says so, and the re-read keeps showing the machine
- * armed — nothing here paints a position the record does not hold.
+ * (C-POST), carrying the `view_id` of the payload the operator was shown. A
+ * widening on an old view closes its confirm and wants a new click on what the
+ * re-read shows; a stop that was not taken says so, and the re-read keeps
+ * showing the machine armed — nothing here paints a position the record does
+ * not hold.
  * {@link moveSwitch} decides whether a move gets here directly or by a confirm.
  * @param {string} target  a configured target name, or {@link ALL_TARGETS}
  * @param {'off'|'asked'|'allowed'} to
@@ -755,9 +753,8 @@ function plainRefusal(err) {
  * @returns {Promise<void>}
  */
 function setSwitch(target, to, state, ui, waived = false) {
-  const epoch = typeof state.switch_epoch === 'string' ? state.switch_epoch : null;
   return postGesture(
-    () => postSwitch(state.session_id ?? null, target, to, epoch, waived),
+    () => postSwitch(state.session_id ?? null, target, to, state.view_id ?? null, waived),
     target,
     ui,
     () => {

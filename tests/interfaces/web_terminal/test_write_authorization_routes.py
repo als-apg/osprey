@@ -44,6 +44,8 @@ from unittest.mock import patch
 import pytest
 import yaml
 
+from osprey import control_view
+from osprey import write_authorization as approval
 from osprey.interfaces.web_terminal import control_context_owner
 from osprey.interfaces.web_terminal.routes import write_authorizations as routes
 from osprey_connectors import control_context
@@ -193,12 +195,17 @@ def put_request(directory: Path, **fields: Any) -> wa.WriteRequest:
     return request
 
 
-def approve(client, request_id: str):
-    """Approve as the chip does."""
+def approve(client, request_id: str, view: str | None = "now"):
+    """Approve as the review dialog does: on a card read now, or on *view*."""
+    seen = control_view.view_id() if view == "now" else view
     return client.post(
         "/api/terminal/write-authorizations",
-        json={"request_id": request_id, "session_id": SESSION},
+        json={"request_id": request_id, "session_id": SESSION, "view_id": seen},
     )
+
+
+def read_card(client, request_id: str) -> dict[str, Any]:
+    return client.get(f"/api/terminal/write-authorizations/requests/{request_id}").json()
 
 
 def own_grants() -> tuple[Grant, ...]:
@@ -732,7 +739,7 @@ class TestStopping:
         assert approve(client, request.id).status_code == 200
         response = client.post(
             "/api/terminal/posture",
-            json={"session_id": SESSION, "target": target, "state": "off", "epoch": None},
+            json={"session_id": SESSION, "target": target, "state": "off", "view_id": None},
         )
         assert response.status_code == 200, response.text
         control_context.invalidate_cache()
@@ -740,6 +747,72 @@ class TestStopping:
         assert grant.revoked is not None
         chip = row(client)
         assert chip["program_hold"] is False and chip["_any_armed"] is False
+
+
+class TestTheCardApprovedOn:
+    """An approval counts only on a card read after the last write of the record."""
+
+    @pytest.mark.parametrize("stopped", [[TARGET], "all"])
+    def test_a_card_from_before_a_stop_approves_nothing(self, client, requests_dir, stopped):
+        request = put_request(requests_dir)
+        seen = read_card(client, request.id)["view_id"]
+        assert isinstance(seen, str)
+        control_context.set_switch(stopped, "off")
+
+        response = approve(client, request.id, view=seen)
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"] == {
+            "reason": "stopped_since",
+            "phrase": routes.CARD_OUTDATED_PHRASE,
+        }
+        assert own_grants() == ()
+
+        # The person reads the card again: the same request is approved.
+        seen = read_card(client, request.id)["view_id"]
+        assert approve(client, request.id, view=seen).status_code == 200
+        (grant,) = own_grants()
+        assert grant.revoked is None
+
+    def test_a_stop_while_the_card_reads_its_values_makes_it_old(
+        self, client, requests_dir, monkeypatch
+    ):
+        async def stop_then_read(_config_path, _target, addresses):
+            control_context.set_switch("all", "off")
+            return dict.fromkeys(addresses, 2.0)
+
+        request = put_request(requests_dir)
+        with monkeypatch.context() as during:
+            during.setattr(routes, "read_current_values", stop_then_read)
+            seen = read_card(client, request.id)["view_id"]
+        assert approve(client, request.id, view=seen).status_code == 409
+        assert own_grants() == ()
+
+    def test_a_stop_during_the_approval_withdraws_it(self, client, requests_dir, monkeypatch):
+        """The stop lands after the comparison and before the grant is written."""
+        issue = approval.approve_request
+
+        def stop_then_issue(*args, **kwargs):
+            control_context.set_switch([TARGET], "off")
+            return issue(*args, **kwargs)
+
+        monkeypatch.setattr(approval, "approve_request", stop_then_issue)
+        response = approve(client, put_request(requests_dir).id)
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"] == {
+            "reason": "stopped_since",
+            "phrase": routes.APPROVAL_WITHDRAWN_PHRASE,
+        }
+        (grant,) = own_grants()
+        assert grant.revoked is not None
+
+    def test_a_page_from_before_the_field_approves_nothing(self, client, requests_dir):
+        response = client.post(
+            "/api/terminal/write-authorizations",
+            json={"request_id": put_request(requests_dir).id, "session_id": SESSION},
+        )
+        assert response.status_code == 422, response.text
+        assert response.json()["detail"]["reason"] == "page_outdated"
+        assert own_grants() == ()
 
 
 class TestEndedByTheLedger:
@@ -840,7 +913,7 @@ class TestSelfIssued:
     def test_moving_the_switch_off_allowed_ends_it_on_the_chip(self, client, held):
         response = client.post(
             "/api/terminal/posture",
-            json={"session_id": SESSION, "target": TARGET, "state": "off", "epoch": None},
+            json={"session_id": SESSION, "target": TARGET, "state": "off", "view_id": None},
         )
         assert response.status_code == 200, response.text
         control_context.invalidate_cache()

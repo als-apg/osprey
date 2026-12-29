@@ -23,9 +23,9 @@
  *   reason on `title`; arrows and Home/End move focus and Space/Enter commit;
  * - every widening raises a confirm and every narrowing does NOT; only a move
  *   to `asked` on the rehearsal or virtual target can be waived;
- * - every gesture posts C-POST `{session_id, target, state, epoch, waived}`
- *   carrying the `switch_epoch` the chip read; a stamped 409 is retried once
- *   with its epoch, any other 409 re-reads and wants a new click, and a 503 on
+ * - every gesture posts C-POST `{session_id, target, state, view_id, waived}`
+ *   carrying the `view_id` the chip read; a 409 re-reads and wants a new click,
+ *   never retrying by itself, and a 503 on
  *   a stop says the stop did not take effect while the machine still reads armed;
  * - a confirmed change leaves the popover OPEN and re-renders in place, so an
  *   operator changing several machines never reopens it;
@@ -66,9 +66,9 @@ const { STOP_NOT_TAKEN_SENTENCE: STOP_NOT_TAKEN, TURN_ON_SENTENCE: TURN_ON } = a
 /** The outcome freshness window lives with the rows that show the outcome. */
 const { OUTCOME_MAX_AGE_S } =
   await import('../../../src/osprey/interfaces/web_terminal/static/js/control-target-rows.js');
-/** What a turn-on a stop overtook reads on its row. */
+/** What a turn-on made on an old view reads on its row. */
 const STOPPED_SINCE =
-  'Writes were turned off after this turn-on began — nothing was turned on. Click again to turn them on.';
+  'This view was out of date, for example because of a stop. Nothing was turned on. Click again to turn writes on.';
 
 /** @type {typeof import('../../../src/osprey/interfaces/web_terminal/static/js/control-target-chip.js')} */
 let chipModule;
@@ -201,10 +201,8 @@ const rowOf = (kind, o = {}) => ({
   ...o,
 });
 
-/** The epoch the default roster's record carries. */
-// A decimal string, as the route sends it: nanoseconds with low digits that a
-// JSON number would round away.
-const EPOCH = '1793181592449148123';
+/** The view the default roster was read on, opaque as the route sends it. */
+const VIEW = '18e2f5a0c1d2e3f4-2a7-5b1c';
 
 /** The roster a plain switch-capable deployment answers with. */
 const viewOf = (o = {}) => ({
@@ -218,7 +216,7 @@ const viewOf = (o = {}) => ({
   servers: [],
   store_available: true,
   readonly_run: false,
-  switch_epoch: EPOCH,
+  view_id: VIEW,
   any_armed: true,
   locks: { readonly_run: false, tier: 'allowed' },
   execution_in_flight: [],
@@ -987,7 +985,7 @@ describe('the switch under a lock', () => {
       session_id: null,
       target: 'va',
       state: 'off',
-      epoch: EPOCH,
+      view_id: VIEW,
       waived: false,
     });
   });
@@ -1044,7 +1042,7 @@ describe('turning writes off and on', () => {
     const off = /** @type {HTMLButtonElement} */ (optionEl('live', 'off'));
     expect(off.disabled).toBe(false);
     expect(off.title).toContain("revokes the program's authorization");
-    postAnswers.push({ ok: true, body: { target: 'live', state: 'off', switch_epoch: EPOCH } });
+    postAnswers.push({ ok: true, body: { target: 'live', state: 'off' } });
     off.click();
     await flush();
     expect(confirmEl()).toBeNull();
@@ -1061,7 +1059,7 @@ describe('turning writes off and on', () => {
 
   test('turning writes off applies on click, with no confirm', async () => {
     await bootOpen();
-    postAnswers.push({ ok: true, body: { target: 'va', state: 'off', switch_epoch: EPOCH } });
+    postAnswers.push({ ok: true, body: { target: 'va', state: 'off' } });
     optionEl('va', 'off')?.click();
     await flush();
 
@@ -1072,7 +1070,7 @@ describe('turning writes off and on', () => {
       session_id: null,
       target: 'va',
       state: 'off',
-      epoch: EPOCH,
+      view_id: VIEW,
       waived: false,
     });
   });
@@ -1143,12 +1141,12 @@ describe('turning writes off and on', () => {
     expect(checked('live')).toEqual(['off']);
   });
 
-  test('confirming POSTs the epoch read, keeps the popover open, and re-renders in place', async () => {
+  test('confirming POSTs the view read, keeps the popover open, and re-renders in place', async () => {
     await bootOpen();
     optionEl('live', 'asked')?.click();
     await flush();
 
-    postAnswers.push({ ok: true, body: { target: 'live', state: 'asked', switch_epoch: EPOCH } });
+    postAnswers.push({ ok: true, body: { target: 'live', state: 'asked' } });
     // The next read is the truth the row repaints from — never what this click
     // intended.
     served = viewOf({
@@ -1170,7 +1168,7 @@ describe('turning writes off and on', () => {
       session_id: null,
       target: 'live',
       state: 'asked',
-      epoch: EPOCH,
+      view_id: VIEW,
       waived: false,
     });
     expect(confirmEl()).toBeNull();
@@ -1181,15 +1179,15 @@ describe('turning writes off and on', () => {
     expect(statusEl()).toBeNull();
   });
 
-  test('a record that carried no epoch is sent as null', async () => {
-    await bootOpen(viewOf({ switch_epoch: null }));
+  test('a read that carried no view id is sent as null', async () => {
+    await bootOpen(viewOf({ view_id: null }));
     optionEl('va', 'off')?.click();
     await flush();
     expect(posts()[0].body).toEqual({
       session_id: null,
       target: 'va',
       state: 'off',
-      epoch: null,
+      view_id: null,
       waived: false,
     });
   });
@@ -1255,71 +1253,16 @@ describe('turning writes off and on', () => {
 });
 
 describe('a stop that lands while a turn-on is asked', () => {
-  test('a stamped 409 is retried once, with the epoch it returned', async () => {
-    await bootOpen();
-    optionEl('live', 'asked')?.click();
-    await flush();
-    postAnswers.push(
-      {
-        ok: false,
-        status: 409,
-        body: { detail: { reason: 'stopped_since', epoch: '12', stamped: true } },
-      },
-      { ok: true, body: { target: 'live', state: 'asked', switch_epoch: '12' } }
-    );
-    confirmBtn()?.click();
-    await flush();
-
-    expect(posts()).toHaveLength(2);
-    expect(posts()[0].body).toEqual({
-      session_id: null,
-      target: 'live',
-      state: 'asked',
-      epoch: EPOCH,
-      waived: false,
-    });
-    expect(posts()[1].body).toEqual({
-      session_id: null,
-      target: 'live',
-      state: 'asked',
-      epoch: '12',
-      waived: false,
-    });
-    expect(confirmEl()).toBeNull();
-    expect(outcomes('live')).toHaveLength(0);
-  });
-
-  test('the retry is made once only', async () => {
-    await bootOpen();
-    optionEl('live', 'asked')?.click();
-    await flush();
-    const stamped = { detail: { reason: 'stopped_since', epoch: '12', stamped: true } };
-    postAnswers.push(
-      { ok: false, status: 409, body: stamped },
-      {
-        ok: false,
-        status: 409,
-        body: { detail: { reason: 'stopped_since', epoch: '13', stamped: true } },
-      },
-      { ok: true, body: {} }
-    );
-    confirmBtn()?.click();
-    await flush();
-
-    expect(posts()).toHaveLength(2);
-    expect(outcomes('live')).toContain(`✗ ${STOPPED_SINCE}`);
-  });
-
-  test('a 409 that stamped nothing re-reads and wants a new click', async () => {
+  test('a 409 re-reads and wants a new click', async () => {
     await bootOpen();
     optionEl('live', 'asked')?.click();
     await flush();
     postAnswers.push({
       ok: false,
       status: 409,
-      body: { detail: { reason: 'stopped_since', epoch: '9', stamped: false } },
+      body: { detail: { reason: 'stopped_since' } },
     });
-    served = viewOf({ switch_epoch: '9', any_armed: false });
+    served = viewOf({ view_id: 'v-9', any_armed: false });
     confirmBtn()?.click();
     await flush();
 
@@ -1329,18 +1272,18 @@ describe('a stop that lands while a turn-on is asked', () => {
     expect(outcomes('live')).toContain(`✗ ${STOPPED_SINCE}`);
     expect(switchWord('live')?.textContent).toBe('off');
 
-    // The new click carries the epoch the re-read brought.
+    // The new click carries the view the re-read brought.
     optionEl('live', 'asked')?.click();
     await flush();
     expect(confirmTitle()).toBe('Set writes to asked on Live?');
-    postAnswers.push({ ok: true, body: { target: 'live', state: 'asked', switch_epoch: '9' } });
+    postAnswers.push({ ok: true, body: { target: 'live', state: 'asked' } });
     confirmBtn()?.click();
     await flush();
     expect(posts()[1].body).toEqual({
       session_id: null,
       target: 'live',
       state: 'asked',
-      epoch: '9',
+      view_id: 'v-9',
       waived: false,
     });
     // The next gesture cleared the last one's note.
@@ -1569,9 +1512,9 @@ describe('stops pressed while another request is out', () => {
 });
 
 describe('Turn all writes off', () => {
-  test('POSTs all/off with the epoch the chip read', async () => {
+  test('POSTs all/off with the view the chip read', async () => {
     await bootOpen();
-    postAnswers.push({ ok: true, body: { target: 'all', state: 'off', switch_epoch: EPOCH } });
+    postAnswers.push({ ok: true, body: { target: 'all', state: 'off' } });
     allOffEl().click();
     await flush();
 
@@ -1579,7 +1522,7 @@ describe('Turn all writes off', () => {
       session_id: null,
       target: 'all',
       state: 'off',
-      epoch: EPOCH,
+      view_id: VIEW,
       waived: false,
     });
     expect(confirmEl()).toBeNull();
@@ -2084,7 +2027,7 @@ describe("don't ask again", () => {
   test('a waived move to asked applies directly and says the sentence once', async () => {
     localStorage.setItem('osprey-ctc-skip-confirm:move', '1');
     await bootOpen(viewOf({ targets: [rowOf(KINDS.va, { ...STATES.off })] }));
-    postAnswers.push({ ok: true, body: { target: 'va', state: 'asked', switch_epoch: EPOCH } });
+    postAnswers.push({ ok: true, body: { target: 'va', state: 'asked' } });
     optionEl('va', 'asked')?.click();
     await flush();
 
@@ -2093,7 +2036,7 @@ describe("don't ask again", () => {
       session_id: null,
       target: 'va',
       state: 'asked',
-      epoch: EPOCH,
+      view_id: VIEW,
       waived: true,
     });
     // No dialog said it, so the status line does — and never beside the off
@@ -2317,7 +2260,7 @@ describe('confirm and waiver paths', () => {
   ])('the one waiver applies a move to %s directly on any machine', async (to, kind, row) => {
     localStorage.setItem('osprey-ctc-skip-confirm:move', '1');
     await bootOpen(only(kind, row));
-    postAnswers.push({ ok: true, body: { target: kind.target, state: to, switch_epoch: EPOCH } });
+    postAnswers.push({ ok: true, body: { target: kind.target, state: to } });
     optionEl(kind.target, to)?.click();
     await flush();
     expect(confirmEl()).toBeNull();
@@ -2364,29 +2307,9 @@ describe('confirm and waiver paths', () => {
       session_id: null,
       target: 'live',
       state: to,
-      epoch: EPOCH,
+      view_id: VIEW,
       waived: false,
     });
-  });
-
-  test('the stamped 409 retry keeps the position the move asked for', async () => {
-    await bootOpen(only(KINDS.va, STATES.asked));
-    optionEl('va', 'allowed')?.click();
-    await flush();
-    postAnswers.push(
-      {
-        ok: false,
-        status: 409,
-        body: { detail: { reason: 'stopped_since', epoch: '12', stamped: true } },
-      },
-      { ok: true, body: {} }
-    );
-    confirmBtn()?.click();
-    await flush();
-    expect(posts().map((c) => [c.body.state, c.body.epoch])).toEqual([
-      ['allowed', EPOCH],
-      ['allowed', '12'],
-    ]);
   });
 
   test('all-off follows the published any_armed, not the retired any_on', async () => {
@@ -2624,14 +2547,14 @@ describe('rows the route refuses', () => {
     await bootOpen(refusedView());
     expect(optionEl('live', 'off')?.disabled).toBe(false);
 
-    postAnswers.push({ ok: true, body: { target: 'live', state: 'off', switch_epoch: EPOCH } });
+    postAnswers.push({ ok: true, body: { target: 'live', state: 'off' } });
     optionEl('live', 'off')?.click();
     await flush();
     expect(posts()[0].body).toEqual({
       session_id: null,
       target: 'live',
       state: 'off',
-      epoch: EPOCH,
+      view_id: VIEW,
       waived: false,
     });
   });
@@ -2692,7 +2615,7 @@ describe('request plumbing', () => {
   test('every request goes through the per-user mount prefix', async () => {
     /** @type {any} */ (window).__OSPREY_PREFIX__ = '/u/alice';
     await bootOpen();
-    postAnswers.push({ ok: true, body: { target: 'va', state: 'off', switch_epoch: EPOCH } });
+    postAnswers.push({ ok: true, body: { target: 'va', state: 'off' } });
     optionEl('va', 'off')?.click();
     await flush();
 

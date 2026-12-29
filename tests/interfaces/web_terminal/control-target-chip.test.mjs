@@ -184,7 +184,7 @@ const viewOf = (o = {}) => ({
   servers: [serverOf()],
   store_available: true,
   readonly_run: false,
-  switch_epoch: '1',
+  view_id: 'v-1',
   any_armed: true,
   locks: { readonly_run: false, tier: 'allowed' },
   execution_in_flight: [],
@@ -1301,8 +1301,8 @@ describe('popover API', () => {
     expect(err.detail).toEqual(detail);
   });
 
-  test('a stamped 409 keeps the epoch it returned', async () => {
-    const detail = { reason: 'stopped_since', epoch: '12', stamped: true };
+  test('a 409 keeps the detail it returned', async () => {
+    const detail = { reason: 'stopped_since' };
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => ({ ok: false, status: 409, json: async () => ({ detail }) }))
@@ -1334,8 +1334,8 @@ describe('popover API', () => {
       message: 'P.',
       close: false,
     });
-    // A stop that overtook the gesture closes the dialog it asked from.
-    expect(switchRefusal(refused(409, { reason: 'stopped_since', epoch: '3' }), 'asked')).toEqual({
+    // A gesture on an old view closes the dialog it asked from.
+    expect(switchRefusal(refused(409, { reason: 'stopped_since' }), 'asked')).toEqual({
       message: STOPPED_SINCE_SENTENCE,
       close: true,
     });
@@ -1369,17 +1369,9 @@ describe('popover API', () => {
   });
 });
 
-/* ---- the switch epoch on the wire ------------------------------------- */
+/* ---- the switch gesture on the wire ------------------------------------- */
 
 describe('postSwitch', () => {
-  /**
-   * A nanosecond epoch with non-zero low digits: above 2**53, so as a JSON
-   * number it would come back rounded (…148000 or …148128), and the route
-   * would answer every turn-on 409 `stopped_since`.
-   */
-  const NS_EPOCH = '1793181592449148123';
-  const STAMPED_EPOCH = '1793181592449148987';
-
   /** Answer each POST with the next `[status, bodyText]`, recording the raw request bodies. */
   function stubPosts(/** @type {[number, string][]} */ answers) {
     const sent = /** @type {string[]} */ ([]);
@@ -1394,59 +1386,28 @@ describe('postSwitch', () => {
     return sent;
   }
 
-  test('posts back the exact string it read', async () => {
-    const sent = stubPosts([
-      [200, `{"target":"live","state":"asked","switch_epoch":"${NS_EPOCH}"}`],
-    ]);
-    const answer = await chipModule.postSwitch(null, 'live', 'asked', NS_EPOCH);
-    expect(sent).toHaveLength(1);
-    expect(sent[0]).toContain(`"epoch":"${NS_EPOCH}"`);
-    expect(answer.switch_epoch).toBe(NS_EPOCH);
-  });
-
-  test('a stamped 409 is retried with the exact string it carried', async () => {
-    const sent = stubPosts([
-      [409, `{"detail":{"reason":"stopped_since","epoch":"${STAMPED_EPOCH}","stamped":true}}`],
-      [200, `{"target":"live","state":"allowed","switch_epoch":"${STAMPED_EPOCH}"}`],
-    ]);
-    await chipModule.postSwitch(null, 'live', 'allowed', null);
-    expect(sent).toHaveLength(2);
-    expect(JSON.parse(sent[0]).epoch).toBeNull();
-    expect(sent[1]).toContain(`"epoch":"${STAMPED_EPOCH}"`);
-  });
-
-  test('sends the position and the waiver the route reads', async () => {
+  test('sends the view, the position and the waiver the route reads', async () => {
     const sent = stubPosts([
       [200, '{}'],
       [200, '{}'],
     ]);
-    await chipModule.postSwitch('s-1', 'standin', 'asked', '7', true);
+    await chipModule.postSwitch('s-1', 'standin', 'asked', 'v-7', true);
     expect(JSON.parse(sent[0])).toEqual({
       session_id: 's-1',
       target: 'standin',
       state: 'asked',
-      epoch: '7',
+      view_id: 'v-7',
       waived: true,
     });
     // No waiver named is `false`: the route's field is a strict boolean.
-    await chipModule.postSwitch('s-1', 'standin', 'allowed', '7');
+    await chipModule.postSwitch('s-1', 'standin', 'allowed', 'v-7');
     expect(JSON.parse(sent[1]).state).toBe('allowed');
     expect(JSON.parse(sent[1]).waived).toBe(false);
   });
 
-  test('the stamped retry keeps the waiver', async () => {
-    const sent = stubPosts([
-      [409, `{"detail":{"reason":"stopped_since","epoch":"${STAMPED_EPOCH}","stamped":true}}`],
-      [200, '{}'],
-    ]);
-    await chipModule.postSwitch(null, 'standin', 'asked', null, true);
-    expect(sent.map((body) => JSON.parse(body).waived)).toEqual([true, true]);
-    expect(JSON.parse(sent[1]).state).toBe('asked');
-  });
-
-  test('a 409 that stamped nothing is thrown, never retried', async () => {
-    const sent = stubPosts([[409, '{"detail":{"reason":"stopped_since","epoch":"3"}}']]);
-    const err = await chipModule.postSwitch(null, 'live', 'asked', '1').catch((e) => e);
+  test('a 409 is thrown, never retried', async () => {
+    const sent = stubPosts([[409, '{"detail":{"reason":"stopped_since"}}']]);
+    const err = await chipModule.postSwitch(null, 'live', 'asked', 'v-1').catch((e) => e);
     expect(err.status).toBe(409);
     expect(sent).toHaveLength(1);
   });

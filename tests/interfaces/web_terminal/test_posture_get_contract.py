@@ -155,7 +155,7 @@ TOP_LEVEL_FIELDS = {
     "generation",
     "store_available",
     "readonly_run",
-    "switch_epoch",
+    "view_id",
     "any_armed",
     "write_requests_waiting",
     "locks",
@@ -1205,13 +1205,9 @@ def switch_on(agent_data_root, *targets):
 
 
 def post_switch(client, target, state):
-    """One switch gesture through C-POST, retrying once on a stamped 409."""
-    epoch = get_posture(client)["switch_epoch"]
-    body = {"target": target, "state": state, "epoch": epoch}
+    """One switch gesture through C-POST, on the view read just before it."""
+    body = {"target": target, "state": state, "view_id": get_posture(client)["view_id"]}
     resp = client.post("/api/terminal/posture", json=body)
-    if resp.status_code == 409 and resp.json()["detail"].get("stamped"):
-        body["epoch"] = resp.json()["detail"]["epoch"]
-        resp = client.post("/api/terminal/posture", json=body)
     assert resp.status_code == 200, resp.text
     return resp.json()
 
@@ -1270,7 +1266,7 @@ class TestTheWriteColumns:
         with patch.object(control_context, "read_record_status", return_value=(None, "missing")):
             payload = get_posture(client)
         assert all(row["switch"] == "off" for row in payload["targets"])
-        assert payload["switch_epoch"] is None
+        assert payload["view_id"] is None
         assert payload["any_armed"] is False
 
     def test_an_unreadable_record_is_a_null_switch_and_record_unavailable(
@@ -1286,7 +1282,7 @@ class TestTheWriteColumns:
             assert row["write_reason"] == "record_unavailable", row["target"]
             assert row["write_phrase"] == refusal_phrase("record_unavailable", row["target_kind"])
         assert payload["any_armed"] is False
-        assert payload["switch_epoch"] is None
+        assert payload["view_id"] is None
 
     def test_any_armed_counts_a_machine_this_render_no_longer_configures(
         self, make_client, tmp_path, agent_data_root
@@ -1351,14 +1347,22 @@ class TestTheWriteColumns:
         assert row_for(posture, "va")["prompt"] is True
         assert posture["any_armed"] is True
 
-    def test_the_switch_epoch_is_the_records(self, make_client, tmp_path, agent_data_root):
-        """As a decimal string: integer nanoseconds exceed a browser's exact range."""
+    def test_a_stop_during_the_read_makes_the_view_old(
+        self, make_client, tmp_path, agent_data_root, monkeypatch
+    ):
+        """The view is named before the facts are read, never after."""
+        read = control_context.read_record_status
+
+        def stop_then_read(**kwargs):
+            monkeypatch.setattr(control_context, "read_record_status", read)
+            control_context.set_switch("all", "off")
+            return read(**kwargs)
+
         with make_client(armed(tmp_path)) as client:
             switch_on(agent_data_root, "va")
-            payload = get_posture(client)
-        record = control_context.read_record()
-        assert record is not None and record.switch_epoch is not None
-        assert payload["switch_epoch"] == str(record.switch_epoch)
+            monkeypatch.setattr(control_context, "read_record_status", stop_then_read)
+            seen = get_posture(client)["view_id"]
+            assert seen != get_posture(client)["view_id"]
 
     def test_a_demoted_logins_on_stays_recorded_and_inert(
         self, make_client, tmp_path, agent_data_root

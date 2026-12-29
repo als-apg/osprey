@@ -282,31 +282,33 @@ def _settle_chat(page: Any) -> None:
 def set_write_switch(stack: VideoStack, target: str, state: str) -> None:
     """Move this login's write switch for *target*, as the chip's gesture does.
 
-    A null epoch stands for a record the switch has never moved on; a 409 names
-    the epoch that is current, and the move is tried once more with it.
+    The move is made on the view read just before it. A 409 means that the
+    record was written in between, and the move is tried once more on a new view.
     """
 
-    def post(epoch: str | None) -> None:
-        body = json.dumps({"target": target, "state": state, "epoch": epoch}).encode()
+    def ask(method: str, body: dict[str, Any] | None = None) -> Any:
         request = urllib.request.Request(
             f"{stack.base_url}/api/terminal/posture",
-            data=body,
-            method="POST",
+            data=None if body is None else json.dumps(body).encode(),
+            method=method,
             headers={
                 capture.OPERATOR_SECRET_HEADER: stack.operator_secret,
                 "Content-Type": "application/json",
             },
         )
-        with urllib.request.urlopen(request, timeout=RESTART_TIMEOUT_S):
-            pass
+        with urllib.request.urlopen(request, timeout=RESTART_TIMEOUT_S) as resp:
+            return json.loads(resp.read())
+
+    def move() -> None:
+        ask("POST", {"target": target, "state": state, "view_id": ask("GET")["view_id"]})
 
     try:
         try:
-            post(None)
+            move()
         except urllib.error.HTTPError as exc:
             if exc.code != 409:
                 raise
-            post(json.loads(exc.read())["detail"]["epoch"])
+            move()
     except (urllib.error.URLError, OSError, ValueError, KeyError) as exc:
         raise ProbeFailed("write-switch", f"could not set {target} to {state}: {exc}") from exc
 

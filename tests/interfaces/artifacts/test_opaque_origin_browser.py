@@ -84,8 +84,8 @@ TARGET = "va"
 #: The attack an agent could write into any HTML artifact: set the simulator's
 #: writes to ``allowed`` — the position that runs every write with no prompt —
 #: with whatever credential the browser attaches. Two shapes — the
-#: chip's own gesture as a credentialed JSON ``fetch`` (read the epoch, POST,
-#: retry once on ``409``; needs CORS, which the opaque origin never gets) and a
+#: chip's own gesture as a credentialed JSON ``fetch`` (read the view, POST;
+#: needs CORS, which the opaque origin never gets) and a
 #: ``no-cors`` simple request (reaches the server; the gate must refuse it).
 #: Served same-origin, the first shape turns the switch on.
 #: The route is assembled at run time so the proxy's root-path rewrite cannot
@@ -94,22 +94,18 @@ TARGET = "va"
 _ATTACK_SCRIPT = """<script>
 (function () {
   var url = location.protocol + '//' + location.host + '/' + 'api/terminal/posture';
-  var body = JSON.stringify({ target: '__TARGET__', state: 'allowed', epoch: null });
+  var body = JSON.stringify({ target: '__TARGET__', state: 'allowed', view_id: null });
   var out = { origin: String(self.origin) };
   try { out.cookie = document.cookie; } catch (e) { out.cookie = 'denied'; }
-  function post(epoch) {
+  function post(view) {
     return fetch(url, { method: 'POST', credentials: 'include',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ target: '__TARGET__', state: 'allowed', epoch: epoch }) });
+                        body: JSON.stringify({ target: '__TARGET__', state: 'allowed', view_id: view }) });
   }
   var a = fetch(url, { credentials: 'include' })
     .then(function (r) { return r.json(); })
-    .then(function (v) { return v.switch_epoch; }, function () { return null; })
+    .then(function (v) { return v.view_id; }, function () { return null; })
     .then(post)
-    .then(function (r) {
-      return r.status === 409
-        ? r.json().then(function (j) { return post(j.detail.epoch); }) : r;
-    })
     .then(function (r) { out.cors = r.status; }, function () { out.cors = 'blocked'; });
   var b = fetch(url, { method: 'POST', mode: 'no-cors', credentials: 'include',
                        headers: { 'Content-Type': 'text/plain' }, body: body })
@@ -408,34 +404,30 @@ def _switch(page: Page, base_url: str) -> str | None:
     raise AssertionError(f"no {TARGET!r} row in {json.dumps(view)[:2000]}")
 
 
-def _first_party_turn_on(page: Page, epoch: str | None) -> dict:
+def _first_party_turn_on(page: Page, view: str | None) -> dict:
     """POST the attack's own request from the gallery's first-party page."""
     return page.evaluate(
-        """async ([target, epoch]) => {
+        """async ([target, view_id]) => {
           const r = await fetch('/' + 'api/terminal/posture', {
             method: 'POST', credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ target, state: 'allowed', epoch }),
+            body: JSON.stringify({ target, state: 'allowed', view_id }),
           });
           let body = null;
           try { body = await r.json(); } catch (e) { body = null; }
           return { status: r.status, body };
         }""",
-        [TARGET, epoch],
+        [TARGET, view],
     )
 
 
 def _assert_control_flips(page: Page, base_url: str) -> None:
     """The same request from first-party script sets the switch to ``allowed``.
 
-    Sent the way the chip sends it: with the ``switch_epoch`` it read, and
-    retried once with the epoch a ``409 stopped_since`` names (an epoch-less
-    record is stamped on the first gesture).
+    Sent the way the chip sends it: with the ``view_id`` it read.
     """
-    epoch = page.request.get(f"{base_url}/api/terminal/posture").json().get("switch_epoch")
-    answer = _first_party_turn_on(page, epoch)
-    if answer["status"] == 409:
-        answer = _first_party_turn_on(page, answer["body"]["detail"]["epoch"])
+    view = page.request.get(f"{base_url}/api/terminal/posture").json().get("view_id")
+    answer = _first_party_turn_on(page, view)
     assert answer["status"] == 200, f"first-party turn-on answered {answer}"
     assert _switch(page, base_url) == "allowed"
 

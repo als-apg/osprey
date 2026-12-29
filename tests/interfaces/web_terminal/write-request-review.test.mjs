@@ -113,6 +113,7 @@ const cardOf = (/** @type {string} */ id, /** @type {object} */ o = {}) =>
     })),
     approvable: true,
     refusal: null,
+    view_id: `v-${id[0]}`,
     limits_note: 'A write the limits database refuses still costs its step.',
     ...o,
   });
@@ -345,7 +346,7 @@ describe('what it shows', () => {
 });
 
 describe('the answers', () => {
-  test('Approve posts the selected request with the session, then selects nothing', async () => {
+  test('Approve posts the selected request and the view of its card, then selects nothing', async () => {
     openWriteRequestReview();
     await flush();
     approveBtn().click();
@@ -355,7 +356,7 @@ describe('the answers', () => {
     await flush();
 
     expect(posted()).toEqual([
-      { path: BASE, method: 'POST', json: { request_id: A, session_id: 'sess' } },
+      { path: BASE, method: 'POST', json: { request_id: A, view_id: 'v-a', session_id: 'sess' } },
     ]);
     expect(status().dataset.tone).toBe('done');
     expect(status().textContent).toContain('Approved run-42');
@@ -392,6 +393,30 @@ describe('the answers', () => {
     expect(status().hidden).toBe(false);
     expect(items().map((b) => b.dataset.request)).toEqual([A, B]);
     expect(approveBtn().disabled).toBe(false);
+  });
+
+  test('an approval on an old card selects nothing until its request is read again', async () => {
+    const phrase = 'This card is out of date. Select the request again to review it.';
+    posts[BASE] = [
+      new chip.TargetRequestError('HTTP 409', 409, { reason: 'stopped_since', phrase }),
+    ];
+    openWriteRequestReview();
+    await flush();
+    cards[A] = cardOf(A, { view_id: 'v-new' });
+    approveBtn().click();
+    await flush();
+    // The second half of a double click finds nothing to approve.
+    approveBtn().click();
+    await flush();
+    expect(posted()).toHaveLength(1);
+    expect(detail().textContent).toContain(phrase);
+    expect(approveBtn().disabled).toBe(true);
+
+    items()[0].click();
+    await flush();
+    approveBtn().click();
+    await flush();
+    expect(posted()[1].json.view_id).toBe('v-new');
   });
 
   test('Approve stays off on a card the server refuses, which says why', async () => {

@@ -596,12 +596,11 @@ def _switch_of(terminal: Terminal, target: str) -> str | None:
 def _turn_switch(terminal: Terminal, target: str, state: str) -> dict[str, Any]:
     """Move this login's switch to *state* for *target* the way the header chip does.
 
-    ``GET`` reads the record's ``switch_epoch`` and the ``POST`` sends it back
-    with ``{target, state, epoch}``; a ``409`` that just stamped an epoch-less
-    record is retried once with the epoch it carries, the chip's own single
-    retry. Anything but a 200 fails here with the route's body. Returns that body.
+    ``GET`` reads the ``view_id`` and the ``POST`` sends it back with
+    ``{target, state}``; after a ``409`` (the record was written in between) it
+    looks once more, as a person does. Anything but a 200 fails here with the
+    route's body. Returns that body.
     """
-    epoch = terminal.posture().get("switch_epoch")
     for _attempt in range(2):
         answer = terminal.post(
             "/api/terminal/posture",
@@ -609,14 +608,11 @@ def _turn_switch(terminal: Terminal, target: str, state: str) -> dict[str, Any]:
                 "session_id": terminal.session_id,
                 "target": target,
                 "state": state,
-                "epoch": epoch,
+                "view_id": terminal.posture().get("view_id"),
             },
         )
-        detail = answer.json().get("detail") if answer.status_code == 409 else None
-        if isinstance(detail, dict) and detail.get("stamped"):
-            epoch = detail.get("epoch")
-            continue
-        break
+        if answer.status_code != 409:
+            break
     assert answer.status_code == 200, answer.text
     body: dict[str, Any] = answer.json()
     assert (body.get("target"), body.get("state")) == (target, state), body

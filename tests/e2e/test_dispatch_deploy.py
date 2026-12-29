@@ -1852,7 +1852,7 @@ out = {"status": 0, "body": "(no port variable set in this container)"}
 for port_name, port in candidates:
     req = urllib.request.Request(
         "http://127.0.0.1:%s/api/terminal/posture" % port,
-        data=json.dumps({"target": "all", "state": "off", "epoch": None}).encode("utf-8"),
+        data=json.dumps({"target": "all", "state": "off", "view_id": None}).encode("utf-8"),
         method="POST",
         headers={"Content-Type": "application/json", "X-Osprey-Terminal-Secret": secret},
     )
@@ -1959,10 +1959,9 @@ def test_a_chip_toggle_lands_the_owners_own_record_on_the_host_tree(
     record = json.loads(record_path.read_text(encoding="utf-8"))
     reported = json.loads(answer["body"])
     assert (reported.get("target"), reported.get("state")) == ("all", "off"), reported
-    on_disk = record.get("switch_epoch")
-    assert reported.get("switch_epoch") == (None if on_disk is None else str(on_disk)), (
-        f"the chip answered epoch {reported.get('switch_epoch')} but the host record "
-        f"carries {record.get('switch_epoch')}: the toggle did not land on this file: {record}"
+    assert record.get("switch_epoch") != seed.get("switch_epoch"), (
+        f"a stop of every target moves the record's epoch, and the host record still "
+        f"carries the one from before: the toggle did not land on this file: {record}"
     )
     still_armed = sorted(
         t for t, state in (record.get("switch") or {}).items() if state not in (None, "off")

@@ -221,7 +221,8 @@ def _run_to_completion(login: Login, environment: dict[str, Any]) -> dict[str, A
     (request,) = _until(f"the write request of run {job}", waiting, RUN_TIMEOUT_SEC)
     route = "/api/terminal/write-authorizations"
     card = _ok(login.terminal("GET", f"{route}/requests/{request['id']}"))
-    _ok(login.terminal("POST", route, json={"request_id": request["id"]}))
+    answer = {"request_id": request["id"], "view_id": card["view_id"]}
+    _ok(login.terminal("POST", route, json=answer))
 
     _until(f"the end of run {job}", lambda: not _still_going(login, job), RUN_TIMEOUT_SEC)
     (result,) = [entry for entry in _ok(login.panel("GET", "/results")) if entry["job_id"] == job]

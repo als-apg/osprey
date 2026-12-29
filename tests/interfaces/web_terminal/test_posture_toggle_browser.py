@@ -188,10 +188,10 @@ TURN_ON_SENTENCE = (
 #: What a stop the store could not record says (C-POST 503 on off).
 STOP_NOT_TAKEN = "The stop did not take effect — writes are still on."
 
-#: What a widening a stop overtook says (C-POST 409 stopped_since).
+#: What a widening on an old view says (C-POST 409 stopped_since).
 STOPPED_SINCE = (
-    "Writes were turned off after this turn-on began — nothing was turned on. "
-    "Click again to turn them on."
+    "This view was out of date, for example because of a stop. Nothing was turned on. "
+    "Click again to turn writes on."
 )
 
 #: The tier's ceiling, as the held ``allowed`` option and the capped row say it.
@@ -1055,12 +1055,12 @@ def test_a_widening_a_stop_overtook_is_refused_and_the_next_click_lands(
 ):
     """A stop between the click and the confirm wins: ``409``, then a fresh retry.
 
-    The confirm is raised on the switch epoch the page read. While it is up,
-    a stop lands from elsewhere — every machine off, which moves the epoch — so
+    The confirm is raised on the view the page read. While it is up, a stop
+    lands from elsewhere — every machine off, which makes that view old — so
     the widening it confirms was begun before a stop it never saw. The route
     answers ``409 stopped_since``; the dialog's question no longer holds, so it
     closes, the row says nothing was turned on, and the record arms nothing.
-    The next click is made on the re-read, carries the new epoch, and lands.
+    The next click is made on the re-read, carries the new view, and lands.
     """
     with chip_hub(tmp_path, monkeypatch, switch={SWITCH_TARGET: "asked"}) as (
         base_url,
@@ -1073,7 +1073,6 @@ def test_a_widening_a_stop_overtook_is_refused_and_the_next_click_lands(
             expect(popover_row(page, POSTURE_TARGET)).to_have_attribute(
                 "data-state", "off", timeout=TIMEOUT
             )
-            epoch_before = read_record().switch_epoch
 
             _move(page, POSTURE_TARGET, "asked")
             expect(page.locator(MODAL_TITLE)).to_have_text(
@@ -1082,7 +1081,6 @@ def test_a_widening_a_stop_overtook_is_refused_and_the_next_click_lands(
             # The stop, out of band: the same writer every surface uses.
             control_context.set_switch("all", "off")
             control_context.invalidate_cache()
-            assert read_record().switch_epoch != epoch_before
             page.locator(MODAL_CONFIRM).click()
 
             expect(page.locator(OPEN_MODAL)).to_have_count(0, timeout=TIMEOUT)
@@ -1195,7 +1193,7 @@ def test_a_readonly_login_or_an_app_render_offers_nothing_armed(
                             "session_id": None,
                             "target": target,
                             "state": position,
-                            "epoch": None,
+                            "view_id": None,
                         },
                         timeout=60,
                     )

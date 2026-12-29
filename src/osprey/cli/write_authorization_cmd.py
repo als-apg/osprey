@@ -356,7 +356,9 @@ def approve(
     request: str, owner: str | None, config_option: Path | None, yes: bool, repo: Path | None
 ) -> None:
     """Approve REQUEST (a request file, or its id) as its owner."""
+    from osprey import control_view
     from osprey import write_authorization as approval
+    from osprey_connectors import control_context
     from osprey_connectors import write_authorization as wa
     from osprey_connectors.identity import acting_identity
 
@@ -397,6 +399,11 @@ def approve(
             f"The request names {wanted.target!r}, which is not a control target of this "
             f"deployment ({', '.join(configured) or 'none configured'}); nothing was approved."
         )
+    try:
+        seen = control_view.open_view(wanted.target, scope.record_file(login))
+    except (control_context.RecordUnavailable, OSError, RuntimeError) as exc:
+        fail("Not approved: nothing was written", str(exc))
+        raise click.Abort() from None
     checks = approval.check_channels(wanted, config=scope.config, config_path=scope.config_path)
     _show_card(approval.card(wanted, checks))
     problem = approval.refusal(checks)
@@ -407,9 +414,17 @@ def approve(
         raise click.Abort()
     peers = None if scope.ledger is None else (scope.ledger,)
     try:
-        grant = wa.approve_request(
-            wanted, surface="cli", record_file=scope.record_file(login), peers=peers
+        grant = approval.approve_on_view(
+            wanted, seen=seen, surface="cli", record_file=scope.record_file(login), peers=peers
         )
+    except approval.ViewOutdated as exc:
+        raise click.ClickException(
+            "A change arrived during the approval, for example a stop, so the approval was "
+            "withdrawn. The program must ask again."
+            if exc.withdrawn
+            else "This review is out of date, for example because of a stop. Nothing was "
+            "approved. Run the command again."
+        ) from None
     except wa.AuthorizationRefused as exc:
         raise click.ClickException(f"Not approved ({exc.reason}): {exc}") from None
     except FileExistsError:

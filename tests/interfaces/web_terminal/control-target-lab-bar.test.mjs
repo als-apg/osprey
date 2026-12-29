@@ -22,8 +22,8 @@
  * 3. **The bar drifts from the chip.** A Lab page in its own window must say what the
  *    sidebar chip says and do what it does: the kind and the three state
  *    words (off, asked, allowed), the three-option control, the widening
- *    confirm and its sentence, all-off, the stamped-retry rule, the
- *    stop-not-taken sentence, and C-POST's body with `session_id: null`.
+ *    confirm and its sentence, all-off, the stop-not-taken sentence, and
+ *    C-POST's body with `session_id: null`.
  * 4. **The sheet keeps a louder `allowed`.** The bar ships no style of its
  *    own; `terminal.css` is pinned here to carry a distinct
  *    `[data-state="allowed"]` treatment and no two-position toggle.
@@ -102,10 +102,8 @@ function closureOf(entry) {
 const FACTS = '../../../src/osprey/interfaces/web_terminal/static/js/control-target-facts.js';
 const { STOP_NOT_TAKEN_SENTENCE, TURN_ON_SENTENCE } = await import(FACTS);
 
-/** The epoch the roster's switch record carries (C-GET `switch_epoch`). */
-// A decimal string, as the route sends it: nanoseconds with low digits that a
-// JSON number would round away.
-const EPOCH = '1793181592449148123';
+/** The view the roster was read on (C-GET `view_id`), opaque as the route sends it. */
+const VIEW = '18e2f5a0c1d2e3f4-2a7-5b1c';
 
 /** C-GET's columns for the three positions a switch can stand in. */
 const ASKED = {
@@ -186,7 +184,7 @@ const viewOf = (o = {}) => ({
   servers: [],
   store_available: true,
   readonly_run: false,
-  switch_epoch: EPOCH,
+  view_id: VIEW,
   any_armed: true,
   locks: { readonly_run: false, tier: 'allowed' },
   execution_in_flight: [],
@@ -716,7 +714,7 @@ describe("the chip's words and gestures", () => {
 
   test('turning writes off posts C-POST to the hub with session_id null, and asks nothing', async () => {
     await openPopover();
-    postAnswers.push({ ok: true, body: { target: 'standin', state: 'off', switch_epoch: EPOCH } });
+    postAnswers.push({ ok: true, body: { target: 'standin', state: 'off' } });
     optionEl('standin', 'off').click();
     await flush();
 
@@ -727,7 +725,7 @@ describe("the chip's words and gestures", () => {
       session_id: null,
       target: 'standin',
       state: 'off',
-      epoch: EPOCH,
+      view_id: VIEW,
       waived: false,
     });
   });
@@ -749,7 +747,7 @@ describe("the chip's words and gestures", () => {
     );
     expect(confirmBtn().textContent).toBe('Set writes to asked');
 
-    postAnswers.push({ ok: true, body: { target: 'live', state: 'asked', switch_epoch: EPOCH } });
+    postAnswers.push({ ok: true, body: { target: 'live', state: 'asked' } });
     confirmBtn().click();
     await flush();
 
@@ -757,7 +755,7 @@ describe("the chip's words and gestures", () => {
       session_id: null,
       target: 'live',
       state: 'asked',
-      epoch: EPOCH,
+      view_id: VIEW,
       waived: false,
     });
     expect(confirmEl()).toBeNull();
@@ -774,7 +772,7 @@ describe("the chip's words and gestures", () => {
     );
     expect(confirmBtn().textContent).toBe('Set writes to allowed');
 
-    postAnswers.push({ ok: true, body: { target: 'live', state: 'allowed', switch_epoch: EPOCH } });
+    postAnswers.push({ ok: true, body: { target: 'live', state: 'allowed' } });
     confirmBtn().click();
     await flush();
 
@@ -782,7 +780,7 @@ describe("the chip's words and gestures", () => {
       session_id: null,
       target: 'live',
       state: 'allowed',
-      epoch: EPOCH,
+      view_id: VIEW,
       waived: false,
     });
   });
@@ -798,7 +796,7 @@ describe("the chip's words and gestures", () => {
       session_id: null,
       target: 'live',
       state: 'asked',
-      epoch: EPOCH,
+      view_id: VIEW,
       waived: false,
     });
   });
@@ -806,7 +804,7 @@ describe("the chip's words and gestures", () => {
   test('turn all writes off posts all/off from the bar, and asks nothing', async () => {
     await openPopover();
     expect(allOffEl().disabled).toBe(false);
-    postAnswers.push({ ok: true, body: { target: 'all', state: 'off', switch_epoch: EPOCH } });
+    postAnswers.push({ ok: true, body: { target: 'all', state: 'off' } });
     allOffEl().click();
     await flush();
 
@@ -817,7 +815,7 @@ describe("the chip's words and gestures", () => {
       session_id: null,
       target: 'all',
       state: 'off',
-      epoch: EPOCH,
+      view_id: VIEW,
       waived: false,
     });
   });
@@ -828,32 +826,6 @@ describe("the chip's words and gestures", () => {
     );
     await openPopover();
     expect(allOffEl().disabled).toBe(true);
-  });
-
-  test('a stamped 409 is retried once, with the epoch it returned', async () => {
-    await openPopover();
-    optionEl('live', 'asked').click();
-    await flush();
-    postAnswers.push(
-      {
-        ok: false,
-        status: 409,
-        body: { detail: { reason: 'stopped_since', epoch: '12', stamped: true } },
-      },
-      {
-        ok: false,
-        status: 409,
-        body: { detail: { reason: 'stopped_since', epoch: '13', stamped: true } },
-      },
-      { ok: true, body: {} }
-    );
-    confirmBtn().click();
-    await flush();
-
-    expect(posts().map((p) => p.body)).toEqual([
-      { session_id: null, target: 'live', state: 'asked', epoch: EPOCH, waived: false },
-      { session_id: null, target: 'live', state: 'asked', epoch: '12', waived: false },
-    ]);
   });
 
   test('a stop the record did not take says so', async () => {
@@ -877,7 +849,7 @@ describe("the chip's words and gestures", () => {
     await openPopover();
     postAnswers.push({
       ok: true,
-      body: { target: 'standin', state: 'asked', switch_epoch: EPOCH },
+      body: { target: 'standin', state: 'asked' },
     });
     optionEl('standin', 'asked').click();
     await flush();
@@ -887,7 +859,7 @@ describe("the chip's words and gestures", () => {
       session_id: null,
       target: 'standin',
       state: 'asked',
-      epoch: EPOCH,
+      view_id: VIEW,
       waived: true,
     });
     expect(statusEl()?.textContent).toBe(TURN_ON_SENTENCE);
