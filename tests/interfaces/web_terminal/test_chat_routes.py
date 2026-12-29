@@ -1551,6 +1551,133 @@ class TestChatInterruptEndpointIntegration:
             session.release_turn(token)
             await registry.cleanup_all()
 
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            CLIConnectionError("ProcessTransport is not ready for writing"),
+            Exception("Control request timeout: interrupt"),
+        ],
+        ids=["not-delivered", "not-acknowledged"],
+    )
+    async def test_an_interrupt_the_agent_does_not_take_is_an_error(self, caplog, failure):
+        """The caller is told, the reason is logged, and the turn still reads as running."""
+        with _seam(_stall_responder()) as make:
+            registry = OperatorRegistry()
+            req = _req(registry)
+            session, token = await _inflight_session(req, "c", make)
+            client = make.created[0]
+
+            with patch.object(client, "interrupt", side_effect=failure):
+                with caplog.at_level("WARNING"), pytest.raises(HTTPException) as refused:
+                    await chat_module.interrupt_chat("c", req)
+
+            assert refused.value.status_code == 502
+            assert refused.value.detail["error"] == "interrupt_failed"
+            assert str(failure) in caplog.text
+            assert session.turn_running
+
+            # The next press reaches the agent.
+            resp = await chat_module.interrupt_chat("c", req)
+            assert resp.status_code == 204
+            assert client.interrupt_calls == 1
+            session.release_turn(token)
+            await registry.cleanup_all()
+
+    async def test_a_late_stop_does_not_reach_the_next_turn(self):
+        with _seam(_stall_responder()) as make:
+            registry = OperatorRegistry()
+            req = _req(registry)
+            session, token = await _inflight_session(req, "c", make)
+            client = make.created[0]
+            first = session.subscribe()[1]["turn"]
+            late = chat_module.InterruptRequest(turn=first)
+
+            client.interrupted.set()  # the first turn ends by itself
+            await asyncio.wait_for(session._turn_closed.wait(), timeout=2.0)
+            session.release_turn(token)
+
+            # With nothing running there is nothing to stop.
+            assert (await chat_module.interrupt_chat("c", req, late)).status_code == 204
+
+            session, token = await _inflight_session(req, "c", make)
+            await session.enqueue("and the tunes?")
+            second = session.subscribe()[1]["turn"]
+            assert second != first
+            with pytest.raises(HTTPException) as refused:
+                await chat_module.interrupt_chat("c", req, late)
+
+            assert refused.value.status_code == 409
+            assert refused.value.detail["error"] == "turn_ended"
+            assert client.interrupt_calls == 0
+            # Nothing of the second turn was touched, its queue included.
+            assert [item["state"] for item in session.queued] == ["queued"]
+
+            resp = await chat_module.interrupt_chat(
+                "c", req, chat_module.InterruptRequest(turn=second)
+            )
+            assert resp.status_code == 204
+            assert client.interrupt_calls == 1
+            session.release_turn(token)
+            await registry.cleanup_all()
+
+    async def test_a_turn_that_starts_while_the_stop_holds_the_queue_is_left_alone(self):
+        """Taking the queue back waits on the agent, and the turn can end meanwhile."""
+        with _seam(_stall_responder()) as make:
+            registry = OperatorRegistry()
+            req = _req(registry)
+            session, token = await _inflight_session(req, "c", make)
+            client = make.created[0]
+            first = session.subscribe()[1]["turn"]
+
+            async def next_turn_starts(**_kwargs):
+                client.interrupted.set()
+                await asyncio.wait_for(session._turn_closed.wait(), timeout=2.0)
+                await session.send_prompt("next")
+                await asyncio.wait_for(client.reached_hold.wait(), timeout=2.0)
+
+            with patch.object(session, "_hold_queued", next_turn_starts):
+                with pytest.raises(HTTPException) as refused:
+                    await chat_module.interrupt_chat(
+                        "c", req, chat_module.InterruptRequest(turn=first)
+                    )
+
+            assert refused.value.status_code == 409
+            assert client.interrupt_calls == 0
+            session.release_turn(token)
+            await registry.cleanup_all()
+
+    @pytest.mark.parametrize("taken", [True, False])
+    async def test_a_stop_while_only_a_background_agent_works(self, taken):
+        """The background agent is all there is to stop; one it does not take is an error."""
+        with _seam(_stall_responder()) as make:
+            registry = OperatorRegistry()
+            req = _req(registry)
+            session, token = await _inflight_session(req, "c", make)
+            client = make.created[0]
+            session._task_calls["task-7"] = "call-7"
+            session._background.add("call-7")
+            session._idle_wait = True
+            stopped: list[str] = []
+
+            async def stop_task(task_id):
+                if not taken:
+                    raise Exception("Control request timeout: stop_task")
+                stopped.append(task_id)
+
+            client.stop_task = stop_task
+            if taken:
+                resp = await chat_module.interrupt_chat("c", req)
+                assert resp.status_code == 204
+                assert stopped == ["task-7"]
+            else:
+                with pytest.raises(HTTPException) as refused:
+                    await chat_module.interrupt_chat("c", req)
+                assert refused.value.detail["error"] == "interrupt_failed"
+            assert client.interrupt_calls == 0
+
+            session.release_turn(token)
+            await registry.cleanup_all()
+
     async def test_idle_session_interrupt_is_noop_204(self):
         with _seam(_clean_responder()) as make:
             registry = OperatorRegistry()

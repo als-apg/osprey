@@ -277,20 +277,21 @@ export function sendPrompt(chatId, prompt, callbacks = {}) {
 /**
  * Interrupt the in-flight turn for *chatId* server-side. The queued messages
  * are held back, shown as not sent, unless `sendQueued` asks the agent to
- * answer them once the turn has ended.
+ * answer them once the turn has ended. `turn` names the turn to stop (the
+ * `seq` of its `turn_start`); a later one is left alone. Resolves once the
+ * agent took the interrupt or had nothing to stop, never as proof that the turn
+ * ended. Rejects with a {@link TransportError}: 502 `interrupt_failed` when the
+ * agent did not take it, 409 `turn_ended` when another turn runs.
  * @param {string} chatId
- * @param {{ sendQueued?: boolean }} [options]
+ * @param {{ sendQueued?: boolean, turn?: number | null, signal?: AbortSignal }} [options]
  * @returns {Promise<Response>}
  */
-export async function interrupt(chatId, { sendQueued = false } = {}) {
+export async function interrupt(chatId, { sendQueued = false, turn = null, signal } = {}) {
   const res = await fetch(withPrefix(`${CHAT_ENDPOINT}/${encodeURIComponent(chatId)}/interrupt`), {
     method: 'POST',
-    ...(sendQueued
-      ? {
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ send_queued: true }),
-        }
-      : {}),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ send_queued: sendQueued, turn }),
+    signal,
   });
   if (!res.ok) throw await transportError(res);
   return res;

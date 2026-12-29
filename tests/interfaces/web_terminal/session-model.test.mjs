@@ -105,9 +105,10 @@ beforeEach(async () => {
   mocks.chatHandlers = {};
   // A stop that works ends the turn: the console goes idle and says so.
   mocks.stopTurn.mockReset().mockImplementation(async () => {
-    if (!mocks.stopResult) return;
+    if (!mocks.stopResult) return true;
     mocks.streaming = false;
     for (const fn of mocks.chatHandlers.busy ?? []) fn({ busy: false });
+    return true;
   });
   mocks.newConversation.mockReset().mockImplementation(() => pointer.setPointer(KNEW));
   mocks.startNewSession.mockReset();
@@ -279,6 +280,19 @@ describe('switchTo', () => {
       expect(await moving).toBe(false);
       expect(ui.error.hidden).toBe(false);
       expect(ui.error.textContent).toMatch(/did not stop/);
+      expect(pointer.getPointer()).toBe(K1);
+    });
+
+    test('a stop the agent did not take keeps the session and says so at once', async () => {
+      await boot();
+      mocks.stopTurn.mockResolvedValue(false);
+      const ui = { error: document.createElement('div'), confirm: null, done: vi.fn() };
+      ui.error.hidden = true;
+      mocks.showConfirm.mockImplementation((spec) => spec.onConfirm(ui));
+
+      expect(await model.switchTo(model.rows()[1], { reason: 'gesture' })).toBe(false);
+      expect(ui.error.hidden).toBe(false);
+      expect(ui.done).not.toHaveBeenCalled();
       expect(pointer.getPointer()).toBe(K1);
     });
 

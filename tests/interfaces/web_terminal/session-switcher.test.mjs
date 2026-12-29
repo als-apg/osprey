@@ -102,6 +102,7 @@ beforeEach(async () => {
     mocks.showTerminalSurface,
   ])
     fn.mockReset();
+  mocks.stopTurn.mockResolvedValue(true);
   mocks.resumeSession.mockImplementation(async (key) => pointer.setPointer(key));
   mocks.newConversation.mockImplementation(() => pointer.setPointer(KNEW));
   calls = [];
