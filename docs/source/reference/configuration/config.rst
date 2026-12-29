@@ -693,9 +693,13 @@ The chat shows the mic only when the server has all three of these:
 The images that ``osprey build`` makes do not have these yet, so voice input
 works only where the web terminal runs from a Python environment on the host.
 
+Browsers give a page the microphone only over HTTPS or on ``localhost``. On a
+page opened over plain HTTP from another computer, the chat shows no mic.
+``GET /api/speech/status`` says what the server does not have.
+
 The model does not load in the web terminal's process. It loads in one worker
-process on the first clip, and the worker stops after ``idle_minutes`` without
-a clip. A loaded ``small.en`` uses approximately 1.3 GB of memory, so an
+process on the first clip. The worker stops after ``idle_minutes`` without a
+clip, and when the web terminal stops. A loaded ``small.en`` uses approximately 1.3 GB of memory, so an
 operator who does not use voice input costs nothing.
 
 .. list-table::
@@ -717,7 +721,8 @@ operator who does not use voice input costs nothing.
      - ``Ctrl+Shift+Space``
      - The key to hold for the ``key`` input: modifiers and one key joined by
        ``+`` (for example ``F8`` or ``Alt+M``). The chat refuses a key that the
-       terminal already uses, and tells the operator.
+       page already uses, and tells the operator. It hears the key while the
+       focus is on its own page, not in a panel.
    * - ``web.voice.model``
      - ``small.en``
      - The Whisper model, by name (``base.en`` is faster and less accurate).
