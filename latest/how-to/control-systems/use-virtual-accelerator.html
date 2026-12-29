@@ -1645,6 +1645,14 @@ element.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">pulsed_kick</span></code>: the setting of a pulsed magnet, which kicks a shot at
 its <code class="docutils literal notranslate"><span class="pre">element</span></code> on the first turns only. It starts at its <code class="docutils literal notranslate"><span class="pre">start</span></code>, <code class="docutils literal notranslate"><span class="pre">0</span></code>
 when it states none; see <em>Pulsed magnets</em> below.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">shot_turns</span></code>: the turns a shot tracks, a whole number from <code class="docutils literal notranslate"><span class="pre">1</span></code> to the
+block’s <code class="docutils literal notranslate"><span class="pre">turns</span></code>, as a BPM’s acquisition length is set per shot. It
+starts at its <code class="docutils literal notranslate"><span class="pre">start</span></code>, the block’s <code class="docutils literal notranslate"><span class="pre">turns</span></code> when it states none, and
+names no element. The arrays keep their <code class="docutils literal notranslate"><span class="pre">samples</span></code>: after the last
+tracked turn they read the beam as that turn left it, and
+<code class="docutils literal notranslate"><span class="pre">turns_tracked</span></code> reads the turns of the last shot. Any other value sets
+no shot up (<code class="docutils literal notranslate"><span class="pre">shot_status</span></code> reads it). Without the record every shot
+tracks the block’s <code class="docutils literal notranslate"><span class="pre">turns</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">shot_fault</span></code>: a setting no machine has, which makes its <code class="docutils literal notranslate"><span class="pre">element</span></code> miss
 the next shots. It starts at <code class="docutils literal notranslate"><span class="pre">0</span></code>; see <em>Rehearsing a missed shot</em> below.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">delivery_delay</span></code>: a setting no machine has, the seconds from a shot to its
@@ -1652,8 +1660,8 @@ arrays, <code class="docutils literal notranslate"><span class="pre">0</span></c
 <em>Rehearsing a late delivery</em> below.</p></li>
 </ul>
 <p>Declare <code class="docutils literal notranslate"><span class="pre">arm</span></code>, <code class="docutils literal notranslate"><span class="pre">rf_switch</span></code>, <code class="docutils literal notranslate"><span class="pre">pilot_tone</span></code>, <code class="docutils literal notranslate"><span class="pre">stored</span></code>, <code class="docutils literal notranslate"><span class="pre">offset_*</span></code>,
-<code class="docutils literal notranslate"><span class="pre">mismatch_*</span></code>, <code class="docutils literal notranslate"><span class="pre">pulsed_kick</span></code>, <code class="docutils literal notranslate"><span class="pre">shot_fault</span></code> and <code class="docutils literal notranslate"><span class="pre">delivery_delay</span></code> channels
-<code class="docutils literal notranslate"><span class="pre">role:</span> <span class="pre">setpoint</span></code>, and each array
+<code class="docutils literal notranslate"><span class="pre">mismatch_*</span></code>, <code class="docutils literal notranslate"><span class="pre">pulsed_kick</span></code>, <code class="docutils literal notranslate"><span class="pre">shot_turns</span></code>, <code class="docutils literal notranslate"><span class="pre">shot_fault</span></code> and <code class="docutils literal notranslate"><span class="pre">delivery_delay</span></code>
+channels <code class="docutils literal notranslate"><span class="pre">role:</span> <span class="pre">setpoint</span></code>, and each array
 <code class="docutils literal notranslate"><span class="pre">value_type:</span> <span class="pre">waveform</span></code> with <code class="docutils literal notranslate"><span class="pre">shape:</span> <span class="pre">[&lt;samples&gt;]</span></code>, here
 <code class="docutils literal notranslate"><span class="pre">[260]</span></code>. Every other record is a float, and some may have the type of the
 machine’s own channel instead:</p>
@@ -2443,7 +2451,8 @@ first element, a turn record on a ring without the block, a monitor record
 without a monitor <code class="docutils literal notranslate"><span class="pre">element</span></code>, a ring record naming one, a setting not wired
 for write, an array that is not a waveform of the block’s samples, any other
 turn record of a type its signal does not take, a status word with no <code class="docutils literal notranslate"><span class="pre">bit</span></code>
-or with a <code class="docutils literal notranslate"><span class="pre">background</span></code> that sets it, a second <code class="docutils literal notranslate"><span class="pre">delivery_delay</span></code>, a second
+or with a <code class="docutils literal notranslate"><span class="pre">background</span></code> that sets it, a second <code class="docutils literal notranslate"><span class="pre">delivery_delay</span></code> or <code class="docutils literal notranslate"><span class="pre">shot_turns</span></code>, a
+<code class="docutils literal notranslate"><span class="pre">shot_turns</span></code> whose <code class="docutils literal notranslate"><span class="pre">start</span></code> is not from <code class="docutils literal notranslate"><span class="pre">1</span></code> to the block’s <code class="docutils literal notranslate"><span class="pre">turns</span></code>, a second
 <code class="docutils literal notranslate"><span class="pre">shot_fault</span></code> on an element or one on an element no shot is read at, and an
 input whose
 <code class="docutils literal notranslate"><span class="pre">engine</span></code> is not one <code class="docutils literal notranslate"><span class="pre">{signal:</span> <span class="pre">...}</span></code> the ring reads. The model fails to
