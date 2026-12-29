@@ -81,7 +81,7 @@ def test_the_state_lists_models_and_computes_nothing(tmp_path: Path) -> None:
     assert state["results"]["da"]["status"] == "absent"
     assert state["results"]["da"]["deadline_s"] == 300
     assert runner.jobs == []
-    # Without a served model, the panel lists no single-pass analysis.
+    # Without a simulated model, the panel lists no single-pass analysis.
     names = {analysis["name"] for analysis in state["analyses"]}
     assert "optics" in names and not names & {"beam_profile", "bpm_readings"}
     assert state["models"][0]["served"] is False

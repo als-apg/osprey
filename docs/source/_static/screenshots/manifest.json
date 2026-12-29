@@ -19,6 +19,11 @@
     "kind": "static",
     "osprey_version": "2026.9.0b3.post6984+ge42fbe736.d20261111"
   },
+  "demo_displays": {
+    "captured_utc": "2026-12-27T23:57:50.300280+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post2435+g1be7ca984.d20261227"
+  },
   "display_menu": {
     "captured_utc": "2026-11-11T16:53:46.824174+00:00",
     "kind": "static",
@@ -29,15 +34,15 @@
     "kind": "static",
     "osprey_version": "2026.9.0b3.post6981+gce771a4c5.d20261111"
   },
-  "multi_user_landing": {
-    "captured_utc": "2026-11-11T16:54:14.780352+00:00",
-    "kind": "static",
-    "osprey_version": "2026.9.0b3.post6981+gce771a4c5.d20261111"
-  },
   "lattice_panel": {
     "captured_utc": "2026-11-10T22:20:48.579669+00:00",
     "kind": "static",
     "osprey_version": "2026.9.0b3.post6849+gc2c5062ce.d20261110"
+  },
+  "multi_user_landing": {
+    "captured_utc": "2026-11-11T16:54:14.780352+00:00",
+    "kind": "static",
+    "osprey_version": "2026.9.0b3.post6981+gce771a4c5.d20261111"
   },
   "qmd_query_pipeline": {
     "captured_utc": "2026-11-11T16:53:50.571915+00:00",
@@ -48,6 +53,11 @@
     "captured_utc": "2026-11-11T16:53:48.719524+00:00",
     "kind": "static",
     "osprey_version": "2026.9.0b3.post6981+gce771a4c5.d20261111"
+  },
+  "settings_frame": {
+    "captured_utc": "2026-12-17T16:31:41.534293+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post1590+g435c03e9b.d20261217"
   },
   "sign_in": {
     "captured_utc": "2026-11-11T16:54:16.456070+00:00",

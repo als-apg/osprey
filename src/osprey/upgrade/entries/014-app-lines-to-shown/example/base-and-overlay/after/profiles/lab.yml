@@ -1,0 +1,6 @@
+# The lab has no trim panel.
+apps:
+  trim:
+    shown: []
+  scope:
+    shown: [host, roster, logbook]

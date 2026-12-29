@@ -36,6 +36,7 @@ from typing import Any
 import pytest
 
 from osprey.agent_runner import tool_names
+from osprey.upgrade.stamp import DEPLOYMENT_ENTRIES
 from osprey_connectors import refusals, write_target
 from osprey_connectors.control_system import _base as connector_base
 from osprey_connectors.errors import (
@@ -296,6 +297,9 @@ def _python_scan() -> tuple[tuple[str, ...], tuple[str, ...]]:
     The two tests below read one scan, so each module is parsed and walked at
     most once, and only when it may hold what one of them looks for; the tree
     does not change while the suite runs.
+
+    An upgrade entry is not scanned: it is a frozen copy of what an earlier
+    release shipped, comments included, and imports nothing from the framework.
     """
     banners = set(write_target.KIND_BANNERS.values())
     shell = set(tool_names.SHELL_TOOLS)
@@ -307,6 +311,8 @@ def _python_scan() -> tuple[tuple[str, ...], tuple[str, ...]]:
     shell_offenders: list[str] = []
     for root in (SRC, PACKAGE_SRC):
         for path in root.rglob("*.py"):
+            if path.is_relative_to(DEPLOYMENT_ENTRIES):
+                continue
             source = path.read_text(encoding="utf-8")
             check_banners = path not in _BANNER_HOMES and _may_hold(
                 source, banner_pivots, every=False
@@ -435,7 +441,7 @@ FORBIDDEN: dict[str, tuple[re.Pattern[str], ...]] = {
         ),
         re.compile(
             r"\b(?:control_system|writes_enabled|write_tools|login_tiers|remove_deny"
-            r"|live_standin|writes_tier)\b"
+            r"|standin|writes_tier)\b"
         ),
     ),
     "file": (
@@ -563,7 +569,7 @@ def _approval_surface(monkeypatch) -> list[str]:
                 "endpoint": "gw:5064",
                 "probe_channel": "SR:PROBE",
             },
-            published_machine_kind=lambda target, hook_input=None, k=kind: k,
+            published_target_kind=lambda target, hook_input=None, k=kind: k,
         )
         monkeypatch.setattr(approval, "_target_state", fake)
         record = {"target": "live"}

@@ -26,6 +26,8 @@ from ._injector_data import VARIABLES
 if TYPE_CHECKING:
     from fastapi.testclient import TestClient
 
+    from osprey_optimizer.services.plugin_registry import EnvironmentSnapshot
+
     from ._fakes import FakeInjectorEnvironment, MockEnvironment
 
 
@@ -421,6 +423,31 @@ def mock_plugin_env(monkeypatch: pytest.MonkeyPatch) -> "FakeInjectorEnvironment
         lambda self, name, config: fake_env,
     )
     return fake_env
+
+
+def from_registry(name: str, config: dict[str, Any]) -> EnvironmentProtocol:
+    """The environment factory of a run a test drives itself: what the registry serves then."""
+    from osprey_optimizer.services.plugin_registry import EnvironmentRegistry
+
+    return EnvironmentRegistry().load_environment(name, config)
+
+
+@pytest.fixture
+def no_channel_limits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A deployment that checks no channel limits: they refuse no knob of a draft or a start."""
+    deploy_without_limits(tmp_path, monkeypatch)
+
+
+def deploy_without_limits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config = tmp_path / "config.yml"
+    config.write_text(
+        "control_system:\n"
+        "  type: epics\n"
+        "  writes: allowed\n"
+        "  limits_checking: {enabled: false}\n"
+        "  connector: {epics: {}, virtual_accelerator: {}}\n"
+    )
+    monkeypatch.setenv("CONFIG_FILE", str(config))
 
 
 @pytest.fixture
@@ -822,10 +849,29 @@ def make_blocking_import(module_name: str, message: str = "") -> Callable[..., A
     return _blocking
 
 
+def make_snapshot(name: str = "test_env") -> "EnvironmentSnapshot":
+    """The snapshot of a file environment with the knobs ``v1`` and ``v2``."""
+    from osprey_optimizer.environments.spec import EnvironmentFile
+    from osprey_optimizer.services.plugin_registry import EnvironmentSnapshot
+
+    channels = {"v1": "V1:SP", "v2": "V2:SP"}
+    content = EnvironmentFile.model_validate(
+        {
+            "name": name,
+            "variables": {
+                knob: {"setpoint": channel, "min": -10, "max": 10, "step_size": 0.5}
+                for knob, channel in channels.items()
+            },
+            "observables": {"charge_ltb": {"channel": "Q", "direction": "MAXIMIZE"}},
+        }
+    )
+    return EnvironmentSnapshot(name=name, revision="r1", channels=channels, content=content)
+
+
 def make_run_dir(
     tmp_path: Path, *, with_initial: bool = True, env_name: str = "test_env", target: str = "va"
 ) -> str:
-    """Write a fake ``results/<env>/<ts>/`` run dir with config + optional snapshot.
+    """Write a fake ``results/<env>/<ts>/`` run dir: config, environment, optional starting values.
 
     Shared by the results-router restore tests (``test_results_api.py``).
     """
@@ -841,6 +887,7 @@ def make_run_dir(
             }
         )
     )
+    (run_dir / "environment.json").write_text(make_snapshot(env_name).model_dump_json())
     if with_initial:
         (run_dir / "initial_point.json").write_text(
             json.dumps({"v1": 1.5, "v2": 3.0, "charge_ltb": 42.0})
@@ -848,16 +895,22 @@ def make_run_dir(
     return f"{env_name}/2025-01-15_10-30-00"
 
 
-def recording_registry() -> tuple[MagicMock, dict[str, float]]:
-    """Return an ``EnvironmentRegistry`` mock whose ``set_variables`` records writes.
+def recording_machine(monkeypatch: pytest.MonkeyPatch) -> dict[str, float]:
+    """Stand in for the control system of every environment file; the writes, by channel.
 
     Shared by the results-router restore tests (``test_results_api.py``).
     """
     recorded: dict[str, float] = {}
-    mock_env = MagicMock()
-    mock_env.__enter__.return_value = mock_env
-    mock_env.__exit__.return_value = None
-    mock_env.set_variables.side_effect = lambda vals: recorded.update(vals)
-    registry = MagicMock()
-    registry.load_environment.return_value = mock_env
-    return registry, recorded
+    machine = MagicMock()
+    machine.set_values.side_effect = recorded.update
+    machine.read_many.side_effect = lambda channels: {
+        channel: PVReading(value=recorded.get(channel, 0.0), connected=True) for channel in channels
+    }
+    machine.read_one.side_effect = lambda channel: PVReading(
+        value=recorded.get(channel, 0.0), connected=True
+    )
+    machine.check_connection.return_value = True
+    monkeypatch.setattr(
+        "osprey_optimizer.environments.interface.ConnectorInterface", lambda *_: machine
+    )
+    return recorded

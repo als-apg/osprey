@@ -65,6 +65,7 @@ extensions = [
     "sphinx_reredirects",  # Old-URL redirects for moved pages
     "workflow_autodoc",  # Custom: Auto-document workflow files
     "port_table",  # Custom: Render the host-port layout as a table
+    "upgrade_page",  # Custom: Write the "Upgrading to <release>" page
 ]
 
 # Graphviz diagrams render as SVG (crisp at any zoom, transparent background)
@@ -91,6 +92,9 @@ redirects: dict[str, str] = {
     "how-to/multi-user/index": "../web-terminal/multi-user/index.html",
     "how-to/multi-user/login": "../web-terminal/multi-user/login.html",
     "how-to/multi-user/tiers": "../web-terminal/multi-user/tiers.html",
+    # Operate: CANOPY screens
+    "how-to/web-terminal/canopy": "../canopy/index.html",
+    "how-to/web-terminal/canopy-library": "../canopy/share-screens.html",
     # Operate: agent interfaces
     "how-to/use-cli-chat": "agent-interfaces/cli-agent.html",
     "how-to/non_interactive_query": "agent-interfaces/cli-agent.html",
@@ -152,8 +156,10 @@ linkcheck_ignore = [
 ]
 
 # A host that is slow once is not a broken link: an address is reported only
-# after it has failed this many requests in a row.
+# after it has failed this many requests in a row. Sphinx retries only a broken
+# result, so a timed-out request counts as broken to be retried too.
 linkcheck_retries = 3
+linkcheck_report_timeouts_as_broken = True
 
 # -- Options for HTML output ------------------------------------------------
 

@@ -71,26 +71,24 @@ def test_every_leaf_stated_twice_reads_what_the_render_writes(
     assert _walk(_expand_dotted(config), dotted) == rendered
 
 
-def test_a_zero_tick_stated_after_a_valid_nested_tick_stops_the_profile() -> None:
+@pytest.mark.parametrize(
+    ("key", "valid", "line"),
+    [("tick_s", 0.5, _TICK_ZERO_LINE), ("fast_tick_s", 0.05, _FAST_TICK_ZERO_LINE)],
+    ids=["tick", "fast-period"],
+)
+def test_a_zero_stated_after_a_valid_nested_value_stops_the_profile(
+    key: str, valid: float, line: str
+) -> None:
     with pytest.raises(FacilityBuildError) as caught:
-        _parse_profile({"config": {"simulation": {"tick_s": 0.5}, "simulation.tick_s": 0}})
-    assert str(caught.value) == _TICK_ZERO_LINE
+        _parse_profile({"config": {"simulation": {key: valid}, f"simulation.{key}": 0}})
+    assert str(caught.value) == line
 
 
-def test_a_valid_tick_stated_after_a_zero_one_parses() -> None:
-    _parse_profile({"config": {"simulation.tick_s": 0, "simulation": {"tick_s": 0.5}}})
-
-
-def test_a_zero_fast_period_stated_after_a_valid_nested_one_stops_the_profile() -> None:
-    with pytest.raises(FacilityBuildError) as caught:
-        _parse_profile(
-            {"config": {"simulation": {"fast_tick_s": 0.05}, "simulation.fast_tick_s": 0}}
-        )
-    assert str(caught.value) == _FAST_TICK_ZERO_LINE
-
-
-def test_a_valid_fast_period_stated_after_a_zero_one_parses() -> None:
-    _parse_profile({"config": {"simulation.fast_tick_s": 0, "simulation": {"fast_tick_s": 0.05}}})
+@pytest.mark.parametrize(
+    ("key", "valid"), [("tick_s", 0.5), ("fast_tick_s", 0.05)], ids=["tick", "fast-period"]
+)
+def test_a_valid_value_stated_after_a_zero_one_parses(key: str, valid: float) -> None:
+    _parse_profile({"config": {f"simulation.{key}": 0, "simulation": {key: valid}}})
 
 
 def test_a_start_set_stated_twice_is_checked_as_the_render_keeps_it() -> None:

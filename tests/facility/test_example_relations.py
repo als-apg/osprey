@@ -10,8 +10,7 @@ the rack layout first, and the supply lands in ``HALL/ROW3/RK07``. The cable
 nothing else. ``SR/BPM13-EL`` takes its place ``HALL/ROW3/RK08`` from its
 rack claim. With the policy taken away the two rack claims are contested,
 the supply stays unplaced and the build warns ``relation-contested`` too.
-A fresh ``osprey init`` of the demo preset is still wholly bundled. The
-example's renders in every channel-finder pipeline mode are held in
+The example's renders in every channel-finder pipeline mode are held in
 ``test_relations_compat.py``.
 """
 
@@ -25,10 +24,9 @@ from typing import Any
 import pytest
 import yaml
 
-from osprey.facility.bundled import classify
 from osprey_facility.build import LATER_STAGES
 from osprey_facility.validate import run_stages
-from tests._builds import FRAMEWORK_CHECKS, init_project
+from tests._builds import FRAMEWORK_CHECKS
 from tests.facility._appendix_a import CLAIM_IDS, POLICY
 
 TEMPLATE_ROOT = Path(__file__).resolve().parents[2] / "src" / "osprey" / "templates"
@@ -127,14 +125,3 @@ def test_without_the_policy_the_rack_claims_are_contested(
         ("relation-contested", "located_in", "device SR/QF05-PS"),
     ]
     assert _device(document, "SR/QF05-PS").get("place") is None
-
-
-def test_a_fresh_init_stays_wholly_bundled(tmp_path: Path) -> None:
-    project = init_project(tmp_path, "demo", "demo")
-    facility = project / "facility"
-    assert (facility / "provenance" / "documents.yaml").is_file()
-    assert (facility / "records" / "relations.yaml").is_file()
-    assert (facility / "provenance" / "policy.yaml").is_file()
-    kinds = classify(facility, TEMPLATE_ROOT)
-    assert kinds.wholly_bundled
-    assert kinds.name == "example"

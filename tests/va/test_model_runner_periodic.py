@@ -5,10 +5,10 @@ view takes longer than a client should wait for its put, so the runner reads
 and posts it a slice at a time, each slice a queue item of its own: whatever
 was queued during a slice is served before the next one. A put is therefore
 completed by its own write pass after at most one slice, the pass is recorded
-once, by its last slice, and the ticker starts the next pass one tick after
-the last one ended.
+once, by its last slice, and the pass thread starts the next pass one tick
+after the last one ended.
 
-Nothing here is timed. The tests assert the order the model was called in and
+Nothing here is timed but the pass thread's start. The tests assert the order the model was called in and
 how many passes were recorded, on a hand-made model with the base class's
 publishing step recorded, so they need the serving package but no transport.
 """
@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import queue
 import threading
+import time
 from types import SimpleNamespace
 from typing import Any
 
@@ -114,7 +115,8 @@ def _runner(module: Any, model: _Model) -> Any:
     runner._udf = frozenset()
     runner._tick_interval_s = None
     runner._tick_lock = threading.Lock()
-    runner._periodic_under_way = False
+    runner._passes = module.PassScheduler(None, 0.1, timed=False, now=0.0)
+    runner._rearm = threading.Event()
     runner._periodic_idle = threading.Event()
     runner._periodic_idle.set()
     runner._cycle_requested_names = ()
@@ -225,7 +227,7 @@ def test_a_periodic_pass_is_recorded_once_by_its_last_slice(module: Any) -> None
 
     assert runner._surface.recorded == [None]
     assert runner._passes_run == 1
-    assert runner._periodic_under_way is False
+    assert runner._passes.periodic_running is False
     assert runner._periodic_idle.is_set()
 
 
@@ -253,7 +255,7 @@ def test_a_slice_that_fails_ends_the_pass_as_failed_and_the_next_pass_starts_ove
 
     assert runner._surface.recorded == ["the read failed"]
     assert model.reads() == SLICES[:2]
-    assert runner._periodic_under_way is False
+    assert runner._passes.periodic_running is False
     assert runner._periodic_idle.is_set()
 
     model.failing = set()
@@ -276,7 +278,7 @@ def test_a_pass_whose_outcome_cannot_be_recorded_still_frees_the_next(module: An
 
     _serve_queue(runner)
 
-    assert runner._periodic_under_way is False
+    assert runner._passes.periodic_running is False
     assert runner._periodic_idle.is_set()
 
 
@@ -318,49 +320,266 @@ def test_no_second_periodic_pass_starts_while_one_is_under_way(module: Any) -> N
     assert runner._start_periodic() is True
 
 
-def test_the_ticker_is_held_until_the_pass_it_started_has_ended(module: Any) -> None:
+def test_the_end_of_a_pass_tells_the_scheduler_and_wakes_the_pass_thread(module: Any) -> None:
     runner = _runner(module, _Model())
-    runner._ticker_stop = threading.Event()
-    returned = threading.Event()
+    runner._rearm = threading.Event()
+    runner._passes = module.PassScheduler(60.0, 0.1, timed=False, now=0.0)
 
-    def tick() -> None:
-        runner._tick()
-        returned.set()
+    assert runner._start_periodic() is True
+    assert runner._passes.periodic_running is True
+    _serve_queue(runner)
 
-    ticker = threading.Thread(target=tick, daemon=True)
-    ticker.start()
-    for _ in SLICES[:-1]:
-        runner._run_cycle(runner.queue.get(timeout=30))
-        assert not returned.is_set()
-    runner._run_cycle(runner.queue.get(timeout=30))
-
-    assert returned.wait(30)
-    ticker.join(30)
-    assert runner._surface.recorded == [None]
+    # The next pass counts its tick from the end of this one, not from the start.
+    assert runner._passes.due(1.0).periodic is False
+    assert runner._passes.wake(1.0) > 60.0
+    assert runner._rearm.is_set()
 
 
-def test_a_stopping_ticker_is_let_go_of_a_pass_that_will_not_end(
+def test_the_pass_thread_queues_a_periodic_pass_a_tick_after_the_start(module: Any) -> None:
+    runner = _runner(module, _Model())
+    runner._tick_interval_s = 0.05
+    runner._fast_interval_s = 0.1
+    runner._rearm = threading.Event()
+    runner._timed_lock = threading.Lock()
+    runner._timed_pending = False
+    runner._deadline = None
+    runner._scheduler = None
+    runner._scheduler_stop = None
+
+    runner._start_ticker()
+    try:
+        item = runner.queue.get(timeout=30)
+        time.sleep(0.2)
+        queued_while_under_way = runner.queue.qsize()
+    finally:
+        runner._stop_ticker()
+
+    (job,) = item["jobs"]
+    assert job == runner._periodic_slice
+    # No second pass is queued while the first is under way.
+    assert queued_while_under_way == 0
+    assert runner._scheduler is None
+
+
+class _FakeTime:
+    """The runner module's clocks: a wall clock and a monotonic one, set by hand."""
+
+    def __init__(self, wall: float, steady: float) -> None:
+        self.wall = wall
+        self.steady = steady
+
+    def time(self) -> float:
+        return self.wall
+
+    def monotonic(self) -> float:
+        return self.steady
+
+    def sleep(self, seconds: float) -> None:
+        time.sleep(seconds)
+
+
+def _scheduled_runner(module: Any, tick_s: float, now: float) -> Any:
+    runner = _runner(module, _Model())
+    runner._tick_interval_s = tick_s
+    runner._fast_interval_s = 0.1
+    runner._rearm = threading.Event()
+    runner._timed_lock = threading.Lock()
+    runner._timed_pending = False
+    runner._deadline = None
+    runner._scheduler = None
+    runner._scheduler_stop = None
+    runner._passes = module.PassScheduler(tick_s, 0.1, timed=False, now=now)
+    return runner
+
+
+def test_a_periodic_pass_that_ends_before_its_queueing_returns_frees_the_next(
     module: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(module, "_STOP_POLL_S", 0.01)
-    runner = _runner(module, _Model())
-    runner._ticker_stop = threading.Event()
-    ticker = threading.Thread(target=runner._tick, daemon=True)
-    ticker.start()
-    runner.queue.get(timeout=30)
+    """The run loop may end a pass before the pass thread is back from queueing it.
 
-    runner._ticker_stop.set()
-    ticker.join(30)
+    The queue here runs each job as it is queued, so the whole pass, its end
+    included, is over before :meth:`_queue_due_passes` returns; the next pass
+    still falls due a tick after that end.
+    """
+    clock = _FakeTime(wall=1_760_000_000.0, steady=50.0)
+    monkeypatch.setattr(module, "time", clock)
+    runner = _scheduled_runner(module, 10.0, now=clock.steady)
 
-    assert not ticker.is_alive()
-    assert runner._periodic_under_way is True
+    def run_at_once(_values: Any, *_args: Any, jobs: Any = (), **_kwargs: Any) -> None:
+        for job in jobs:
+            job()
+
+    runner._enqueue = run_at_once
+    clock.steady += 10.0
+    runner._queue_due_passes(clock.steady)
+
+    assert runner._surface.recorded == [None]
+    assert runner._passes.periodic_running is False
+    assert runner._passes.due(clock.steady + 10.0).periodic is True
 
 
-def test_a_tick_while_a_pass_is_under_way_returns_at_once(module: Any) -> None:
-    runner = _runner(module, _Model())
-    runner._ticker_stop = threading.Event()
-    runner._start_periodic()
+def test_the_pass_thread_queues_a_periodic_pass_after_the_wall_clock_steps_back(
+    module: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The pass thread counts the tick on a monotonic clock, not on the wall clock."""
+    clock = _FakeTime(wall=1_760_000_000.0, steady=50.0)
+    monkeypatch.setattr(module, "time", clock)
+    runner = _scheduled_runner(module, 10.0, now=clock.steady)
+    _serve_queue(runner)
 
-    runner._tick()
+    clock.steady += 10.0
+    runner._queue_due_passes(clock.steady)
+    _serve_queue(runner)
+    assert runner._surface.recorded == [None]
 
-    assert runner.queue.qsize() == 1
+    clock.wall -= 3600.0
+    clock.steady += 10.0
+    runner._queue_due_passes(clock.steady)
+    _serve_queue(runner)
+    assert runner._surface.recorded == [None, None]
+
+
+def test_a_round_of_the_pass_thread_that_raises_is_logged_and_the_thread_keeps_going(
+    module: Any, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """One failed round does not end the one thread that queues every periodic and timed pass."""
+    monkeypatch.setattr(module, "_PASS_POLL_S", 0.05)
+    runner = _scheduled_runner(module, 0.05, now=time.monotonic())
+    rounds: list[float] = []
+    again = threading.Event()
+
+    def flaky(now: float, _passes: Any = None) -> float:
+        rounds.append(now)
+        if len(rounds) == 1:
+            raise RuntimeError("a round failed")
+        again.set()
+        return now + 60.0
+
+    runner._queue_due_passes = flaky
+    with caplog.at_level("ERROR"):
+        runner._start_ticker()
+        try:
+            assert again.wait(30)
+            assert runner._scheduler is not None and runner._scheduler.is_alive()
+        finally:
+            runner._stop_ticker()
+
+    # The failed round waited before the next: no tight loop of failures.
+    assert rounds[1] - rounds[0] >= 0.04
+    (line,) = [record for record in caplog.records if "a round failed" in str(record.exc_info)]
+    assert line.exc_info is not None
+
+
+def test_a_periodic_pass_that_cannot_be_queued_frees_the_next(module: Any) -> None:
+    """A slice that never reached the queue leaves no pass under way."""
+    runner = _scheduled_runner(module, 10.0, now=0.0)
+    enqueue = runner._enqueue
+    failures = [RuntimeError("the queue refused the slice")]
+
+    def refusing(*args: Any, **kwargs: Any) -> None:
+        if failures:
+            raise failures.pop()
+        enqueue(*args, **kwargs)
+
+    runner._enqueue = refusing
+    with pytest.raises(RuntimeError, match="refused"):
+        runner._queue_due_passes(10.0)
+
+    assert runner._passes.periodic_running is False
+    assert runner._periodic_idle.is_set()
+    assert runner.queue.empty()
+    runner._queue_due_passes(time.monotonic() + 10.0)
+    (job,) = runner.queue.get_nowait()["jobs"]
+    assert job == runner._periodic_slice
+
+
+def test_a_restart_holds_a_pass_under_way_only_while_its_slice_is_queued(module: Any) -> None:
+    """The run loop can lose a dequeued item; a restart then starts with no pass under way."""
+    runner = _scheduled_runner(module, 60.0, now=time.monotonic())
+    assert runner._start_periodic() is True
+    runner._start_ticker()
+    runner._stop_ticker()
+    # The slice is still queued: the pass is under way across the restart.
+    assert runner._passes.periodic_running is True
+
+    runner.queue.get_nowait()  # lost, as a run loop left by an interrupt loses it
+    runner._start_ticker()
+    runner._stop_ticker()
+
+    assert runner._passes.periodic_running is False
+    assert runner._periodic_idle.is_set()
+
+
+def test_a_superseded_pass_thread_drives_no_scheduler_and_ends(module: Any) -> None:
+    runner = _scheduled_runner(module, 0.05, now=time.monotonic())
+    old = runner._passes
+
+    runner._passes = module.PassScheduler(0.05, 0.1, timed=False, now=0.0)
+    assert runner._queue_due_passes(time.monotonic() + 60.0, old) is None
+    assert runner.queue.empty()
+
+    runner._passes = old
+    runner._start_ticker()
+    thread = runner._scheduler
+    assert thread is not None
+    with runner._tick_lock:
+        runner._passes = module.PassScheduler(None, 0.1, timed=False, now=0.0)
+    runner._rearm.set()
+    thread.join(30)
+    assert not thread.is_alive()
+
+
+def _failing_rounds(
+    module: Any, monkeypatch: pytest.MonkeyPatch, failures: int
+) -> tuple[Any, threading.Event]:
+    monkeypatch.setattr(module, "_PASS_POLL_S", 0.005)
+    runner = _scheduled_runner(module, 60.0, now=time.monotonic())
+    rounds: list[float] = []
+    recovered = threading.Event()
+
+    def flaky(now: float, _passes: Any = None) -> float:
+        rounds.append(now)
+        if len(rounds) <= failures:
+            raise RuntimeError("the round failed")
+        recovered.set()
+        return now + 60.0
+
+    runner._queue_due_passes = flaky
+    return runner, recovered
+
+
+def test_a_recurring_pass_thread_failure_is_logged_once_with_its_traceback(
+    module: Any, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    runner, recovered = _failing_rounds(module, monkeypatch, failures=20)
+    with caplog.at_level("INFO"):
+        runner._start_ticker()
+        try:
+            assert recovered.wait(30)
+        finally:
+            runner._stop_ticker()
+
+    failed = [record for record in caplog.records if "the round failed" in record.getMessage()]
+    assert len(failed) == 1
+    assert failed[0].exc_info is not None
+    (back,) = [record for record in caplog.records if "succeed again" in record.getMessage()]
+    assert "20" in back.getMessage()
+
+
+def test_a_recurring_pass_thread_failure_is_counted_at_each_repeat_interval(
+    module: Any, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(module, "_REPEAT_LOG_S", 0.0)
+    runner, recovered = _failing_rounds(module, monkeypatch, failures=3)
+    with caplog.at_level("INFO"):
+        runner._start_ticker()
+        try:
+            assert recovered.wait(30)
+        finally:
+            runner._stop_ticker()
+
+    failed = [record for record in caplog.records if "the round failed" in record.getMessage()]
+    assert len(failed) == 3
+    assert failed[0].exc_info is not None
+    assert all(record.exc_info is None for record in failed[1:])
+    assert all("1 more" in record.getMessage() for record in failed[1:])

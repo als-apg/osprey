@@ -1,0 +1,1 @@
+{"agentType":"general-purpose","isBuiltIn":true,"description":"Read host-chat last line","toolUseId":"toolu_bdrk_019EynMezic1xSpZk7bGmLU9","spawnDepth":1,"requestShape":"foreground","requestNonInteractive":true,"model":"claude-haiku-5-5","modelNotNamed":true,"pickedEffortModel":"claude-haiku-5-5","finished":true}

@@ -269,45 +269,32 @@ def test_vocabulary_and_benchmarks_left_in_the_machine_root_are_not_read(
 
 
 SCENARIOS = {"scenarios": [{"name": "warm"}, {"name": "cold"}]}
-MARKED = {"scenarios": [{"name": "warm", "start": True}, {"name": "cold"}]}
 
 
-def test_mounted_without_marks_refuses_a_stated_start_set(tmp_path: Path) -> None:
+def test_mounted_a_stated_start_set_is_the_start_set(tmp_path: Path) -> None:
     machine, content = _split(tmp_path)
 
-    with pytest.raises(FacilityBuildError) as caught:
-        _fill(machine, {DEFAULT_SCENARIOS_KEY: ["warm"]}, SCENARIOS, content_dir=content)
+    fill = _fill(machine, {DEFAULT_SCENARIOS_KEY: ["warm"]}, SCENARIOS, content_dir=content)
 
-    assert caught.value.kind == "profile-invalid"
-    assert caught.value.record_id == DEFAULT_SCENARIOS_KEY
-    assert "mounts a machine root" in caught.value.detail
-    assert f"`{DEFAULT_SCENARIOS_KEY}: null`" in caught.value.remedy
-
-
-def test_mounted_without_marks_a_dotted_null_passes_and_starts_nothing(tmp_path: Path) -> None:
-    machine, content = _split(tmp_path)
-
-    fill = _fill(machine, {DEFAULT_SCENARIOS_KEY: None}, SCENARIOS, content_dir=content)
-
+    # Checked against the machine's scenarios and kept as stated: nothing is derived.
     assert DEFAULT_SCENARIOS_KEY not in fill
 
 
-def test_mounted_with_marks_derives_the_start_set(tmp_path: Path) -> None:
+def test_mounted_a_start_set_naming_no_machine_scenario_is_refused(tmp_path: Path) -> None:
     machine, content = _split(tmp_path)
 
-    fill = _fill(machine, {}, MARKED, content_dir=content)
+    with pytest.raises(FacilityBuildError) as caught:
+        _fill(machine, {DEFAULT_SCENARIOS_KEY: ["hot"]}, SCENARIOS, content_dir=content)
 
-    assert fill[DEFAULT_SCENARIOS_KEY] == ["warm"]
+    assert caught.value.kind == "profile-invalid"
+    assert caught.value.record_id == DEFAULT_SCENARIOS_KEY
+    assert "`hot`" in caught.value.detail
 
 
-def test_a_single_tree_without_marks_keeps_a_stated_start_set(tmp_path: Path) -> None:
-    tree = tmp_path / "facility"
-    tree.mkdir()
+def test_mounted_without_a_stated_start_set_nothing_is_derived(tmp_path: Path) -> None:
+    machine, content = _split(tmp_path)
 
-    assert DEFAULT_SCENARIOS_KEY not in _fill(tree, {DEFAULT_SCENARIOS_KEY: ["warm"]}, SCENARIOS)
-    assert DEFAULT_SCENARIOS_KEY not in _fill(
-        tree, {DEFAULT_SCENARIOS_KEY: ["warm"]}, SCENARIOS, content_dir=tree
-    )
+    assert DEFAULT_SCENARIOS_KEY not in _fill(machine, {}, SCENARIOS, content_dir=content)
 
 
 # --- bundled classification --------------------------------------------------------------

@@ -584,10 +584,10 @@ async def test_the_posture_is_entered_before_the_connector_is_built(tmp_path):
 
 #: A stand-in baseline beside the facility's own block, as a deployment rehearsing on it has.
 STANDIN_BASELINE = {
-    "type": "live_standin",
+    "type": "standin",
     "connector": {
         "epics": {"timeout_s": 2.0, "probe_channel": "SR:LIVE"},
-        "live_standin": {"timeout_s": 2.0, "probe_channel": "SR:STANDIN"},
+        "standin": {"timeout_s": 2.0, "probe_channel": "SR:STANDIN"},
     },
 }
 
@@ -603,9 +603,7 @@ class BuiltFrom:
         raise ConnectionError("stop here")
 
 
-@pytest.mark.parametrize(
-    ("target", "connector_type"), [("live", "epics"), ("standin", "live_standin")]
-)
+@pytest.mark.parametrize(("target", "connector_type"), [("live", "epics"), ("standin", "standin")])
 async def test_the_connector_built_is_the_named_targets_not_the_baselines(
     tmp_path, monkeypatch, target, connector_type
 ):
@@ -638,7 +636,7 @@ VA_BASELINE = {
     ("baseline", "targets", "target", "connector_type", "probe"),
     [
         (STANDIN_BASELINE, ["live"], "live", "epics", "SR:LIVE"),
-        (STANDIN_BASELINE, ["live", "standin"], "standin", "live_standin", "SR:STANDIN"),
+        (STANDIN_BASELINE, ["live", "standin"], "standin", "standin", "SR:STANDIN"),
         (VA_BASELINE, ["live", "va"], "live", "epics", "SR:LIVE"),
         (VA_BASELINE, ["live", "va"], "va", "virtual_accelerator", "SR:SIM"),
     ],

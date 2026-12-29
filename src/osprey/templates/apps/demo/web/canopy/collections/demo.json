@@ -1,6 +1,6 @@
 {
   "name": "Demo",
-  "description": "The facility overview, orbit feedback and the converted Phoebus storage-ring RF screens, with Orbit, RF thermal and Septum pulse each opened on its own view.",
+  "description": "The facility overview, orbit feedback, the converted Phoebus storage-ring RF screen and the converted caQtDM storage-ring vacuum screen, with Orbit, RF thermal and Septum pulse each opened on its own view.",
   "default": true,
   "members": [
     {
@@ -12,6 +12,10 @@
     {
       "screen": "library/storage-ring/rf-phoebus/storage-ring-rf",
       "name": "Storage ring RF (Phoebus)"
+    },
+    {
+      "screen": "library/storage-ring/vacuum-caqtdm/storage-ring-vacuum",
+      "name": "Storage ring vacuum (caQtDM)"
     },
     {
       "tool": "trace",
@@ -29,5 +33,5 @@
       "query": "pv=SR:MAG:SEPTUM:01:CURRENT:WAVEFORM&persist=10"
     }
   ],
-  "updated": "2026-12-14T00:00:00+00:00"
+  "updated": "2026-12-27T00:00:00+00:00"
 }

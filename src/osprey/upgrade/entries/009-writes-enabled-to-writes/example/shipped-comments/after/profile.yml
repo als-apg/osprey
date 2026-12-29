@@ -1,0 +1,17 @@
+name: Demo
+hooks:
+  - writes-check      # Kill switch: refuse every write while its machine's write switch is off
+  - limits            # Enforce per-channel min/max limits before writes
+config:
+  control_system.type: virtual_accelerator
+  # Write ceiling, the FIRST guard in the write-safety chain: `never` refuses
+  # every hardware write before the limits check or the approval prompt is
+  # consulted, `asked` lets a login's write switch reach the position that
+  # prompts, and `allowed` also the position that does not. This preset ships
+  # `asked`; the read-only tier pins `never`, the admin tier `allowed`. Each
+  # login's own switch for each machine decides, so a ceiling arms nothing.
+  control_system.writes: allowed
+  # Channel limits.
+  control_system.limits_checking.enabled: true
+  # Channel the target switch reads to prove the live machine is reachable.
+  # control_system.connector.epics.probe_channel: DEMO:PROBE

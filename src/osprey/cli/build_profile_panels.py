@@ -41,6 +41,7 @@ from osprey.profiles.web_panels import (
 )
 
 __all__ = [
+    "admin_render_panels",
     "apply_panel_selection",
     "panel_id_errors",
     "panel_leaf_spellings",
@@ -76,6 +77,66 @@ def panel_selection_overrides(
         return {}
     shown = set(selected_panels) | UNIVERSAL_PANELS
     return {str(pid): str(pid) in shown for pid in panels}
+
+
+def deploys_live_switches(
+    deployment_config: Mapping[str, Any], login_configs: Iterable[Mapping[str, Any]]
+) -> bool:
+    """Whether a deployment runs the live-switches service.
+
+    A roster (multi-user) deployment in which at least one access level sets
+    the admin flag runs it; a single-user deployment never does, whatever its
+    own flag says. Decided from the profiles, before any render, with the
+    predicate :func:`admin_render_panels` applies to each render afterwards.
+
+    Args:
+        deployment_config: The deployment profile's ``config:`` block.
+        login_configs: Each access level's resolved ``config:`` block.
+
+    Returns:
+        ``True`` exactly when the service and its panel entry are injected.
+    """
+    from osprey.deployment.web_terminals.artifacts import config_is_settings_admin
+    from osprey.deployment.web_terminals.roster import has_web_terminal_roster
+
+    from .build_profile_emit import effective_config_subtree, effective_web_terminals
+
+    web_terminals = effective_web_terminals(deployment_config)
+    if not has_web_terminal_roster({"modules": {"web_terminals": web_terminals}}):
+        return False
+    return any(
+        config_is_settings_admin(
+            {"web": {"config_panel": effective_config_subtree(config, ("web", "config_panel"))}}
+        )
+        for config in login_configs
+    )
+
+
+def admin_render_panels(rendered_config: Mapping[str, Any]) -> tuple[str, ...]:
+    """The panel entries the build selects for an admin access level's render.
+
+    The change-proposals and live-switches services' door-only entries: no
+    profile selects them,
+    because whether a render shows it is a fact of the render (the admin flag,
+    :func:`osprey.deployment.web_terminals.artifacts.config_is_settings_admin`),
+    not of a tab list. Every other render leaves them unselected, so the build
+    switches off any such block it carries.
+
+    Args:
+        rendered_config: The render's ``config.yml``, after the injectors.
+
+    Returns:
+        The ids to add to the selection; empty for a render that is no admin's.
+    """
+    from osprey.deployment.web_terminals.artifacts import config_is_settings_admin
+    from osprey.deployment.web_terminals.roster import (
+        CHANGE_PROPOSALS_PANEL_ID,
+        LIVE_SWITCHES_PANEL_ID,
+    )
+
+    if not config_is_settings_admin(rendered_config):
+        return ()
+    return (CHANGE_PROPOSALS_PANEL_ID, LIVE_SWITCHES_PANEL_ID)
 
 
 def apply_panel_selection(config_path: Path, projection: Mapping[str, bool]) -> None:

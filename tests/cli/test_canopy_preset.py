@@ -40,13 +40,15 @@ SHIPPED_COLLECTION = (
     / "demo.json"
 )
 
-#: Tools run without a prompt: the reads, then the workspace tools.
+#: Tools run without a prompt: the reads (the screen record among them), then
+#: the workspace tools.
 ALLOW = [
     "check",
     "read_pv",
     "search_pvs",
     "screenshot",
     "get_screen",
+    "get_screen_record",
     "list_drafts",
     "list_widgets",
     "get_widget",

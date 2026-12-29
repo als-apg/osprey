@@ -43,6 +43,7 @@ SWITCHED_ON = {"live": "on", "va": "on", "standin": "on"}
 #: The hook config: the executor's tools are write tools and asked about.
 HOOK_CONFIG = {
     "server_prefixes": ["mcp__controls__", "mcp__python__"],
+    "framework_prefixes": ["mcp__controls__", "mcp__python__"],
     "approval_prefixes": ["mcp__controls__", "mcp__python__"],
     "write_tools": ["mcp__controls__channel_write", "mcp__python__execute"],
 }
@@ -232,14 +233,45 @@ def test_the_hook_falls_back_to_the_restated_markers(hook_module, monkeypatch):
 @pytest.mark.parametrize(
     ("code", "named"),
     [
-        ("p = 'control_target'", True),
         ("# control_context.json", True),
+        ("name = 'control_context.json'", True),
         ("/abs/path/control_target/x", True),
-        ("CONTROL_TARGET", False),
-        ("'control' + '_target'", False),
+        ("!cat _agent_data/control_target/x", True),
+        ("p = 'state/control_target'", True),
+        ("p = root / 'control_target' / login", True),
+        ("p = os.path.join(root, 'control_target')", True),
+        ('p = Path(root, "control_target", login)', True),
+        ("os.chdir('control_target')", True),
+        ("p = 'control_target'", True),
+        ("p = f'{root}/control_target'", True),
+        ("x = 1  # in control_target", True),
+        ("p = {'state/control_target': 1}", True),
+        ("p = os.path.join(root, *['control_target'])", True),
+        ("p = ['control_target']", True),
+        ("p = f\"{root}/{'control_target':s}\"", True),
+        ("p = 'state\\ncontrol_target'", True),
+        ("p = 'state\\x2fcontrol_target'", True),
+        ("p = b'control_target'", True),
+        ("def f():\n    'in control_target'", True),
+        ("p = {f'control_target': 1}", True),
+        ("if name == 'control_target':\n    pass", True),
+        ("open('control_target'", True),
+        ("summary = {'control_target': 'va'}", False),
+        ("summary = {'run': 1,\n    'control_target': 'va'}", False),
+        ('print(result["control_target"])', False),
+        ("print(result.get('control_target'))", False),
+        ("print(result.get('control_target', 'va'))", False),
+        ("print(result.get('dir', 'control_target'))", True),
+        ("print(result.pop('control_target'))", True),
+        ("switch(control_target='va')", False),
+        ("control_target = 'va'", False),
+        ("print('call mcp__controls__control_target first')", False),
+        ("p = 'state/control_target_notes'", False),
+        ("CONTROL_TARGET/x", False),
+        ("'control' + '_target/x'", False),
         ("", False),
         (None, False),
     ],
 )
-def test_the_match_is_a_case_sensitive_substring(hook_module, code, named):
+def test_the_match_is_the_record_name_or_the_directory_as_a_word(hook_module, code, named):
     assert hook_module("osprey_approval")._names_store(code) is named

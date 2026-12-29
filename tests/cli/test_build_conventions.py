@@ -60,11 +60,13 @@ def test_markdown_categories_copy_file_by_file(profile_dir: Path, project_path: 
 
     applied = _apply_conventions(profile_dir, project_path)
 
-    assert (project_path / ".claude/rules/facility-ops.md").is_file()
     assert (project_path / ".claude/agents/orbit-writer.md").is_file()
     assert (project_path / ".claude/commands/ops/restart.md").is_file()
     assert (project_path / ".claude/output-styles/terse.md").is_file()
-    assert applied.copied == 4
+    # `agent/rules/` holds instruction pieces the render composes; it copies no file.
+    assert not (project_path / ".claude/rules").exists()
+    assert applied.copied == 3
+    assert applied.by_category == {"agents": 1, "commands": 1, "output-styles": 1}
 
 
 def test_hooks_copy_file_by_file_and_keep_their_mode(profile_dir: Path, project_path: Path):
@@ -154,39 +156,39 @@ def test_reserved_mirror_path_rejects_before_copying_anything(
     profile_dir: Path, project_path: Path
 ):
     """Validation is up front: a bad mirror leaves the project untouched."""
-    _write(profile_dir / "agent" / "rules" / "facility-ops.md")
+    _write(profile_dir / "agent" / "agents" / "orbit-writer.md")
     _write(profile_dir / "ops" / "project" / ".mcp.json", "{}\n")
 
-    with pytest.raises(BuildProfileError):
+    with pytest.raises(BuildProfileError, match=r"\.mcp\.json"):
         _apply_conventions(profile_dir, project_path)
 
-    assert not (project_path / ".claude/rules/facility-ops.md").exists()
+    assert not (project_path / ".claude/agents/orbit-writer.md").exists()
 
 
 def test_misshapen_convention_source_fails_before_copying(profile_dir: Path, project_path: Path):
-    _write(profile_dir / "agent" / "rules" / "facility-ops.md")
+    _write(profile_dir / "agent" / "agents" / "orbit-writer.md")
     _write(profile_dir / "agent" / "skills" / "loose.md")
 
     with pytest.raises(BuildProfileError, match="one directory per skill"):
         _apply_conventions(profile_dir, project_path)
 
-    assert not (project_path / ".claude/rules/facility-ops.md").exists()
+    assert not (project_path / ".claude/agents/orbit-writer.md").exists()
 
 
 def test_symlinked_destination_escaping_the_project_fails_the_build(
     profile_dir: Path, project_path: Path, tmp_path: Path
 ):
     """A pre-existing symlink at a destination path must not redirect the copy."""
-    _write(profile_dir / "agent" / "rules" / "facility-ops.md")
-    outside = tmp_path / "outside-rules"
+    _write(profile_dir / "agent" / "agents" / "orbit-writer.md")
+    outside = tmp_path / "outside-agents"
     outside.mkdir()
     (project_path / ".claude").mkdir()
-    (project_path / ".claude" / "rules").symlink_to(outside)
+    (project_path / ".claude" / "agents").symlink_to(outside)
 
     with pytest.raises(BuildProfileError, match="escapes the project root"):
         _apply_conventions(profile_dir, project_path)
 
-    assert not (outside / "facility-ops.md").exists()
+    assert not (outside / "orbit-writer.md").exists()
 
 
 def test_profile_dir_inside_the_osprey_package_is_refused(project_path: Path):
@@ -353,13 +355,15 @@ def test_known_extra_root_entries_do_not_warn(
 # ── Roster-derived per-user context ──────────────────────────────────
 
 
-def test_roster_users_get_their_context_copied(profile_dir: Path, project_path: Path):
+def test_roster_users_context_is_read_in_place_not_copied(profile_dir: Path, project_path: Path):
+    """A person's text is an instruction piece the build places into ``CLAUDE.md``."""
     _write(profile_dir / "agent" / "context" / "alice" / "extra.md")
 
     applied = _apply_conventions(profile_dir, project_path, ["alice"])
 
-    assert (project_path / "docker/web-terminal-context/alice/extra.md").is_file()
-    assert applied.by_category == {"web-terminal-context": 1}
+    assert not (project_path / "docker/web-terminal-context").exists()
+    assert "web-terminal-context" not in applied.by_category
+    assert (profile_dir / "agent" / "context" / "alice" / "extra.md").is_file()
 
 
 def test_empty_roster_skips_per_user_context(profile_dir: Path, project_path: Path):
@@ -451,6 +455,7 @@ def test_missing_config_resolves_empty(project_path: Path):
 
 def test_applied_artifacts_register_as_user_owned(profile_dir: Path, project_path: Path):
     _write_config(project_path, {"scaffold": {"user_owned": []}})
+    _write(profile_dir / "agent" / "agents" / "orbit-writer.md")
     _write(profile_dir / "agent" / "rules" / "facility-ops.md")
     _write(profile_dir / "agent" / "skills" / "orbit-check" / "SKILL.md")
     _write(
@@ -464,7 +469,9 @@ def test_applied_artifacts_register_as_user_owned(profile_dir: Path, project_pat
     user_owned = yaml.safe_load((project_path / "config.yml").read_text(encoding="utf-8"))[
         "scaffold"
     ]["user_owned"]
-    assert "rules/facility-ops" in user_owned
+    assert "agents/orbit-writer" in user_owned
+    # An instruction piece is the deployment's by being in agent/rules/; it is no copy to own.
+    assert not any(name.startswith("rules/") for name in user_owned)
     # Skills and services own as whole directories — their shape.
     assert "skills/orbit-check" in user_owned
     assert "services/beam-logger" in user_owned
@@ -474,17 +481,18 @@ def test_applied_artifacts_register_as_user_owned(profile_dir: Path, project_pat
 
 
 def test_registration_without_config_is_a_no_op(profile_dir: Path, project_path: Path):
-    _write(profile_dir / "agent" / "rules" / "facility-ops.md")
+    _write(profile_dir / "agent" / "agents" / "orbit-writer.md")
     applied = _apply_conventions(profile_dir, project_path)
+    assert applied.owned_artifacts == ["agents/orbit-writer"]
     assert _register_convention_artifacts(project_path, applied) == 0
 
 
 def test_registration_never_claims_framework_artifacts(profile_dir: Path, tmp_path: Path):
-    """One profile rule must not claim the framework rules beside it.
+    """One profile helper must not claim the framework helpers beside it.
 
     Registration works from what the conventions copied, never from scanning
     the destination directory — a rendered project already carries framework
-    rules in `.claude/rules/`, and those stay framework-owned.
+    helpers in `.claude/agents/`, and those stay framework-owned.
     """
     from osprey.cli.templates.manager import TemplateManager
 
@@ -495,21 +503,20 @@ def test_registration_never_claims_framework_artifacts(profile_dir: Path, tmp_pa
         data_bundle="demo",
         context={"channel_finder_mode": "hierarchical"},
     )
-    assert (project_path / ".claude" / "rules" / "safety.md").is_file(), (
-        "rendered project should carry framework rules"
-    )
+    framework = sorted(p.stem for p in (project_path / ".claude" / "agents").glob("*.md"))
+    assert framework, "rendered project should carry framework helpers"
 
     def user_owned() -> set[str]:
         config = yaml.safe_load((project_path / "config.yml").read_text(encoding="utf-8"))
-        return set(config["scaffold"]["user_owned"])
+        return set((config.get("scaffold") or {}).get("user_owned") or [])
 
     owned_before = user_owned()
-    _write(profile_dir / "agent" / "rules" / "facility-ops.md")
+    _write(profile_dir / "agent" / "agents" / "orbit-writer.md")
     applied = _apply_conventions(profile_dir, project_path)
     _register_convention_artifacts(project_path, applied)
 
-    assert applied.owned_artifacts == ["rules/facility-ops"]
-    # Exactly the profile's artifact was claimed — the framework rules beside
-    # it (safety.md and friends) stay framework-owned.
-    assert user_owned() - owned_before == {"rules/facility-ops"}
-    assert "rules/safety" not in user_owned()
+    assert applied.owned_artifacts == ["agents/orbit-writer"]
+    # Exactly the profile's artifact was claimed — the framework helpers beside
+    # it stay framework-owned.
+    assert user_owned() - owned_before == {"agents/orbit-writer"}
+    assert not {f"agents/{name}" for name in framework} & user_owned()

@@ -18,6 +18,7 @@ import {
   facilityDayKey,
   facilityDayStart,
   facilityWallClock,
+  facilityInstant,
   viewerSharesFacilityClock,
 } from '/design-system/js/facility-time.js';
 
@@ -185,6 +186,48 @@ describe('facility-time.js', () => {
       stamp('Asia/Tokyo');
       for (const bad of ['', null, undefined, 'garbage', new Date(NaN)]) {
         expect(facilityWallClock(bad)).toBe('');
+      }
+    });
+  });
+
+  describe('facilityInstant', () => {
+    /** @param {string} iso */
+    const at = (iso) => Date.parse(iso);
+
+    test('the instant the stamped clock reads the given digits', () => {
+      stamp('Asia/Tokyo');
+      expect(facilityInstant('2026-01-16 05:04:05.123')).toBe(at('2026-01-15T20:04:05.123Z'));
+      expect(facilityInstant('2026-01-16T05:04')).toBe(at('2026-01-15T20:04:00Z'));
+      stamp('UTC');
+      expect(facilityInstant('2026-01-15 20:04:05')).toBe(at(INSTANT));
+    });
+
+    test('the inverse of facilityWallClock', () => {
+      stamp('America/Los_Angeles');
+      for (const iso of ['2026-01-15T20:04:05.000Z', '2026-07-01T07:00:00.000Z', INSTANT]) {
+        expect(facilityInstant(facilityWallClock(iso))).toBe(at(iso));
+      }
+    });
+
+    test('a reading shown twice is the earlier instant', () => {
+      stamp('America/Los_Angeles');
+      // 01:30 on the day the clocks went back: first in PDT, then in PST.
+      expect(facilityInstant('2026-11-01 01:30:00')).toBe(at('2026-11-01T08:30:00Z'));
+    });
+
+    test('a skipped reading lands as far past the jump', () => {
+      stamp('America/Los_Angeles');
+      // 02:30 on the day the clocks went forward is never shown: it is 03:30 PDT.
+      expect(facilityInstant('2026-03-08 02:30:00')).toBe(at('2026-03-08T10:30:00Z'));
+      expect(facilityWallClock(facilityInstant('2026-03-08 02:30:00'))).toBe(
+        '2026-03-08 03:30:00.000'
+      );
+    });
+
+    test('bad input is NaN', () => {
+      stamp('Asia/Tokyo');
+      for (const bad of ['', 'garbage', '2026-02-30 00:00', '2026-01-15 24:00', '2026-01-15']) {
+        expect(facilityInstant(bad)).toBeNaN();
       }
     });
   });

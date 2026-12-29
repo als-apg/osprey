@@ -29,7 +29,7 @@ With no ``models`` the deployment's simulator decks are offered, computed by pyA
 Every model the simulator serves on a path that does not close (its facts say
 ``periodic: false``), whatever its engine, is offered as a *served* model, beside a
 ``models`` block or without one: it has no deck engine and no energies, and offers
-the served analyses its wiring serves. A ``models`` entry may not take a served
+the served analyses its wiring serves. A ``models`` entry may not take a simulated
 model's name, nor name the deck of a facility model whose path does not close.
 
 Every name above is a deck analysis: the served ones (read from what the simulator
@@ -107,11 +107,11 @@ class Model:
             the deck states its own.
         setups: Each analysis's setup on this model.
         served: Whether the model is read from what the simulator serves rather than
-            computed from its deck; a served model offers served analyses only, a deck
-            model deck analyses only. A served model's engine is the simulator's,
+            computed from its deck; a simulated model offers served analyses only, a deck
+            model deck analyses only. A simulated model's engine is the simulator's,
             named and with no command; its setups are the served analyses its
             wiring serves.
-        served_quantities: What a served model's wiring serves, one facts
+        served_quantities: What a simulated model's wiring serves, one facts
             ``served_quantities`` entry per output or monitor channel; empty for a
             deck model.
     """
@@ -153,7 +153,7 @@ class Settings:
         return next((model for model in self.models if model.name == name), None)
 
     def analyses(self) -> list[Analysis]:
-        """The analyses the panel lists: the deck ones, and the served ones beside a served model."""
+        """The analyses the panel lists: the deck ones, and the served ones beside a simulated model."""
         served = any(model.served for model in self.models)
         return [
             analysis
@@ -267,7 +267,7 @@ def _model(
     )
 
 
-#: The served quantities each served analysis reads; a served model is offered the
+#: The served quantities each served analysis reads; a simulated model is offered the
 #: analysis only when its wiring serves every one.
 SERVED_NEEDS: dict[str, frozenset[str]] = {
     "beam_profile": frozenset({"s", "energy", "size_x", "size_y", "size_z"}),

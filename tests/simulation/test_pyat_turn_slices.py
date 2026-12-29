@@ -131,10 +131,13 @@ def test_no_slice_holds_the_interpreter_much_past_the_budget(
     spans: list[float] = []
     track = at.lattice_track
 
+    # The tracking thread's own CPU time: the work a slice holds the interpreter
+    # for, which a loaded host's scheduler cannot stretch the way it stretches
+    # the wall clock. Tracking is single-threaded, so on an idle host the two agree.
     def timed(*args: Any, **kwargs: Any) -> Any:
-        started = time.perf_counter()
+        started = time.thread_time()
         result = track(*args, **kwargs)
-        spans.append(time.perf_counter() - started)
+        spans.append(time.thread_time() - started)
         return result
 
     monkeypatch.setattr(turns.at, "lattice_track", timed)

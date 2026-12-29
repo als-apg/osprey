@@ -62,14 +62,13 @@ class _Driver:
     """What the stock driver's ``write`` does with a put, and no server.
 
     A read-only name and an index that names no state are refused with
-    ``False``; any other put is clamped into ``band`` and handed on through
-    ``enqueue``. The handed-on puts wait in ``queued`` until :meth:`serve`
+    ``False``; any other put is handed on unchanged through ``enqueue``, as
+    the runner clamps nothing. The handed-on puts wait in ``queued`` until :meth:`serve`
     completes them, as a pass does.
     """
 
-    def __init__(self, recorder: PutRecorder | None, band: tuple[float, float] = (-10.0, 10.0)):
+    def __init__(self, recorder: PutRecorder | None):
         self.recorder = recorder
-        self.band = band
         self.queued: list[tuple[dict[str, Any], Callable[[str | None], None] | None]] = []
         self.completed: list[tuple[str, str | None]] = []
 
@@ -85,8 +84,6 @@ class _Driver:
             if not 0 <= value < 3:
                 return False
             value = ("IDLE", "RUN", "FAULT")[value]
-        elif isinstance(value, float):
-            value = min(max(value, self.band[0]), self.band[1])
         self.enqueue(
             {reason: {"value": value, "ts": 0.0}},
             lambda error: self.completed.append((reason, error)),
@@ -282,17 +279,19 @@ class TestTheFile:
 
 
 class TestTheVerdicts:
-    def test_a_put_outside_its_band_shows_the_value_received_and_the_value_applied(
+    def test_a_put_outside_its_band_is_offered_unclamped_and_refused_by_the_model(
         self, driver: _Driver, path: Path
     ) -> None:
         driver.write(SETPOINT, 25.0)
-        driver.serve()
+        driver.serve("25.0 is outside [-10.0, 10.0]")
 
         (put,) = read_put_record(path)
 
         assert decode_value(put["received"]) == 25.0
-        assert decode_value(put["applied"]) == 10.0
-        assert put["verdict"] == ACCEPTED
+        assert decode_value(put["offered"]) == 25.0
+        assert put["applied"] is None
+        assert put["verdict"] == REFUSED
+        assert "outside [-10.0, 10.0]" in put["cause"]
 
     def test_a_put_to_a_read_only_name_is_refused_and_never_sent(
         self, driver: _Driver, path: Path

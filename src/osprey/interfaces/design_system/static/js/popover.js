@@ -13,7 +13,9 @@
  *     the anchor's bottom edge (for an opener at the foot of the sidebar),
  *     moved down when the popover would leave the top of the window and up
  *     when the anchor is below the bottom;
- *   - 'below-end': 4 px under the anchor, right edges aligned.
+ *   - 'below-end': 4 px under the anchor, right edges aligned;
+ *   - 'below-start': 4 px under the anchor, left edges aligned (moved left
+ *     when the popover would leave the right of the window).
  * "The right edge" is the anchor's, or that of `edge` when given: pass the
  * sidebar as `edge` so a popover opened from any sidebar row starts beside the
  * sidebar, not over it.
@@ -59,7 +61,7 @@
 
 import { hideTooltip } from './tooltip.js';
 
-/** @typedef {'beside-right' | 'beside-right-bottom' | 'below-end'} Placement */
+/** @typedef {'beside-right' | 'beside-right-bottom' | 'below-end' | 'below-start'} Placement */
 
 /**
  * @typedef {object} PopoverOptions
@@ -128,6 +130,12 @@ function position(pop, anchor, { place = 'below-end', edge } = {}) {
   if (place === 'below-end') {
     style.top = `${rect.bottom + GAP_BELOW}px`;
     style.right = `${view.innerWidth - rect.right}px`;
+    return;
+  }
+  if (place === 'below-start') {
+    const maxLeft = view.innerWidth - pop.offsetWidth - VIEWPORT_MARGIN;
+    style.top = `${rect.bottom + GAP_BELOW}px`;
+    style.left = `${Math.max(VIEWPORT_MARGIN, Math.min(rect.left, maxLeft))}px`;
     return;
   }
   const right = (edge ?? anchor).getBoundingClientRect().right;

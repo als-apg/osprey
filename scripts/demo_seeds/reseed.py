@@ -6,21 +6,21 @@ no ``linear`` or ``topoff_lifetime`` key gets its ``noise`` and ``drift`` from t
 ``rules.yaml`` that matches its device's class and its signal, converted into the
 channel's unit; ``noise`` is written as ``{absolute: <sigma>}``. A channel no
 row matches stays still, unless its committed seed moves, which is an error.
-Every other seed key (``nominal``, ``pulse``, ``gate``, ``responds``, ``clamp``,
-``linear``, ``topoff``, ``topoff_lifetime``) is carried through as data.
+Every other seed key (``start``, ``pulse``, ``gate``, ``responds``, ``clamp``,
+``alarm_limits``, ``linear``, ``topoff``, ``topoff_lifetime``) is carried through as data.
 
 Every setpoint gets its ``tolerance`` from the one ``tolerance`` row that
 matches it, converted into its unit and written ``{absolute: <x>}`` directly
 after its ``pair:`` line in ``records/channels.yaml``; every other byte of that
 file stays as it is. A setpoint no row matches, or whose tolerance is below the
 motion envelope of the readback it pairs with, is an error. A bool setpoint
-takes no tolerance: it settles on its label, and its seed keeps its ``nominal``.
+takes no tolerance: it settles on its label, and its seed keeps its ``start``.
 Nor does a setpoint that states no unit, since a tolerance is in the channel's
 unit.
 
-The outputs are the committed ``simulation/seeds.yaml``, addresses sorted, each entry's
-keys in the order nominal, pulse, gate, responds, noise, drift, clamp, linear,
-topoff, topoff_lifetime, written with one canonical ``yaml.safe_dump``; and the committed ``records/channels.yaml`` with
+The outputs are the committed ``simulation/behaviours.yaml``, addresses sorted, each entry's
+keys in the order start, pulse, gate, responds, noise, drift, clamp, alarm_limits,
+linear, topoff, topoff_lifetime, written with one canonical ``yaml.safe_dump``; and the committed ``records/channels.yaml`` with
 its tolerance lines stamped.
 
 Usage::
@@ -78,13 +78,14 @@ UNITS: dict[str, tuple[str, int]] = {
 
 #: The seed keys, in the order an entry is written.
 KEY_ORDER = (
-    "nominal",
+    "start",
     "pulse",
     "gate",
     "responds",
     "noise",
     "drift",
     "clamp",
+    "alarm_limits",
     "linear",
     "topoff",
     "topoff_lifetime",
@@ -102,7 +103,7 @@ RULE_KEYS = frozenset(
 CHANNELS = "records/channels.yaml"
 
 #: The file the seeds are written to.
-SEEDS = source_tree.path("seeds")
+SEEDS = source_tree.path("behaviours")
 
 #: The literal a rule writes for a quantity that is absent.
 NONE = "none"
@@ -268,7 +269,7 @@ def reseed(
 
 
 def render(tree: Path = TREE, rules_path: Path = RULES) -> str:
-    """The text of the generated ``simulation/seeds.yaml``."""
+    """The text of the generated ``simulation/behaviours.yaml``."""
     from osprey.facility.bundled import header_line
 
     text = yaml.safe_dump(reseed(tree, rules_path), sort_keys=False)

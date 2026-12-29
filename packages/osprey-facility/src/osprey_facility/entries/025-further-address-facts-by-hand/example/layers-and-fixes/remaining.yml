@@ -1,0 +1,2 @@
+- '`imported/mml/channels.yaml` line 2: `RACK3:QD:SP` stands under `also` of `QD:SP` and states `tags: [rack]`, which `QD:SP` does not state; move it to `QD:SP`, delete it, or take `RACK3:QD:SP` out of `also` and state `{role: setpoint, unit: A, pair: ''RACK3:QD:SP''}` on it'
+- '`provenance/fixes.yaml` line 17: `RACK3:QD:SP` stands under `also` of `QD:SP` and states `tolerance: {absolute: 0.5}`, which `QD:SP` does not state; move it to `QD:SP`, delete it, or take `RACK3:QD:SP` out of `also` and state `{role: setpoint, unit: A, pair: ''RACK3:QD:SP''}` on it'

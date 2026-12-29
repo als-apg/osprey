@@ -63,11 +63,13 @@ import pytest
 import yaml
 
 from osprey.services.virtual_accelerator.entrypoint import READY_MARKER
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_connectors.simulation.view import VIEW_RELPATH, SimulatorView
 from osprey_connectors_tests._harness._ports import hold_ports, reserved_port
 from osprey_facility.records import FacilityRecords
 from tests._builds import FRAMEWORK_CHECKS
 from tests._facility_file import demo_facility_document
+from tests._simulator_view import channel_record
 from tests.e2e._deploy_support import find_osprey_console_script
 from tests.e2e._facility_select import LaneSelection, lane_selection, second_model
 
@@ -147,7 +149,7 @@ def _render_view(facility: Path, root: Path, doc: Any = None) -> tuple[Any, Simu
     from osprey.facility.views import ViewInputs
     from osprey.facility.views.simulator import write_simulator_view
     from osprey_facility.build import build_facility
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
 
     if doc is None:
         doc = build_facility(facility, project_name="demo", extra_checks=FRAMEWORK_CHECKS)
@@ -157,7 +159,7 @@ def _render_view(facility: Path, root: Path, doc: Any = None) -> tuple[Any, Simu
             records=FacilityRecords(doc),
             rendered_config=VIEW_CONFIG,
             facility_dir=facility,
-            served=resolve_served(VIEW_CONFIG, FacilityRecords(doc)),
+            simulated=resolve_simulated(VIEW_CONFIG, FacilityRecords(doc)),
             reported=None,
         ),
     )
@@ -280,8 +282,8 @@ def stage_demo_data_dir(root: Path) -> Path:
                     "description": "e2e-only synthetic scenario: one monitor's readout offset "
                     "and gain, so a container booted with it reads that monitor differently "
                     "from one booted without it.",
-                    "faults": {
-                        LANE_MODEL: {
+                    "errors": {
+                        "channels": {
                             SEEDED_READOUT_BPM: {
                                 "offset": SEEDED_READOUT_OFFSET,
                                 "gain": SEEDED_READOUT_GAIN,
@@ -315,8 +317,8 @@ def stage_demo_data_dir(root: Path) -> Path:
                     ]
                 )
             )
-        with (facility / "simulation" / "seeds.yaml").open("a", encoding="utf-8") as seeds:
-            seeds.write(yaml.safe_dump({STRING_CHANNEL: {"nominal": STRING_NOMINAL}}))
+        with (facility / "simulation" / "behaviours.yaml").open("a", encoding="utf-8") as seeds:
+            seeds.write(yaml.safe_dump({STRING_CHANNEL: {"start": STRING_NOMINAL}}))
         _, view = _render_view(facility, root)
     served_lane = lane_selection(view)
     assert served_lane == LANE, (
@@ -356,8 +358,8 @@ def _monitor_addresses(facility: Path) -> list[str]:
         if model.get("engine") == TEXTURE or not model.get("wiring"):
             continue
         describe = metadata.entry_points(group=ENGINE_GROUP)[str(model["engine"])].load()
-        for record in model["wiring"]:
-            described = describe.describe({**record, "direction": "read"})
+        for record in wired_channels(model["wiring"]):
+            described = describe.describe(channel_record({**record, "direction": "read"}))
             if described["engine_role"] == "monitor" or (
                 described["engine_role"] == "output" and described["plane"] is not None
             ):
@@ -464,7 +466,7 @@ BURST_VALUE = 3.0e-6
 UNSTABLE_SCENARIO_NAME = "va-e2e-unstable"
 UNSTABLE_QUADRUPOLE = "SR:MAG:QF:01:CURRENT:SP"
 _unstable_binding = PRESET_VIEW.binding(UNSTABLE_QUADRUPOLE)
-assert _unstable_binding is not None, f"no served model wires {UNSTABLE_QUADRUPOLE}"
+assert _unstable_binding is not None, f"no simulated model wires {UNSTABLE_QUADRUPOLE}"
 UNSTABLE_CURRENT = 2 * float(_unstable_binding.record["default"])
 
 #: Synthetic scenario that excites one vertical corrector, so the vertical
@@ -488,11 +490,11 @@ SEEDED_READOUT_GAIN = 1.05
 #: either, so a value written there is the value read back.
 TEXTURE_ECHO_SETPOINT = "SR:VAC:ION-PUMP:02:VOLTAGE:SP"
 TEXTURE_ECHO_READBACK = "SR:VAC:ION-PUMP:02:VOLTAGE:RB"
-_echo_seed = PRESET_VIEW.seed(TEXTURE_ECHO_SETPOINT)
+_echo_seed = PRESET_VIEW.behaviour(TEXTURE_ECHO_SETPOINT)
 assert _echo_seed is not None, f"{TEXTURE_ECHO_SETPOINT} carries no seed"
 #: The value a planted journal writes to the echo setpoint: four fifths of its
 #: seed, away from its start value.
-TEXTURE_PLANTED_VALUE = 0.8 * float(_echo_seed["nominal"])
+TEXTURE_PLANTED_VALUE = 0.8 * float(_echo_seed["start"])
 
 #: The operating point the substrate comparison is taken at: a horizontal and
 #: a vertical corrector of the lane model no lane drives, so the closed orbit
@@ -693,6 +695,16 @@ class VaProject:
                 *scenario_names,
                 "--no-seed",
             ],
+            cwd=self.project_dir,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+
+    def sim_reset(self, timeout: float = 30.0) -> subprocess.CompletedProcess:
+        """``osprey sim reset`` the repo's simulator, keeping its active set."""
+        return subprocess.run(
+            [str(find_osprey_console_script()), "sim", "reset"],
             cwd=self.project_dir,
             capture_output=True,
             text=True,

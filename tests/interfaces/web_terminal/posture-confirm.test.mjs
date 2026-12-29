@@ -116,7 +116,7 @@ test('a waivable move shows the checkbox, unticked, and confirming records the c
   const box = /** @type {HTMLInputElement} */ (document.querySelector('.posture-modal-skip input'));
   expect(box.checked).toBe(false);
   expect(document.querySelector('.posture-modal-skip')?.textContent).toBe(
-    "Don't ask again on any machine"
+    "Don't ask again on any target"
   );
   box.click();
   button('.posture-modal-confirm').click();

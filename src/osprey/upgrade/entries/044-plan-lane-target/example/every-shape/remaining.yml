@@ -1,0 +1,6 @@
+- '`profile.yml` line 2 leaves the plan lane without a Channel Access address: there is no simulator to reach, and `services.bluesky.env` passes no address from the host. This is so in the build of `profiles/no-address.yml`.'
+- '`profile.yml` line 6 passes `EPICS_CA_NAME_SERVERS` from the host to the plan lane, and no `services.bluesky.target` says which machine that address reaches. This is so in the build of `profile.yml` alone.'
+- '`profile.yml` line 6 passes `EPICS_CA_NAME_SERVERS` from the host under `services.bluesky.env`, and the build gives that lane an address of its own. This is so in the build of `profiles/simulator.yml`.'
+- '`profiles/simulator.yml` line 4 names `live` under `services.bluesky.target`, and the build wires that lane to `va`.'
+- '`profiles/worker.yml` line 2 runs the plans on a worker outside this deployment, and no `services.bluesky.target` says which machine that worker drives.'
+- '`profiles/wrong-target.yml` line 7 names `live` under `services.bluesky.target`, and the build wires that lane to `va`.'

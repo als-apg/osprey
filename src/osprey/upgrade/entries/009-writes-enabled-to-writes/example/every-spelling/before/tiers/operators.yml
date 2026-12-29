@@ -1,0 +1,5 @@
+config:
+  control_system:
+    # Where the login starts.
+    target_switch: {start: va}
+    connector.epics.writes_enabled: false

@@ -24,6 +24,7 @@ from osprey.cli.templates.manager import TemplateManager
 from osprey.facility.views.channel_finder import ABSENT, hierarchical_document
 from osprey.services.channel_finder.databases.hierarchical import HierarchicalChannelDatabase
 from osprey_facility.records import FacilityRecords
+from tests._helper_text import helper_text
 
 AGENT_TEMPLATE = "claude_code/claude/agents/channel-finder.md.j2"
 
@@ -87,7 +88,7 @@ def _rendered_agent(tmp_path: Path, document: dict[str, Any]) -> str:
         manager.template_root, manager.jinja_env, tmp_path, config
     )
     assert ctx["channel_finder_hierarchy"] is not None, "the render embedded no hierarchy"
-    return manager.jinja_env.get_template(AGENT_TEMPLATE).render(**ctx)
+    return helper_text(manager.jinja_env, "channel-finder", ctx)
 
 
 def _section(text: str, heading: str) -> str:
@@ -244,7 +245,7 @@ def test_the_hierarchical_prompt_names_the_absent_option_from_the_code(tmp_path,
     section = _absent_section(_rendered_agent(tmp_path, DATABASES["built"]()), ABSENT)
     assert f"An option `{ABSENT}` is a real node" in section
 
-    monkeypatch.setattr("osprey.cli.templates.manager.ABSENT", "~")
+    monkeypatch.setattr("osprey.facility.views.channel_finder.ABSENT", "~")
     prompt = _rendered_agent(tmp_path, DATABASES["built"]())
 
     assert f"### `{ABSENT}` options" not in prompt
@@ -252,9 +253,9 @@ def test_the_hierarchical_prompt_names_the_absent_option_from_the_code(tmp_path,
 
 
 def test_the_template_spells_no_absent_literal():
-    source = (TemplateManager().template_root / AGENT_TEMPLATE).read_text(encoding="utf-8")
-
-    assert f"`{ABSENT}`" not in source
+    row = TemplateManager().template_root / AGENT_TEMPLATE
+    for path in (row, *sorted((row.parent / "_pieces" / "channel-finder").iterdir())):
+        assert f"`{ABSENT}`" not in path.read_text(encoding="utf-8"), path.name
 
 
 def test_the_sentence_points_at_the_option_description(tmp_path):

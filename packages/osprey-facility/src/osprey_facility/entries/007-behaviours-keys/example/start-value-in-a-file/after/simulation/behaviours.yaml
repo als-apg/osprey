@@ -1,0 +1,5 @@
+SR:DIAG:MCA:01:SPECTRUM:
+  start_file: simulation/values/nominal_file.csv  # counts
+SR:DIAG:MCA:02:SPECTRUM:  # a value and a file: only a person knows which
+  nominal: [0.0, 1.0]
+  nominal_file: simulation/values/mca_02.csv

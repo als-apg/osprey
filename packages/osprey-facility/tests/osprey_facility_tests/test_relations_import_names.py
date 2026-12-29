@@ -80,16 +80,41 @@ def _run_named(tmp_path: Path, body: str):
 
 
 class TestNamesLand:
-    def test_a_name_lands_on_a_stub_device(self, tmp_path: Path) -> None:
-        stubs, _, refusals = _run(tmp_path, "PS1,PS-Q-0301,cable-schedule,,,cs,B,p. 4\n")
+    @pytest.mark.parametrize(
+        ("body", "scheme_names"),
+        [
+            pytest.param(
+                "PS1,PS-Q-0301,cable-schedule,,,cs,B,p. 4\n",
+                [
+                    {
+                        "name": "PS-Q-0301",
+                        "scheme": "cable-schedule",
+                        "source": {"document": "cs", "version": "B", "locator": "p. 4"},
+                    }
+                ],
+                id="a_name_lands_on_a_stub_device",
+            ),
+            pytest.param(
+                "PS1,A,s1,stated,,,,\nPS1,B,s2,inferred,label-match,,,\n",
+                [
+                    {"name": "A", "scheme": "s1"},
+                    {"name": "B", "scheme": "s2", "basis": "inferred", "rule": "label-match"},
+                ],
+                id="stated_basis_is_not_written_and_inferred_keeps_its_rule",
+            ),
+            pytest.param(
+                "PS1,A,s,,,d,1,\nPS1,A,s,stated,,d,1,\n",
+                [{"name": "A", "scheme": "s", "source": {"document": "d", "version": "1"}}],
+                id="equal_entries_are_one_entry",
+            ),
+        ],
+    )
+    def test_a_stub_device_is_named(
+        self, tmp_path: Path, body: str, scheme_names: list[dict[str, Any]]
+    ) -> None:
+        stubs, _, refusals = _run(tmp_path, body)
         assert not refusals
-        assert stubs["PS1"]["scheme_names"] == [
-            {
-                "name": "PS-Q-0301",
-                "scheme": "cable-schedule",
-                "source": {"document": "cs", "version": "B", "locator": "p. 4"},
-            }
-        ]
+        assert stubs["PS1"]["scheme_names"] == scheme_names
 
     @pytest.mark.parametrize(
         ("row", "place_id", "name"),
@@ -112,17 +137,6 @@ class TestNamesLand:
         assert not refusals
         assert places[place_id]["scheme_names"] == [{"name": name, "scheme": "drawings"}]
 
-    def test_stated_basis_is_not_written_and_inferred_keeps_its_rule(self, tmp_path: Path) -> None:
-        stubs, _, refusals = _run(
-            tmp_path,
-            "PS1,A,s1,stated,,,,\nPS1,B,s2,inferred,label-match,,,\n",
-        )
-        assert not refusals
-        assert stubs["PS1"]["scheme_names"] == [
-            {"name": "A", "scheme": "s1"},
-            {"name": "B", "scheme": "s2", "basis": "inferred", "rule": "label-match"},
-        ]
-
     def test_names_are_in_the_builds_keyed_order(self, tmp_path: Path) -> None:
         stubs, _, _ = _run(tmp_path, "PS1,Z,s,,,,,\nPS1,A,t,,,,,\nPS1,A,s,,,,,\n")
         assert [(e["name"], e["scheme"]) for e in stubs["PS1"]["scheme_names"]] == [
@@ -137,13 +151,6 @@ class TestNamesLand:
 
 
 class TestKeyedSet:
-    def test_equal_entries_are_one_entry(self, tmp_path: Path) -> None:
-        stubs, _, refusals = _run(tmp_path, "PS1,A,s,,,d,1,\nPS1,A,s,stated,,d,1,\n")
-        assert not refusals
-        assert stubs["PS1"]["scheme_names"] == [
-            {"name": "A", "scheme": "s", "source": {"document": "d", "version": "1"}}
-        ]
-
     def test_one_key_with_two_contents_is_refused_on_every_row(self, tmp_path: Path) -> None:
         stubs, _, refusals = _run(tmp_path, "PS1,A,s,,,d,1,\nPS1,A,s,,,d,2,\nPS1,B,s,,,,,\n")
         (message,) = _messages(refusals)

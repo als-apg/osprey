@@ -699,6 +699,11 @@ let searchTimer = null;
 let stream = null;
 let streamRunId = null;
 let streamParts = { text: [], toolCalls: [] };
+/* The open trigger page's payload editor, `{ node, fireBtn }`. It lives as long
+   as that page, so a poll never touches what the operator is typing. */
+let payloadEditor = null;
+/* The triggers whose last fire has no answer yet (see syncFireButtons). */
+const firing = new Set();
 
 const POLL_OK_MS = 3000;
 /* On 401 the panel cannot read anything, so a 3s poll is 1200 pointless
@@ -1019,6 +1024,8 @@ const VIEW_IDS = {
 function navigate(next, { push = true } = {}) {
   // Leaving a run detail tears its stream down; nothing else owns one.
   if (view.name === 'run' && next.name !== 'run') closeStream();
+  // The payload editor belongs to the trigger page that is being left.
+  payloadEditor = null;
   view = { name: 'activity', runId: null, triggerName: null, ...next };
   for (const [name, id] of Object.entries(VIEW_IDS)) {
     document.getElementById(id).classList.toggle('on', name === view.name);
@@ -1442,13 +1449,14 @@ function renderTriggerList() {
     row.appendChild(el('button', {
       className: 'btn',
       textContent: 'Fire',
-      disabled,
+      dataset: { fires: t.name, armed: !disabled },
       title: disabled ? 'Trigger is disabled' : 'Fire with an empty payload',
       onclick: (e) => { e.stopPropagation(); fireTrigger(t.name, {}); },
     }));
     list.appendChild(row);
   }
   host.appendChild(list);
+  syncFireButtons();
 }
 
 /* ============================================================
@@ -1457,17 +1465,26 @@ function renderTriggerList() {
 
 function renderTriggerDetail() {
   const host = $('#trigger-detail');
-  host.textContent = '';
   const t = (state.triggers || []).find(x => x.name === view.triggerName);
   if (!t) {
+    host.textContent = '';
     host.appendChild(el('div', { className: 'empty-state', textContent: 'That trigger is no longer registered.' }));
     return;
   }
   const disabled = t.status === 'disabled';
 
+  // Everything around the editor is built again; the editor itself stays in the
+  // document, because a field that leaves it even for a moment loses its focus.
+  payloadEditor ??= buildPayloadEditor(t.name);
+  const editor = payloadEditor.node;
+  for (const node of [...host.childNodes]) if (node !== editor) node.remove();
+  if (!editor.isConnected) host.appendChild(editor);
+  payloadEditor.fireBtn.dataset.armed = !disabled;
+  syncFireButtons();
+
   const head = el('div', { className: 'detail-head' });
   head.appendChild(el('span', { className: 'detail-title', textContent: t.name }));
-  host.appendChild(head);
+  editor.before(head);
 
   const grid = el('div', { className: 'field-grid' });
   const field = (label, value, mono = false) => {
@@ -1491,16 +1508,14 @@ function renderTriggerDetail() {
 
   field('On error', t.on_error || 'drop');
   field('Tools', (t.allowed_tools && t.allowed_tools.length) ? t.allowed_tools.join(', ') : 'none', true);
-  host.appendChild(grid);
+  editor.before(grid);
 
   if (t.prompt) {
     const block = el('div', { className: 'detail-block' });
     block.appendChild(el('div', { className: 'block-title', textContent: 'Prompt' }));
     block.appendChild(el('div', { className: 'prompt-body', textContent: t.prompt }));
-    host.appendChild(block);
+    editor.before(block);
   }
-
-  host.appendChild(buildPayloadEditor(t));
 
   const runs = (state.runs || []).filter(r => r.trigger_name === t.name);
   const runsBlock = el('div', { className: 'detail-block' });
@@ -1515,54 +1530,55 @@ function renderTriggerDetail() {
   host.appendChild(runsBlock);
 }
 
-function buildPayloadEditor(trigger) {
+function buildPayloadEditor(name) {
   const block = el('div', { className: 'detail-block' });
   block.appendChild(el('div', { className: 'block-title', textContent: 'Fire with payload' }));
 
   const wrap = el('div', { className: 'payload-editor' });
-  const recent = getRecentPayloads(trigger.name);
-  const ta = el('textarea', { spellcheck: false, autocomplete: 'off', value: recent[0] || '{\n  \n}' });
+  const ta = el('textarea', { spellcheck: false, autocomplete: 'off', value: getRecentPayloads(name)[0] || '{\n  \n}' });
   wrap.appendChild(ta);
 
   const actions = el('div', { className: 'payload-actions' });
   const fireBtn = el('button', {
     className: 'btn primary',
     textContent: 'Fire',
-    disabled: trigger.status === 'disabled',
-    onclick: async () => {
+    dataset: { fires: name },
+    onclick: () => {
       let payload;
       try { payload = JSON.parse(ta.value); }
       catch (err) { showToast('Invalid JSON: ' + err.message, 'err'); return; }
       if (typeof payload !== 'object' || payload == null || Array.isArray(payload)) {
         showToast('Payload must be a JSON object', 'err'); return;
       }
-      savePayloadToRecent(trigger.name, ta.value);
-      await fireTrigger(trigger.name, payload);
+      savePayloadToRecent(name, ta.value);
+      paintRecent();
+      fireTrigger(name, payload);
     },
   });
   actions.appendChild(fireBtn);
   actions.appendChild(el('span', { className: 'hint', textContent: '⌘↵ to fire' }));
   wrap.appendChild(actions);
 
-  if (recent.length > 0) {
-    const row = el('div', { className: 'recent-row' }, [el('span', { textContent: 'Recent:' })]);
-    for (let i = 0; i < Math.min(5, recent.length); i++) {
-      row.appendChild(el('span', {
-        className: 'pill',
-        textContent: recent[i].replace(/\s+/g, ' ').slice(0, 40),
-        title: recent[i],
-        onclick: () => { ta.value = recent[i]; ta.focus(); },
-      }));
-    }
-    wrap.appendChild(row);
-  }
+  const recentRow = el('div', { className: 'recent-row' });
+  const paintRecent = () => {
+    const recent = getRecentPayloads(name).slice(0, 5);
+    if (recent.length === 0) return;
+    recentRow.replaceChildren(el('span', { textContent: 'Recent:' }), ...recent.map((text) => el('span', {
+      className: 'pill',
+      textContent: text.replace(/\s+/g, ' ').slice(0, 40),
+      title: text,
+      onclick: () => { ta.value = text; ta.focus(); },
+    })));
+    wrap.appendChild(recentRow);
+  };
+  paintRecent();
 
   ta.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); fireBtn.click(); }
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); if (!e.repeat) fireBtn.click(); }
   });
 
   block.appendChild(wrap);
-  return block;
+  return { node: block, fireBtn };
 }
 
 function recentPayloadsKey(triggerName) { return 'dispatch-panel-recent-payloads:' + triggerName; }
@@ -1657,6 +1673,7 @@ function renderRunDetail() {
     actions.appendChild(el('button', {
       className: 'btn',
       textContent: '↻ Re-fire',
+      dataset: { fires: run.trigger_name },
       title: 'Dispatch this trigger again with an empty payload.',
       onclick: () => fireTrigger(run.trigger_name, {}, run.run_id),
     }));
@@ -1696,6 +1713,7 @@ function renderRunDetail() {
 
   head.appendChild(actions);
   host.appendChild(head);
+  syncFireButtons();
 
   const bits = [];
   const dur = formatDuration(run.duration_sec);
@@ -1857,7 +1875,20 @@ function handleStreamEvent(container, event) {
    Actions
    ============================================================ */
 
+/** Lock every button that fires a trigger whose last fire has no answer yet, so
+    one press starts one run. A button names its trigger in `data-fires`, and
+    `data-armed="false"` keeps it off while that trigger is disabled. In place:
+    a view built again would take Disable or Cancel from under a press. */
+function syncFireButtons() {
+  for (const b of document.querySelectorAll('button[data-fires]')) {
+    b.disabled = b.dataset.armed === 'false' || firing.has(b.dataset.fires);
+  }
+}
+
 async function fireTrigger(name, payload, fromRunId = null) {
+  if (firing.has(name)) return;
+  firing.add(name);
+  syncFireButtons();
   try {
     const body = { payload: payload || {} };
     if (fromRunId) body.dispatch_id = fromRunId;
@@ -1865,12 +1896,24 @@ async function fireTrigger(name, payload, fromRunId = null) {
     if (res.ok) {
       showToast(`Fired ${name}${fromRunId ? ' (re-fire)' : ''}`, 'ok');
       setTimeout(fetchState, 300);
+    } else if (res.status >= 500 && !res.data?.detail) {
+      // The dispatcher states a detail when it refuses. A bare 5xx is a proxy
+      // that lost it, or a crash: neither says whether the run started.
+      sayFireUnknown(name);
     } else if (!explainIfUnauthorized(res)) {
       showToast(`Fire failed: ${res.data?.detail || res.status}`, 'err');
     }
   } catch (e) {
-    showToast('Fire error: ' + e.message, 'err');
+    console.error('fireTrigger failed:', e);
+    sayFireUnknown(name);
+  } finally {
+    firing.delete(name);
+    syncFireButtons();
   }
+}
+/** A fire that got no answer may have started a run all the same. */
+function sayFireUnknown(name) {
+  showToast(`No answer: whether ${name} started is not known. Check its runs before you fire it again.`, 'err');
 }
 
 async function cancelRun(runId) {
@@ -1957,6 +2000,8 @@ function wire() {
   });
 
   document.addEventListener('keydown', (e) => {
+    // A held key repeats, and each repeat on a button would be a press of its own.
+    if (e.repeat && e.key === 'Enter' && e.target.closest('[data-fires]')) e.preventDefault();
     if (e.key === '/' && document.activeElement && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
       e.preventDefault();
       // A detail screen has no list to search: go back to the list it came from.

@@ -97,15 +97,23 @@ def _repo_root() -> Path:
     Raises:
         ValueSetStoreError: No deployment repo root is found.
     """
-    from osprey.runtime.guarded_run import GuardedRunDirError
-    from osprey.runtime.guarded_run import _repo_root as deployment_root
+    from osprey.utils.workspace import PROFILE_FILENAME
+    from osprey_connectors.workspace import (
+        load_osprey_config,
+        rendered_config_path,
+        resolve_project_root,
+    )
 
-    try:
-        return deployment_root()
-    except GuardedRunDirError:
+    # The resolver ends in the working directory when nothing else answers;
+    # only a directory that holds the repo's profile or a rendered config is
+    # a deployment's.
+    root = resolve_project_root(load_osprey_config())
+    markers = (root / PROFILE_FILENAME, rendered_config_path(root), root / "config.yml")
+    if not any(marker.is_file() for marker in markers):
         raise ValueSetStoreError(
             "Saved values need the deployment's state directory, and no deployment was found."
-        ) from None
+        )
+    return root
 
 
 def _open_target_dir(directory: Path) -> int:

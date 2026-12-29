@@ -27,7 +27,7 @@ def test_panel_server_tools_match_canopy() -> None:
     assert _registered() == allow | ask
     assert ask == set(canopy_server.AUTHORING_TOOLS)
     assert len(canopy_server.AUTHORING_TOOLS) == 7
-    assert len(panel.mcp_ask) == 7 and len(panel.mcp_allow) == 12
+    assert len(panel.mcp_ask) == 7 and len(panel.mcp_allow) == 13
 
 
 def test_the_read_tools_are_the_ones_left_with_authoring_off() -> None:
@@ -56,3 +56,27 @@ def test_the_workspace_tools_ride_the_allow_list() -> None:
     finally:
         canopy_server.set_workspace_tools(True)
     assert left == set(panel.mcp_allow) - workspace | set(panel.mcp_ask)
+
+
+def test_the_screen_record_is_a_read_tool() -> None:
+    """``get_screen_record`` is allowed without a prompt, and stays with either switch off.
+
+    It returns what a screen is and shows, rendered headless or captured from
+    the operator's window; it writes no PV and edits no screen. CANOPY groups it
+    with neither the authoring nor the workspace tools, so it is in the read set.
+    """
+    panel = SIDECAR_PANELS[CANOPY_PANEL_ID]
+    tool = "get_screen_record"
+    assert tool in panel.mcp_allow
+    assert tool not in panel.mcp_ask and tool not in panel.mcp_session
+    assert tool not in canopy_server.AUTHORING_TOOLS
+    assert tool not in canopy_server.WORKSPACE_TOOLS
+    _registered()
+    canopy_server.set_authoring(False)
+    canopy_server.set_workspace_tools(False)
+    try:
+        left = set(canopy_server.registered_tools())
+    finally:
+        canopy_server.set_authoring(True)
+        canopy_server.set_workspace_tools(True)
+    assert tool in left

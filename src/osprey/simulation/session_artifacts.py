@@ -7,7 +7,7 @@ own forms, so a seeded artifact is indistinguishable from one the agent saved:
 
 * ``plot`` -- a self-contained Plotly HTML page (``plot_html``) of the turn's
   channels. Its samples are read from the archive composite
-  (:func:`osprey_connectors.simulation.archive.build`) at the same anchor and
+  (:func:`osprey_connectors.simulation.archive.build`) at the same apply time and
   active set the stored archive is written from, so the plot and the archive
   agree by construction rather than by a second copy of the numbers. That
   composite takes the machine's model, so the plots are rendered by the archive
@@ -21,8 +21,8 @@ own forms, so a seeded artifact is indistinguishable from one the agent saved:
 * ``data`` -- JSON, the result of the turn's ``execute`` call (or the JSON
   ``content`` of an ``artifact_register`` call).
 
-Every payload is a pure function of the scenario, the active set and the anchor:
-the same anchor gives the same bytes, so a reseed leaves the gallery unchanged.
+Every payload is a pure function of the scenario, the active set and the apply time:
+the same apply time gives the same bytes, so a reseed leaves the gallery unchanged.
 The payload carries the seed file's content half (``filename``, ``title``,
 ``artifact_type``, ``mime_type``, ``kind``, ``tool_source``, ``content_b64``);
 the seed-file writer adds the ids and the instant.
@@ -64,7 +64,7 @@ __all__ = [
     "render_session_artifacts",
     "report_of_payloads",
     "session_plots_request",
-    "session_plots_anchor",
+    "session_plots_applied_at",
 ]
 
 #: The artifact form drawn from the archive composite, and so from the machine's model.
@@ -173,7 +173,7 @@ def render_session_artifacts(
     project_dir: Path,
     names: Sequence[str],
     sessions: Sequence[ResolvedSession],
-    anchor: datetime,
+    applied_at: datetime,
     *,
     archive: ArchiveComposite | None = None,
     forms: Collection[str] | None = None,
@@ -183,10 +183,10 @@ def render_session_artifacts(
     Args:
         project_dir: Root of the built project; supplies the simulator view.
         names: The active scenario names, as the archive rewrite is given them.
-        sessions: The sessions, resolved against ``anchor``.
-        anchor: The apply-time anchor T0 the scenario state file records: the
+        sessions: The sessions, resolved against ``applied_at``.
+        applied_at: The apply time T0 the scenario state file records: the
             one the archive is written from. Must be timezone-aware.
-        archive: The archive composite of ``names`` at ``anchor``; a ``plot``
+        archive: The archive composite of ``names`` at ``applied_at``; a ``plot``
             reads its samples from it.
         forms: The artifact forms to render; ``None`` renders every one.
 
@@ -194,12 +194,12 @@ def render_session_artifacts(
         Each rendered artifact's payload, keyed by ``(session slug, artifact slug)``.
 
     Raises:
-        ValueError: ``anchor`` is naive, a ``plot`` is rendered without an
+        ValueError: ``applied_at`` is naive, a ``plot`` is rendered without an
             archive, or an artifact's turn carries nothing its form can be
             rendered from.
     """
-    if anchor.tzinfo is None:
-        raise ValueError(f"anchor must be timezone-aware, got {anchor!r}")
+    if applied_at.tzinfo is None:
+        raise ValueError(f"applied_at must be timezone-aware, got {applied_at!r}")
     turns = [
         (session, turn)
         for session in sessions
@@ -226,7 +226,7 @@ def render_session_artifacts(
                 turn,
                 archive=archive,
                 events=events,
-                anchor_s=anchor.timestamp(),
+                applied_at_s=applied_at.timestamp(),
                 tz=tz,
                 where=where,
             )
@@ -234,36 +234,36 @@ def render_session_artifacts(
 
 
 def session_plots_request(
-    names: Sequence[str], scenarios: Sequence[str], anchor: datetime
+    names: Sequence[str], scenarios: Sequence[str], applied_at: datetime
 ) -> dict[str, object]:
     """The archive-job request for the plots of ``scenarios``' sessions.
 
     The job resolves each scenario's ``sessions`` block from the simulator view
-    it reads, against the anchor stated here, so the request carries no session.
-    The anchor travels with its zone's name: a session's time of day resolves
-    in the anchor's zone, and an offset alone names no zone.
+    it reads, against the apply time stated here, so the request carries no session.
+    The apply time travels with its zone's name: a session's time of day resolves
+    in the apply time's zone, and an offset alone names no zone.
 
     Args:
         names: The active scenario names.
         scenarios: The active scenarios whose sessions hold a plot.
-        anchor: The apply-time anchor T0; must be timezone-aware.
+        applied_at: The apply time T0; must be timezone-aware.
     """
-    if anchor.tzinfo is None:
-        raise ValueError(f"anchor must be timezone-aware, got {anchor!r}")
+    if applied_at.tzinfo is None:
+        raise ValueError(f"applied_at must be timezone-aware, got {applied_at!r}")
     return {
         "op": SESSION_PLOTS_OP,
         "names": list(names),
         "scenarios": list(scenarios),
-        "anchor": anchor.isoformat(),
-        "zone": getattr(anchor.tzinfo, "key", None),
+        "applied_at": applied_at.isoformat(),
+        "zone": getattr(applied_at.tzinfo, "key", None),
     }
 
 
-def session_plots_anchor(request: Mapping[str, object]) -> datetime:
-    """The anchor a :func:`session_plots_request` states, in the zone it names."""
-    anchor = datetime.fromisoformat(str(request["anchor"]))
+def session_plots_applied_at(request: Mapping[str, object]) -> datetime:
+    """The apply time a :func:`session_plots_request` states, in the zone it names."""
+    applied_at = datetime.fromisoformat(str(request["applied_at"]))
     zone = request.get("zone")
-    return anchor.astimezone(ZoneInfo(str(zone))) if zone else anchor
+    return applied_at.astimezone(ZoneInfo(str(zone))) if zone else applied_at
 
 
 def report_of_payloads(
@@ -297,7 +297,7 @@ def render_artifact(
     *,
     archive: ArchiveComposite | None = None,
     events: Mapping[str, Sequence[Mapping[str, object]]] | None = None,
-    anchor_s: float | None = None,
+    applied_at_s: float | None = None,
     tz: ZoneInfo | None = None,
     where: str | None = None,
 ) -> ArtifactPayload:
@@ -306,11 +306,11 @@ def render_artifact(
     Args:
         spec: The artifact.
         turn: The resolved turn that produced it.
-        archive: The archive composite of the active set at the anchor; a
+        archive: The archive composite of the active set at the apply time; a
             ``plot`` reads its samples from it.
         events: The active set's archiver events by channel; a ``plot``
             centres its window on those of its channels.
-        anchor_s: The anchor the archive was built at, in epoch seconds.
+        applied_at_s: The apply time the archive was built at, in epoch seconds.
         tz: The facility zone the plot's time axis is drawn in (UTC when omitted).
         where: Location prefix for error messages.
 
@@ -320,12 +320,12 @@ def render_artifact(
     """
     where = where or f"artifact {spec.slug!r}"
     if spec.form == "plot":
-        if archive is None or anchor_s is None:
+        if archive is None or applied_at_s is None:
             raise ValueError(
-                f"{where}: a plot is rendered from the archive at its anchor, and none was given"
+                f"{where}: a plot is rendered from the archive at its apply time, and none was given"
             )
         return _render_plot(
-            spec, turn, archive, events or {}, anchor_s, tz or ZoneInfo("UTC"), where
+            spec, turn, archive, events or {}, applied_at_s, tz or ZoneInfo("UTC"), where
         )
     if spec.form == "note":
         return _render_note(spec, turn, where)
@@ -343,7 +343,7 @@ def plot_series(
     archive: ArchiveComposite,
     turn: ResolvedTurn,
     events: Mapping[str, Sequence[Mapping[str, object]]],
-    anchor_s: float,
+    applied_at_s: float,
     tz: ZoneInfo,
 ) -> PlotSeries:
     """The samples a turn's plot shows.
@@ -357,10 +357,10 @@ def plot_series(
     event in the window, so every event lands on a sample.
 
     Args:
-        archive: The archive composite of the active set at ``anchor_s``.
+        archive: The archive composite of the active set at ``applied_at_s``.
         turn: The resolved turn the plot belongs to.
         events: The active set's archiver events, by channel.
-        anchor_s: The anchor the archive was built at, in epoch seconds.
+        applied_at_s: The apply time the archive was built at, in epoch seconds.
         tz: The facility zone an ``at_when`` event is placed in.
 
     Raises:
@@ -373,7 +373,7 @@ def plot_series(
             f"turn at {turn.at.isoformat()}: none of its channels {list(turn.turn.channels)} "
             "is archived, so there is nothing to plot"
         )
-    instants = _event_instants(events, channels, anchor_s, tz)
+    instants = _event_instants(events, channels, applied_at_s, tz)
     stated = _stated_window(turn, tz)
     if stated is not None:
         start, stop = stated
@@ -479,14 +479,14 @@ def _stated_instant(spelling: object, at: datetime, tz: ZoneInfo) -> float:
 def _event_instants(
     events: Mapping[str, Sequence[Mapping[str, object]]],
     channels: Sequence[str],
-    anchor_s: float,
+    applied_at_s: float,
     tz: ZoneInfo,
 ) -> list[float]:
-    """The instants of the anchored (``at_offset`` / ``at_when``) events on ``channels``."""
-    from osprey_connectors.simulation.series import anchored_instant
+    """The instants of the placed (``at_offset`` / ``at_when``) events on ``channels``."""
+    from osprey_connectors.simulation.series import placed_instant
 
     return [
-        anchored_instant(event, anchor_s, tz)
+        placed_instant(event, applied_at_s, tz)
         for address in channels
         for event in events.get(address, ())
         if "at_offset" in event or "at_when" in event
@@ -498,7 +498,7 @@ def _render_plot(
     turn: ResolvedTurn,
     archive: ArchiveComposite,
     events: Mapping[str, Sequence[Mapping[str, object]]],
-    anchor_s: float,
+    applied_at_s: float,
     tz: ZoneInfo,
     where: str,
 ) -> ArtifactPayload:
@@ -506,7 +506,7 @@ def _render_plot(
     from plotly.subplots import make_subplots
 
     try:
-        series = plot_series(archive, turn, events, anchor_s, tz)
+        series = plot_series(archive, turn, events, applied_at_s, tz)
     except ValueError as exc:
         raise ValueError(f"{where}: {exc}") from exc
     axis = [datetime.fromtimestamp(t, tz).strftime("%Y-%m-%d %H:%M:%S") for t in series.t_s]
@@ -535,7 +535,7 @@ def _render_plot(
             row=row,
             col=1,
         )
-    for instant in _event_instants(events, channels, anchor_s, tz):
+    for instant in _event_instants(events, channels, applied_at_s, tz):
         if series.t_s[0] <= instant <= series.t_s[-1]:
             at = datetime.fromtimestamp(instant, tz)
             figure.add_vline(

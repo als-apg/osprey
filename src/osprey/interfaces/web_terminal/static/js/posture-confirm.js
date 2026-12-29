@@ -118,7 +118,7 @@ export function showConfirm(spec) {
     skipBox = /** @type {HTMLInputElement} */ (document.createElement('input'));
     skipBox.type = 'checkbox';
     skipBox.checked = confirmSkipped(spec.skipKeyBase);
-    skipRow.append(skipBox, el('span', undefined, "Don't ask again on any machine"));
+    skipRow.append(skipBox, el('span', undefined, "Don't ask again on any target"));
   }
 
   const actions = el('div', 'posture-modal-actions');

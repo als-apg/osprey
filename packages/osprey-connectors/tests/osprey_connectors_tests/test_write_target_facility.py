@@ -30,6 +30,7 @@ FRAMEWORK_WRITE = "mcp__controls__channel_write"
 
 HOOK_CONFIG: dict[str, Any] = {
     "server_prefixes": ["mcp__controls__", "mcp__magnets__", "mcp__orbit__", "mcp__plc__"],
+    "framework_prefixes": ["mcp__controls__"],
     "write_tools": [FRAMEWORK_WRITE, "mcp__magnets__.*", DECLARED_WRITE, EXTRA],
     "control_system_write_tools": [EXTRA],
     "facility_write_tools": [DECLARED_WRITE, "mcp__magnets__.*"],

@@ -271,7 +271,7 @@ function chatMarkedParse() {
 /**
  * Render markdown text into `el` as sanitised HTML, then syntax-highlight any
  * code blocks. This is the web terminal's one trust boundary for markdown:
- * the chat log and the scaffold Preview both render through it.
+ * the chat log, the Settings text view and the activity log render through it.
  *
  * HTML is produced only when BOTH `marked` and `DOMPurify` are available: the
  * marked output is untrusted HTML, so it must never reach `innerHTML` without

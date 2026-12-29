@@ -27,7 +27,7 @@ from osprey_connectors.types import (
     CONTROL_TARGETS,
     DOOCS,
     EPICS,
-    LIVE_STANDIN,
+    STANDIN,
     TANGO,
     VIRTUAL_ACCELERATOR,
     resolve_target,
@@ -121,12 +121,12 @@ _DOOCS_WORDS = Vocabulary(
 )
 
 #: The words of each built-in connector type. The virtual accelerator and the
-#: live stand-in are EPICS-shaped soft IOCs: they serve Channel Access, and the
+#: stand-in are EPICS-shaped soft IOCs: they serve Channel Access, and the
 #: simulator's directory lists its servers as IOCs carrying IOC health PVs.
 _BUILTIN_WORDS: dict[str, Vocabulary] = {
     EPICS: EPICS_WORDS,
     VIRTUAL_ACCELERATOR: EPICS_WORDS,
-    LIVE_STANDIN: EPICS_WORDS,
+    STANDIN: EPICS_WORDS,
     TANGO: _TANGO_WORDS,
     DOOCS: _DOOCS_WORDS,
 }

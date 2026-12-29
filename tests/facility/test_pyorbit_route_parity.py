@@ -41,6 +41,7 @@ from osprey_connectors.simulation.engine_runtime import (
     lookup_engine,
     parse_inventory,
 )
+from osprey_connectors.simulation.engines import record_addresses, wired_channels
 from osprey_pyorbit import engine as plugin
 from tests._builds import FRAMEWORK_CHECKS
 
@@ -252,7 +253,7 @@ def _unknown_path(facility_dir: Path) -> None:
 
 def _unknown_element(facility_dir: Path) -> None:
     def edit(model: dict[str, Any]) -> None:
-        (record,) = [w for w in model["wiring"] if w["address"] == "LN:BPM2:POSITION:X"]
+        (record,) = [w for w in model["wiring"] if "LN:BPM2:POSITION:X" in record_addresses(w)]
         record["element"] = "BPM9"
 
     _edit_model(facility_dir, edit)
@@ -329,7 +330,7 @@ def test_a_refused_response_kind_is_the_same_refusal_on_both_sides(
     (model,) = models
     wiring = [
         {**record, "direction": "write" if record["address"].endswith(":SP") else "read"}
-        for record in model["wiring"]
+        for record in wired_channels(model["wiring"])
     ]
     args = (str(FIXTURE / DECK), wiring, model["settings"], [HC1], {HC1: 1e-4})
 

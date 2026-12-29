@@ -1,6 +1,6 @@
 """The facts' ``served_quantities``: what each served single-pass model serves.
 
-For every served model whose path does not close, the facts list one entry per
+For every simulated model whose path does not close, the facts list one entry per
 monitor or output wiring record whose binding words name a quantity: the
 quantity, the channel address, a monitor's device s or a waveform's s source,
 and whether the quantity is accepted as measured. Texture and rings carry no
@@ -18,6 +18,7 @@ import pytest
 
 from osprey import repo_layout
 from osprey.facility.views.facts import facts_document, zero_source_facts
+from osprey_connectors.simulation.engines import record_addresses
 from osprey_facility import TEXTURE
 from osprey_facility.records import FacilityRecords
 from tests._builds import FRAMEWORK_CHECKS
@@ -146,18 +147,22 @@ def test_the_pyat_line_serves_its_bpms_and_the_ring_has_no_record(
 def test_a_binding_the_facts_do_not_know_is_left_out(pyat_document: dict[str, Any]) -> None:
     document = copy.deepcopy(pyat_document)
     line = next(model for model in document["models"] if model["name"] == "LINE")
-    monitor = next(entry for entry in line["wiring"] if entry["address"] == "LBPM:X")
+    monitor = next(record for record in line["wiring"] if "LBPM:X" in record_addresses(record))
     unknown = [
-        {**copy.deepcopy(monitor), "address": "LBPM:CHARGE", "engine": {"axis": "charge"}},
         {
             **copy.deepcopy(monitor),
-            "address": "LINE:TUNE:X",
+            "reads": [{"address": "LBPM:CHARGE"}],
+            "engine": {"axis": "charge"},
+        },
+        {
+            **copy.deepcopy(monitor),
+            "reads": [{"address": "LINE:TUNE:X"}],
             "engine_role": "output",
             "engine": {"attribute": "tune", "axis": "x"},
         },
         {
             **copy.deepcopy(monitor),
-            "address": "LINE:SIZE",
+            "reads": [{"address": "LINE:SIZE"}],
             "engine_role": "output",
             "engine": {"attribute": "size"},
         },
@@ -171,7 +176,9 @@ def test_a_binding_the_facts_do_not_know_is_left_out(pyat_document: dict[str, An
 def test_a_line_with_no_s_waveform_names_no_s_source(pyorbit_document: dict[str, Any]) -> None:
     document = copy.deepcopy(pyorbit_document)
     line = next(model for model in document["models"] if model["name"] == "LINE")
-    line["wiring"] = [entry for entry in line["wiring"] if entry["address"] != "LN:BEAM:S"]
+    line["wiring"] = [
+        entry for entry in line["wiring"] if "LN:BEAM:S" not in record_addresses(entry)
+    ]
 
     entries = _served(document, ["LINE"])["LINE"]
     waveforms = [entry for entry in entries if entry["address"] in WAVEFORMS]

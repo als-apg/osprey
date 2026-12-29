@@ -73,7 +73,7 @@ def view_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     from osprey.facility.views import ViewInputs
     from osprey.facility.views.simulator import write_simulator_view
     from osprey_facility.records import FacilityRecords
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
 
     root = tmp_path_factory.mktemp("project")
     view = root / "data" / "simulator"
@@ -84,7 +84,7 @@ def view_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
             records=records,
             rendered_config=VIEW_CONFIG,
             facility_dir=TEMPLATE_FACILITY,
-            served=resolve_served(VIEW_CONFIG, records),
+            simulated=resolve_simulated(VIEW_CONFIG, records),
             reported=None,
         ),
     )
@@ -94,7 +94,7 @@ def view_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="module")
 def archive(view_dir: Path) -> ArchiveComposite:
-    return build(view_dir, ["mode-change"], anchor_s=ANCHOR_S)
+    return build(view_dir, ["mode-change"], applied_at_s=ANCHOR_S)
 
 
 def test_the_view_carries_the_mode_as_an_enum_of_four_options(view_dir: Path) -> None:

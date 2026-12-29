@@ -37,7 +37,7 @@ BUILTIN_CONTROL_SYSTEMS = {
     "doocs",
     "tango",
     "opcua",
-    "live_standin",
+    "standin",
 }
 BUILTIN_ARCHIVERS = {
     "mock_archiver",
@@ -45,6 +45,7 @@ BUILTIN_ARCHIVERS = {
     "mongodb_archiver",
     "doocs_archiver",
     "mya_archiver",
+    "no_archiver",
 }
 
 
@@ -82,7 +83,7 @@ def test_the_builtin_table_names_each_builtin_and_loads_its_class() -> None:
     ("section", "transport"),
     [
         ({"type": "epics"}, types.TRANSPORT_CA),
-        ({"type": "live_standin"}, types.TRANSPORT_CA),
+        ({"type": "standin"}, types.TRANSPORT_CA),
         ({"type": "virtual_accelerator"}, types.TRANSPORT_CA),
         (
             {
@@ -93,7 +94,7 @@ def test_the_builtin_table_names_each_builtin_and_loads_its_class() -> None:
         ),
         ({}, types.TRANSPORT_IN_PROCESS),
     ],
-    ids=["epics", "live_standin", "va-served", "va-in-process", "no-type"],
+    ids=["epics", "standin", "va-served", "va-in-process", "no-type"],
 )
 def test_a_build_stamps_the_wire_it_speaks_without_connecting(
     section: dict[str, object], transport: str

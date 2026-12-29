@@ -1,0 +1,4 @@
+name: Training
+config:
+  control_system.connector.virtual_accelerator.serving: in_process
+  control_system.connector.virtual_accelerator.response_delay_ms: 10

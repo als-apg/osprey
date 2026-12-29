@@ -3,12 +3,10 @@
 Location is the type. A profile file is a login (kind ``tier``) when its parent
 directory is ``tiers`` and a ``profile.yml`` sits beside that directory, and a
 root otherwise. The bundled ``presets/tiers/`` directory marks login presets in
-the package. A profile root that keeps the retired layer directory is refused
-with the command that moves its files. The predicate looks
+the package. The predicate looks
 exactly one level and never walks upward. A layer file with no root beside it
 cannot stand alone, so it raises rather than building something silently
-incomplete, and a plain ``<name>.yml`` in ``apps/`` — which holds applications
-only — is refused by name.
+incomplete.
 """
 
 from __future__ import annotations
@@ -21,7 +19,6 @@ from osprey.cli import build_profile_presets
 from osprey.cli.profile_root import ProfileKind, ProjectProfile, resolve_profile_root
 from osprey.utils.workspace import APPS_DIRNAME, TIERS_DIRNAME
 from osprey_connectors.errors import BuildProfileError
-from tests._retired_layout import RETIRED_LAYER_DIRNAME
 
 
 def _repo(tmp_path: Path, *layers: str) -> Path:
@@ -47,19 +44,6 @@ def test_tier_file_anchors_at_the_profile_root(tmp_path: Path) -> None:
 
     assert root_dir == root.resolve()
     assert kind is ProfileKind.TIER
-
-
-def test_a_plain_file_in_apps_beside_a_profile_is_refused(tmp_path: Path) -> None:
-    """apps/ holds applications only: a login file left there is named, never built."""
-    root = _repo(tmp_path, "apps/logbook.yml")
-
-    with pytest.raises(BuildProfileError) as excinfo:
-        resolve_profile_root(root / "apps" / "logbook.yml")
-
-    message = str(excinfo.value)
-    assert "apps/logbook.yml is a login file" in message
-    assert "osprey init --revalidate" in message
-    assert "tiers/" in message
 
 
 def test_root_profile_is_kind_root(tmp_path: Path) -> None:
@@ -117,47 +101,15 @@ def test_layer_predicate_does_not_walk_upward(tmp_path: Path, dirname: str) -> N
     assert kind is ProfileKind.ROOT
 
 
-# ── the retired layer directory ───────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize("rel", ["profile.yml", f"{RETIRED_LAYER_DIRNAME}/reader.yml"])
-def test_a_root_keeping_the_retired_layer_directory_is_refused(tmp_path: Path, rel: str) -> None:
-    """Its root profile and the files in it are refused, naming the move and its command."""
-    root = _repo(tmp_path, f"{RETIRED_LAYER_DIRNAME}/reader.yml")
-
-    with pytest.raises(BuildProfileError) as excinfo:
-        resolve_profile_root(root / rel)
-
-    message = str(excinfo.value)
-    assert "'tiers/'" in message
-    assert message.rstrip(".").endswith(
-        "Run `osprey init --revalidate` to move every file into 'tiers/'"
-    )
-
-
-def test_retired_layer_file_without_a_root_raises(tmp_path: Path) -> None:
-    """A the retired layer directory file with no profile.yml beside it is a hard error."""
-    renders = tmp_path / "stray" / RETIRED_LAYER_DIRNAME
-    renders.mkdir(parents=True)
-    orphan = renders / "reader.yml"
-    orphan.write_text("name: reader\n")
-
-    with pytest.raises(BuildProfileError, match="profile root is missing") as excinfo:
-        resolve_profile_root(orphan)
-
-    assert str((tmp_path / "stray" / "profile.yml").resolve()) in str(excinfo.value)
-
-
-def test_retired_layer_directory_beside_a_differently_named_profile_raises(tmp_path: Path) -> None:
-    """Only a file named profile.yml makes a root."""
-    renders = tmp_path / "loose" / RETIRED_LAYER_DIRNAME
-    renders.mkdir(parents=True)
+def test_only_a_file_named_profile_yml_makes_a_root(tmp_path: Path) -> None:
+    """A tiers/ directory beside a differently named profile has no root."""
+    login = tmp_path / "loose" / TIERS_DIRNAME / "reader.yml"
+    login.parent.mkdir(parents=True)
+    login.write_text("name: reader\n")
     (tmp_path / "loose" / "site.yml").write_text("name: loose\n")
-    render = renders / "reader.yml"
-    render.write_text("name: reader\n")
 
     with pytest.raises(BuildProfileError, match="profile root is missing"):
-        resolve_profile_root(render)
+        resolve_profile_root(login)
 
 
 # ── Bundled presets ─────────────────────────────────────────────────────────

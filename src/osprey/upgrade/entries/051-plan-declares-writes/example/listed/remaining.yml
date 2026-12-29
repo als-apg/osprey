@@ -1,0 +1,1 @@
+- '`plans/nudge.py` line 11 says the plan writes nothing, and line 16 takes a channel to move (`MovableChannel`): state `"writes": True`, or use the readable type when the plan only reads that channel.'

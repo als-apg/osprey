@@ -1,0 +1,3 @@
+config:
+  modules:
+    web_terminals.default_persona: readonly

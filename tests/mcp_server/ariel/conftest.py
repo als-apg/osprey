@@ -375,8 +375,9 @@ class KeysetRepository:
     async def search_by_time_range(self, *args: Any, **kwargs: Any) -> list[dict[str, Any]]:
         return [self._row(KEYSET_ENTRY_ID)]
 
-    async def count_entries(self, *args: Any, **kwargs: Any) -> int:
-        return 1
+    async def count_entries(self, *args: Any, entry_filter: Any = None, **kwargs: Any) -> int:
+        # No seeded entry has a screen record, so no query is a listed channel.
+        return 0 if entry_filter is not None and entry_filter.listed else 1
 
     async def keyword_search(
         self, *args: Any, **kwargs: Any

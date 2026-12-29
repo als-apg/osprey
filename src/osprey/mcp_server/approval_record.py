@@ -78,11 +78,12 @@ APPROVED_FIELDS: tuple[str, ...] = ("approved_target", "approved_view_sha256")
 
 #: The approved fields an asking call of one built-in tool must carry beyond
 #: what every guarded run carries, keyed by the tool's short name as
-#: ``approval.tools`` keys it: a measurement is bound to the pyAML view its
-#: prompt showed. An application tool is never named here: its requirements
-#: are read from rendered config (:func:`app_approval_entry`).
+#: ``approval.tools`` keys it: a measurement or a correction is bound to the
+#: pyAML view its prompt showed. An application tool is never named here: its
+#: requirements are read from rendered config (:func:`app_approval_entry`).
 TOOL_REQUIRED_FIELDS: Mapping[str, tuple[str, ...]] = {
     "pyaml_measure": ("approved_view_sha256",),
+    "pyaml_apply": ("approved_view_sha256",),
 }
 
 #: The ask stamp the approval hook leaves for a call it put to an approver,
@@ -251,10 +252,11 @@ def required_fields(tool: str, *, guarded_run: bool = False) -> tuple[str, ...]:
 
     The one rule, as the approval hook binds a call: a call that runs under
     the control target's run lock (*guarded_run*: a readwrite ``execute`` or
-    ``execute_file``, every ``pyaml_measure``) carries its target, and a tool
-    :data:`TOOL_REQUIRED_FIELDS` names carries its further fields too — a
-    measurement its view digest. A tool under no lock that the table does not
-    name must carry nothing; whatever it does carry is still compared.
+    ``execute_file``, every ``pyaml_measure`` and ``pyaml_apply``) carries its
+    target, and a tool :data:`TOOL_REQUIRED_FIELDS` names carries its further
+    fields too — a measurement or a correction its view digest. A tool under
+    no lock that the table does not name must carry nothing; whatever it does
+    carry is still compared.
     """
     fields: tuple[str, ...] = ("approved_target",) if guarded_run else ()
     return (*fields, *TOOL_REQUIRED_FIELDS.get(tool, ()))

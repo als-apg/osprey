@@ -173,7 +173,7 @@ def test_started_by_naming_a_further_address_of_a_command_names_its_record(
 
     assert _further_stop(tmp_path, tree) == (
         f"facility: command-invalid: channel QF:SP — `started_by` names {FURTHER}, which wiring "
-        f"record SR/QD:SP states under `also`; fix: name {SETPOINT}"
+        f"record SR/SR/QD/QD.PolynomB[1] states under `also`; fix: name {SETPOINT}"
     )
 
 
@@ -258,7 +258,7 @@ _STOP_RULES: dict[str, tuple[Any, str]] = {
     "b-on-a-further-address": (
         _on_the_further_tree(FURTHER, stopped_by=_POSITIONER),
         f"facility: command-invalid: channel {FURTHER} — `stopped_by` on {FURTHER}, which "
-        f"wiring record SR/QD:SP states under `also`; fix: state `stopped_by` on {SETPOINT} "
+        f"wiring record SR/SR/QD/QD.PolynomB[1] states under `also`; fix: state `stopped_by` on {SETPOINT} "
         "only; it holds under each of its addresses",
     ),
     "c-itself": (
@@ -284,7 +284,7 @@ _STOP_RULES: dict[str, tuple[Any, str]] = {
     "e-a-further-address": (
         _on_the_further_tree(_POSITIONER, started_by=SETPOINT, stopped_by=FURTHER),
         f"facility: command-invalid: channel {_POSITIONER} — `stopped_by` names {FURTHER}, "
-        f"which wiring record SR/QD:SP states under `also`; fix: name {SETPOINT}",
+        f"which wiring record SR/SR/QD/QD.PolynomB[1] states under `also`; fix: name {SETPOINT}",
     ),
     "f-a-labelled-command": (
         _on_the_tree(

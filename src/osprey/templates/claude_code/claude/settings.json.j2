@@ -54,17 +54,34 @@
   },
   "_PROMPT_PROVIDER_NOTE": "Permissions policy: allow/deny/ask lists. Framework defaults merged with facility overrides from claude_code.permissions config.",
   "enableAllProjectMcpServers": true,
-{#- Claude Code ships harness-configuration skills with the CLI itself, so they
-    are present in every deployed terminal uninvited. An OSPREY operator agent
-    must never reconfigure its own harness (settings.json permissions, env
-    vars, hooks, keybindings) — that is admin work done through the profile and
-    regen, not live edits — so the harness-config family is switched off
-    entirely: hidden from the model, hidden from the / menu, and invoking one
-    by name returns an error instead of running. -#}
+{#- Claude Code ships skills with the CLI itself, so they are present in every
+    deployed terminal uninvited. They are written for a developer at a shell:
+    some reconfigure the harness (settings.json permissions, env vars, hooks),
+    which is admin work done through the profile and regen, and the rest tell
+    the agent to run scripts and edit code with tools an operator agent is
+    denied. All of them are switched off: hidden from the model, hidden from
+    the / menu, and invoking one by name returns an error instead of running.
+    The agent's skills are the ones this project renders. -#}
   "skillOverrides": {
-    "update-config": "off",
+    "batch": "off",
+    "claude-api": "off",
+    "code-review": "off",
+    "dataviz": "off",
+    "debug": "off",
+    "deep-research": "off",
+    "design": "off",
+    "design-sync": "off",
+    "doctor": "off",
+    "fewer-permission-prompts": "off",
     "keybindings-help": "off",
-    "fewer-permission-prompts": "off"
+    "loop": "off",
+    "plugin-authoring": "off",
+    "run": "off",
+    "run-skill-generator": "off",
+    "simplify": "off",
+    "update-config": "off",
+    "verify": "off",
+    "workflow-authoring": "off"
   },
   "permissions": {
     "allow": [

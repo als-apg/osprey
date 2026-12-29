@@ -212,6 +212,7 @@ class TestRunVersionCommand:
         with pytest.raises((TimeoutError, asyncio.TimeoutError)):
             await mod._run_command(["claude", "--version"], 0.01)
         assert proc.killed is True
+        assert proc.reaped is True
 
     async def test_missing_executable_propagates(self, monkeypatch):
         async def _fake_exec(*argv, **kwargs):

@@ -1,0 +1,6 @@
+extends: ../profile.yml
+config:
+  web.terminal: true
+  # EPICS stays read-only
+  control_system.writes: allowed
+  web.control_target_picker: true

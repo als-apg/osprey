@@ -43,7 +43,7 @@ def _server(*, ask=(), allow=(), writes=None) -> McpServerDef:
 def test_an_asked_tool_missing_from_writes_is_an_error() -> None:
     servers = {"magnets": _server(ask=["mcp__magnets__ramp"], writes=["set_value"])}
 
-    (error,) = _undeclared(deploy_aware_config_errors(None, {}, mcp_servers=servers))
+    (error,) = _undeclared(deploy_aware_config_errors(None, {}, mcp_servers=servers, groups=()))
 
     assert "mcp_servers.magnets" in error
     assert "`ramp`" in error
@@ -109,7 +109,7 @@ def test_a_list_less_server_with_asked_tools_is_not_judged() -> None:
         "magnets": _server(ask=["mcp__magnets__ramp", "mcp__magnets__delete_all"], writes=None)
     }
 
-    assert deploy_aware_config_errors(None, {}, mcp_servers=servers) == []
+    assert deploy_aware_config_errors(None, {}, mcp_servers=servers, groups=()) == []
 
 
 def test_one_error_per_undeclared_tool() -> None:
@@ -148,7 +148,7 @@ def test_persisted_claude_code_servers_are_linted_too() -> None:
         }
     }
 
-    (error,) = _undeclared(deploy_aware_config_errors(None, config))
+    (error,) = _undeclared(deploy_aware_config_errors(None, config, groups=()))
 
     assert "magnets" in error
     assert "`ramp`" in error
@@ -160,7 +160,7 @@ def test_dotted_claude_code_servers_are_linted_too() -> None:
         "claude_code.servers.magnets.writes": ["set_value"],
     }
 
-    (error,) = _undeclared(deploy_aware_config_errors(None, config))
+    (error,) = _undeclared(deploy_aware_config_errors(None, config, groups=()))
 
     assert "`ramp`" in error
 
@@ -200,5 +200,7 @@ def test_a_disabled_persisted_server_is_not_linted() -> None:
 def test_an_undeclared_tool_is_an_error_and_not_a_warning() -> None:
     servers = {"magnets": _server(ask=["mcp__magnets__ramp"], writes=["set_value"])}
 
-    assert len(_undeclared(deploy_aware_config_errors(None, {}, mcp_servers=servers))) == 1
-    assert deploy_aware_config_warnings(None, {}) == []
+    assert (
+        len(_undeclared(deploy_aware_config_errors(None, {}, mcp_servers=servers, groups=()))) == 1
+    )
+    assert deploy_aware_config_warnings(None, {}, groups=()) == []

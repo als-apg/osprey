@@ -33,7 +33,7 @@ def _parameters(func) -> list[str]:
         "osprey.utils.launch_token",
         "osprey.utils.module_loading",
         "osprey.mcp_server.approval_record",
-        "osprey.runtime._run_state",
+        "osprey_connectors.run_lock",
     ],
 )
 def test_wrapped_module_imports_at_its_path(module):
@@ -79,7 +79,7 @@ def test_launch_token_verifier_and_header():
 
 
 def test_action_context_fields():
-    from osprey.runtime._run_state import ActionContext
+    from osprey_connectors.run_lock import ActionContext
 
     names = [field.name for field in dataclasses.fields(ActionContext)]
     assert names[:3] == ["target", "owner", "approved_target"]

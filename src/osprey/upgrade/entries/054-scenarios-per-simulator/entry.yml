@@ -1,0 +1,13 @@
+row: deployment
+format: 54
+kind: notice
+title: Each simulator has active scenarios of its own
+refuse_from: "2026.12"
+note: >-
+  A stand-in that runs beside the simulator now has active scenarios of its
+  own. `osprey sim apply` and `osprey sim list` act on one of the two: the
+  deployment's default target if it is one of them, else `va`. In scripts,
+  name the simulator with `--target va` or `--target standin`, and call
+  `osprey sim apply` twice to change both. The next `osprey build` and `osprey
+  up` give the stand-in its start set and print the command that puts the
+  earlier set back. Without a stand-in there is nothing to do.

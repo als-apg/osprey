@@ -12,15 +12,10 @@
 
 name: Demo Facility (readwrite)
 
-# The write-oriented panels, added by name to the deployment's builtin set.
-# Each tab's URL, path and label are not spelled here: the deployment's build
-# derives them when it injects the event dispatcher and the bluesky-web
-# sidecar, and this tier's render is told them from the deployment's render
-# (the Reach Contract, `osprey.deployment.reach`), so a sidecar moved in the
-# deployment's profile moves the tab with it.
-web_panels:
-  - events          # EVENTS dashboard tab (event dispatcher)
-  - bluesky         # Plan authoring, the plan queue, and the run's live results
+# No `web_panels:` here. The bundled tier adds the EVENTS and bluesky tabs,
+# whose URLs come from the event dispatcher and the bluesky-web sidecar; this
+# deployment runs neither, so the tier carries no panel selection and the
+# deployment's list stands (the setup recipe's prune step).
 
 # ── Config overrides ─────────────────────────────────────────────────────────
 # Dotted keys ONLY, as in the deployment's own config: block.

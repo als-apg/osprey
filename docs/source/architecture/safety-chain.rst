@@ -18,11 +18,7 @@ machine through the connector --- a single channel write, Python the agent wrote
 the executor runs, a Bluesky plan, a notebook cell, and a panel write --- and each has gates of
 its own below the checks. Three of them can be driven by a person, from the BLUESKY panel, a
 Jupyter cell or a screen of a panel that writes, and a person's action goes through none of the
-checks. All six end at the same connector and leave the same audit record. A deployment that
-enables the ``phoebus`` server and sets ``phoebus.agent_access: read_write`` has one more:
-``phoebus_drive`` passes the checks and then the Phoebus product writes the value through its
-own connections, not through the connector --- see :ref:`A Phoebus drive
-<architecture-safety-chain-phoebus-drive>`.
+checks. All six end at the same connector and leave the same audit record.
 
 A deployment that runs an application has one more, whose writes meet the same chain and
 connector --- see :doc:`/how-to/apps/index`.
@@ -37,33 +33,36 @@ this page, says where the name comes from and what it does not cover.
 The checks
 ==========
 
-They run in this order; a channel write meets all three; a Python run, a plan and a Phoebus
-drive meet the first and the last:
+They run in this order; a channel write meets all three; a Python run and a plan meet the
+first and the last:
 
-1. **May this login write to this machine?** (``osprey_writes_check``) --- the write
-   verdict: the login's tier, then the owner, then that login's switch for the machine the
-   deployment points at (:ref:`write-safety-config`). It applies to channel writes, Phoebus
-   drives, read-write Python runs, and queueing or starting a plan. On a ``never`` tier the
+1. **May this login write to this target?** (``osprey_writes_check``) --- the write
+   verdict: the login's tier, then the owner, then that login's write switch for the target the
+   login is on (:ref:`write-safety-config`). It applies to channel writes, read-write Python
+   runs, and queueing or starting a plan. On a ``never`` tier the
    build denies those tools outright rather than refusing them call by call, and a Python run
    is always asked. Stopping a plan is never refused.
 
 2. **Is the value within limits?** (``osprey_limits``) --- checks a channel write against the
-   limits database: that the channel is in it, that it may be written, and the allowed range.
+   limits database: that it may be written, and the allowed range. A channel the database does
+   not list is refused unless ``limits_checking.mode`` is ``optional``.
    The step size is left to the connector, the only layer that can read the channel first.
    Channel writes only.
 
-3. **Does a human approve?** (``osprey_approval``) --- for a governed write the switch's
+3. **Does a human approve?** (``osprey_approval``) --- for a governed write the write switch's
    position decides: at *asked* the operator answers a prompt at the terminal, at *allowed*
    the write runs unprompted on a record naming the switch. Every other tool keeps its own
-   policy: ``always``, ``selective``, or ``skip``. When a Python run
+   policy: ``always``, ``selective``, ``skip``, or ``refuse``, which denies every call, in a
+   dispatch run as well. One person's file
+   (``users/<name>.yml``) may set that policy to ``always``, ``skip`` or ``refuse`` for their own login,
+   for a tool their tier serves other than a governed write or ``setup_patch``. When a Python run
    needs approval, the exact code is saved as an **Approval preview** notebook in the
    artifact gallery and linked from the prompt, so the operator can read what is about to run.
    The approval is the terminal prompt; the preview only shows the code.
 
-   **What a prompt guarantees (stage 1).** A governed write, and a Phoebus drive where its
-   policy asks, go ahead only on the record the hook left for that call; a call the hook
-   never saw is refused by the server that
-   would carry it out. That is all it claims: the record is checked on the agent's own host,
+   **What a prompt guarantees (stage 1).** A governed write goes ahead only on the record the
+   hook left for that call; a call the hook never saw is refused by the server that would
+   carry it out. That is all it claims: the record is checked on the agent's own host,
    by processes of the agent's own user, so it binds every tool path and does not contain code
    already running there (see :ref:`architecture-safety-chain-residual`). Python code that names the store holding the machine's switch is asked
    in every position and refused where nothing can ask, as in a dispatch run. The executor
@@ -72,14 +71,15 @@ drive meet the first and the last:
 **An application's write tool** is judged by the same chain: the login's
 ``control_system.writes`` ceiling (``never``, ``asked`` or ``allowed``), the owner's per-machine
 switch position, then the approval record, whose approver is ``human``, ``dispatch_policy`` or
-``write_switch``. The switch's position decides whether a person is asked; the application's
+``write_switch``. The write switch's position decides whether a person is asked; the application's
 declaration only describes and binds the call, and no per-tool approval policy exists for it. An
 application arms on a login whose tier is ``asked`` or ``allowed``. See :doc:`/how-to/apps/index`.
 
-Which machine the deployment points at, and the login's switch position for it, come
+Which control target a login is on, and the login's write switch position for it, come
 from the records the deployment keeps --- one per login --- read fresh on every call, so a
 flip reaches the agent's next tool call. The tier is rendered at build time and takes a
-rebuild to change. See :ref:`web-terminal-session-posture` for the switch and
+rebuild to change; a :ref:`person file <multi-user-person-file>` cannot move it. See
+:ref:`web-terminal-session-posture` for the switch and
 :doc:`/how-to/control-systems/switch-control-target` for the machine.
 
 .. _architecture-safety-chain-order:
@@ -150,7 +150,7 @@ safe, so no record or screen says so: a clear verdict is logged and not shown. A
 watchdog raises no dialog and no hold, and the terminal shows it as unavailable.
 
 **The hold.** A flag holds the writes of the agent in that session, by every route the agent
-has: write tools, executed scripts, plans queued through its tools, ``phoebus_drive``. Each
+has: write tools, executed scripts and plans queued through its tools. Each
 flag stays open until an operator answers it, whether or not anyone is attached; a reload or
 a reattach brings the dialog back. The hold is one more reason to refuse, and it loosens
 nothing: every other gate on this page still applies once it is gone. Stopping a plan, and
@@ -187,7 +187,7 @@ What watchdogs do not cover
 - **Not code set on releasing its own hold.** The hold record sits with the deployment's other
   state records, and the agent's file tools and shell are denied its directory. Code running
   as the agent's user that deliberately rewrites the record can still release its own hold
-  with no audited Continue, the same boundary as :ref:`the switch's record
+  with no audited Continue, the same boundary as :ref:`the write switch's record
   <architecture-safety-chain-residual>`.
 
 Setting one up
@@ -251,14 +251,18 @@ or a chromaticity routine; pyAML, the Python accelerator middle layer, calls the
 its own Python and queues plans for that. It is the one path on which the executor runs code
 OSPREY ships rather than code the agent wrote: the pyAML view the build rendered from the
 facility description, with the tool's settings from ``facility/simulation/measurement/``. The call
-passes the write verdict and the approval prompt. The prompt lists the model, the kind, the
-digest of the view the tool runs on and every setpoint the call steps; a call that would step
-more setpoints than a prompt can list is refused without asking. The tool then runs in the
+passes the write verdict and the approval prompt. The prompt lists the model, the kind,
+every setpoint the call steps and the digest of the view the tool runs on; a call that would step
+more setpoints than a prompt can list is refused without asking. A measurement that writes
+the shared supplies of a magnet runs on a preview record, and the prompt shows each supply's
+setpoint before and after the first step. The tool then runs in the
 same sandbox as the agent's Python, under the same guards, and each setpoint it moves is an
 ordinary write through the connector --- under the target's run lock; the result lists each
 setpoint the call moved with its value before the call
-(:ref:`Guarded Runs <architecture-safety-chain-guarded-run>`). A pyAML write anywhere else,
-``execute`` included, is refused. See :doc:`/how-to/pyaml/index`.
+(:ref:`Guarded Runs <architecture-safety-chain-guarded-run>`). ``pyaml_apply`` writes the tune or
+chromaticity correction a record holds; it passes the same verdict, prompt and lock, and its
+prompt lists every setpoint with the value before and the value it writes.
+A pyAML write anywhere else, ``execute`` included, is refused. See :doc:`/how-to/pyaml/index`.
 
 A Bluesky plan
 --------------
@@ -282,7 +286,7 @@ with none of the checks in the way. Both then meet the gates the queue holds:
 - **Each write is checked as it happens**, a positioner's stop included: the verdict for the
   plan's owner on the machine the lane drives, then the limits. A refused stop is named in
   the run's error.
-- **One run per machine.** A plan takes its target's run lock at its first write; a script or
+- **One run per target.** A plan takes its target's run lock at its first write; a script or
   pyAML tool already running there fails the plan before anything is written
   (:ref:`Guarded Runs <architecture-safety-chain-guarded-run>`).
 
@@ -311,7 +315,7 @@ A Jupyter cell
 
 A cell is run by a person, so no tool call and none of the checks are involved. What guards it
 are the deployment's settings, which the notebook kernel carries. Before every cell the kernel
-re-reads which machine the deployment points at, and the connector asks the verdict on every
+re-reads which control target the login is on, and the connector asks the verdict on every
 write, so moving the switch to off reaches a cell already running. A cell reaches
 the machine through ``osprey.runtime``: importing a control-system client library, or loading
 one through ``ctypes`` or ``cffi``, is refused whatever the chip says, for reads as for writes,
@@ -341,10 +345,10 @@ switch of the control target is in progress, when the same channel already has a
 or when its attempt line cannot be written to the audit trail first. Otherwise the value goes to
 the connector through the same checked write a Python run uses, and :ref:`the connector's checks
 <architecture-safety-chain-shared>` apply; while it is in flight, a target switch waits for it. A
-change of machine, or a switch moved to or from *off* where the machine has a separate write
-gateway, replaces the data process. Any other switch change or a hold reaches the open panel
+target switch, or a write switch moved to or from *off* where the target has a separate write
+gateway, replaces the data process. Any other write switch change or a hold reaches the open panel
 without a restart. Unlike the agent's servers, the data process holds its connector in its own
-process. See :doc:`/how-to/web-terminal/canopy`.
+process. See :ref:`canopy-write-from-a-screen`.
 
 .. _architecture-safety-chain-guarded-run:
 
@@ -356,9 +360,9 @@ script, a plan or a cell that stops half way leaves the machine where it stopped
 run* adds a lock around a run's writes. A run, which owns its target for a stretch of many
 writes, takes it; a single write does not. Three kinds of run take part: Python the agent
 wrote and a pyAML tool, both in the executor's sandbox, and a Bluesky plan that writes.
-Nothing puts back what any path moved.
+The lock puts back nothing a path moved.
 
-**One run per machine.** A read-write Python run and a pyAML tool run each hold a lock on
+**One run per target.** A read-write Python run and a pyAML tool run each hold a lock on
 their control target for as long as they run, from whichever terminal, job or container of
 the deployment they were launched. A Bluesky plan takes the lock on its lane's target at its
 first write and holds it until the RunEngine is done with it; a paused plan keeps it. A
@@ -368,11 +372,14 @@ refused this way fails, and its queue stops. The lock is between these three kin
 only; it keeps no channel write, cell, panel write or optimizer run off the machine. A plan
 on an external-worker lane takes no lock.
 
-**What a stopped tool leaves.** Nothing is written back. A pyAML tool that stops, fails or is
-interrupted leaves the machine where it stopped, and its result lists each setpoint it moved
-with its value before the call; a run killed outright, at its time limit or otherwise, lists
-only the channels it attempted. :ref:`reference-guarded-run` has the lock and what a run
-reports.
+**What a stopped tool leaves.** OSPREY writes nothing back. A measurement pyAML's own tool
+runs writes the setpoint it was stepping back itself when it stops or fails; a measurement
+OSPREY steps itself (unipolar ``orm`` and ``dispersion``, ``trm`` and ``crm`` by group)
+leaves the machine where it stopped. The result lists each setpoint
+the tool moved with its value before the call and names those written back. A run that
+reaches its time limit is interrupted and reports as a stopped one; a run killed outright
+lists only the channels it attempted.
+:ref:`reference-guarded-run` has the lock and what a run reports.
 
 .. _architecture-safety-chain-shared:
 
@@ -450,38 +457,6 @@ this page holds whatever it answers.
 
 .. raw:: html
    :file: ../_diagrams/code-review.html
-
-.. _architecture-safety-chain-phoebus-drive:
-
-A Phoebus drive
-===============
-
-With the ``phoebus`` server enabled and ``phoebus.agent_access: read_write`` set (both off
-unless a deployment switches them on), ``phoebus_drive`` clicks a control or types a value into
-a widget of a display open in a running Phoebus product. Under the default, ``read``, the agent
-is not offered the tool and the server refuses a call to it. The call passes the write verdict
-and the approval prompt, like the other tool paths, and is refused while the control target is
-switched away from the deployment's default target, because the Phoebus product stays connected to
-the default target. The switch is judged once, when the call passes the verdict.
-``phoebus.agent_access`` is all or nothing, because a panel runs whatever its widgets are wired
-to; finer control belongs to the EPICS gateway or access security the Phoebus product connects
-through.
-
-Below the checks, OSPREY does not write the value. The Phoebus agent bridge performs the drive
-inside the Phoebus process, and the product writes through its own channel connections in both
-modes: synthetic, the default, fires the widget's GUI event so the display's own confirm
-dialogs, enable rules and scripts run; semantic writes a typed value straight to the widget's
-channel. So none of :ref:`what every path shares <architecture-safety-chain-shared>` reaches
-the value: the limits check does not see it, neither at the ``osprey_limits`` hook nor at a
-connector; no connector asks the verdict at write time; and nothing reads the channel back.
-
-The audit trail records the call as it records any tool call: one entry naming
-``phoebus_drive``, who called it, the posture in force and the decision. The tool call's
-own entry in the agent record carries the widget, verb, mode and value the call was given
-and the bridge's answer. Neither names the channel written, because the bridge decides
-which channel a widget writes. See
-:doc:`/how-to/control-systems/phoebus-bridge` for the configuration and for the displays a
-drive is fit for.
 
 .. _architecture-safety-chain-owner:
 
@@ -562,8 +537,10 @@ the client library altogether is not stopped: a ``libca`` handle loaded through 
 raw socket, a user-installed pyepics' callback under ``PREEMPTIVE_CALLBACK=False`` run inside a
 connector's waiting put, or a connector subclass written in the run itself.
 
-The store check matches the store's path as the code spells it, case-sensitively: code that
-assembles the path at run time is not caught.
+The store check matches the store's path as the code spells it, case-sensitively: the record's
+file name anywhere, and the directory's name as a whole word in a string or a comment. The
+directory's name as a variable, a keyword argument, a dict key, a subscript key or the key of a
+``.get()`` call is not the store. Code that assembles the path at run time is not caught.
 
 A notebook kernel's block refuses the client library itself: client imports and Python's two
 loaders (``ctypes`` and ``cffi``) are refused. What remains is the OS loader itself (an extension
@@ -609,7 +586,7 @@ containers themselves; the prompt is the record that a person intended the write
 What the switch does not close
 ------------------------------
 
-**The same-uid residual.** The switch's record is written by the terminal's server, and the
+**The same-uid residual.** The write switch's record is written by the terminal's server, and the
 agent, its Python runs and its notebook kernels run as the same Unix user. OSPREY closes what
 it can reach: the agent's file tools are denied the record's store, a shell is denied on every
 ``asked`` or ``allowed`` tier (lifting it fails the build), Python code that names the store

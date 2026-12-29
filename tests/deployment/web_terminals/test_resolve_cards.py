@@ -160,6 +160,7 @@ def test_each_shared_app_resolves_to_its_own_render() -> None:
         "app": "logbook",
         "name": "logbook",
         "index": INDEX_MAX,
+        "tier": "logbook",
         "render": "logbook",
         "image": f"{project}:local",
         "project": project,

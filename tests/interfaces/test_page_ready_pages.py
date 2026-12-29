@@ -16,7 +16,8 @@ routes, read here from its source without a browser:
   ``data-page-ready="true"`` in its markup.
 
 A page is every ``.html`` / ``.html.j2`` file under ``src/osprey`` except a
-Jinja child (``{% extends %}``: its base answers for it) and a partial another
+file of a ledger entry's before/after example (a deployment's own files, which
+OSPREY never serves), a Jinja child (``{% extends %}``: its base answers for it) and a partial another
 template ``{% include %}``-s, plus the pages Python builds: the artifact
 gallery's injected snippets and its markdown page, and the refusal page a
 navigating browser gets. A new page that takes none of the routes fails here.
@@ -35,6 +36,7 @@ from osprey.cli import profile_panels
 from osprey.interfaces import common_middleware
 from osprey.interfaces.artifacts import app as artifacts_app
 from osprey.interfaces.design_system.panels.page_ready import WRITER_TAG, route_problem
+from osprey.upgrade.stamp import DEPLOYMENT_ENTRIES
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "osprey"
 WEB_TERMINAL_STATIC = SRC / "interfaces" / "web_terminal" / "static"
@@ -59,7 +61,14 @@ def _template_roles() -> tuple[set[Path], set[Path]]:
 @cache
 def _html_files() -> tuple[Path, ...]:
     files = [*SRC.rglob("*.html"), *SRC.rglob("*.html.j2")]
-    return tuple(sorted(p.resolve() for p in files if "vendor" not in p.parts))
+    entries = DEPLOYMENT_ENTRIES.resolve()
+    return tuple(
+        sorted(
+            p.resolve()
+            for p in files
+            if "vendor" not in p.parts and not p.resolve().is_relative_to(entries)
+        )
+    )
 
 
 def served_pages() -> list[Path]:

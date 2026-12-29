@@ -1,0 +1,5 @@
+name: Logbook
+lists: own
+apps:
+  trim:
+    shown: true

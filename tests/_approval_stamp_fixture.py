@@ -38,10 +38,10 @@ TOOL_SERVERS: dict[str, str] = {
     "execute": "python",
     "execute_file": "python",
     "pyaml_measure": "python",
+    "pyaml_apply": "python",
     "channel_write": "controls",
     "queue_start": "bluesky",
     "queue_add": "bluesky",
-    "phoebus_drive": "phoebus",
 }
 
 #: The tool-use id :meth:`ApprovalStamps.approved` binds when given none.

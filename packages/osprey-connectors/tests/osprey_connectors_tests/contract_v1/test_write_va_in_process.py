@@ -70,10 +70,10 @@ VERDICT_CHANNELS = (
     channel(INTERLOCK, role="setpoint", value_type="enum", options=("OK", "TRIPPED")),
 )
 VERDICT_SEEDS = {
-    MODE: {"nominal": 0},
-    MODE_STATE: {"nominal": "OFF"},
-    GATED: {"nominal": GATED_NOMINAL, "gate": {"inputs": {INTERLOCK: "TRIPPED"}, "gated": 0.0}},
-    INTERLOCK: {"nominal": "TRIPPED"},
+    MODE: {"start": 0},
+    MODE_STATE: {"start": "OFF"},
+    GATED: {"start": GATED_NOMINAL, "gate": {"inputs": {INTERLOCK: "TRIPPED"}, "gated": 0.0}},
+    INTERLOCK: {"start": "TRIPPED"},
 }
 
 

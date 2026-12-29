@@ -1,0 +1,5 @@
+name: beamline
+apps:
+  logbook-viewer: {}
+  orbit-bump:
+    shown: [host]

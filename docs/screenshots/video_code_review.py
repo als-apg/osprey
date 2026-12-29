@@ -1,14 +1,11 @@
 """The code review demo: its storyboard and the probes only it needs.
 
 The video opens on the Channels page, and the operator looks up the reviewer's instructions
-through ⌘K: they open under Settings → Review, and the deployment's one rule is that a script
+through ⌘K: the palette opens Settings, Checks holds code review, and the deployment's one rule is that a script
 moving a corrector first reads the beam mode. The operator asks for a corrector scan, which the
 agent writes without the check, since the rule is the reviewer's and not the agent's. The review
 blocks it before anyone is asked, the agent adds the check, and the corrected script reaches the
 operator with the verdict on its card.
-
-The Settings drawer's first-time warning is acknowledged before recording
-(:func:`acknowledge_settings`), so the video never shows it.
 """
 
 from __future__ import annotations
@@ -34,7 +31,7 @@ from docs.screenshots.video_beats import (
 from docs.screenshots.video_probes import POLL_MS, ProbeFailed
 
 if TYPE_CHECKING:
-    from docs.screenshots.video_take import Take, TakeContext
+    from docs.screenshots.video_take import Take
 
 CORRECTOR = "SR:MAG:HCM:01:CURRENT:SP"
 BEAM_MODE = "SR:BEAM:USER_MODE"
@@ -55,20 +52,22 @@ INIT_SETS = (
     f"skills={json.dumps(SKILLS, separators=(',', ':'))}",
 )
 
-# The way to the reviewer's rules: ⌘K, a search, and the palette's row for them, which opens
-# Settings → Review.
+# The way to the reviewer's rules: ⌘K, a search, the palette's Settings command, then the
+# overview's Checks row and code review under it in the tree.
 PALETTE_INPUT = ".command-palette-input"
 PALETTE_ROW = ".command-palette-item"
 PALETTE_ACTIVE = ".command-palette-item--active"
-SEARCH = "code review"
-# A row's words, as ROWS_JS reads them: its label (the gallery card's name) and its detail.
-ROW_TEXT = "Code review rules · Review"
-RULE = "#tab-review .code-review-rule"
+SEARCH = "settings"
+# The command's words, as ROWS_JS reads them: its label, then its detail (the chord).
+ROW_TEXT = "Open settings"
+CHECKS = "checks"
+CHECKS_ROW = f"#settings-page .settings-pane .settings-rows button.row[data-section='{CHECKS}']"
+CHECKS_NODE = f"#settings-page .settings-tree .tr[data-node='s:{CHECKS}']"
+REVIEW_NODE = f"#settings-page .settings-tree .tr[data-node='s:{CHECKS}|c:code-review']"
+RULE = "#settings-page .settings-check[data-check='code-review'] pre.reviewer-rules"
 CLOSE_DRAWER = "#settings-drawer .drawer-close-btn"
 DRAWER_BUDGET_MS = 15_000
 PALETTE_BUDGET_MS = 10_000
-# The Settings drawer's first-time warning, which the take acknowledges off camera.
-WARNING = ".settings-warning-dialog"
 
 # The palette's chord, as the page itself decides it (palette-boot.js): ⌘K on macOS, Ctrl+K
 # elsewhere.
@@ -84,6 +83,35 @@ PALETTE_FOCUSED_JS = f"""
 () => !!document.activeElement?.matches('{PALETTE_INPUT}')
 """
 
+# Record every focus move and keydown from here on, for a failed open to report.
+TRAIL_JS = """
+() => {
+  const name = (el) => !el || el === document.body ? 'body'
+    : el.tagName.toLowerCase() + (el.id ? '#' + el.id : '')
+      + (el.className && typeof el.className === 'string'
+        ? '.' + el.className.trim().split(/\\s+/).join('.') : '');
+  const trail = (window.__paletteTrail = [`start active=${name(document.activeElement)}`]);
+  const at = () => Math.round(performance.now());
+  document.addEventListener('focusin', (e) => trail.push(`${at()} focus ${name(e.target)}`), true);
+  document.addEventListener('keydown',
+    (e) => trail.push(`${at()} key ${e.key} ctrl=${e.ctrlKey} meta=${e.metaKey}`
+      + ` active=${name(document.activeElement)}`), true);
+}
+"""
+
+# What the page shows when the palette did not take the keyboard.
+TRAIL_REPORT_JS = """
+() => {
+  const overlay = document.querySelector('.command-palette-overlay');
+  const active = document.activeElement;
+  return {
+    active: active ? active.tagName + '.' + active.className : null,
+    overlay: overlay ? overlay.className : null,
+    trail: window.__paletteTrail || [],
+  };
+}
+"""
+
 # The words of each visible palette row matching the selector: label and detail, joined.
 ROWS_JS = """
 (selector) => [...document.querySelectorAll(selector)]
@@ -91,18 +119,6 @@ ROWS_JS = """
   .map((row) => [...row.querySelectorAll(
     '.command-palette-item-label, .command-palette-item-detail',
   )].map((part) => part.textContent.trim()).filter(Boolean).join(' · '))
-"""
-
-# Acknowledge the Settings warning for this server session as its Proceed button does
-# (settings-warning-gate.js), so the drawer opens without it.
-ACKNOWLEDGE_JS = """
-async () => {
-  const { scopedStorageKey } = await import('/design-system/js/storage-scope.js');
-  const health = await (await fetch('/health', { cache: 'no-store' })).json();
-  if (!health.session_id) return null;
-  localStorage.setItem(scopedStorageKey('osprey-settings-warning-ack'), health.session_id);
-  return health.session_id;
-}
 """
 
 # Where the drawer is: it slides in and out on a transform, so `open` alone says nothing about
@@ -119,6 +135,18 @@ DRAWER_JS = """
     gone: box.left >= innerWidth - 0.5,
   };
 }
+"""
+
+# The words the terminal serves for the two rows the operator picks: the Checks row of the
+# overview (GET /api/settings) and code review's name in it (GET /api/settings/checks).
+SERVED_JS = f"""
+async () => {{
+  const read = async (path) => (await fetch(path, {{ credentials: 'same-origin' }})).json();
+  const overview = await read('/api/settings');
+  const checks = await read('/api/settings/{CHECKS}');
+  const row = (overview.rows || []).find((r) => r.id === '{CHECKS}');
+  return {{ checks: row ? row.label : null, review: checks.code_review?.label ?? null }};
+}}
 """
 
 CARD = video_chat.CARD
@@ -170,12 +198,6 @@ async (sessionId) => {
 """
 
 
-def acknowledge_settings(ctx: TakeContext) -> None:
-    """Off camera: acknowledge the Settings warning, so ⌘K opens the drawer straight away."""
-    if not ctx.page.evaluate(ACKNOWLEDGE_JS):
-        raise ProbeFailed("acknowledge", "no server session to acknowledge the Settings warning")
-
-
 def _chat_on_screen(take: Take) -> None:
     """Fail the take unless the operator chat has its composer on screen."""
     if not video_chat.mounted(take.page):
@@ -222,10 +244,8 @@ def _corrected_card(take: Take, ms: int) -> None:
 
 
 def _drawer(take: Take, name: str, settled: str) -> None:
-    """Poll the drawer until its *settled* state; the Settings warning on screen fails it."""
+    """Poll the drawer until its *settled* state."""
     for _ in range(DRAWER_BUDGET_MS // POLL_MS):
-        if shown(take.page, WARNING):
-            raise ProbeFailed(name, "the Settings warning is on camera")
         state = take.page.evaluate(DRAWER_JS)
         if state[settled] and state["open"] == (settled == "shown"):
             return
@@ -235,12 +255,17 @@ def _drawer(take: Take, name: str, settled: str) -> None:
 
 def _open_palette(take: Take) -> None:
     """Press the palette's chord and wait for its search field to take the keyboard."""
+    take.page.evaluate(TRAIL_JS)
     take.page.keyboard.press(take.page.evaluate(CHORD_JS))
     for _ in range(PALETTE_BUDGET_MS // POLL_MS):
         if take.page.evaluate(PALETTE_FOCUSED_JS):
             return
         take.page.wait_for_timeout(POLL_MS)
-    raise ProbeFailed("palette", "the command palette did not open with the keyboard on it")
+    raise ProbeFailed(
+        "palette",
+        "the command palette did not open with the keyboard on it: "
+        f"{take.page.evaluate(TRAIL_REPORT_JS)}",
+    )
 
 
 def _search(take: Take) -> None:
@@ -266,6 +291,37 @@ def _choose_row(take: Take) -> None:
     raise ProbeFailed("reveal", f"no palette row {ROW_TEXT!r} became active")
 
 
+def _served(take: Take, step: str) -> dict[str, str]:
+    """The served names of the Checks row and of code review; fail ``step`` without them."""
+    words = take.page.evaluate(SERVED_JS) or {}
+    if not words.get("checks") or not words.get("review"):
+        raise ProbeFailed(step, f"the terminal serves no Checks row or code review: {words}")
+    return words
+
+
+def _choose(take: Take, step: str, selector: str, words: str) -> None:
+    """Click the visible row ``selector`` once it carries ``words``."""
+    for _ in range(DRAWER_BUDGET_MS // POLL_MS):
+        if shown(take.page, selector, words):
+            take.click(take.page.locator(selector).first)
+            return
+        take.page.wait_for_timeout(POLL_MS)
+    raise ProbeFailed(step, f"no row {words!r} at {selector}")
+
+
+def _open_checks(take: Take) -> None:
+    """Choose Checks on the overview, by the label the terminal serves for it."""
+    _choose(take, "checks", CHECKS_ROW, _served(take, "checks")["checks"])
+
+
+def _open_review(take: Take) -> None:
+    """Choose code review under Checks in the tree, unfolding Checks when it is folded."""
+    label = _served(take, "code-review")["review"]
+    if not shown(take.page, REVIEW_NODE) and shown(take.page, CHECKS_NODE):
+        take.click(take.page.locator(f"{CHECKS_NODE} .dis").first)
+    _choose(take, "code-review", f"{REVIEW_NODE} .tt", label)
+
+
 def _wait_done(take: Take) -> Any:
     for _ in range(RUN_BUDGET_MS // POLL_MS):
         if video_chat.ready(take.page):
@@ -283,6 +339,8 @@ CODE_REVIEW = (
     hold("rest", CHANNELS, SEARCH_REST_MS),
     Beat("reveal", THE_RULE, _choose_row),
     Beat("settings-open", THE_RULE, lambda take: _drawer(take, "settings-open", "shown")),
+    Beat("checks", THE_RULE, _open_checks),
+    Beat("code-review", THE_RULE, _open_review),
     wait_for("rules-shown", THE_RULE, RULE, budget_ms=DRAWER_BUDGET_MS, text=BEAM_MODE),
     spotlight("rule", THE_RULE, RULE, text=BEAM_MODE, ms=6_000),
     click("close", ASK, CLOSE_DRAWER),

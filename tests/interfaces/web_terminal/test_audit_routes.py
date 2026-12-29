@@ -1,14 +1,14 @@
 """``GET /api/audit/recent`` — the gated read of this identity's audit entries.
 
-The route serves the newest ``audit`` entries back to the Config panel, read
+The route serves the newest ``audit`` entries back to the admin login, read
 from the agent record through the record client. Three properties are what the
 suite exists to hold:
 
 * **It is a tier boundary, not a convenience.** The audit trail names every
   refusal a deployment produced, the subjects they were about and the sessions
-  they happened in. A tier that may not open the Config panel may not read it
-  either, so the route shares the Config panel's gate and its refusal verbatim,
-  and the gate answers before any parameter check.
+  they happened in. Only the admin login reads it, so the route shares the
+  admin gate and its refusal verbatim, and the gate answers before any
+  parameter check.
 * **Only what this identity wrote.** The read asks the record for
   ``written_by="self"``; an entry another identity wrote is never served, and
   no request field names an identity.
@@ -40,8 +40,8 @@ from osprey.audit import writer
 from osprey.audit.envelope import POSTURE_SOURCE_APP, AuditEnvelope
 from osprey.interfaces.web_terminal.routes import audit as audit_routes
 from osprey.interfaces.web_terminal.routes import router
+from osprey.interfaces.web_terminal.routes.admin_gate import _require_config_panel
 from osprey.interfaces.web_terminal.routes.agent_activity import ACTIVITY_BUFFER_MAX
-from osprey.interfaces.web_terminal.routes.config import _require_config_panel
 from tests.agent_record.fakes import FakeRecordClient
 
 RECENT = "/api/audit/recent"
@@ -121,7 +121,7 @@ def _app(project_dir, *, config_panel_enabled: bool | None) -> FastAPI:
 
 @pytest.fixture
 def client(project_dir):
-    """Config panel enabled — the tier that may read the audit trail."""
+    """The admin login — the tier that may read the audit trail."""
     with TestClient(_app(project_dir, config_panel_enabled=True)) as client:
         yield client
 
@@ -155,10 +155,10 @@ class _FakeRequest:
 
 
 class TestTierGate:
-    """The route is behind the Config panel tier, with that tier's refusal."""
+    """The route is behind the admin tier, with the admin gate's refusal."""
 
     @pytest.mark.usefixtures("record")
-    def test_the_refusal_is_the_config_panels_own_wording(self, disabled_client):
+    def test_the_refusal_is_the_admin_gates_own_wording(self, disabled_client):
         """Not a second spelling: the SAME gate produced it."""
         with pytest.raises(HTTPException) as excinfo:
             _require_config_panel(_FakeRequest(config_panel_enabled=False))
@@ -264,12 +264,6 @@ class TestTheRead:
         )
         assert _subjects(client.get(RECENT)) == ["only"]
 
-    @pytest.mark.usefixtures("record")
-    def test_no_entries_is_an_empty_list(self, client):
-        payload = client.get(RECENT).json()
-        assert payload["records"] == []
-        assert payload["ledgers"] == []
-
 
 class TestTheRecordUnavailable:
     """Nothing here takes the web terminal down, and nothing passes "the record
@@ -320,6 +314,7 @@ class TestTheRecordUnavailable:
         payload = client.get(RECENT).json()
 
         assert payload["records"] == []
+        assert payload["ledgers"] == []
         assert payload["record"] == "complete"
         assert "reason" not in payload
 

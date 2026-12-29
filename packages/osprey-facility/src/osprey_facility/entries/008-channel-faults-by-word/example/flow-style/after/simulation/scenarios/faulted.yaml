@@ -1,0 +1,6 @@
+summary: Two faulted channels
+channel_faults:  # by hand
+  stuck:
+    - SR:MAG:HCM:01:CURRENT:SP
+  frozen:
+    - "SR:DIAG:BPM:01:POSITION:X"

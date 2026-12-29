@@ -24,12 +24,12 @@ from panel_builder_app import (
     BOUND_ARGUMENTS,
     PROPOSALS_ROUTE,
     PROPOSE_TOOL,
-    forge,
+    server,
     tools,
 )
-from panel_builder_app.forge import OpenRequest
 
 from osprey.apps.sdk import ApprovalRefused, CanopyDraft, CanopyDraftUnavailable
+from osprey.apps.sdk.forge import OpenRequest
 from tests.apps.panel_builder.fakes import PNG, FakeForge, screen
 from tests.apps.panel_builder.test_server import HEADERS, OWNER, client
 
@@ -118,7 +118,7 @@ def test_the_person_confirms_every_argument_the_proposal_is_made_from() -> None:
 
 def test_the_backend_holds_the_forge_token_and_the_terminal_does_not() -> None:
     """The deployment hands the forge's variables to the backend's container by name."""
-    assert forge.PROFILE_ENV_KEY == f"apps.{APP_NAME}.services.{APP_NAME}.env"
+    assert server.PROFILE_ENV_KEY == f"apps.{APP_NAME}.services.{APP_NAME}.env"
     assert list(MANIFEST["containers"]) == [APP_NAME]
     source = (Path(tools.__file__)).read_text()
     assert "PANEL_BUILDER_TOKEN" not in source and "os.environ" not in source

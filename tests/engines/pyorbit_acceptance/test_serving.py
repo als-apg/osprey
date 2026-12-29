@@ -174,7 +174,7 @@ def test_the_served_bpm_phase_advance_meets_the_acceptance_rows(
     )
     wiring = [_record(f"{bpm.id}:ADV", bpm.id, axis="phase_advance") for bpm in tracked.bpms]
     model = engine.build("serving", wiring, suite.DECK, settings)
-    served = model.get([record["address"] for record in wiring])
+    served = model.get([f"{bpm.id}:ADV" for bpm in tracked.bpms])
     assert math.isnan(served[f"{tracked.bpms[0].id}:ADV"]), "the first BPM has an upstream one"
     reference_rows = acceptance.phase_advance_rows(tracked, PHASE_ADVANCE_BAND)
     assert reference_rows, "the path holds fewer than two BPMs"
@@ -199,7 +199,7 @@ def test_the_served_bpm_phase_advance_meets_the_acceptance_rows(
 def _record(address: str, element: str | None, *, write: bool = False, **engine: Any) -> dict:
     return {
         "id": address,
-        "address": address,
+        "inputs" if write else "reads": [{"address": address}],
         "element": element,
         "direction": "write" if write else "read",
         "engine": engine,

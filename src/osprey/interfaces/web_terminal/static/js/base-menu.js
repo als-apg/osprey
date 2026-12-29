@@ -37,7 +37,7 @@ export const ARIA_LABEL = 'OSPREY';
 const BROWSER_KEEPS =
   'a[href], img, video, audio, [contenteditable]:not([contenteditable="false"])';
 
-/** The Settings row's trigger (settings-warning-gate.js opens the drawer from its click). */
+/** The Settings row's trigger (settings.js opens the drawer from its click). */
 const SETTINGS_TRIGGER = '[data-drawer-trigger="settings-drawer"]';
 
 /**

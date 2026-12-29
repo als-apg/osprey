@@ -191,7 +191,9 @@ async def test_scripted_round_trip_reaches_the_cli(safety_project, scripted_mode
     assert not result.tool_traces[0].is_error, hint
     assert "config.yml" in (result.tool_traces[0].result or ""), hint
     model.assert_script_consumed()
-    assert len(model.requests[-1].tool_results) == 1, hint
+    # The CLI may ask for a session title after the last turn; that request is no agent turn.
+    turns = [r for r in model.requests if r.turn_index is not None]
+    assert len(turns[-1].tool_results) == 1, hint
 
 
 async def test_an_allowed_write_is_seen_by_the_read_back(safety_project, scripted_model):

@@ -1,0 +1,1 @@
+- Whether a server is alive, and its engineer: `server_record` names its health channels; read them with `channel_read`. An advancing HEARTBEAT means alive.

@@ -4,7 +4,7 @@ A bundled service's valid sub-keys are the config-key manifest's rows under its
 family (``services.<family>.*``) plus the generic axes any service block may
 carry (:data:`~osprey.cli.build_profile_model.SERVICE_AXES`). A second plan
 lane is an instance of the bluesky service and is closed against its rows; the
-live stand-in keeps rows of its own. A custom service — one OSPREY does not
+stand-in keeps rows of its own. A custom service — one OSPREY does not
 bundle, declared by a ``path`` to the facility's own template — stays open.
 """
 
@@ -67,17 +67,17 @@ def test_a_lane_instance_is_closed_against_its_familys_rows(lane: str) -> None:
     assert "did you mean 'plan_dir'?" in message
 
 
-def test_a_second_stand_in_instance_is_closed_against_the_live_standin_rows() -> None:
-    assert service_family("live_standin") == "live_standin"
-    _parse({"services.live_standin": {"path": "./services/virtual_accelerator", "port": 5066}})
+def test_a_second_stand_in_instance_is_closed_against_the_standin_rows() -> None:
+    assert service_family("standin") == "standin"
+    _parse({"services.standin": {"path": "./services/virtual_accelerator", "port": 5066}})
 
     # `pva_port` is a row of the baseline instance, not of the stand-in.
     with pytest.raises(BuildProfileError) as caught:
-        _parse({"services.live_standin.pva_port": 5076})
+        _parse({"services.standin.pva_port": 5076})
 
     message = str(caught.value)
-    assert "Unknown services.live_standin key(s): 'pva_port'" in message
-    for key in _rows_under("services.live_standin") | SERVICE_AXES:
+    assert "Unknown services.standin key(s): 'pva_port'" in message
+    for key in _rows_under("services.standin") | SERVICE_AXES:
         assert key in message
 
 

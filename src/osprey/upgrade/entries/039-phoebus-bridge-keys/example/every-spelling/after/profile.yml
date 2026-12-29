@@ -1,0 +1,12 @@
+name: Demo Light Source
+extends: shared/site.yml
+config:
+  web.config_panel.enabled: false
+
+  # Every MCP server beside the built-in ones.
+  claude_code.servers:
+    # A second plan lane.
+    bluesky2:
+      extends: bluesky
+  # The raw terminal beside the chat.
+  web.terminal: true

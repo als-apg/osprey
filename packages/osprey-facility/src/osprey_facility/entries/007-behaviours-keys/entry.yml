@@ -1,0 +1,11 @@
+row: facility
+format: 7
+kind: automatic
+title: '`nominal` is now `start`'
+refuse_from: "2026.12"
+files: ["simulation/behaviours.yaml", "records/channels.yaml", "imported/*/channels.yaml", "provenance/fixes.yaml"]
+note: >-
+  The value a simulated channel starts at is now `start`, formerly `nominal`,
+  and a file that holds it is `start_file`, formerly `nominal_file`. The step
+  renames both keys in the behaviours file, in the channel records and in the
+  fixes.

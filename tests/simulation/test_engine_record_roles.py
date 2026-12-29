@@ -17,8 +17,8 @@ from osprey_facility.errors import FacilityBuildError
 from osprey_facility.records import FacilityRecords
 
 MODEL = {"name": "M", "engine": "fake"}
-WRITE = {"id": "M/M:CMD", "address": "M:CMD", "direction": "write", "element": "E"}
-READ = {"id": "M/M:TBT", "address": "M:TBT", "direction": "read", "element": "E"}
+WRITE = {"id": "M/M:CMD", "inputs": [{"address": "M:CMD"}], "direction": "write", "element": "E"}
+READ = {"id": "M/M:TBT", "reads": [{"address": "M:TBT"}], "direction": "read", "element": "E"}
 
 
 def _describe(record: dict[str, Any], **said: Any) -> tuple[dict[str, Any], list[Any]]:

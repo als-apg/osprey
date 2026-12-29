@@ -414,9 +414,17 @@ def _split_steps(text: str) -> list[str]:
 
 
 def _dotted(item: Any, name: str) -> Any:
+    """The value at a dotted name; through a list, the value of each of its items.
+
+    ``inputs.address`` on a wiring record is so the address of every input.
+    """
     if name == ".":
         return item
-    for key in name.split("."):
+    for position, key in enumerate(name.split(".")):
+        if isinstance(item, list):
+            rest = ".".join(name.split(".")[position:])
+            found = [_dotted(entry, rest) for entry in item]
+            return [value for value in found if value is not None] or None
         if not isinstance(item, dict) or key not in item:
             return None
         item = item[key]

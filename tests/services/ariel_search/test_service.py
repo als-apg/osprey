@@ -161,6 +161,7 @@ class TestARIELSearchService:
         mock_repository = MagicMock()
         mock_repository.health_check = AsyncMock(return_value=(True, "OK"))
         mock_repository.validate_search_model_table = AsyncMock()
+        mock_repository.count_entries = AsyncMock(return_value=0)
 
         return ARIELSearchService(
             config=config,
@@ -237,6 +238,7 @@ class TestServiceRouting:
         mock_repository = MagicMock()
         mock_repository.health_check = AsyncMock(return_value=(True, "OK"))
         mock_repository.validate_search_model_table = AsyncMock()
+        mock_repository.count_entries = AsyncMock(return_value=0)
 
         return ARIELSearchService(
             config=config,
@@ -633,6 +635,7 @@ class TestServiceVerifySearchModelTable:
             config_dict["search_modules"] = search_modules
         mock_repository = MagicMock()
         mock_repository.validate_search_model_table = AsyncMock(side_effect=side_effect)
+        mock_repository.count_entries = AsyncMock(return_value=0)
         return ARIELSearchService(
             config=ARIELConfig.from_dict(config_dict),
             pool=MagicMock(),
@@ -985,6 +988,7 @@ class TestAdvancedParamsWiring:
         mock_repository = MagicMock()
         mock_repository.health_check = AsyncMock(return_value=(True, "OK"))
         mock_repository.validate_search_model_table = AsyncMock()
+        mock_repository.count_entries = AsyncMock(return_value=0)
 
         return ARIELSearchService(
             config=config,
@@ -1148,6 +1152,7 @@ def _service_for(ariel: dict) -> ARIELSearchService:
     pool.close = AsyncMock()
     repository = MagicMock()
     repository.validate_search_model_table = AsyncMock()
+    repository.count_entries = AsyncMock(return_value=0)
     repository.semantic_search = AsyncMock(return_value=[])
     repository.get_embedding_tables = AsyncMock(return_value=[])
     return ARIELSearchService(config=config, pool=pool, repository=repository)

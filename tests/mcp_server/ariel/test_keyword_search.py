@@ -383,6 +383,7 @@ async def test_pattern_error_from_the_real_service_reaches_the_envelope(tmp_path
     repository = MagicMock()
     repository.health_check = AsyncMock(return_value=(True, "OK"))
     repository.validate_search_model_table = AsyncMock()
+    repository.count_entries = AsyncMock(return_value=0)
     service = ARIELSearchService(config=config, pool=pool, repository=repository)
 
     async def _raise(*_args, **_kwargs):

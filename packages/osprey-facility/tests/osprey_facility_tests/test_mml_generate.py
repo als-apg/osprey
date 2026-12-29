@@ -106,7 +106,7 @@ MODELS = [
         "deck": "decks/RING.json",
         "wiring": [
             {
-                "address": "f:K",
+                "inputs": [{"address": "f:K"}],
                 "slices": [
                     {"element": "PK_1", "device": "RING/PB"},
                     {"element": "PK_2", "device": "RING/PB"},
@@ -538,27 +538,27 @@ def test_a_fact_that_selects_by_its_own_value_is_missing(facility: Path) -> None
     assert "ChannelNames" in missing[".AO.PICK.Monitor.Tolerance"]
 
 
-def test_a_fact_of_several_values_per_selection_is_missing(facility: Path) -> None:
-    rows = list(TABLE) + [
-        [".AO.PICK.Monitor.Every", "unit", "generic", "layer/channels.yaml#id=c:P*/unit"]
-    ]
-    _write_table(facility, rows)
-    result = _run(facility, strict=False)
-    assert [m.value_path for m in result.missing] == [".AO.PICK.Monitor.Every"]
-
-
-def test_a_record_fact_that_is_no_value_is_missing(facility: Path) -> None:
-    rows = list(TABLE) + [
-        [
+@pytest.mark.parametrize(
+    ("value_path", "fact_path"),
+    [
+        pytest.param(
+            ".AO.PICK.Monitor.Every",
+            "layer/channels.yaml#id=c:P*/unit",
+            id="a_fact_of_several_values_per_selection",
+        ),
+        pytest.param(
             ".AO.PICK.Monitor.Whole",
-            "unit",
-            "generic",
             "layer/channels.yaml#id={.AO.PICK.Monitor.ChannelNames}",
-        ]
-    ]
-    _write_table(facility, rows)
+            id="a_record_fact_that_is_no_value",
+        ),
+    ],
+)
+def test_a_fact_that_gives_no_one_value_is_missing(
+    facility: Path, value_path: str, fact_path: str
+) -> None:
+    _write_table(facility, [*TABLE, [value_path, "unit", "generic", fact_path]])
     result = _run(facility, strict=False)
-    assert [m.value_path for m in result.missing] == [".AO.PICK.Monitor.Whole"]
+    assert [m.value_path for m in result.missing] == [value_path]
 
 
 # ── Ownership ─────────────────────────────────────────────────────────────────
@@ -1068,7 +1068,9 @@ def test_a_conversion_function_is_a_function_handle(facility: Path) -> None:
 
 
 def test_a_linear_calibration_gives_its_gains(facility: Path) -> None:
-    wiring = "facts/models.yaml#name=RING/wiring/address={.AO.PICK.Kick.ChannelNames}/calibration"
+    wiring = (
+        "facts/models.yaml#name=RING/wiring/inputs.address={.AO.PICK.Kick.ChannelNames}/calibration"
+    )
     _table_with(
         facility,
         KICK,
@@ -1145,7 +1147,7 @@ def test_a_per_device_cell_is_a_cell_column_of_equal_texts(facility: Path) -> No
 
 
 def test_lattice_elements_are_their_places_in_the_deck(facility: Path) -> None:
-    slices = "facts/models.yaml#name=RING/wiring/address={.AO.PICK.Kick.ChannelNames}/slices/element=*/element"
+    slices = "facts/models.yaml#name=RING/wiring/inputs.address={.AO.PICK.Kick.ChannelNames}/slices/element=*/element"
     _table_with(facility, KICK, [".AO.PICK.AT.ATIndex", "lattice element", "generic", slices])
     _form_with(facility, ".AO.PICK.Kick.ChannelNames,shape,per-device,")
     # One channel drives all three devices; each row keeps its own device's slices.
@@ -1580,15 +1582,6 @@ def test_part_c_is_one_struct_of_sites_per_stem(records_facility: Path, tmp_path
     assert set(result.files()) == {"tables/first.json", "tables/second.json", "owners-C.csv"}
 
 
-def test_a_part_c_fact_of_differing_values_is_missing(
-    records_facility: Path, tmp_path: Path
-) -> None:
-    (records_facility / "guard.csv").write_text("type,value,site\nx,0.1,s3\ny,0.2,s3\n")
-    table = _ownership(tmp_path / "c.csv", C_TABLE)
-    with pytest.raises(gen.MissingFact, match="first.s3"):
-        gen.generate_records(records_facility, table, "C")
-
-
 D_TABLE = [
     ("set.s4c9", "channel name", "generic", "chans.yaml#id=c:PB:X/id"),
     ("set.s4c2", "set-up value", "ml-only", "vals.csv#path=first.s2c4/value"),
@@ -1649,15 +1642,22 @@ def test_a_part_d_fact_the_model_does_not_state_is_missing(
     assert {o.value_path: o.status for o in lenient.owners}["set.s6c3"] == "missing"
 
 
-def test_a_part_d_fact_of_differing_values_is_missing(
-    records_facility: Path, tmp_path: Path
+@pytest.mark.parametrize(
+    ("part", "rows", "site"),
+    [
+        pytest.param("C", C_TABLE, "first.s3", id="part_c"),
+        pytest.param("D", D_TABLE, "set.s2c5", id="part_d"),
+    ],
+)
+def test_a_fact_of_differing_values_is_missing(
+    records_facility: Path, tmp_path: Path, part: str, rows: list, site: str
 ) -> None:
     """One site has one value: a fact that several rows state differently, with no
     selector of devices, is missing."""
     (records_facility / "guard.csv").write_text("type,value,site\nx,0.1,s3\ny,0.2,s3\n")
-    table = _ownership(tmp_path / "d.csv", D_TABLE)
-    with pytest.raises(gen.MissingFact, match="set.s2c5"):
-        gen.generate_records(records_facility, table, "D")
+    table = _ownership(tmp_path / "t.csv", rows)
+    with pytest.raises(gen.MissingFact, match=site):
+        gen.generate_records(records_facility, table, part)
 
 
 def test_a_part_d_value_path_is_a_stem_and_a_site(records_facility: Path, tmp_path: Path) -> None:

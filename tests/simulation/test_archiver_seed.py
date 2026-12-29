@@ -55,7 +55,7 @@ from osprey_connectors.simulation.archive import (
     waveform_document,
 )
 from osprey_connectors.simulation.series import epoch_seconds_array
-from osprey_connectors.simulation.view import SEEDS_FILE, VARIABLES_FILE
+from osprey_connectors.simulation.view import BEHAVIOURS_FILE, VARIABLES_FILE
 from tests._simulator_view import write_texture_view
 from tests.simulation.conftest import StubCollection
 
@@ -82,10 +82,10 @@ VALID = "SR:STATUS:VALID"
 
 #: The simulator view's channels: three moving floats and a flag.
 CHANNELS = {
-    PRESSURE: {"nominal": 1e-9, "noise": {"absolute": 1e-11}},
-    "SR:RF:CAV01:TEMP:BODY": {"nominal": 25.0, "noise": {"absolute": 0.05}},
-    "SR:DIAG:BPM:12:POSITION:X": {"nominal": 0.0, "noise": {"absolute": 0.002}},
-    VALID: {"value_type": "bool", "nominal": "TRUE"},
+    PRESSURE: {"start": 1e-9, "noise": {"absolute": 1e-11}},
+    "SR:RF:CAV01:TEMP:BODY": {"start": 25.0, "noise": {"absolute": 0.05}},
+    "SR:DIAG:BPM:12:POSITION:X": {"start": 0.0, "noise": {"absolute": 0.002}},
+    VALID: {"value_type": "bool", "start": "TRUE"},
 }
 ADDRESSES = sorted(CHANNELS)
 
@@ -94,7 +94,7 @@ ADDRESSES = sorted(CHANNELS)
 def archive(tmp_path_factory):
     """The archive composite of a texture-only view, with nominal active."""
     view = write_texture_view(tmp_path_factory.mktemp("render"), CHANNELS)
-    return build(view, [], anchor_s=T0.timestamp())
+    return build(view, [], applied_at_s=T0.timestamp())
 
 
 #: Samples per pulse trace, as the trace function gives them.
@@ -132,10 +132,10 @@ def write_pulse_view(render, *, pulse_seed=True, scenarios=None, driver=DRIVER):
     view = write_texture_view(
         render,
         {
-            PRESSURE: {"nominal": 1e-9, "noise": {"absolute": 1e-11}},
+            PRESSURE: {"start": 1e-9, "noise": {"absolute": 1e-11}},
             WAVE: {"value_type": "waveform"},
-            DRIVER: {"role": "setpoint", "nominal": HELD_DRIVE},
-            ENABLE: {"value_type": "bool", "nominal": "TRUE"},
+            DRIVER: {"role": "setpoint", "start": HELD_DRIVE},
+            ENABLE: {"value_type": "bool", "start": "TRUE"},
         },
         scenarios,
     )
@@ -145,9 +145,9 @@ def write_pulse_view(render, *, pulse_seed=True, scenarios=None, driver=DRIVER):
             record["shape"] = [TRACE_POINTS]
     (view / VARIABLES_FILE).write_text(json.dumps(variables))
     if pulse_seed:
-        seeds = json.loads((view / SEEDS_FILE).read_text())
-        seeds["seeds"][WAVE] = {"pulse": {"driver": driver, "enable": ENABLE}}
-        (view / SEEDS_FILE).write_text(json.dumps(seeds))
+        seeds = json.loads((view / BEHAVIOURS_FILE).read_text())
+        seeds["behaviours"][WAVE] = {"pulse": {"driver": driver, "enable": ENABLE}}
+        (view / BEHAVIOURS_FILE).write_text(json.dumps(seeds))
     return view
 
 
@@ -155,14 +155,14 @@ def write_pulse_view(render, *, pulse_seed=True, scenarios=None, driver=DRIVER):
 def pulse_archive(tmp_path_factory):
     """The archive composite of a view holding a pulsed supply, nominal active."""
     view = write_pulse_view(tmp_path_factory.mktemp("pulse"))
-    return build(view, [], anchor_s=T0.timestamp())
+    return build(view, [], applied_at_s=T0.timestamp())
 
 
 @pytest.fixture(scope="module")
 def stepped_pulse_archive(tmp_path_factory):
     """The pulsed supply lowered, then switched off, before the anchor."""
     view = write_pulse_view(tmp_path_factory.mktemp("stepped"), scenarios=PULSE_SCENARIOS)
-    return build(view, ["lower", "off"], anchor_s=T0.timestamp())
+    return build(view, ["lower", "off"], applied_at_s=T0.timestamp())
 
 
 # ---------------------------------------------------------------------------
@@ -438,10 +438,10 @@ class TestSynthesizeDocuments:
         """A field-name address is stored under ``field_name``; every other
         address is its own field name."""
         dotted = "SR:MOT:REC.RBV"
-        view = write_texture_view(tmp_path, {**CHANNELS, dotted: {"nominal": 3.0}})
+        view = write_texture_view(tmp_path, {**CHANNELS, dotted: {"start": 3.0}})
         times, _ = _seed_grid(SMALL, T0)
 
-        documents = _synthesize_documents(build(view, [], anchor_s=T0.timestamp()), times[:4])
+        documents = _synthesize_documents(build(view, [], applied_at_s=T0.timestamp()), times[:4])
 
         for document in documents:
             assert set(document) == {DATE_FIELD, *ADDRESSES, field_name(dotted)}
@@ -453,11 +453,11 @@ class TestSynthesizeDocuments:
         document's own instant, never over it."""
         view = write_texture_view(
             tmp_path,
-            {**CHANNELS, "date": {"nominal": 3.0}, "expireAt": {"nominal": 4.0}},
+            {**CHANNELS, "date": {"start": 3.0}, "expireAt": {"start": 4.0}},
         )
         times, _ = _seed_grid(SMALL, T0)
 
-        documents = _synthesize_documents(build(view, [], anchor_s=T0.timestamp()), times[:4])
+        documents = _synthesize_documents(build(view, [], applied_at_s=T0.timestamp()), times[:4])
 
         for document in documents:
             assert set(document) == {DATE_FIELD, *ADDRESSES, "%64ate", "%65xpireAt"}
@@ -536,7 +536,7 @@ class TestFingerprintComparison:
         assert compare_fingerprint(collection, self._current()).state is SeedState.ABSENT
 
     def test_a_store_seeded_with_the_same_knobs_matches(self, collection):
-        _write_manifest(collection, self._current(), seeded_at=T0)
+        _write_manifest(collection, self._current(), generated_until=T0)
 
         comparison = compare_fingerprint(collection, self._current())
 
@@ -548,19 +548,19 @@ class TestFingerprintComparison:
         make every deploy rebuild the store, and the mistake would look like
         working code — a reseed is not an error, just hours of wasted CI."""
         later = T0 + timedelta(days=1)
-        _write_manifest(collection, self._current(), seeded_at=T0)
+        _write_manifest(collection, self._current(), generated_until=T0)
         first = collection.find_one({"_id": MANIFEST_ID})["fingerprint"]
 
-        _write_manifest(collection, self._current(), seeded_at=later)
+        _write_manifest(collection, self._current(), generated_until=later)
         comparison = compare_fingerprint(collection, self._current())
 
         assert collection.find_one({"_id": MANIFEST_ID})["fingerprint"] == first
         assert comparison.state is SeedState.MATCH
         # The instant is recorded and reported, just never compared.
-        assert comparison.seeded_at == later
+        assert comparison.generated_until == later
 
     def test_a_changed_knob_reports_what_moved(self, collection):
-        _write_manifest(collection, self._current(), seeded_at=T0)
+        _write_manifest(collection, self._current(), generated_until=T0)
 
         comparison = compare_fingerprint(
             collection, seed_fingerprint(SeedKnobs(retention_days=7), ADDRESSES, compression="zstd")
@@ -585,9 +585,25 @@ class TestFingerprintComparison:
         assert comparison.state is SeedState.MISMATCH
         assert any(stored is None for _, stored, _ in comparison.differences)
 
+    def test_a_manifest_stating_seeded_at_is_not_read_as_current(self, collection):
+        """The manifest's instant is ``generated_until``; an older store states
+        ``seeded_at`` and is rebuilt, never read as current."""
+        collection.replace_one(
+            {"_id": MANIFEST_ID},
+            {"_id": MANIFEST_ID, "fingerprint": dict(self._current()), "seeded_at": T0},
+            upsert=True,
+        )
+
+        comparison = compare_fingerprint(collection, self._current())
+
+        assert comparison.state is SeedState.MISMATCH
+        assert comparison.generated_until is None
+        assert "generated_until" in comparison.describe()
+        assert "seeded_at" in comparison.describe()
+
     def test_the_manifest_starts_with_an_empty_ledger(self, collection):
         """The scenario rewrite owns it; a fresh base has touched nothing."""
-        _write_manifest(collection, self._current(), seeded_at=T0)
+        _write_manifest(collection, self._current(), generated_until=T0)
 
         assert collection.find_one({"_id": MANIFEST_ID})["touched_windows"] == []
 
@@ -853,7 +869,9 @@ class TestWaveformChannels:
         assert all(type(value) is float for value in series[0])
 
     def test_a_waveform_without_a_pulse_archives_its_held_trace(self, tmp_path):
-        archive = build(write_pulse_view(tmp_path, pulse_seed=False), [], anchor_s=T0.timestamp())
+        archive = build(
+            write_pulse_view(tmp_path, pulse_seed=False), [], applied_at_s=T0.timestamp()
+        )
 
         (trace,) = archive.traces(WAVE, [T0.timestamp()])
 
@@ -863,7 +881,7 @@ class TestWaveformChannels:
         view = write_pulse_view(tmp_path, driver="SR:SEK:NOT:A:CHANNEL")
 
         with pytest.raises(ValueError, match="SR:SEK:NOT:A:CHANNEL"):
-            build(view, [], anchor_s=T0.timestamp())
+            build(view, [], applied_at_s=T0.timestamp())
 
     def test_scalar_documents_hold_no_waveform_values(self, pulse_archive):
         times, _ = _seed_grid(SMALL, T0)

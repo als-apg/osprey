@@ -9,7 +9,7 @@ dispatch worker reads that frontmatter to build tool surfaces
 Frontmatter contract (matching what the Claude Code CLI loads):
 
 * Only files directly in ``.claude/agents/`` (non-recursive; the templates
-  ship ``_terminology`` and ``_shared`` partial directories alongside the
+  ship ``_pieces`` and ``_shared`` text directories alongside the
   agents that must not be scanned).
 * A file must start with ``---``; the block up to the closing ``---`` is
   parsed with ``yaml.safe_load``.

@@ -96,6 +96,15 @@ def test_each_configured_target_says_whether_it_has_an_archive() -> None:
     ]
 
 
+def test_a_deployment_that_keeps_no_history_serves_no_target() -> None:
+    stated = {**OWN_STORE, "archiver": {"type": "no_archiver"}}
+    del stated["va_archiver"]
+
+    assert archive.served_targets(stated) == [{"target": "va", "archive": False}]
+    assert archive.own_store(stated, "va") is False
+    assert archive.deployed_configuration(stated, "va") == {"archiver": {"type": "no_archiver"}}
+
+
 class _Answers:
     def __init__(self, answer: Any = None, failure: BaseException | None = None) -> None:
         self._answer = answer

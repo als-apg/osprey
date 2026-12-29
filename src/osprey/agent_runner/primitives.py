@@ -72,6 +72,17 @@ NO_SESSION_PERSISTENCE_FLAG = "no-session-persistence"
 #: The Claude Code flag that echoes each prompt where the agent takes it in.
 REPLAY_USER_MESSAGES_FLAG = "replay-user-messages"
 
+#: The largest message a run's stream may carry, in bytes. The CLI writes each
+#: message as one line, and the SDK ends the run on a longer one (its own
+#: default is 1 MiB). A main-session tool result carries its content twice, in
+#: the message and in the ``tool_use_result`` echo beside it, so a picture a
+#: tool returns inline crosses 1 MiB from about 384 KiB. The largest picture
+#: OSPREY returns inline is a logbook rendition of up to 3.5 MiB
+#: (``osprey.imaging.formats.RENDITION_MAX_BYTES``): 4.7 MiB base64, doubled
+#: about 9.4 MiB. 16 MiB holds that with the text beside it and still bounds a
+#: runaway line.
+SDK_MESSAGE_MAX_BYTES = 16 * 1024 * 1024
+
 # ---------------------------------------------------------------------------
 # Internal support: provider / spec resolution
 # ---------------------------------------------------------------------------
@@ -829,6 +840,7 @@ def build_agent_options(
         cli_path=cli_path,
         include_partial_messages=include_partial_messages,
         extra_args=extra_args,
+        max_buffer_size=SDK_MESSAGE_MAX_BYTES,
     )
     if pre_tool_use_hooks:
         options.hooks = {"PreToolUse": [HookMatcher(matcher=None, hooks=list(pre_tool_use_hooks))]}

@@ -25,7 +25,7 @@ VA_PORT = 5064
 def config_with_simulator(port: object = VA_PORT) -> dict:
     """A rendered config whose services block carries a simulator on *port*."""
     return {
-        "control_system": {"type": "live_standin"},
+        "control_system": {"type": "standin"},
         "services": {
             "virtual_accelerator": {"path": "./services/virtual_accelerator", "port": port}
         },
@@ -44,7 +44,7 @@ class TestActive:
     def test_whatever_machine_the_sessions_start_on(self) -> None:
         """``control_system.type`` is not read: a stand-in or live baseline still
         built the simulator, and the endpoint is judged on its own."""
-        for baseline in ("live_standin", "epics", "mock", "virtual_accelerator"):
+        for baseline in ("standin", "epics", "mock", "virtual_accelerator"):
             config = config_with_simulator()
             config["control_system"]["type"] = baseline
             assert virtual_accelerator_active(

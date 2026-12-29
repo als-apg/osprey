@@ -92,7 +92,7 @@ def client(workspace_dir, shared_root):  # noqa: ARG001
 def _pty_env(client, claude_session_id, telemetry_session_id=None):
     """The extra env the next PTY spawn for this session would carry."""
     return websocket_routes._build_extra_env(
-        SimpleNamespace(app=client.app),
+        SimpleNamespace(app=client.app, headers={}),
         claude_session_id,
         telemetry_session_id,
     )

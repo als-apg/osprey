@@ -120,10 +120,14 @@ def _capability(response: httpx.Response) -> dict[str, Any]:
     assert isinstance(capability["detail"], str) and capability["detail"]
     # The lane identity rides on every record, refusals included: a consumer
     # looking at a "no" has to know which plan lane said it. Both are
-    # render-time facts, so both are always present and never empty — see
-    # `tests/services/test_lane_capability.py` for how they are derived.
+    # render-time facts — see `tests/services/test_lane_capability.py` for how
+    # they are derived. A lane whose block names no target (here: a config the
+    # bridge cannot read) reports none, and cannot execute.
     assert isinstance(capability["lane"], str) and capability["lane"]
-    assert capability["lane_target"] in {"live", "va"}
+    if capability["lane_target"] is None:
+        assert capability["reason"] == qb.REASON_CONFIG_UNREADABLE
+    else:
+        assert capability["lane_target"] in {"live", "va"}
     # Null on a lane whose declared target resolves, which is every lane these
     # fixtures stage; the degraded shape is pinned in
     # `tests/services/test_qserver_lane_ladder.py`.

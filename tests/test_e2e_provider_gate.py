@@ -29,7 +29,7 @@ from tests._coverage_handoff import without_coverage_handoff
 from tests._nested_pytest import run_nested_pytest, with_harness_path
 from tests.conftest import _e2e_provider_availability
 from tests.e2e import conftest as e2e_conftest
-from tests.e2e import sdk_helpers
+from tests.e2e import project_build, sdk_helpers
 from tests.e2e.provider import (
     E2E_MODEL,
     E2E_PROVIDER_ENV,
@@ -159,11 +159,11 @@ def test_init_project_writes_the_lane_model_into_the_profile(
 ) -> None:
     calls: list[list[str]] = []
 
-    def _record(verb: str, args: list[str], *, timeout: int) -> None:  # noqa: ARG001 - stands in for _run_osprey, whose callers name timeout
+    def _record(verb: str, args: list[str], **_named: object) -> None:
         calls.append([verb, *args])
         raise _InitReached
 
-    monkeypatch.setattr(sdk_helpers, "_run_osprey", _record)
+    monkeypatch.setattr(project_build, "_run_verb", _record)
     with pytest.raises(_InitReached):
         sdk_helpers.init_project(tmp_path, "proj", provider="als-apg", model=pinned)
 

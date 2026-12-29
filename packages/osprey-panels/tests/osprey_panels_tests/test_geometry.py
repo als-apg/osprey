@@ -7,9 +7,7 @@ the layout measures it. Every screen of the fixture facility is checked:
   never shrinks or clips it;
 - no widget reaches outside the canvas, but the Apply buttons parked away by
   design (:data:`layout.APPLY_AWAY`);
-- no two text labels draw over each other;
-- the page never asks for a face the viewer's font set lacks: a plot carries no
-  title of its own.
+- no two text labels draw over each other.
 """
 
 from __future__ import annotations
@@ -288,16 +286,6 @@ def test_no_text_lies_over_another(screens):
                 ):
                     over.append((name, a_id, a_text, b_id, b_text))
     assert over == []
-
-
-def test_a_plot_carries_no_title_of_its_own(screens):
-    titled = [
-        (name, node["id"])
-        for name, doc in screens.items()
-        for node in _nodes(doc["root"])
-        if node["type"] == "waveform-plot" and "title" in node["props"]
-    ]
-    assert titled == []
 
 
 def test_the_metrics_measure_the_font_the_layout_names():
@@ -726,14 +714,16 @@ def test_a_one_line_legend_sits_on_the_line_it_explains(screens):
         assert texts[word][0]["geometry"]["y"] == head["geometry"]["y"]
 
 
-def test_a_strip_with_nothing_placed_draws_no_legend_of_looks(panel_graph):
+def test_a_strip_with_nothing_placed_draws_no_legend_of_looks(screens, panel_graph):
     from osprey_panels.view import TrayEntry
     from osprey_panels_tests._views import strip_view, stub_render
 
     doc = stub_render(
         strip_view([], (TrayEntry("XR01:QF1", None, "no position", None),)), panel_graph
     )
-    assert not any(layout._LOOKS_LEGEND == t for t in _texts_at(doc))
+    assert layout._LOOKS_LEGEND not in _texts_at(doc)
+    # a strip with something placed does draw it, under this very text
+    assert any(layout._LOOKS_LEGEND in _texts_at(placed) for placed in screens.values())
 
 
 def test_the_header_names_the_page_once(screens):

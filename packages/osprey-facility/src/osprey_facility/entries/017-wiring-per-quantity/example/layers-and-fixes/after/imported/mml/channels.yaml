@@ -1,0 +1,7 @@
+- {id: QF:SP, role: setpoint, on: {device: SR/QF}}
+- {id: QF:RB, on: {device: SR/QF}}
+- {id: QD:SP, role: setpoint, on: {device: SR/QD}}
+- {id: QD:RB, on: {device: SR/QD}}
+- {id: QD:RB2, on: {device: SR/QD}}
+- {id: BPM1:X, on: {device: SR/BPM1}}
+- {id: BPM1:Y, on: {device: SR/BPM1}}

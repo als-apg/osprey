@@ -25,8 +25,9 @@ The facility file
 under a ``schema`` header: ``identity``, ``classes``, the ``signals`` and
 ``relation_types`` tables, ``places``, ``devices``, ``channels``, ``groups``,
 ``models`` with their wiring and inputs, ``limits`` and ``scenarios``. A model's *deck* is the lattice file its simulation engine
-loads, and its *wiring* is the set of records that tie channel addresses to
-elements of that deck.
+loads, and its *wiring* is the set of records that tie channels to elements
+of that deck: each record is one quantity of a device or place, with the
+channels that set it under ``inputs`` and those that read it under ``reads``.
 
 The file holds two things no source file does. The first is what the build
 computes:
@@ -34,8 +35,9 @@ computes:
 - the readback a setpoint is paired with, when no source names one;
 - for each device, its place and position along its model's deck, its ordinal
   among its class in its place and in its model, and the groups that name it;
-- for each wiring record, its unit, direction, value range and operating
-  point, and what its model's engine says it is: engine_role, plane and refresh.
+- for each wiring record, its id, the node it is on, its direction and value
+  range and what its model's engine says it is (engine_role, plane and
+  refresh); for each channel of the record, its unit and start value.
 
 The second is ``provenance``: per record, which layer and file stated each field
 (and, where the layer's record says so, the rule the field rests on), which fixes
@@ -53,7 +55,7 @@ bundled-origin line. The exception is the knowledge indexes, which
 The import, in every format, replaces the bundled files and refuses only
 hand-written records of the kinds that format writes, and those only while the
 facility holds no imported layer. A bundled facility
-carries data only: records, decks, models, limits, seeds, scenarios, knowledge
+carries data only: records, decks, models, limits, behaviours, scenarios, knowledge
 pages, benchmark query sources and the ARIEL vocabulary, and never a skill,
 agent or rule.
 
@@ -63,7 +65,8 @@ Reading the facility file
 Code reads the built file through one read model,
 ``osprey_facility.records.FacilityRecords``: the records of a finished document
 by kind and id. A reference resolves to a channel or a device. A selection
-filters the file's own channel records and names a model or a place.
+filters the file's own channel records; one written in a scenario file names a
+place or a group, never a model.
 
 .. list-table::
    :header-rows: 1
@@ -118,19 +121,23 @@ filters the file's own channel records and names a model or a place.
      - Document order, each once.
      - Empty, also for an unknown id.
    * - ``wired(address)``
-     - The one wiring record naming an address, as its ``address`` or under ``also``, as the file holds it.
+     - The wiring of an address: the fields of the record that names it under ``inputs`` or ``reads`` (as an entry's ``address`` or under its ``also``), then those of that entry.
+     -
+     - ``None`` for an address no model wires.
+   * - ``engine_start(address)``
+     - The start value the model wiring an address gives it.
      -
      - ``None`` for an address no model wires.
    * - ``record_address(address)``
-     - The address of the wiring record naming an address under ``also``.
+     - The ``address`` of the wiring entry naming an address under ``also``.
      -
-     - The address itself for an address no record names under ``also``.
+     - The address itself for an address no entry names under ``also``.
    * - ``channel(address)``
-     - The channel at an address, read as its record: a further address keeps its own id, place, names, label and description and reads every other slot from the channel of its record's ``address``.
+     - The channel at an address, read as its record: a further address keeps its own id, place, names, label and description and reads every other slot from the channel of its entry's ``address``.
      -
-     - The channel's own row for an address no record names under ``also``; ``None`` for no channel.
+     - The channel's own row for an address no entry names under ``also``; ``None`` for no channel.
    * - ``wiring_model(address)``
-     - The model whose wiring names an address, as a record's ``address`` or under ``also``.
+     - The model whose wiring names an address, as an entry's ``address`` or under its ``also``.
      -
      - ``None`` for an address no model wires.
    * - ``resolve(target)``
@@ -194,10 +201,10 @@ stages and a stage runs only when every earlier one is clean:
      - Every id a record names exists; device classes and signal roles are
        known.
    * - records
-     - The pair, value, limits and seed rules.
+     - The pair, value, limits and behaviour rules.
    * - wiring
-     - Fills each wiring record's direction, unit, value range and start
-       value from its model's engine, and marks each command channel; then
+     - Fills each wiring record's direction and value range and each of its
+       channels' unit and start value from its model's engine, and marks each command channel; then
        checks each command's ``timeout_s`` and its status's ``idle``, each
        setpoint's ``started_by`` and ``stopped_by``, each detector's ``acquire`` and
        ``results`` as :doc:`/how-to/describe-your-facility` states them, and
@@ -214,7 +221,7 @@ stages and a stage runs only when every earlier one is clean:
 
 The second half writes. A build renders more than one tree (the deployment's
 own, one per login, one per container image) and each render receives the
-same facility file and the views its configuration and served models call
+same facility file and the views its configuration and simulated models call
 for. A view a render does not carry is named once on stderr, with the
 configuration key or the model fact that left it out; a channel-finder index
 the profile did not select is neither written nor named.
@@ -229,10 +236,11 @@ and writes nothing into the repo. Login and image renders are checked by
 Settings the facility decides
 =============================
 
-A few profile settings take their value from the facility: the build derives
-each one from the facility file or tree when the profile leaves it unstated. A
-stated value is an override checked against the facility, the one block of
-derived keys where a stated value is not refused.
+A few profile settings depend on the facility. The build derives each one from
+the facility file or tree when the profile leaves it unstated, except
+``simulation.default_scenarios``, which has no derived value. A stated value is
+an override checked against the facility, the one block of derived keys where a
+stated value is not refused.
 
 .. list-table::
    :header-rows: 1
@@ -244,7 +252,7 @@ derived keys where a stated value is not refused.
      - A stated value must
    * - ``control_system.connector.virtual_accelerator.probe_channel``
      - the key
-     - the first readback, by address, of the served models; only for a
+     - the first readback, by address, of the simulated models; only for a
        render that carries the simulator's block
      - be a channel of the facility file, as must a stated stand-in probe
    * - ``health.categories.archiver.checks``
@@ -253,11 +261,9 @@ derived keys where a stated value is not refused.
      - be a channel of the facility file
    * - ``simulation.default_scenarios``
      - the key
-     - the scenarios marked ``start: true``, as a list; with a ``start_on``
-       mark, the names each simulator instance starts in, as ``{va: [...],
-       standin: [...]}``
+     - nothing; absent, the start set is ``nominal`` alone
      - name only scenarios the facility serves (its own and the built-in
-       ``still``), and be absent beside a mark or a mounted machine
+       ``still``)
    * - ``ariel.vocabulary.enabled``
      - the key
      - ``true`` when the tree ships ``ariel/vocabulary.yml``
@@ -324,27 +330,48 @@ The views
    * - pyaml
      - ``data/pyaml/<model>/configuration.yaml`` and the files it names
        (``lattice.json``, ``trm.json``, ``crm.json``)
-     - a served model names a deck and has a measurement file
+     - a simulated model names a deck and has a measurement file
      - The measurement tools, and the approval prompt, which shows the view's
        digest the facts record carries.
 
 **pyAML.** One configuration per measured model: its arrays, magnets, BPMs,
 RF plant and tools, read from the facility file and the model's measurement
 file, beside the deck its design simulator runs on; a model solved
-``single_pass`` has none. Each group role is one array, named after its group,
-or after the role when the role names several groups. A periodic model whose
+``single_pass`` has none. Each corrector, quadrupole, sextupole, octupole,
+upright or skew, and BPM the model wires is an element, named after its device
+id with each run of
+characters pyAML does not take replaced by ``_`` (``SR/QF1`` is ``SR_QF1``),
+and typed by its class. A device with one steering setpoint per plane is two
+magnets, ``<id>_h`` and ``<id>_v``; a setpoint several devices share is one
+magnet per device; any other device with several strength setpoints stops the
+build. Magnets whose devices are ``part_of`` one ``CombinedFunctionMagnet``, by
+the accepted claim, are written as one ``cfm_magnet`` named after that device,
+each strength under the name its own magnet would have, so arrays and tools
+name it as before; a contested claim stops the build. pyAML finds such a magnet
+by its name and holds one channel per strength only where the channel is the
+integrated strength, so the view writes it when every strength drives the one
+lattice element named as the magnet and each channel holds its strength as is.
+Otherwise each strength stays a magnet of its own on the shared element. A
+magnet whose strengths are set from shared supplies is written with pyAML's
+matrix model where the calibration of each strength is a strictly monotone
+table and no other magnet is set from one of its supplies, and left out otherwise. The build notes either on stderr. Every group holding an element is one array, named after the group; the
+array of a group one role names holds the role's members alone, a group both
+corrector roles name also gives ``<group>_h`` and ``<group>_v``, and a role
+naming several groups is one array named after the role. A periodic model whose
 measurement file allows ``trm`` or ``crm`` and names the instruments they read
 (``tune``, and ``rf`` for ``crm``) gets ``trm.json`` or ``crm.json``, the
 design response of its ``quad`` or ``sext`` group, whenever every member has a
 finite modelled column; the tune or chromaticity correction tool that loads it
 is added only when the matrix has rank two. The build names on stderr each
-served model it gives no view (it names no deck, or has no measurement file)
+simulated model it gives no view (it names no deck, or has no measurement file)
 and each setpoint it leaves out, with the reason: pyAML has no magnet model
-for it, or its slices mix zero-length and thick elements.
+for its calibration, no channel reference for
+its address (one holding a comma, a bracket or a space), or its slices mix
+zero-length and thick elements.
 
 **Simulator.** The view lists every channel address of the facility and each
-served model's status address (``addresses.json``), every model with its wiring (``variables.json``), the
-models this render serves (``served_models.json``), the seeds, the scenarios
+simulated model's status address (``addresses.json``), every model with its wiring (``variables.json``), the
+models this render simulates (``simulated_models.json``), the behaviours, the scenarios
 and a byte copy of each deck and of each file a model's settings name
 beside it, such as a pickup's table. A simulator serves exactly the channels of
 ``addresses.json``; an address outside it does not exist.
@@ -365,7 +392,7 @@ is one detector, named by its id. A command that a setpoint names under
 ``started_by`` or ``stopped_by``, or a device names under ``acquire``, is no
 device of its own. A settable reads back its pair when the pair is another
 channel, and settles within the setpoint's ``tolerance``, else within the
-motion its readback's seed declares, else within the profile's floor.
+motion its readback's behaviour declares, else within the profile's floor.
 
 **Channel finder.** Three indexes, one per file-backed pipeline; a render
 carries the one its profile's ``channel_finder_mode`` selects. The fourth
@@ -415,48 +442,50 @@ Simulation models
 
 A facility file's ``models`` are what stands behind the channels when the
 deployment runs against a simulator. Each model record names an ``engine``, a
-``deck`` and the ``wiring`` that ties channel addresses to elements of the
-deck; a model of the ``injection`` engine names no deck.
+``deck`` and the ``wiring`` that ties each wired quantity and its channels
+to elements of the deck; a model of the ``injection`` engine names no deck.
 
 **Engines are plug-ins.** An engine is a module registered in the
 ``osprey_connectors.simulation.engines`` entry-point group under the name a model's
 ``engine`` gives. OSPREY ships ``pyat`` and ``injection``. The build reaches the engine to read
-the deck (where each element sits, each wired channel's operating point, what
+the deck (where each element sits, each wired channel's start value, what
 each wiring record is) without building a model, and stops with
 ``engine-missing`` when no installed package registers the name. The contract
 is under :ref:`extending-lume-model`.
 
-**The texture model serves the rest.** Every channel no served model wires is
-served by ``texture``, from its seed: a setpoint holds the value written to it
-and echoes it into its paired readback, and every channel moves with the noise
-and drift its seed states.
-``texture`` is always served, so a facility with a channel list and no physics
-model is still a whole machine to a client.
+**The behaviour model serves the rest.** Every channel no simulated model wires is
+served by the behaviour model (stored name ``texture``), from the channel's
+behaviour: a setpoint holds the value written to it and echoes it into its
+paired readback. Motion, the noise and drift a behaviour states, is a stage of
+the simulator, applied to the steady value of every reading, wired or not.
+The behaviour model is always served, so a facility with a channel list and no
+physics model still answers every channel.
 
-**A render chooses what it serves.** ``simulation.models`` names the physics
-models a render serves; absent, it serves every model the facility file holds,
-and ``[]`` serves ``texture`` alone. The choice is written into the simulator
-view's ``served_models.json``. Every model's record and deck are in the view
-whether or not it is served, so the set can change without a different view
+**A render chooses what it simulates.** ``simulation.models`` names the physics
+models a render simulates; absent, it simulates every model the facility file holds,
+and ``[]`` runs the behaviour model alone. The choice is written into the simulator
+view's ``simulated_models.json``. Every model's record and deck are in the view
+whether or not it is simulated, so the set can change without a different view
 shape.
 
-**A failed model does not take the machine down.** Each served physics model
+**A failed model does not take the simulator down.** Each simulated model
 has a status channel, ``<code>:SIM:<model>:STATUS``, which exists in no other
 view. A model whose engine raises while building or reading it (over a deck
 that does not load, say) is left failed: its status channel carries the
-engine's error text, and every other model and every texture channel is still
-served. ``osprey sim status`` prints one ``<model>: <status>`` line per served
-model, ``ok`` or ``FAILED:`` and that text, exits 1 when a model failed, and
-names each model's log. ``osprey health`` reads the same channels on every
+engine's error text, and every other model and every channel of the behaviour model is still
+served. ``osprey sim status`` prints one ``<model>: <status>`` line per simulated
+model, ``ok`` or ``FAILED:`` and that text, then the models the
+facility declares that the deployment does not simulate, exits 1 when a model
+failed, and names each model's log. ``osprey health`` reads the same channels on every
 simulator the deployment serves from a container (the ``va`` and ``standin``
 targets) and reports a failed model as an ``error`` row of its ``simulator``
 category, since the container itself keeps serving and stays healthy.
 
 A model that names no deck and wires no channel is not a failure: nothing is
-built for it, its status is ``no deck``, and every channel of that machine is
-the texture's.
+built for it, its status is ``no_deck``, and every channel of that model is
+the behaviour model's.
 
-Every served model, ``texture`` included, also has read-only health channels
+Every simulated model, the behaviour model included, also has read-only health channels
 for its simulated server, ``<code>:SIM:<model>:HEARTBEAT``, ``UPTIME`` and
 ``ENGINEER``, which the server pages of the channel directory and the server
 fleet read (:ref:`channel-finder-directory`).
@@ -474,8 +503,9 @@ the consuming engine's own words:
      - address: UP:CHARGE
        engine: <the consuming engine's words for this input>
 
-An input is never wiring: the consumer reads its value, and wires nothing.
-A channel no model wires is served by the texture in every render. The view
+A model's input is never wiring, and is not the ``inputs`` of a wiring
+record: the consumer reads its value, and wires nothing.
+A channel no model wires is served by the behaviour model in every render. The view
 carries each model's ``inputs`` only when it declares some. The build stops
 on the consuming model, naming the input, when:
 
@@ -494,14 +524,22 @@ A model without ``inputs`` builds and serves as before.
 ``turn_by_turn`` block naming at least the ``injection_element``; its inputs
 are an injection chain's records with ``engine: {signal: shot}``,
 ``{signal: charge}`` and ``{signal: stored_current}``; and its wiring adds
-records with the signals ``arm``, ``armed``, ``turn_x``, ``turn_y`` and
-``turn_sum``, each naming a monitor ``element``, and ``turns_tracked``,
-``turns_survived``, ``monitors_reached``, ``shot_status``, ``rf_switch``, ``pilot_tone``, ``stored`` and the injected beam's
-``offset_<coordinate>`` and ``mismatch_<plane>``, and a ``pulsed_kick`` record
-per pulsed magnet, naming its ``element`` and stating ``plane`` and optionally
-``scale``, ``pulse`` and ``start``. Each array channel is declared
+records with the signals ``arm``, ``armed``, ``armed_word`` (stating its
+``bit`` and optionally a ``background``), ``record_count``, ``turn_x``,
+``turn_y`` and ``turn_sum``, each naming a monitor ``element``, and
+``turns_tracked``, ``turns_survived``, ``monitors_reached``, ``shot_status``,
+``rf_switch``, ``pilot_tone``, ``stored`` and the injected beam's
+``offset_<coordinate>`` and ``mismatch_<plane>``, an ``element_charge`` record
+per element whose passing charge is read, naming any ``element`` of the deck,
+and a ``pulsed_kick`` record per pulsed magnet, naming its ``element`` and
+stating ``plane`` and optionally ``scale``, ``pulse`` and ``start``. A
+``shot_fault`` record, a setting the simulator alone has, names a monitor or an
+element whose charge is read and makes it miss a shot; a ``delivery_delay``
+record, another, serves a shot's arrays late. Each array channel is declared
 ``value_type: waveform`` with ``shape: [<samples>]``,
-``trigger_sample + turns`` unless the block states more. Each
+``trigger_sample + turns`` unless the block states more; an ``arm`` may be a
+``bool``, the flag, word, count and shot read-outs an ``int``, and everything
+else is a float. Each
 ``arm`` and the chain's ``request`` are marked ``command`` by their engines. The build
 stops ``engine-invalid`` on a malformed block, a malformed pickup statement,
 a malformed ``levels`` item, a level stated for an element no turn array is

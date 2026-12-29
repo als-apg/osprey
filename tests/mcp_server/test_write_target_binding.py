@@ -101,11 +101,10 @@ OTHER_SESSION = "web:other-session"
 #: binding — which is the target and the generation only — but written anyway so
 #: the fixture reports are the shape a reader really meets.
 _TARGETS_META = {
-    "live": {"label": "LIVE MACHINE", "endpoint": "gateway.example.com:5064", "real_machine": True},
+    "live": {"label": "LIVE MACHINE", "endpoint": "gateway.example.com:5064"},
     "va": {
         "label": "virtual accelerator (simulation)",
         "endpoint": "localhost:5074",
-        "real_machine": False,
     },
 }
 

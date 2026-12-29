@@ -12,7 +12,7 @@ agent_record:
 api:
   providers:
   - als-apg
-  - amsc-i2
+  - amsc-mag
   - anthropic
   - argo
   - cborg

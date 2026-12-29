@@ -104,7 +104,6 @@ def _with_relations(tree: dict[str, Any]) -> dict[str, Any]:
         {"id": "dwg-1", "title": "Rack layout", "kind": "drawing"},
     ]
     tree["provenance/policy.yaml"] = {
-        "schema": "osprey.facility.policy/1",
         "relations": {"precedence": {"default": ["spec", "drawing"]}},
     }
     tree["records/relations.yaml"] = [
@@ -398,7 +397,9 @@ _ROOT_FILES = {
     "bluesky": ("bluesky_devices.yml",),
 }
 
-_MIDDLE_LAYER = "data/channel_finder/middle_layer"
+
+#: The pyAML configuration of the model the example's added group has members in.
+_SR_PYAML = "data/pyaml/SR/configuration.yaml"
 
 #: The channel-finder index each pipeline mode writes, under ``data/channel_finder/``.
 _MODE_INDEX = {
@@ -526,17 +527,31 @@ def test_example_additions_leave_the_other_views_unmoved(
     shipped = _view_files(example_renders["shipped", mode])
     pre = _view_files(example_renders["pre", mode])
     differing = _differing(shipped, pre)
-    # The devices the example adds hold no channel, so no channel-finder index moves.
-    assert set(differing) == {f"data/{name}" for name in _ROOT_FILES["facts"]}, differing
+    # The racks, supplies and hosts the example adds hold no channel, and SR/VS03 is a
+    # section, so no channel-finder index moves.
+    # The group it adds holds two wired devices, so the SR pyAML view gains its array.
+    facts = {f"data/{name}" for name in _ROOT_FILES["facts"]}
+    assert set(differing) == facts | {_SR_PYAML}, differing
 
 
-def test_middle_layer_gains_nothing_from_the_example_additions(
+def test_the_pyaml_view_gains_the_added_group_as_one_array(
     example_renders: dict[Any, dict[str, bytes]],
 ) -> None:
-    # The racks, supplies and hosts hold no channel, and SR/VS03 is a section.
-    shipped = json.loads(example_renders["shipped", "middle_layer"][f"{_MIDDLE_LAYER}.json"])
-    pre = json.loads(example_renders["pre", "middle_layer"][f"{_MIDDLE_LAYER}.json"])
-    assert shipped == pre
+    """``SR/VS03`` holds a wired quadrupole and BPM beside the valves and the pump."""
+
+    def view(variant: str) -> dict[str, Any]:
+        loaded: dict[str, Any] = yaml.safe_load(example_renders[variant, "in_context"][_SR_PYAML])
+        return loaded
+
+    shipped, pre = view("shipped"), view("pre")
+    gained = [array for array in shipped["arrays"] if array not in pre["arrays"]]
+    assert gained == [
+        {"type": "pyaml.arrays.element", "name": "SR_VS03", "elements": ["SR_BPM13", "SR_QF05"]}
+    ]
+    assert [array for array in shipped["arrays"] if array not in gained] == pre["arrays"]
+    assert {k: v for k, v in shipped.items() if k != "arrays"} == {
+        k: v for k, v in pre.items() if k != "arrays"
+    }
 
 
 def _additions(pre: Any, shipped: Any, path: str = "") -> dict[str, Any]:
@@ -568,7 +583,12 @@ def test_facts_gain_only_the_example_additions(
     def facts(variant: str) -> dict[str, Any]:
         return json.loads(example_renders[variant, "in_context"][f"data/{FACTS_FILE}"])
 
-    added = _additions(facts("pre"), facts("shipped"))
+    pre, shipped = facts("pre"), facts("shipped")
+    # The SR pyAML configuration gains the added group's array, so its digest moves; what it
+    # gains is held by test_the_pyaml_view_gains_the_added_group_as_one_array.
+    digests = [f["measurement_models"]["SR"].pop("sha256") for f in (pre, shipped)]
+    assert digests[0] != digests[1]
+    added = _additions(pre, shipped)
 
     assert {key.split("/")[1] for key in added} <= {
         "device_classes",

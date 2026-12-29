@@ -175,24 +175,21 @@ def test_an_optional_posture_naming_a_stale_database_is_refused(tmp_path: Path) 
     assert "control_system.limits_checking.database_path" in errors[0]
 
 
-def test_a_per_type_block_that_switches_checking_off_wins(tmp_path: Path) -> None:
-    """The per-type block overrides whole, and it is the block the live target
-    resolves to — the same reading the bridge makes for its lane."""
-    section = _control_system(
-        connector={
-            "epics": {
-                "limits_checking": {"enabled": False, "mode": "exclusive"},
-            }
-        }
-    )
-
-    assert limits_database_errors(_render(tmp_path, section, STALE_DB)) == []
-
-
-def test_a_half_written_per_type_block_reads_nothing_here(tmp_path: Path) -> None:
-    """An incomplete block is the ``unrunnable`` gate's refusal, already raised
-    before this runs; this check does not build a second opinion on it."""
-    section = _control_system(connector={"epics": {"limits_checking": {"enabled": True}}})
+@pytest.mark.parametrize(
+    "limits_checking",
+    [
+        # The per-type block overrides whole, and it is the block the live target resolves
+        # to -- the same reading the bridge makes for its lane.
+        pytest.param({"enabled": False, "mode": "exclusive"}, id="switched-off-wins"),
+        # An incomplete block is the ``unrunnable`` gate's refusal, already raised before
+        # this runs; this check does not build a second opinion on it.
+        pytest.param({"enabled": True}, id="half-written-reads-nothing-here"),
+    ],
+)
+def test_a_per_type_block_leaves_the_stale_database_unread(
+    tmp_path: Path, limits_checking: dict
+) -> None:
+    section = _control_system(connector={"epics": {"limits_checking": limits_checking}})
 
     assert limits_database_errors(_render(tmp_path, section, STALE_DB)) == []
 

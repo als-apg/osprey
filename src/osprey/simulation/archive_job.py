@@ -14,15 +14,22 @@ One request, a JSON object, names one operation:
 
 ``seed-base``
     Drop the sample collection and its waveform sibling, write the whole base
-    series and then the seed manifest. ``names`` and ``anchor_s`` are the
-    active scenario set and anchor the scenario state file records, ``t0_s``
+    series and then the seed manifest. ``names`` and ``applied_at_s`` are the
+    active scenario set and apply time the scenario state file records, ``t0_s``
     the instant the window ends at, ``knobs`` and ``compression`` the archive's
     shape as the deploy fingerprinted it.
 ``rewrite-windows``
     Rewrite the event windows of the stored archive for a newly active set
     (:func:`osprey.simulation.apply.rewrite_event_windows`). ``names`` are the
-    requested scenarios, ``anchor_s`` the apply-time anchor and
-    ``persisted_anchor_s`` the anchor the state file records.
+    requested scenarios, ``applied_at_s`` the apply time and
+    ``persisted_applied_at_s`` the apply time the state file records.
+``rebuild-archive``
+    Rebuild the stored archive for an applied set
+    (:func:`osprey.simulation.apply.rebuild_archive`): as ``seed-base`` with the
+    window ending at ``applied_at_s``, then ``rewrite-windows`` onto the fresh base.
+    ``names`` are the applied scenarios, ``applied_at_s`` the apply time, ``knobs``
+    and ``compression`` the archive's shape. A store with no manifest is left
+    alone.
 ``session-plots``
     Render the plots of the ``scenarios``' session histories
     (:func:`osprey.simulation.session_artifacts.session_plots_request`). It
@@ -59,11 +66,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from osprey.simulation.apply import REWRITE_WINDOWS_OP
+from osprey.simulation.apply import REBUILD_ARCHIVE_OP, REWRITE_WINDOWS_OP
 from osprey.simulation.session_artifacts import SESSION_PLOTS_OP
 
 if TYPE_CHECKING:
-    from osprey_connectors.simulation.archive import ArchiveComposite
+    from osprey_connectors.simulation.archive import ArchiveComposite, SeedKnobs, SeedReport
 
 __all__ = [
     "DEFAULT_CONFIG_FILE",
@@ -94,7 +101,7 @@ Emit = Callable[[dict[str, Any]], None]
 
 def seed_base_request(
     names: Sequence[str],
-    anchor_s: float | None,
+    applied_at_s: float | None,
     *,
     t0: datetime,
     knobs: Mapping[str, int],
@@ -104,7 +111,7 @@ def seed_base_request(
 
     Args:
         names: The active scenario names the state file records.
-        anchor_s: The anchor the state file records, in epoch seconds; ``None``
+        applied_at_s: The apply time the state file records, in epoch seconds; ``None``
             when no set was ever activated.
         t0: The instant the seeded window ends at.
         knobs: The archive's shape, the fields of
@@ -114,7 +121,7 @@ def seed_base_request(
     return {
         "op": SEED_BASE_OP,
         "names": list(names),
-        "anchor_s": anchor_s,
+        "applied_at_s": applied_at_s,
         "t0_s": t0.timestamp(),
         "knobs": dict(knobs),
         "compression": compression,
@@ -122,7 +129,7 @@ def seed_base_request(
 
 
 def open_archive(
-    project_dir: Path, names: Sequence[str], anchor_s: float | None
+    project_dir: Path, names: Sequence[str], applied_at_s: float | None
 ) -> ArchiveComposite:
     """Build the archive composite of the render's simulator view.
 
@@ -139,7 +146,7 @@ def open_archive(
     Args:
         project_dir: Root of the built project; supplies the simulator view.
         names: The active scenario names.
-        anchor_s: The anchor an ``at_offset`` event is placed from; ``None`` is
+        applied_at_s: The apply time an ``at_offset`` event is placed from; ``None`` is
             the time of the build.
 
     Returns:
@@ -156,11 +163,11 @@ def open_archive(
     view = SimulatorView.find(project_dir)
     if view is None:
         raise RuntimeError(
-            "The archiver seed has no channel set to build from: no simulator view in "
+            "The archive has no channel set to generate history for: no simulator view in "
             f"{SimulatorView.path_for_project(project_dir)}. "
-            "Run `osprey build`; the seed never invents a namespace."
+            "Run `osprey build`; no channel is ever invented."
         )
-    return build(view, list(names), anchor_s=anchor_s)
+    return build(view, list(names), applied_at_s=applied_at_s)
 
 
 def container_store(
@@ -311,13 +318,7 @@ def _seed_base(
 ) -> dict[str, Any]:
     """Drop the store's two collections and write the base series and its manifest."""
     del config
-    from osprey.simulation.apply import archiver_collection
-    from osprey_connectors.simulation.archive import (
-        SeedKnobs,
-        SeedReport,
-        seed_base,
-        waveform_collection,
-    )
+    from osprey_connectors.simulation.archive import SeedKnobs
 
     knobs = SeedKnobs(**_knobs_this_seed_takes(request["knobs"], SeedKnobs))
     knobs.validate()
@@ -332,17 +333,11 @@ def _seed_base(
 
     parameters = store()
     with (
-        open_archive(project_dir, request["names"], request.get("anchor_s")) as archive,
+        open_archive(project_dir, request["names"], request.get("applied_at_s")) as archive,
         _store_collection(parameters) as collection,
     ):
-        # Both collections: the recorder writes traces into the waveform sibling
-        # as well, and a base rebuilt beside a stale waveform history would
-        # serve two worlds.
-        collection.drop()
-        sibling = {**parameters, "collection": waveform_collection(parameters["collection"])}
-        with archiver_collection(sibling) as waveforms:
-            waveforms.drop()
-        report = seed_base(
+        report = _drop_and_seed(
+            parameters,
             collection,
             archive,
             knobs,
@@ -358,6 +353,76 @@ def _seed_base(
         "elapsed_s": report.elapsed_s,
         "chunks": report.chunks,
     }
+
+
+def _drop_and_seed(
+    parameters: Mapping[str, Any],
+    collection: Any,
+    archive: ArchiveComposite,
+    knobs: SeedKnobs,
+    *,
+    t0: datetime,
+    compression: str,
+    progress: Callable[[SeedReport], None] | None = None,
+) -> SeedReport:
+    """Drop the store's two collections and write the base series up to ``t0``."""
+    from osprey.simulation.apply import archiver_collection
+    from osprey_connectors.simulation.archive import seed_base, waveform_collection
+
+    # Both collections: the recorder writes traces into the waveform sibling
+    # as well, and a base rebuilt beside a stale waveform history would
+    # serve two worlds.
+    collection.drop()
+    sibling = {**parameters, "collection": waveform_collection(parameters["collection"])}
+    with archiver_collection(sibling) as waveforms:
+        waveforms.drop()
+    return seed_base(collection, archive, knobs, t0=t0, compression=compression, progress=progress)
+
+
+def _rebuild_archive(
+    request: Mapping[str, Any],
+    project_dir: Path,
+    config: Mapping[str, Any],
+    store: Callable[[], dict[str, Any]],
+    emit: Emit,
+) -> dict[str, Any]:
+    """Rebuild the stored archive for the applied set, then rewrite its event windows."""
+    del emit
+    from osprey.simulation.apply import UNSEEDED_ARCHIVE, ArchiverSeedResult, rewrite_event_windows
+    from osprey_connectors.simulation.archive import MANIFEST_ID, SeedKnobs
+
+    knobs = SeedKnobs(**request["knobs"])
+    knobs.validate()
+    names = list(request["names"])
+    applied_at_s = float(request["applied_at_s"])
+    parameters = store()
+    with _store_collection(parameters) as collection:
+        # Before the composite is built: a store no deploy has seeded is the
+        # deploy's to seed, and saying so must not cost a solve of every model.
+        if collection.find_one({"_id": MANIFEST_ID}) is None:
+            return ArchiverSeedResult(skipped=UNSEEDED_ARCHIVE).as_report()
+        # Built before the first drop: a model that cannot be solved leaves the
+        # archive the deployment had.
+        with open_archive(project_dir, names, applied_at_s) as archive:
+            report = _drop_and_seed(
+                parameters,
+                collection,
+                archive,
+                knobs,
+                t0=datetime.fromtimestamp(applied_at_s, UTC),
+                compression=str(request["compression"]),
+            )
+            result = rewrite_event_windows(
+                collection,
+                archive,
+                collection.find_one({"_id": MANIFEST_ID}),
+                project_dir=project_dir,
+                config=config,
+                names=names,
+                applied_at_s=applied_at_s,
+            )
+    result.generated = report.documents
+    return result.as_report()
 
 
 def _rewrite_windows(
@@ -383,7 +448,7 @@ def _rewrite_windows(
         manifest = collection.find_one({"_id": MANIFEST_ID})
         if manifest is None:
             return ArchiverSeedResult(skipped=UNSEEDED_ARCHIVE).as_report()
-        with open_archive(project_dir, names, request.get("persisted_anchor_s")) as archive:
+        with open_archive(project_dir, names, request.get("persisted_applied_at_s")) as archive:
             result = rewrite_event_windows(
                 collection,
                 archive,
@@ -391,7 +456,7 @@ def _rewrite_windows(
                 project_dir=project_dir,
                 config=config,
                 names=names,
-                anchor_s=float(request["anchor_s"]),
+                applied_at_s=float(request["applied_at_s"]),
             )
     return result.as_report()
 
@@ -411,22 +476,22 @@ def _session_plots(
         ArtifactPayload,
         render_session_artifacts,
         report_of_payloads,
-        session_plots_anchor,
+        session_plots_applied_at,
     )
     from osprey_facility.sessions import parse_sessions, resolve
 
     names = list(request["names"])
-    anchor = session_plots_anchor(request)
+    applied_at = session_plots_applied_at(request)
     scenarios = view_scenarios(project_dir) or {}
     plots: dict[str, dict[tuple[str, str], ArtifactPayload]] = {}
-    with open_archive(project_dir, names, anchor.timestamp()) as archive:
+    with open_archive(project_dir, names, applied_at.timestamp()) as archive:
         for name in request["scenarios"]:
             raw = (scenarios.get(name) or {}).get("sessions")
             if not raw:
                 continue
-            resolved = resolve(parse_sessions(raw, prefix=f"{name}.sessions"), anchor)
+            resolved = resolve(parse_sessions(raw, prefix=f"{name}.sessions"), applied_at)
             plots[str(name)] = render_session_artifacts(
-                project_dir, names, resolved, anchor, archive=archive, forms=(PLOT_FORM,)
+                project_dir, names, resolved, applied_at, archive=archive, forms=(PLOT_FORM,)
             )
     return report_of_payloads(plots)
 
@@ -441,6 +506,7 @@ OPERATIONS: Mapping[
 ] = {
     SEED_BASE_OP: _seed_base,
     REWRITE_WINDOWS_OP: _rewrite_windows,
+    REBUILD_ARCHIVE_OP: _rebuild_archive,
     SESSION_PLOTS_OP: _session_plots,
 }
 

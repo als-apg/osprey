@@ -209,6 +209,22 @@ describe('value sections', () => {
   });
 });
 
+describe('channel filter', () => {
+  test('its names are listed without a count, and a click clears one', async () => {
+    await boot({ filter: { channel: ['SR01:X'] } });
+    const name = row('channel', 'SR01:X');
+    expect(name.getAttribute('aria-pressed')).toBe('true');
+    expect(name.querySelector('.osprey-nav-badge')).toBeNull();
+    name.click();
+    expect(store.getState().filter).toEqual({});
+  });
+
+  test('without one there is no such section', async () => {
+    await boot();
+    expect(root.querySelector('[data-facet-section="channel"]')).toBeNull();
+  });
+});
+
 describe('histogram', () => {
   test('covers the last 365 days ending today, bar per day', async () => {
     await boot();

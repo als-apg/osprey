@@ -232,6 +232,7 @@ class TestMiddleLayerExplore:
             resp = client.get("/api/explore/families?system=SR")
         assert resp.status_code == 200
         assert resp.json()["families"] == ["BPM", "HCM"]
+        mock_db.list_families.assert_called_once_with("SR")
 
     def test_explore_fields(self, client):
         _set_pipeline(client, "middle_layer")
@@ -241,6 +242,7 @@ class TestMiddleLayerExplore:
             resp = client.get("/api/explore/fields?system=SR&family=BPM")
         assert resp.status_code == 200
         assert resp.json()["fields"] == {"Monitor": {}}
+        mock_db.inspect_fields.assert_called_once_with("SR", "BPM", None)
 
     def test_explore_channels_success(self, client):
         _set_pipeline(client, "middle_layer")
@@ -272,6 +274,7 @@ class TestMiddleLayerExplore:
             resp = client.get("/api/explore/device-info?system=SR&family=BPM")
         assert resp.status_code == 200
         assert resp.json() == {"count": 8}
+        mock_db.get_device_info.assert_called_once_with("SR", "BPM")
 
 
 class TestInContextChunkBounds:
@@ -595,22 +598,6 @@ class TestGraphParadigmRoutes:
         # Not the generic "not available, available: []" message.
         assert "Available:" not in detail
         assert client.app.state.pipeline_type == "graph"
-
-    @pytest.mark.parametrize(
-        ("method", "path", "body"),
-        [
-            # One route per pipeline gate: hierarchical, middle_layer.
-            # ``/api/channels`` is not among them any more: the graph paradigm
-            # enumerates from the roster, and its gate is tested above.
-            ("get", "/api/explore/options?level=system", None),
-            ("get", "/api/explore/systems", None),
-        ],
-    )
-    def test_explorer_routes_404_under_graph(self, client, method, path, body):
-        install_graph_paradigm(client)
-        kwargs = {"json": body} if body is not None else {}
-        resp = getattr(client, method)(path, **kwargs)
-        assert resp.status_code == 404
 
 
 class TestGraphImportClosure:

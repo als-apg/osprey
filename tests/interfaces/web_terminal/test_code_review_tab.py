@@ -17,7 +17,6 @@ from osprey.interfaces.web_terminal.routes.code_review import (
     RULES_UNUSABLE_FLAG,
     router,
 )
-from osprey.interfaces.web_terminal.routes.scaffold import router as scaffold_router
 from osprey.services.code_review.contract import ReviewFailure
 from osprey.services.code_review.review import ACTION_PROCEED, ACTION_REFUSE, decide
 
@@ -128,10 +127,3 @@ def test_unreadable_section_says_every_review_blocks(tmp_path):
     assert "the profile's `config:` block" in body["warning"]
     # The reviewer: a config failure has no level, and refuses.
     assert decide(ReviewFailure("config", "x"), None).action == ACTION_REFUSE
-
-
-def test_the_safety_tab_no_longer_lists_the_rules(tmp_path):
-    render = _project(tmp_path, ON)
-    app = bare_route_app(scaffold_router, project_cwd=str(render))
-    names = [a["name"] for a in TestClient(app).get("/api/scaffold").json()["artifacts"]]
-    assert "code-review/rules" not in names

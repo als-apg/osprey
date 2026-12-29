@@ -625,10 +625,10 @@ _APPROVAL_RULE_TABLE: frozenset[tuple[str, str, str, int]] = frozenset(
         ("controls", "pre", "mcp__controls__control_target_set", 5),
         ("controls", "pre", "mcp__controls__channel_read", 5),
         ("controls", "pre", "mcp__controls__archiver_read", 5),
-        ("phoebus", "pre", "mcp__phoebus__phoebus_drive", 5),
         ("python", "pre", "mcp__python__execute", 5),
         ("python", "pre", "mcp__python__execute_file", 5),
         ("python", "pre", "mcp__python__pyaml_measure", 5),
+        ("python", "pre", "mcp__python__pyaml_apply", 5),
         ("osprey_workspace", "pre", "mcp__osprey_workspace__setup_patch", 5),
         ("osprey_workspace", "pre", "mcp__osprey_workspace__add_panel_to_rail", 5),
         ("osprey_workspace", "pre", "mcp__osprey_workspace__remove_panel_from_rail", 5),
@@ -809,7 +809,6 @@ def _render_hook_config(ctx: dict) -> dict:
 
     ctx = dict(ctx)
     ctx["servers"] = resolve_servers({}, ctx)
-    ctx.setdefault("control_system_write_tools", [])
     tm = TemplateManager()
     template = tm.jinja_env.get_template("claude_code/claude/hooks/hook_config.json.j2")
     return json.loads(template.render(**ctx))

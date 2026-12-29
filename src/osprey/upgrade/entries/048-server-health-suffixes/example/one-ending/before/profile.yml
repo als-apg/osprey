@@ -1,0 +1,9 @@
+name: Demo Light Source
+extends: demo
+config:
+  channel_directory:
+    type: channelfinder
+    display:
+      # The servers of the site publish a heartbeat and nothing else.
+      server_health_suffixes: {heartbeat: ":HB"}
+      filter_cap: 500

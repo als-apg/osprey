@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 import httpx
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 router = APIRouter()
 
@@ -55,13 +55,18 @@ def safe_json(response: httpx.Response) -> Any:
         return None
 
 
-def relay_response(response: httpx.Response) -> JSONResponse:
-    """The service's answer as the browser receives it: body, status, revision."""
+def relay_response(response: httpx.Response) -> Response:
+    """The service's answer as the browser receives it: body, status, revision.
+
+    A 204 has no body, not even a JSON ``null``.
+    """
     headers = {
         name: response.headers[name]
         for name in _RELAYED_RESPONSE_HEADERS
         if name in response.headers
     }
+    if response.status_code == 204:
+        return Response(status_code=204, headers=headers)
     return JSONResponse(
         content=safe_json(response), status_code=response.status_code, headers=headers
     )
@@ -87,7 +92,7 @@ def segment(value: str) -> str:
     return quote(value, safe="")
 
 
-async def _forward_get(request: Request, path: str) -> JSONResponse:
+async def _forward_get(request: Request, path: str) -> Response:
     """GET ``path`` on the service and relay its answer verbatim.
 
     ``path`` must already be escaped (path params go through :func:`segment`).
@@ -104,48 +109,72 @@ async def _forward_get(request: Request, path: str) -> JSONResponse:
 
 
 @router.get("/service/health")
-async def service_health(request: Request) -> JSONResponse:
+async def service_health(request: Request) -> Response:
     """Relay the service's own ``GET /health``; a 502 means it is not reachable."""
     return await _forward_get(request, "/health")
 
 
 @router.get("/environments")
-async def list_environments(request: Request) -> JSONResponse:
+async def list_environments(request: Request) -> Response:
     return await _forward_get(request, "/environments")
 
 
+@router.get("/environments/channels/states")
+async def get_channel_states(request: Request) -> Response:
+    """Relay the limits of the channels ``names`` on ``target``; no environment is needed."""
+    return await _forward_get(request, "/environments/channels/states")
+
+
+@router.get("/environments/channels/readings")
+async def read_channels(request: Request) -> Response:
+    """Relay a read of the channels ``names`` on ``target``; no environment is needed."""
+    return await _forward_get(request, "/environments/channels/readings")
+
+
 @router.get("/environments/{name}")
-async def get_environment(request: Request, name: str) -> JSONResponse:
+async def get_environment(request: Request, name: str) -> Response:
     return await _forward_get(request, f"/environments/{segment(name)}")
 
 
 @router.get("/environments/{name}/status")
-async def get_environment_status(request: Request, name: str) -> JSONResponse:
+async def get_environment_status(request: Request, name: str) -> Response:
     return await _forward_get(request, f"/environments/{segment(name)}/status")
 
 
 @router.get("/environments/{name}/variables")
-async def get_environment_variables(request: Request, name: str) -> JSONResponse:
+async def get_environment_variables(request: Request, name: str) -> Response:
     return await _forward_get(request, f"/environments/{segment(name)}/variables")
 
 
 @router.get("/environments/{name}/presets")
-async def get_environment_presets(request: Request, name: str) -> JSONResponse:
+async def get_environment_presets(request: Request, name: str) -> Response:
     return await _forward_get(request, f"/environments/{segment(name)}/presets")
 
 
 @router.get("/environments/{name}/observables")
-async def get_environment_observables(request: Request, name: str) -> JSONResponse:
+async def get_environment_observables(request: Request, name: str) -> Response:
     return await _forward_get(request, f"/environments/{segment(name)}/observables")
 
 
 @router.get("/environments/{name}/initial-bounds")
-async def get_environment_initial_bounds(request: Request, name: str) -> JSONResponse:
+async def get_environment_initial_bounds(request: Request, name: str) -> Response:
     return await _forward_get(request, f"/environments/{segment(name)}/initial-bounds")
 
 
+@router.get("/environments/{name}/channel-states")
+async def get_environment_channel_states(request: Request, name: str) -> Response:
+    """Relay the limits of every channel the environment names, on ``target``."""
+    return await _forward_get(request, f"/environments/{segment(name)}/channel-states")
+
+
+@router.get("/environments/{environment_id}/content")
+async def get_environment_content(request: Request, environment_id: str) -> Response:
+    """Relay a stored environment whole, as a change sends it back."""
+    return await _forward_get(request, f"/environments/{segment(environment_id)}/content")
+
+
 @router.get("/jobs")
-async def list_jobs(request: Request) -> JSONResponse:
+async def list_jobs(request: Request) -> Response:
     """Relay the service's list of jobs that have not ended (drafts and the active run)."""
     return await _forward_get(request, "/jobs")
 
@@ -153,17 +182,17 @@ async def list_jobs(request: Request) -> JSONResponse:
 # Declared before /jobs/{job_id}, as on the service, so "current" is not read
 # as a job id.
 @router.get("/jobs/current")
-async def get_current_job(request: Request) -> JSONResponse:
+async def get_current_job(request: Request) -> Response:
     return await _forward_get(request, "/jobs/current")
 
 
 @router.get("/jobs/{job_id}")
-async def get_job(request: Request, job_id: str) -> JSONResponse:
+async def get_job(request: Request, job_id: str) -> Response:
     return await _forward_get(request, f"/jobs/{segment(job_id)}")
 
 
 @router.get("/jobs/{job_id}/config")
-async def get_job_config(request: Request, job_id: str) -> JSONResponse:
+async def get_job_config(request: Request, job_id: str) -> Response:
     """Relay a draft's config with its ``X-Config-Revision`` header.
 
     The panel quotes that header back on Start, so the run binds to the
@@ -173,12 +202,12 @@ async def get_job_config(request: Request, job_id: str) -> JSONResponse:
 
 
 @router.get("/models")
-async def list_models(request: Request) -> JSONResponse:
+async def list_models(request: Request) -> Response:
     return await _forward_get(request, "/models")
 
 
 @router.get("/results")
-async def list_results(request: Request) -> JSONResponse:
+async def list_results(request: Request) -> Response:
     """Relay the list of stored runs (one entry per results directory)."""
     return await _forward_get(request, "/results")
 
@@ -187,6 +216,6 @@ async def list_results(request: Request) -> JSONResponse:
 # ``<environment>/<timestamp>``. A third segment (``restore-preview``) is not
 # matched here, so no restore route is reachable through this proxy.
 @router.get("/results/{env}/{timestamp}")
-async def get_result(request: Request, env: str, timestamp: str) -> JSONResponse:
+async def get_result(request: Request, env: str, timestamp: str) -> Response:
     """Relay one stored run: its config, best and initial points and every evaluation."""
     return await _forward_get(request, f"/results/{segment(env)}/{segment(timestamp)}")

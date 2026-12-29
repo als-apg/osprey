@@ -1,0 +1,9 @@
+# The engine packages this machine declares, in the form a deployment outside
+# the OSPREY repository uses: the dt4acc engine as a wheel built from its
+# package, and the dt4acc-lib release it is tested with as one exact pin. The
+# library is GPL-3.0 and no dependency of the engine package, so the machine
+# states it beside the engine. The container lane builds the wheel and places
+# it before it builds; it is not committed here.
+packages:
+  - wheel: wheels/osprey_dt4acc-0.0.0-py3-none-any.whl
+  - requirement: dt4acc-lib==2.0.0a1

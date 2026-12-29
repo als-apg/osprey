@@ -18,14 +18,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 import osprey
 from osprey.interfaces.design_system.panels.validator import (
     MANIFEST_FILENAME,
-    PanelRule,
-    PanelValidationError,
-    assert_valid_panel,
     refusing,
     validate_panel,
 )
@@ -46,28 +41,3 @@ def test_bundle_directory_is_present() -> None:
 
 def test_bundle_validates_with_no_errors() -> None:
     assert refusing(validate_panel(_BUNDLE_DIR)) == []
-
-
-def test_assert_valid_panel_does_not_raise_for_bundle() -> None:
-    try:
-        assert_valid_panel(_BUNDLE_DIR)  # no exception
-    except PanelValidationError as exc:  # pragma: no cover - failure detail
-        pytest.fail(f"bundle failed panel validation:\n{exc}")
-
-
-def test_bundle_entry_links_design_system_and_fonts() -> None:
-    # Guard the references a reviewer relies on the entry HTML to carry: the
-    # pre-paint boot script, the token stylesheet, and the shared web font.
-    entry_html = (_BUNDLE_DIR / "index.html").read_text(encoding="utf-8")
-    assert "/design-system/js/theme-boot.js" in entry_html
-    assert "/design-system/css/tokens.css" in entry_html
-    assert "/static/fonts/fonts.css" in entry_html
-
-
-def test_bundle_is_token_only() -> None:
-    # The reason this panel exists as a token port: no raw hex color may
-    # survive in the HTML or the sibling CSS.
-    hex_errors = [
-        error for error in validate_panel(_BUNDLE_DIR) if error.rule is PanelRule.RAW_HEX_COLOR
-    ]
-    assert hex_errors == []

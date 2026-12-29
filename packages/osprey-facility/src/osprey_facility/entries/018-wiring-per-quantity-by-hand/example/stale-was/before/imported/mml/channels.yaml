@@ -1,0 +1,1 @@
+- {id: QD:SP, role: setpoint, on: {device: SR/QD}}

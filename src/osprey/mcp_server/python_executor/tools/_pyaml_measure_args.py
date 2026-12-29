@@ -31,8 +31,8 @@ The checks:
   its present setting, so ``by`` ``group`` is ``unipolar`` when modulation is
   omitted and refuses ``bipolar``; every other omitted modulation is
   ``bipolar``;
-* ``correctors`` are setpoint addresses of the kind's ``corrector_roles``
-  groups, each named once, taken by the kinds that name corrector roles alone;
+* ``correctors`` are device ids of the kind's ``corrector_roles`` groups,
+  each named once, taken by the kinds that name corrector roles alone;
 * the view's configuration resolves under ``<render>/data/pyaml/`` (symlinks
   followed) and exists;
 * the execution timeout (``python_executor.execution_timeout_seconds``) is a
@@ -59,12 +59,14 @@ __all__ = [
     "MODULATIONS",
     "TIMEOUT_KEY",
     "MeasureArgs",
+    "ModelView",
     "by_kinds",
     "corrector_kinds",
     "kinds",
     "model_kinds",
     "offered_kinds",
     "resolve_measure_args",
+    "resolve_model_view",
 ]
 
 #: How a step is taken about the setting the machine holds: on both sides of it,
@@ -94,7 +96,7 @@ class MeasureArgs:
     Attributes:
         kind: A kind the model's measurement file allows.
         model: The model measured, one with a pyAML view.
-        correctors: The corrector setpoint addresses given, in the order given;
+        correctors: The corrector device ids given, in the order given;
             ``None`` when none were given.
         modulation: One of :data:`MODULATIONS`.
         by: One of :data:`BYS` for a kind that takes ``by``; ``None`` for
@@ -108,6 +110,10 @@ class MeasureArgs:
         timeout: The sandbox run's timeout in seconds, finite and positive.
         plan: The kind's measure plan, as the build rendered it.
         matrix: Whether the kind's completed result is a response matrix.
+        corrector_roles: The group roles whose arrays ``correctors`` names
+            members of; empty for a kind that takes none.
+        shared_supplies: The supplies of the view's matrix magnets, as the
+            facts record lists them.
     """
 
     kind: str
@@ -122,6 +128,27 @@ class MeasureArgs:
     timeout: float
     plan: Mapping[str, Any]
     matrix: bool
+    corrector_roles: tuple[str, ...] = ()
+    shared_supplies: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class ModelView:
+    """One model's pyAML view, as the render's facts record it.
+
+    Attributes:
+        model: The model, one with a pyAML view.
+        render_root: The directory holding the rendered ``config.yml``.
+        config_path: Absolute, symlink-resolved path of the view's
+            configuration, an existing file under ``<render>/data/pyaml/``.
+        view_path: The configuration's path under the render, as the facts
+            record states it.
+    """
+
+    model: str
+    render_root: Path
+    config_path: Path
+    view_path: str
 
 
 def _refuse(message: str, suggestion: str) -> NoReturn:
@@ -297,38 +324,36 @@ def _correctors(
         )
     if isinstance(correctors, str | bytes) or not isinstance(correctors, Sequence):
         _refuse(
-            f"correctors must be a list of setpoint addresses, got {correctors!r}",
-            "Pass correctors as a list of corrector setpoint addresses.",
+            f"correctors must be a list of device ids, got {correctors!r}",
+            "Pass correctors as a list of corrector device ids.",
         )
     if not correctors:
         _refuse(
             "correctors is empty",
-            "Name the corrector setpoints to step, or omit correctors to step every one.",
+            "Name the corrector devices to step, or omit correctors to step every one.",
         )
     members = block.get("members") or {}
     known = {
-        str(address)
-        for role in roles
-        for address in (members.get(role) or {}).get("addresses") or []
+        str(device) for role in roles for device in (members.get(role) or {}).get("devices") or []
     }
     seen: set[str] = set()
-    for address in correctors:
-        if not isinstance(address, str):
+    for device in correctors:
+        if not isinstance(device, str):
             _refuse(
-                f"correctors entry {address!r} is not a string",
-                "Pass every corrector as its setpoint address.",
+                f"correctors entry {device!r} is not a string",
+                "Pass every corrector as its device id.",
             )
-        if address not in known:
+        if device not in known:
             _refuse(
-                f"{address} is no corrector setpoint of {model}'s {' or '.join(roles)} group",
-                f"Use the setpoint addresses of {model}'s corrector groups.",
+                f"{device} is no corrector device of {model}'s {' or '.join(roles)} group",
+                f"Use the device ids of {model}'s corrector groups.",
             )
-        if address in seen:
+        if device in seen:
             _refuse(
-                f"corrector setpoint {address} appears more than once in correctors",
+                f"corrector device {device} appears more than once in correctors",
                 "Name each corrector once.",
             )
-        seen.add(address)
+        seen.add(device)
     return tuple(correctors)
 
 
@@ -348,8 +373,8 @@ def resolve_measure_args(
         kind: The measurement kind, one of the render's :func:`kinds`.
         model: The model to measure, or ``None`` when exactly one model has a
             pyAML view.
-        correctors: Corrector setpoint addresses for a kind that takes them,
-            or ``None``.
+        correctors: Corrector device ids for a kind that takes them, or
+            ``None``.
         modulation: One of :data:`MODULATIONS`, or ``None`` for ``unipolar``
             with ``by`` ``group`` and ``bipolar`` otherwise.
         by: One of :data:`BYS` for a kind that takes ``by``, or ``None`` for
@@ -418,4 +443,29 @@ def resolve_measure_args(
         timeout=checked_timeout,
         plan=dict(block.get("measure_plan") or {}),
         matrix=bool(block.get("matrix")),
+        corrector_roles=tuple(str(role) for role in block.get("corrector_roles") or []),
+        shared_supplies=tuple(str(address) for address in record.get("shared_supplies") or []),
+    )
+
+
+def resolve_model_view(model: object, *, config_path: Path) -> ModelView:
+    """Resolve ``model`` to its pyAML view in the render ``config_path`` sits in.
+
+    Args:
+        model: The model, or ``None`` when exactly one model has a pyAML view.
+        config_path: The rendered ``config.yml`` this process runs against.
+
+    Raises:
+        fastmcp.exceptions.ToolError: A ``validation_error`` envelope naming the
+            model or the file at fault, as :func:`resolve_measure_args` refuses.
+    """
+    render_root = Path(config_path).parent
+    records = _view_records(_facts(render_root))
+    checked = _model(model, records)
+    record = records[checked]
+    return ModelView(
+        model=checked,
+        render_root=render_root,
+        config_path=_config_path(render_root, checked, record),
+        view_path=str(record["path"]),
     )

@@ -373,10 +373,23 @@ class TestFrameworkCopiesOfConnectorPrivates:
         assert DEFAULT_AGENT_DATA_BASE_DIR.startswith(f"{framework_workspace.STATE_DIR_NAME}/")
 
     def test_the_runtime_write_keys_are_the_ones_the_config_load_warns_about(self):
-        from osprey.utils.workspace import RUNTIME_WRITE_PATH_KEYS
+        from osprey.settings_registry import registry
         from osprey_connectors import config as connector_config
 
-        assert connector_config._RUNTIME_WRITE_PATH_KEYS == RUNTIME_WRITE_PATH_KEYS
+        assert connector_config._RUNTIME_WRITE_PATH_KEYS == registry().runtime_write_path_keys()
+
+    def test_the_workspace_module_does_not_import_the_settings_registry(self):
+        """The executor imports this module; the registry loader parses YAML on first use."""
+        import subprocess
+        import sys
+
+        probe = (
+            "import sys, osprey.utils.workspace; print('osprey.settings_registry' in sys.modules)"
+        )
+        out = subprocess.run(
+            [sys.executable, "-c", probe], capture_output=True, text=True, check=True
+        )
+        assert out.stdout.strip() == "False"
 
 
 #: The framework's source tree, scanned by :class:`TestProfileFileNamedOnce`.
@@ -388,12 +401,17 @@ def _module_level_profile_names() -> set[tuple[str, str]]:
 
     A name whose whole value is the file name: a table listing several root
     entries is not a name for the file, and a row key passed to a lookup is an
-    identity, not an assignment.
+    identity, not an assignment. An upgrade entry is not read: it imports
+    nothing from the framework and keeps the names of the release it leaves.
     """
     import ast
 
+    from osprey.upgrade.stamp import DEPLOYMENT_ENTRIES
+
     found: set[tuple[str, str]] = set()
     for path in sorted(_FRAMEWORK_SRC.rglob("*.py")):
+        if path.is_relative_to(DEPLOYMENT_ENTRIES):
+            continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for statement in tree.body:
             if isinstance(statement, ast.Assign):

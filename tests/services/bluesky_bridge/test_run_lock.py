@@ -20,19 +20,19 @@ from bluesky import Msg, RunEngine
 from bluesky import plan_stubs as bps
 from bluesky.utils import RunEngineInterrupted
 
-import osprey.runtime._run_state as _run_state
+import osprey_connectors.run_lock as run_lock
 from osprey.runtime import ENV_CONTROL_TARGET
-from osprey.runtime.guarded_run import (
-    BLUESKY_PLAN_TOOL,
-    ENV_CONTROL_IDENTITY,
-    OspreyRunBusy,
-)
 from osprey.services.bluesky_bridge.devices.connector import ConnectorSettable
 from osprey.services.bluesky_bridge.plan_writes import ChannelWrite
 from osprey.services.bluesky_bridge.run_lock import (
     attach,
     holding_run_lock,
     run_lock_preprocessor,
+)
+from osprey_connectors.run_lock import (
+    BLUESKY_PLAN_TOOL,
+    ENV_CONTROL_IDENTITY,
+    OspreyRunBusy,
 )
 from tests._guarded_run import HELD_STARTED, held_lock, reset_run_state, write_config
 from tests.services.bluesky_bridge._fake_connector import FakeConnector
@@ -86,7 +86,7 @@ class _Reader:
 
 
 def _hold() -> Any:
-    return _run_state.STATE.hold
+    return run_lock._STATE.hold
 
 
 class _Plan:

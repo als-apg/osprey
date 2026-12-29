@@ -1,0 +1,3 @@
+# The one place every channel sits at: the ring the RING model simulates. A
+# scenario states an element's error under it (errors.elements.RING).
+- {id: RING}

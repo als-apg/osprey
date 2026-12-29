@@ -75,7 +75,7 @@ def _notices(node: object) -> list[str]:
 
 FACILITY = repo_layout.entry("facility").path
 WEB = repo_layout.entry("web").path
-DISSOLVED = repo_layout.dissolved_names()[0]
+DISSOLVED = "data"
 
 
 @pytest.mark.parametrize("repo_name", ["demo", "hello_world"])

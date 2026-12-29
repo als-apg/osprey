@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-import inspect
 import logging
 import time
 from contextlib import suppress
+from pathlib import Path
 
 import pytest
 
@@ -92,9 +92,31 @@ async def test_a_stall_older_than_the_window_is_not_counted() -> None:
         await task
 
 
-def test_the_web_terminal_starts_the_watch_and_cancels_it() -> None:
-    lifespan = inspect.getsource(web_terminal_app._create_lifespan)
-    started, _, shutdown = lifespan.partition("\n        yield\n")
+async def test_the_web_terminal_starts_the_watch_and_cancels_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    started: list[str] = []
+    cancelled: list[str] = []
 
-    assert 'asyncio.create_task(watch_loop_delay("web terminal"))' in started
-    assert "loop_watch_task" in shutdown
+    async def watch(name: str) -> None:
+        started.append(name)
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.append(name)
+            raise
+
+    monkeypatch.setattr(web_terminal_app, "watch_loop_delay", watch)
+    monkeypatch.setattr(
+        web_terminal_app, "_load_web_config", lambda *_, **__: {"watch_dir": str(tmp_path)}
+    )
+    monkeypatch.setattr(web_terminal_app, "_load_panel_config", lambda *_, **__: (set(), [], None))
+    app = web_terminal_app.create_app(shell_command=["echo"], project_dir=tmp_path)
+
+    async with app.router.lifespan_context(app):
+        await asyncio.sleep(0)  # the watch's first step
+        assert started == ["web terminal"]
+        assert cancelled == []
+
+    # Read before this loop closes: closing it would cancel a task left running.
+    assert cancelled == ["web terminal"]

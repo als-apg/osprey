@@ -1,10 +1,10 @@
 """The pyAML view: which models get one, what it references and how pyAML loads it.
 
-A served model that names a deck and has a measurement file gets
+A simulated model that names a deck and has a measurement file gets
 ``data/pyaml/<model>/configuration.yaml``; a periodic one also gets the design
 simulator's lattice beside it as ``lattice.json``, the engine's copy of its deck
 with the correctors' kicks as polynomials, and a ``single_pass`` one has no
-design simulator. Every other served model is named
+design simulator. Every other simulated model is named
 in a note on stderr.
 """
 
@@ -67,7 +67,7 @@ def test_a_periodic_model_references_its_lattice_beside_the_configuration(
     assert simulator == {
         "type": "pyaml.lattice.simulator",
         "name": "design",
-        "lattice": f"${{path:{LATTICE_FILE}}}",
+        "lattice": f"$path({LATTICE_FILE})",
     }
     deck = tmp_path / "facility" / "simulation" / "decks" / "sr.json"
     lattice = (directory / "SR" / LATTICE_FILE).read_text(encoding="utf-8")
@@ -90,7 +90,7 @@ def test_pyaml_loads_the_periodic_model_with_a_design_holder_and_the_line_withou
     line = Accelerator.load(str(directory / "LINE" / CONFIGURATION_FILE))
     assert sr.design is not None
     # The split quadrupole's integrated strength: K = 1.0 on two slices of 0.25 m.
-    assert sr.design.magnet.get("QF:SP").strength.get() == pytest.approx(0.5)
+    assert sr.design.magnet.get("SR_QF").strength.get() == pytest.approx(0.5)
     assert line.design is None
     assert line.live is not None
 
@@ -99,8 +99,10 @@ def test_no_file_is_included_and_every_path_reference_is_written(tmp_path: Path)
     directory, _ = write_view(tmp_path, measured_tree())
     for model in ("SR", "LINE"):
         text = (directory / model / CONFIGURATION_FILE).read_text(encoding="utf-8")
-        assert "${file:" not in text
-        for target in re.findall(r"\$\{path:([^}]+)\}", text):
+        assert "$include(" not in text
+        targets = re.findall(r"\$path\(([^)]+)\)", text)
+        assert targets or model == "LINE", "the ring names its lattice"
+        for target in targets:
             assert (directory / model / target).is_file(), target
 
 
@@ -132,6 +134,7 @@ def test_every_name_in_the_configuration_resolves_back_through_the_mapping(
             names.array_name(role): tuple(group_families(value))
             for role, value in groups_named.items()
         }
+        named |= {array: (group,) for group, array in names.group_arrays.items()}
         assert {array["name"]: names.array_groups(array["name"]) for array in arrays} == named
         for device in configuration["devices"]:
             name = device["name"]
@@ -179,7 +182,7 @@ def test_a_render_with_no_measured_model_does_not_carry_the_view(tmp_path: Path)
 
 def test_a_render_serving_no_deck_model_does_not_carry_the_view(tmp_path: Path) -> None:
     wanted, reason = pyaml_view_wanted(view_inputs(tmp_path, measured_tree(), served=[]))
-    assert (wanted, reason) == (False, "no served model names a deck")
+    assert (wanted, reason) == (False, "no simulated model names a deck")
 
 
 def test_the_profile_mirror_may_not_carry_a_pyaml_view(tmp_path: Path) -> None:

@@ -123,7 +123,7 @@ no other. It is what keeps the profile complete and the data facility-owned.
 
 1. **Keys.** In `demo.yml`, find the area's `# ── <Area> ──` group inside
    `config:`. Copy the whole group into the emitted profile's `config:` block, comments
-   included — after its last key, before the top-level `requires_osprey_version:`. A repo that was already
+   included — after its last key, before the next top-level key. A repo that was already
    `osprey init`-ed from that preset carries the same keys in its own `profile.yml`, so
    copy from there when you have one. From a pip install, the preset sits at
    `profiles/presets/demo.yml` under the package root
@@ -189,8 +189,7 @@ a hello-world base. Run all seven steps, in order.
 1. `osprey init <name> --preset hello-world`.
 2. From `src/osprey/profiles/presets/demo.yml`, copy the
    `modules.web_terminals:` block **and** the setup-tool deny into `profile.yml`. They go
-   inside `config:`, after its last key, before the top-level
-   `requires_osprey_version:`.
+   inside `config:`, after its last key, before the next top-level key.
 
    ```yaml
    claude_code.permissions.deny:

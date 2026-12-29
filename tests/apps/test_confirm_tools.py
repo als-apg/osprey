@@ -150,8 +150,8 @@ def test_a_field_is_bound_once() -> None:
     assert _rules(_manifest(bind={"input_digests": [digest, digest]})) == ["bound_twice"]
 
 
-def test_a_confirm_tool_takes_no_reserved_name() -> None:
-    assert _rules(_manifest(tool="channel_write")) == ["builtin_tool_name"]
+def test_a_confirm_tool_may_take_a_framework_tool_name() -> None:
+    validate([_manifest(tool="channel_write")], logins={}, reserved=EMPTY)
 
 
 # --- the projection ----------------------------------------------------------

@@ -116,20 +116,28 @@ def test_an_empty_directory_reads_as_empty_tables(tmp_path: Path) -> None:
     assert tables.positions == () and tables.record_types == () and tables.health == ()
 
 
-def test_an_extra_column_is_refused_at_line_one(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("name", "columns", "word"),
+    [
+        pytest.param(
+            "record_types.csv", (*COLUMNS["record_types.csv"], "note"), "note", id="extra"
+        ),
+        pytest.param(
+            "health.csv",
+            tuple(column for column in COLUMNS["health.csv"] if column != "evidence"),
+            "evidence",
+            id="missing",
+        ),
+    ],
+)
+def test_an_extra_or_missing_column_is_refused_at_line_one(
+    tmp_path: Path, name: str, columns: tuple[str, ...], word: str
+) -> None:
     directory = copy_tables(tmp_path / "panels")
-    _edit(directory, "record_types.csv", [_header("record_types.csv") + ",note"])
-    with pytest.raises(PanelTableError, match=r"record_types\.csv line 1.*note") as raised:
+    _edit(directory, name, [",".join(columns)])
+    with pytest.raises(PanelTableError, match=rf"{re.escape(name)} line 1.*{word}") as raised:
         read_fixture_tables(directory)
     assert raised.value.line == 1
-
-
-def test_a_missing_column_is_refused_at_line_one(tmp_path: Path) -> None:
-    directory = copy_tables(tmp_path / "panels")
-    columns = [column for column in COLUMNS["health.csv"] if column != "evidence"]
-    _edit(directory, "health.csv", [",".join(columns)])
-    with pytest.raises(PanelTableError, match=r"health\.csv line 1.*evidence"):
-        read_fixture_tables(directory)
 
 
 @pytest.mark.parametrize(
@@ -150,6 +158,7 @@ def test_a_missing_column_is_refused_at_line_one(tmp_path: Path) -> None:
             "s_m",
         ),
         ("positions.csv", "XR01:X,,1,2,3,0,0,0,1,0,0,,,stated,d,v,s,l", "frame"),
+        ("names.csv", "XR01:X,,controls,stated,d,v,s,l", "short_name is empty"),
     ],
 )
 def test_a_malformed_row_is_refused_naming_file_and_line(
@@ -223,13 +232,6 @@ def test_a_short_name_row_reads_with_its_citation(panel_tables: Path) -> None:
     )
 
 
-def test_a_short_name_must_be_stated(tmp_path: Path) -> None:
-    directory = copy_tables(tmp_path / "panels")
-    _edit(directory, "names.csv", [_header("names.csv"), "XR01:QF1,,controls,stated,d,v,s,l"])
-    with pytest.raises(PanelTableError, match="short_name is empty"):
-        read_fixture_tables(directory)
-
-
 def test_the_calibration_tables_read(panel_tables: Path) -> None:
     tables = read_fixture_tables(panel_tables)
     kinds = {(kind.kind, kind.cls): kind for kind in tables.calibration_kinds}
@@ -254,6 +256,8 @@ _CLAIM = "x,integrated_gradient,XR01:QF1,1.0,T,,bench,,2024-01-01,D,A,Released,,
         ("calibrations.csv", _CLAIM.replace(",,accepted", ",ghost,accepted"), "no claim"),
         ("calibrations.csv", _CLAIM.replace("bench", "guess"), "basis is 'guess'"),
         ("calibrations.csv", _CLAIM.replace("accepted", "maybe"), "standing is 'maybe'"),
+        # an id is unique
+        ("calibrations.csv", _CLAIM.replace("x", "ig/QF1/bench", 1), "already has a row"),
         ("calibration_curves.csv", "x,1,2", "no claim whose value is a curve"),
         ("calibration_kinds.csv", "k,K,Quadrupole,blob,,bench,,,,1,", "shape is 'blob'"),
         ("calibration_kinds.csv", "k,K,Quadrupole,scalar,,bench,0.01,,,1,", "rel:<fraction>"),
@@ -276,14 +280,6 @@ def test_a_calibration_row_that_does_not_hold_is_refused(tmp_path, name, row, sa
     with pytest.raises(PanelTableError, match=says) as raised:
         read_fixture_tables(directory)
     assert raised.value.file == name and raised.value.line == len(lines) + 1
-
-
-def test_a_calibration_id_must_be_unique(tmp_path) -> None:
-    directory = copy_tables(tmp_path / "panels")
-    lines = (directory / "calibrations.csv").read_text().splitlines()
-    _edit(directory, "calibrations.csv", [*lines, lines[1]])
-    with pytest.raises(PanelTableError, match="already has a row"):
-        read_fixture_tables(directory)
 
 
 def test_a_kind_id_may_name_kinds_of_several_classes(panel_tables: Path) -> None:

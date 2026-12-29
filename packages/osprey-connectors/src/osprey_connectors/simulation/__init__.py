@@ -1,4 +1,4 @@
-"""The simulated machine behind OSPREY's simulator connectors.
+"""The simulated facility behind OSPREY's simulator connectors.
 
 The package root holds only what every reader needs without loading a model:
 the tick period and the fast period of timed passes, char-waveform decoding,
@@ -28,7 +28,7 @@ __all__ = [
     "resolve_tick_s",
 ]
 
-#: The config key holding the simulated machine's tick period, in seconds.
+#: The config key holding the simulated facility's tick period, in seconds.
 TICK_KEY = "simulation.tick_s"
 
 #: The tick period when the config does not set one, in seconds.
@@ -36,7 +36,7 @@ DEFAULT_TICK_S = 1.0
 
 
 def resolve_tick_s(config: Mapping[str, object]) -> float:
-    """The simulated machine's tick period a config asks for.
+    """The simulated facility's tick period a config asks for.
 
     Args:
         config: The full project config.

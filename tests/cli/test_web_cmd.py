@@ -1172,117 +1172,90 @@ def _stub_spec(**overrides):
     return ClaudeCodeModelSpec(**defaults)
 
 
+@pytest.fixture
+def launch_web(reserve_port, runner, monkeypatch, deployment):
+    """Launch ``osprey web`` over free ports, with the real server stubbed out.
+
+    The argument is what Probe 2 gets for the configured provider: a spec, an
+    exception to raise, or nothing for no provider at all.
+    """
+    monkeypatch.setattr("osprey.interfaces.web_terminal.run_web", lambda **_kw: None)
+    monkeypatch.setattr("osprey.mcp_env.load_dotenv_from_project", lambda **_kw: None)
+    _patch_config(monkeypatch, {"artifact_server": {"port": reserve_port()}})
+
+    def _launch(spec=None):
+        def _load_provider_spec(*_a, **_kw):
+            if isinstance(spec, Exception):
+                raise spec
+            return spec
+
+        monkeypatch.setattr(
+            "osprey.agent_runner.provider_env.load_provider_spec", _load_provider_spec
+        )
+        return runner.invoke(
+            web,
+            ["--repo", str(deployment), "--port", str(reserve_port()), "--shell", "true"],
+            catch_exceptions=False,
+        )
+
+    return _launch
+
+
 class TestPreflightAuthSecret:
     """Probe 2: the resolved provider's auth secret must be resolvable before launch."""
 
-    def _stub_launch(self, monkeypatch):
-        monkeypatch.setattr("osprey.interfaces.web_terminal.run_web", lambda **_kw: None)
-        monkeypatch.setattr("osprey.mcp_env.load_dotenv_from_project", lambda **_kw: None)
-
-    def _stub_clean_ports(self, reserve_port, monkeypatch):
-        artifact_port = reserve_port()
-        _patch_config(monkeypatch, {"artifact_server": {"port": artifact_port}})
-
-    def test_proxy_provider_missing_secret_aborts(
-        self, reserve_port, runner, monkeypatch, deployment
-    ):
-        self._stub_launch(monkeypatch)
-        self._stub_clean_ports(reserve_port, monkeypatch)
-        monkeypatch.setattr(
-            "osprey.agent_runner.provider_env.load_provider_spec", lambda *_a, **_kw: _stub_spec()
-        )
+    def test_proxy_provider_missing_secret_aborts(self, launch_web, monkeypatch):
         monkeypatch.delenv("ALS_APG_API_KEY", raising=False)
-        own_port = reserve_port()
 
-        result = runner.invoke(
-            web,
-            ["--repo", str(deployment), "--port", str(own_port), "--shell", "true"],
-            catch_exceptions=False,
-        )
+        result = launch_web(_stub_spec())
 
         assert result.exit_code == 1
         assert "ALS_APG_API_KEY" in result.output
         assert "als-apg" in result.output
 
-    def test_proxy_provider_empty_secret_aborts(
-        self, reserve_port, runner, monkeypatch, deployment
-    ):
+    def test_proxy_provider_empty_secret_aborts(self, launch_web, monkeypatch):
         """An exported-but-empty secret counts as absent, matching `osprey status`.
 
         `KEY in os.environ` would treat `export ALS_APG_API_KEY=` as present and
         let the launch proceed into a runtime auth error; the truthiness check
         (`bool(os.environ.get(...))`) treats it as missing and hard-fails here.
         """
-        self._stub_launch(monkeypatch)
-        self._stub_clean_ports(reserve_port, monkeypatch)
-        monkeypatch.setattr(
-            "osprey.agent_runner.provider_env.load_provider_spec", lambda *_a, **_kw: _stub_spec()
-        )
         monkeypatch.setenv("ALS_APG_API_KEY", "")
-        own_port = reserve_port()
 
-        result = runner.invoke(
-            web,
-            ["--repo", str(deployment), "--port", str(own_port), "--shell", "true"],
-            catch_exceptions=False,
-        )
+        result = launch_web(_stub_spec())
 
         assert result.exit_code == 1
         assert "ALS_APG_API_KEY" in result.output
 
-    def test_proxy_provider_secret_in_dotenv_only_passes(
-        self, reserve_port, runner, monkeypatch, deployment
-    ):
+    def test_proxy_provider_secret_in_dotenv_only_passes(self, launch_web, monkeypatch, deployment):
         """Secret defined ONLY in .env (not os.environ) must still count as present.
 
         Guards the ordering bug: load_dotenv_from_project() doesn't run until
         after pre-flight on the foreground path, so a naive os.environ-only
         check would false-fail a healthy proxy launch.
         """
-        self._stub_launch(monkeypatch)
-        self._stub_clean_ports(reserve_port, monkeypatch)
-        monkeypatch.setattr(
-            "osprey.agent_runner.provider_env.load_provider_spec", lambda *_a, **_kw: _stub_spec()
-        )
         monkeypatch.delenv("ALS_APG_API_KEY", raising=False)
-        own_port = reserve_port()
 
         # The SECRETS zone is the repo root, NOT the render: `.env` has to
         # survive `osprey build` wiping build/, so that is where the probe must
         # look for a secret that lives only on disk.
         (deployment / ".env").write_text("ALS_APG_API_KEY=secret-from-dotenv\n")
 
-        result = runner.invoke(
-            web,
-            ["--repo", str(deployment), "--port", str(own_port), "--shell", "true"],
-            catch_exceptions=False,
-        )
+        result = launch_web(_stub_spec())
 
         assert result.exit_code == 0
         assert "ALS_APG_API_KEY" not in result.output
 
-    def test_direct_anthropic_missing_key_warns_no_abort(
-        self, reserve_port, runner, monkeypatch, deployment
-    ):
-        self._stub_launch(monkeypatch)
-        self._stub_clean_ports(reserve_port, monkeypatch)
+    def test_direct_anthropic_missing_key_warns_no_abort(self, launch_web, monkeypatch):
         spec = _stub_spec(
             provider="anthropic",
             auth_env_var="ANTHROPIC_API_KEY",
             auth_secret_env="ANTHROPIC_API_KEY",
             needs_proxy=False,
         )
-        monkeypatch.setattr(
-            "osprey.agent_runner.provider_env.load_provider_spec", lambda *_a, **_kw: spec
-        )
         monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-        own_port = reserve_port()
 
-        result = runner.invoke(
-            web,
-            ["--repo", str(deployment), "--port", str(own_port), "--shell", "true"],
-            catch_exceptions=False,
-        )
+        result = launch_web(spec)
 
         assert result.exit_code == 0
         # A pre-flight warning is trouble, so it goes to stderr wearing the
@@ -1301,59 +1274,37 @@ class TestPreflightAuthSecret:
         [("cborg", "CBORG_API_KEY"), ("als-apg", "ALS_APG_API_KEY")],
     )
     def test_native_gateway_missing_secret_aborts(
-        self, reserve_port, runner, monkeypatch, deployment, provider, secret_env
+        self, launch_web, monkeypatch, provider, secret_env
     ):
         """A gateway that speaks the Anthropic API natively offers no
         interactive login, so a missing key stops the launch."""
-        self._stub_launch(monkeypatch)
-        self._stub_clean_ports(reserve_port, monkeypatch)
         spec = _stub_spec(provider=provider, auth_secret_env=secret_env, needs_proxy=False)
-        monkeypatch.setattr(
-            "osprey.agent_runner.provider_env.load_provider_spec", lambda *_a, **_kw: spec
-        )
         monkeypatch.delenv(secret_env, raising=False)
-        own_port = reserve_port()
 
-        result = runner.invoke(
-            web,
-            ["--repo", str(deployment), "--port", str(own_port), "--shell", "true"],
-            catch_exceptions=False,
-        )
+        result = launch_web(spec)
 
         assert result.exit_code == 1
         assert provider in result.output
         assert secret_env in result.output
         assert "OAuth" not in result.output
 
-    def test_unknown_native_provider_missing_secret_aborts(
-        self, reserve_port, runner, monkeypatch, deployment
-    ):
+    def test_unknown_native_provider_missing_secret_aborts(self, launch_web, monkeypatch):
         """No adapter class describes the provider, so nothing declares a
         login for it: a native route without its secret stops the launch."""
-        self._stub_launch(monkeypatch)
-        self._stub_clean_ports(reserve_port, monkeypatch)
         spec = _stub_spec(
             provider="my-anthropic-gateway",
             auth_secret_env="MY_ANTHROPIC_GATEWAY_API_KEY",
             needs_proxy=False,
         )
-        monkeypatch.setattr(
-            "osprey.agent_runner.provider_env.load_provider_spec", lambda *_a, **_kw: spec
-        )
         monkeypatch.delenv("MY_ANTHROPIC_GATEWAY_API_KEY", raising=False)
-        own_port = reserve_port()
 
-        result = runner.invoke(
-            web,
-            ["--repo", str(deployment), "--port", str(own_port), "--shell", "true"],
-            catch_exceptions=False,
-        )
+        result = launch_web(spec)
 
         assert result.exit_code == 1
         assert "MY_ANTHROPIC_GATEWAY_API_KEY" in result.output
 
     def _stub_site_gateway(self, monkeypatch, *, needs_proxy, **declared):
-        """Serve a stand-in adapter for ``site-gateway`` with *declared* facts."""
+        """Serve a stand-in ``site-gateway`` adapter with *declared* facts; return its spec."""
         from osprey.models.providers.base import BaseProvider
 
         flags = dict.fromkeys(BaseProvider._REQUIRED_FLAGS, True)
@@ -1364,116 +1315,71 @@ class TestPreflightAuthSecret:
             "osprey.models.provider_registry.ProviderRegistry.get_provider",
             lambda _self, name: stand_in if name == "site-gateway" else None,
         )
-        spec = _stub_spec(
+        monkeypatch.delenv("SITE_GATEWAY_API_KEY", raising=False)
+        return _stub_spec(
             provider="site-gateway",
             auth_secret_env="SITE_GATEWAY_API_KEY",
             needs_proxy=needs_proxy,
         )
-        monkeypatch.setattr(
-            "osprey.agent_runner.provider_env.load_provider_spec", lambda *_a, **_kw: spec
-        )
-        monkeypatch.delenv("SITE_GATEWAY_API_KEY", raising=False)
 
     @pytest.mark.parametrize("needs_proxy", [True, False])
-    def test_declared_login_decides_not_the_route(
-        self, reserve_port, runner, monkeypatch, deployment, needs_proxy
-    ):
-        self._stub_launch(monkeypatch)
-        self._stub_clean_ports(reserve_port, monkeypatch)
-        self._stub_site_gateway(
+    def test_declared_login_decides_not_the_route(self, launch_web, monkeypatch, needs_proxy):
+        spec = self._stub_site_gateway(
             monkeypatch,
             needs_proxy=needs_proxy,
             requires_api_key=True,
             supports_interactive_login=True,
         )
-        own_port = reserve_port()
 
-        result = runner.invoke(
-            web,
-            ["--repo", str(deployment), "--port", str(own_port), "--shell", "true"],
-            catch_exceptions=False,
-        )
+        result = launch_web(spec)
 
         assert result.exit_code == 0
         assert "⚠" in result.stderr
         assert "subscription/OAuth login" in result.stderr
 
     @pytest.mark.parametrize("needs_proxy", [True, False])
-    def test_declared_keyless_decides_not_the_route(
-        self, reserve_port, runner, monkeypatch, deployment, needs_proxy
-    ):
-        self._stub_launch(monkeypatch)
-        self._stub_clean_ports(reserve_port, monkeypatch)
-        self._stub_site_gateway(
+    def test_declared_keyless_decides_not_the_route(self, launch_web, monkeypatch, needs_proxy):
+        spec = self._stub_site_gateway(
             monkeypatch,
             needs_proxy=needs_proxy,
             requires_api_key=False,
             api_key_note="local server",
         )
-        own_port = reserve_port()
 
-        result = runner.invoke(
-            web,
-            ["--repo", str(deployment), "--port", str(own_port), "--shell", "true"],
-            catch_exceptions=False,
-        )
+        result = launch_web(spec)
 
         assert result.exit_code == 0
         assert "does not require" in result.stderr
         assert "local server" in result.stderr
 
     @pytest.mark.parametrize("needs_proxy", [True, False])
-    def test_present_secret_resolves_no_adapter(
-        self, reserve_port, runner, monkeypatch, deployment, needs_proxy
-    ):
+    def test_present_secret_resolves_no_adapter(self, launch_web, monkeypatch, needs_proxy):
         """The healthy launch never resolves an adapter class."""
-        self._stub_launch(monkeypatch)
-        self._stub_clean_ports(reserve_port, monkeypatch)
 
         def refuse(_self, _name):
             raise AssertionError("the healthy launch must not resolve an adapter")
 
         monkeypatch.setattr("osprey.models.provider_registry.ProviderRegistry.get_provider", refuse)
         spec = _stub_spec(needs_proxy=needs_proxy)
-        monkeypatch.setattr(
-            "osprey.agent_runner.provider_env.load_provider_spec", lambda *_a, **_kw: spec
-        )
         monkeypatch.setenv("ALS_APG_API_KEY", "present")
-        own_port = reserve_port()
 
-        result = runner.invoke(
-            web,
-            ["--repo", str(deployment), "--port", str(own_port), "--shell", "true"],
-            catch_exceptions=False,
-        )
+        result = launch_web(spec)
 
         assert result.exit_code == 0
 
-    def test_keyless_proxy_provider_missing_secret_warns_no_abort(
-        self, reserve_port, runner, monkeypatch, deployment
-    ):
+    def test_keyless_proxy_provider_missing_secret_warns_no_abort(self, launch_web, monkeypatch):
         """A proxy provider whose registry adapter declares requires_api_key =
         False (ollama) warns instead of aborting -- there is no upstream auth
         for the missing secret to fail."""
-        self._stub_launch(monkeypatch)
-        self._stub_clean_ports(reserve_port, monkeypatch)
         spec = _stub_spec(
             provider="ollama",
             auth_env_var="ANTHROPIC_AUTH_TOKEN",
             auth_secret_env="OLLAMA_API_KEY",
             needs_proxy=True,
         )
-        monkeypatch.setattr(
-            "osprey.agent_runner.provider_env.load_provider_spec", lambda *_a, **_kw: spec
-        )
         monkeypatch.delenv("OLLAMA_API_KEY", raising=False)
-        own_port = reserve_port()
 
-        result = runner.invoke(
-            web,
-            ["--repo", str(deployment), "--port", str(own_port), "--shell", "true"],
-            catch_exceptions=False,
-        )
+        result = launch_web(spec)
 
         assert result.exit_code == 0
         assert "⚠" in result.stderr
@@ -1481,128 +1387,69 @@ class TestPreflightAuthSecret:
         # The adapter's own api_key_note is the wording, not a generic refusal.
         assert "does not require" in result.stderr
 
-    def test_unknown_proxy_provider_missing_secret_still_aborts(
-        self, reserve_port, runner, monkeypatch, deployment
-    ):
+    def test_unknown_proxy_provider_missing_secret_still_aborts(self, launch_web, monkeypatch):
         """A custom proxy the adapter registry has never heard of keeps the
         strict behavior: no registry metadata licenses skipping its secret."""
-        self._stub_launch(monkeypatch)
-        self._stub_clean_ports(reserve_port, monkeypatch)
         spec = _stub_spec(
             provider="my-proxy",
             auth_env_var="ANTHROPIC_AUTH_TOKEN",
             auth_secret_env="MY_PROXY_API_KEY",
             needs_proxy=True,
         )
-        monkeypatch.setattr(
-            "osprey.agent_runner.provider_env.load_provider_spec", lambda *_a, **_kw: spec
-        )
         monkeypatch.delenv("MY_PROXY_API_KEY", raising=False)
-        own_port = reserve_port()
 
-        result = runner.invoke(
-            web,
-            ["--repo", str(deployment), "--port", str(own_port), "--shell", "true"],
-            catch_exceptions=False,
-        )
+        result = launch_web(spec)
 
         assert result.exit_code == 1
         assert "MY_PROXY_API_KEY" in result.output
 
-    def test_no_provider_configured_skipped(self, reserve_port, runner, monkeypatch, deployment):
-        self._stub_launch(monkeypatch)
-        self._stub_clean_ports(reserve_port, monkeypatch)
-        monkeypatch.setattr(
-            "osprey.agent_runner.provider_env.load_provider_spec", lambda *_a, **_kw: None
-        )
-        own_port = reserve_port()
-
-        result = runner.invoke(
-            web,
-            ["--repo", str(deployment), "--port", str(own_port), "--shell", "true"],
-            catch_exceptions=False,
-        )
+    def test_no_provider_configured_skipped(self, launch_web):
+        result = launch_web()
 
         assert result.exit_code == 0
         assert "auth secret" not in result.output
 
-    def test_no_provider_network_call(self, reserve_port, runner, monkeypatch, deployment):
+    def test_no_provider_network_call(self, launch_web, monkeypatch):
         """Probe 2 never calls a provider's check_health / completion path."""
-        self._stub_launch(monkeypatch)
-        self._stub_clean_ports(reserve_port, monkeypatch)
-        monkeypatch.setattr(
-            "osprey.agent_runner.provider_env.load_provider_spec", lambda *_a, **_kw: _stub_spec()
-        )
         monkeypatch.setenv("ALS_APG_API_KEY", "present")
 
         def _boom(*_a, **_kw):
             raise AssertionError("Probe 2 must not call provider.check_health")
 
         monkeypatch.setattr("osprey.models.providers.base.BaseProvider.check_health", _boom)
-        own_port = reserve_port()
 
-        result = runner.invoke(
-            web,
-            ["--repo", str(deployment), "--port", str(own_port), "--shell", "true"],
-            catch_exceptions=False,
-        )
+        result = launch_web(_stub_spec())
 
         assert result.exit_code == 0
 
-    def test_unrelated_value_error_still_skips_quietly(
-        self, reserve_port, runner, monkeypatch, deployment
-    ):
+    def test_unrelated_value_error_still_skips_quietly(self, launch_web):
         """The narrow arm must not widen the catch it sits in front of.
 
         An unknown provider name (or any other plain `ValueError`) is Probe 3's
         diagnosis to make, so Probe 2 keeps saying nothing about it.
         """
-        self._stub_launch(monkeypatch)
-        self._stub_clean_ports(reserve_port, monkeypatch)
+        error = ValueError("unknown provider 'nowhere'")
 
-        def _raise(*_a, **_kw):
-            raise ValueError("unknown provider 'nowhere'")
-
-        monkeypatch.setattr("osprey.agent_runner.provider_env.load_provider_spec", _raise)
-        own_port = reserve_port()
-
-        result = runner.invoke(
-            web,
-            ["--repo", str(deployment), "--port", str(own_port), "--shell", "true"],
-            catch_exceptions=False,
-        )
+        result = launch_web(error)
 
         assert result.exit_code == 0
         assert "provider auth check skipped" not in result.output
         assert "provider auth check skipped" not in result.stderr
         assert "nowhere" not in result.output
 
-    def test_missing_gateway_endpoint_is_reported_by_name(
-        self, reserve_port, runner, monkeypatch, deployment
-    ):
+    def test_missing_gateway_endpoint_is_reported_by_name(self, launch_web):
         """A provider with no endpoint is a server that exits during startup, so
         pre-flight names the variable instead of launching into the crash."""
         from osprey.agent_runner.provider_env import ProviderEndpointError
 
-        self._stub_launch(monkeypatch)
-        self._stub_clean_ports(reserve_port, monkeypatch)
-
-        def _raise(*_a, **_kw):
-            raise ProviderEndpointError(
-                "Provider 'als-apg' has no base_url. It fronts models through a "
-                "gateway that has no default endpoint, so the URL has to be "
-                "named: set ALS_APG_BASE_URL, or "
-                "api.providers.als-apg.base_url in config.yml."
-            )
-
-        monkeypatch.setattr("osprey.agent_runner.provider_env.load_provider_spec", _raise)
-        own_port = reserve_port()
-
-        result = runner.invoke(
-            web,
-            ["--repo", str(deployment), "--port", str(own_port), "--shell", "true"],
-            catch_exceptions=False,
+        error = ProviderEndpointError(
+            "Provider 'als-apg' has no base_url. It fronts models through a "
+            "gateway that has no default endpoint, so the URL has to be "
+            "named: set ALS_APG_BASE_URL, or "
+            "api.providers.als-apg.base_url in config.yml."
         )
+
+        result = launch_web(error)
 
         assert result.exit_code == 1
         assert "ALS_APG_BASE_URL" in result.output
@@ -1612,65 +1459,29 @@ class TestPreflightAuthSecret:
 class TestPreflightConfigValidity:
     """Probe 3: config.yml and .claude/settings.json must at least parse."""
 
-    def _stub_launch(self, monkeypatch):
-        monkeypatch.setattr("osprey.interfaces.web_terminal.run_web", lambda **_kw: None)
-        monkeypatch.setattr("osprey.mcp_env.load_dotenv_from_project", lambda **_kw: None)
-        # No provider configured — keep Probe 2 out of these tests' way.
-        monkeypatch.setattr(
-            "osprey.agent_runner.provider_env.load_provider_spec", lambda *_a, **_kw: None
-        )
-
-    def _stub_clean_ports(self, reserve_port, monkeypatch):
-        artifact_port = reserve_port()
-        _patch_config(monkeypatch, {"artifact_server": {"port": artifact_port}})
-
-    def test_malformed_settings_json_aborts(self, reserve_port, runner, monkeypatch, deployment):
-        self._stub_launch(monkeypatch)
-        self._stub_clean_ports(reserve_port, monkeypatch)
-        own_port = reserve_port()
-
+    def test_malformed_settings_json_aborts(self, launch_web, deployment):
         # `.claude/` is part of the RENDER — it is what the PTY's agent reads,
         # and `osprey build` writes it — so that is where the probe must parse.
         settings_path = deployment / "build" / ".claude" / "settings.json"
         settings_path.parent.mkdir(parents=True)
         settings_path.write_text("{not valid json")
 
-        result = runner.invoke(
-            web,
-            ["--repo", str(deployment), "--port", str(own_port), "--shell", "true"],
-            catch_exceptions=False,
-        )
+        result = launch_web()
 
         assert result.exit_code == 1
         assert "settings.json" in result.output
         assert "invalid JSON" in result.output
 
-    def test_absent_settings_json_skipped(self, reserve_port, runner, monkeypatch, deployment):
-        self._stub_launch(monkeypatch)
-        self._stub_clean_ports(reserve_port, monkeypatch)
-        own_port = reserve_port()
-
-        result = runner.invoke(
-            web,
-            ["--repo", str(deployment), "--port", str(own_port), "--shell", "true"],
-            catch_exceptions=False,
-        )
+    def test_absent_settings_json_skipped(self, launch_web):
+        result = launch_web()
 
         assert result.exit_code == 0
         assert "settings.json" not in result.output
 
-    def test_malformed_config_yml_aborts(self, reserve_port, runner, monkeypatch, deployment):
-        self._stub_launch(monkeypatch)
-        self._stub_clean_ports(reserve_port, monkeypatch)
-        own_port = reserve_port()
-
+    def test_malformed_config_yml_aborts(self, launch_web, deployment):
         (deployment / "build" / "config.yml").write_text("key: [unclosed\n")
 
-        result = runner.invoke(
-            web,
-            ["--repo", str(deployment), "--port", str(own_port), "--shell", "true"],
-            catch_exceptions=False,
-        )
+        result = launch_web()
 
         assert result.exit_code == 1
         assert "config.yml" in result.output

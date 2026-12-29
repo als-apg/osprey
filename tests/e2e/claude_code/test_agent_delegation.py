@@ -219,8 +219,7 @@ class TestAgentDelegation:
         asks="What are the PV addresses of the horizontal BPMs in the storage ring?",
         passes_if=(
             "the channel-finder subagent looks them up; the answer names every "
-            "storage-ring horizontal BPM address and no other; a refused options "
-            "request is corrected and repeated"
+            "storage-ring horizontal BPM address and no other"
         ),
     )
     @pytest.mark.asyncio
@@ -239,8 +238,8 @@ class TestAgentDelegation:
 
         The run is then judged by :func:`judge_channel_finder_run` against the
         render's own facility file: the final answer names every storage-ring
-        horizontal BPM address and no other facility address, and no tool erred
-        save a refusal of the subagent's input that the subagent corrected.
+        horizontal BPM address and no other facility address, and no tool
+        call met a fault of the stack.
         """
         prompt = (
             "What's the PV address for the horizontal beam position monitors "

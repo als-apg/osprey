@@ -4,7 +4,10 @@ A wire id (``claude-haiku-4-5-20251001``) is what a gateway serves and what
 configuration names. A person reads a shorter name: the family and version with
 no vendor in front (``Haiku 4.5``), the way nobody calls GPT-6 "OpenAI-GPT-6".
 Any id outside the four Claude families is shown as itself, minus a
-``vendor/`` routing prefix. Display only: nothing here reaches a wire.
+``vendor/`` routing prefix. A trailing ``@vendor`` pin that picks the cloud
+serving the model (AmSC MAG's ``claude-sonnet-5-5@google``) stays in view as
+``Sonnet 5.5 (google)``, so ids pinned to different clouds read differently.
+Display only: nothing here reaches a wire.
 
 The same parser answers which Claude family and version an id is, which is how
 the build fills Claude Code's own ``haiku``/``sonnet``/``opus`` alias names from
@@ -23,6 +26,7 @@ CLAUDE_CODE_ALIASES: tuple[str, ...] = ("haiku", "sonnet", "opus")
 _FAMILY_RE = re.compile(r"^claude-?(?P<family>fable|opus|sonnet|haiku)(?P<rest>.*)$")
 _REGION_PREFIX_RE = re.compile(r"^(?:[a-z]{2}\.)?anthropic\.")
 _CONTEXT_TAG_RE = re.compile(r"\[[^\]]*\]$")
+_VENDOR_SUFFIX_RE = re.compile(r"@[A-Za-z0-9_-]+$")
 _DATE_RE = re.compile(r"^\d{8}$")
 _REVISION_RE = re.compile(r"^v\d+$")
 
@@ -34,11 +38,23 @@ class _ClaudeId:
     qualifiers: tuple[str, ...]
 
 
-def _strip_vendor(model_id: str) -> str:
-    """Drop one leading ``vendor/`` segment, a Bedrock ``us.anthropic.`` prefix,
-    and a trailing context-window tag such as Claude Code's ``[1m]``."""
+def _split_pin(model_id: str) -> tuple[str, str | None]:
+    """Split ``model_id`` into its bare id and its ``@vendor`` pin.
+
+    The bare id drops one leading ``vendor/`` segment, a Bedrock
+    ``us.anthropic.`` prefix, a trailing context-window tag such as Claude
+    Code's ``[1m]``, and a trailing ``@`` pin such as AmSC MAG's
+    ``claude-sonnet-5-5@google``. The pin is ``None`` when there is none, or
+    when it is an 8-digit release date (Vertex AI spells
+    ``claude-sonnet-4-5@20250929``), which is dropped like any other date.
+    """
     bare = model_id.split("/", 1)[1] if "/" in model_id else model_id
-    return _CONTEXT_TAG_RE.sub("", _REGION_PREFIX_RE.sub("", bare))
+    bare = _CONTEXT_TAG_RE.sub("", _REGION_PREFIX_RE.sub("", bare))
+    match = _VENDOR_SUFFIX_RE.search(bare)
+    if match is None:
+        return bare, None
+    vendor = match.group()[1:]
+    return bare[: match.start()], None if _DATE_RE.match(vendor) else vendor
 
 
 def _parse(model_id: str) -> _ClaudeId | None:
@@ -48,7 +64,7 @@ def _parse(model_id: str) -> _ClaudeId | None:
     release date or a ``-v1`` revision suffix. Argo's compact spelling carries
     its version as one digit run (``claudeopus41``), read one digit per part.
     """
-    match = _FAMILY_RE.match(_strip_vendor(model_id))
+    match = _FAMILY_RE.match(_split_pin(model_id)[0])
     if match is None:
         return None
     rest = match.group("rest")
@@ -73,16 +89,21 @@ def display_model_name(model_id: str) -> str:
 
     ``claude-sonnet-5`` → ``Sonnet 5``, ``claude-haiku-4-5-20251001`` →
     ``Haiku 4.5``, ``claudeopus41`` → ``Opus 4.1``; ``gpt-6-sol`` stays
-    ``gpt-6-sol`` and ``ollama/gpt-oss:20b`` reads ``gpt-oss:20b``.
+    ``gpt-6-sol`` and ``ollama/gpt-oss:20b`` reads ``gpt-oss:20b``. A vendor
+    pin is kept as a qualifier: ``claude-sonnet-5-5@google`` → ``Sonnet 5.5
+    (google)``, ``gpt-6-luna@openai`` → ``gpt-6-luna (openai)``.
     """
+    bare, vendor = _split_pin(model_id)
     parsed = _parse(model_id)
     if parsed is None:
-        return _strip_vendor(model_id)
-    parts = [parsed.family.capitalize()]
-    if parsed.version:
-        parts.append(".".join(str(n) for n in parsed.version))
-    parts.extend(parsed.qualifiers)
-    return " ".join(parts)
+        name = bare
+    else:
+        parts = [parsed.family.capitalize()]
+        if parsed.version:
+            parts.append(".".join(str(n) for n in parsed.version))
+        parts.extend(parsed.qualifiers)
+        name = " ".join(parts)
+    return f"{name} ({vendor})" if vendor else name
 
 
 def claude_code_alias_candidates(model_ids: list[str] | tuple[str, ...]) -> dict[str, str]:

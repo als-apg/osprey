@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Mapping
 from types import TracebackType
 from typing import TYPE_CHECKING, Any
 
@@ -56,6 +57,56 @@ HEALTH_SUBJECT = "HealthRuntime"
 #: the row is a banner about the whole report, not a check that passed or failed.
 BASELINE_ROW_NAME = "control_system.target"
 BASELINE_ROW_CATEGORY = "control_system"
+
+
+def _refuse_without_a_target(section: Mapping[str, Any], config: Mapping[str, Any] | None) -> None:
+    """Refuse a probe's connector when the login may not read the machine it probes.
+
+    A health run probes the deployment's default target, the one *section*
+    selects. For a login whose file lists its own targets the probe is refused
+    in two cases: the login has no control target, and the default target is
+    not one of its own targets, whatever target the login is on. A probe that
+    reads a channel or the archive then fails in the start's own words instead
+    of reporting a value from a machine the login may not use.
+
+    A run handed its project config whose login lists no targets of its own
+    reads nothing more: such a login is never without a target, and its run
+    behaves as one did before logins could list targets. Without a config the
+    login's targets are read from *section*, and the no-target state is
+    resolved the way every other reader resolves it.
+
+    Args:
+        section: The ``control_system`` section the connector is built from.
+        config: The project config the run was loaded from, or ``None``.
+
+    Raises:
+        NoControlTargetError: The login has no control target, or the default
+            target is not one of its own.
+    """
+    from osprey.mcp_server.control_system.login_start import (
+        login_targets,
+        no_control_target_at,
+    )
+    from osprey.mcp_server.control_system.target_banner import resolve_target_situation
+    from osprey.runtime import NoControlTargetError
+    from osprey_connectors import control_context
+
+    view: Mapping[str, Any] = config if config is not None else {"control_system": section}
+    targets = login_targets(view)
+    if config is not None and targets is None:
+        return
+    no_target = resolve_target_situation().no_target
+    if no_target is not None:
+        raise NoControlTargetError(no_target.sentence)
+    if targets is None:
+        return
+    try:
+        record = control_context.read_record()
+    except Exception:
+        record = None
+    bound = no_control_target_at(view, default_target(section), record)
+    if bound is not None:
+        raise NoControlTargetError(bound.sentence)
 
 
 class HealthRuntime:
@@ -85,10 +136,19 @@ class HealthRuntime:
         control_system_config: The ``control_system`` config section passed
             straight to
             :meth:`ConnectorFactory.create_control_system_connector`.
+        config: The whole project config the section came from. It says
+            whether the login lists targets of its own, so a run that is handed
+            it reads no config from the working directory to find out.
     """
 
-    def __init__(self, control_system_config: dict[str, Any]) -> None:
+    def __init__(
+        self,
+        control_system_config: dict[str, Any],
+        *,
+        config: Mapping[str, Any] | None = None,
+    ) -> None:
         self._config = control_system_config
+        self._project_config = config
         self._connector: ControlSystemConnector | None = None
         self._ever_constructed = False
         self._archiver: ArchiverConnector | None = None
@@ -158,6 +218,7 @@ class HealthRuntime:
                 "HealthRuntime is closed; get_connector() cannot reconstruct "
                 "a connector after shutdown()"
             )
+        _refuse_without_a_target(self._config, self._project_config)
         async with self._lock:
             if self._connector is None:
                 from osprey_connectors.factory import (
@@ -211,6 +272,7 @@ class HealthRuntime:
             archiver_config: The ``archiver`` config block passed straight to
                 :meth:`ConnectorFactory.create_archiver_connector`.
         """
+        _refuse_without_a_target(self._config, self._project_config)
         if self._closed:
             raise RuntimeError(
                 "HealthRuntime is closed; get_archiver() cannot reconstruct "
@@ -253,8 +315,8 @@ class HealthRuntime:
 
         The sentence comes from
         :func:`osprey.mcp_server.control_system.target_banner.baseline_pinned_line`,
-        the same helper the Phoebus tools render their label from, so the two
-        pinned holders cannot word the same fact two ways. ``None`` on the
+        the same helper the plan lane's refusal opens with, so the two pinned
+        holders cannot word the same fact two ways. ``None`` on the
         baseline keeps an unswitched report byte-identical to what it was before
         this row existed.
 

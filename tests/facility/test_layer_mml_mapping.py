@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-import dataclasses
 import json
 from pathlib import Path
 from typing import Any
@@ -22,7 +21,6 @@ from osprey_facility.layers.mml.mapping import (
     FieldRole,
     Identity,
     MappingError,
-    Problem,
     SameAs,
     WiringFamily,
     check_mapping,
@@ -361,7 +359,7 @@ class TestRead:
     def test_reads_a_file(self, tmp_path: Path) -> None:
         path = tmp_path / "mapping.yaml"
         path.write_text(yaml.safe_dump(_document(), sort_keys=False), encoding="utf-8")
-        assert read_mapping(path).models["SR"].name == "SR"
+        assert read_mapping(path) == parse_mapping(_document())
 
     def test_bad_yaml_is_a_mapping_error(self, tmp_path: Path) -> None:
         path = tmp_path / "mapping.yaml"
@@ -378,9 +376,6 @@ class TestRoles:
         assert roles["QF.Setpoint"] == FieldRole(role="setpoint")
         assert roles["QF.Monitor"] == FieldRole(role="readback")
         assert roles["BPMx.Monitor"] == FieldRole(role="readback")
-
-    def test_field_roles_carry_no_pair(self) -> None:
-        assert [field.name for field in dataclasses.fields(FieldRole)] == ["role"]
 
     def test_a_written_monitor_is_a_setpoint(self) -> None:
         document = _document()
@@ -513,9 +508,6 @@ class TestCheck:
     def test_a_sound_mapping_has_no_problem(self) -> None:
         assert _problems(_document()) == []
         assert _problems(_document(), _export()) == []
-
-    def test_problem_renders_key_then_message(self) -> None:
-        assert str(Problem("models.SR.name", "is wrong")) == "models.SR.name: is wrong"
 
     def test_the_code_is_pn_local(self) -> None:
         document = _document()

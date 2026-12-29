@@ -39,7 +39,7 @@ def _view(tmp_path: Path, channels: list[dict[str, Any]]) -> SimulatorView:
             {
                 "name": "texture",
                 "engine": "texture",
-                "served": True,
+                "simulated": True,
                 "settings": {},
                 "deck": None,
                 "wiring": [],

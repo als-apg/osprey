@@ -1,7 +1,8 @@
 """``osprey facility import relations``: relation tables written as one layer's sources.
 
-Each repo case copies one initialised demo repo, whose ``facility/`` holds
-the bundled example facility. The verb never runs the import's replace-or-refuse
+Each repo case copies one initialised hello-world repo with the few devices and
+places the tables name added to its facility; the case on the bundled example
+facility takes a demo repo. The verb never runs the import's replace-or-refuse
 step (FR10): the bundled files stay, the tables resolve against them, and no
 file outside ``imported/<layer>/`` changes. The orchestrator's rules are proved
 in ``tests/facility/test_relations_import*.py``; these cases prove the verb.
@@ -25,8 +26,23 @@ LAYER = "facility/imported/cables"
 
 @pytest.fixture(scope="module")
 def initialised(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A demo repo, initialised once for this module and never edited."""
-    return init_project(tmp_path_factory.mktemp("rel"), "demo", "demo")
+    """A hello-world repo holding what the tables name, made once and never edited."""
+    repo = init_project(tmp_path_factory.mktemp("rel"), "hello-world", "demo")
+    records = repo / repo_layout.entry("facility").path / "records"
+    for name, entries in {
+        "devices.yaml": [
+            {"id": "BR/QD-RAMP01", "class": "Quadrupole", "place": "BR"},
+            {"id": "BR/DIPOLE01", "class": "Dipole", "place": "BR"},
+        ],
+        "places.yaml": [
+            {"id": "BR", "level": "system"},
+            {"id": "SR", "level": "system"},
+            {"id": "SR/SECT3", "level": "sector"},
+        ],
+    }.items():
+        assert not (records / name).exists()
+        (records / name).write_text(yaml.safe_dump(entries, sort_keys=False), encoding="utf-8")
+    return repo
 
 
 @pytest.fixture
@@ -130,8 +146,9 @@ class TestSuccess:
         assert _outside_layer(_snapshot(repo)) == _outside_layer(before)
 
     def test_bundled_example_facility_keeps_its_files_and_resolves_against_them(
-        self, repo: Path, tmp_path: Path
+        self, tmp_path: Path
     ) -> None:
+        repo = init_project(tmp_path, "demo", "demo")
         facility = repo / repo_layout.entry("facility").path
         bundled = _snapshot(facility / "records")
         assert bundled, "the demo repo holds the bundled example records"

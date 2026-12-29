@@ -135,7 +135,7 @@ def test_app_text_is_injected_on_its_own_line(error_guidance, monkeypatch, tmp_p
     lines = context.split("\n")
     assert lines[0] == "ERROR DETECTED [Safety]: declined"
     assert lines[1] == "Application guidance: The operator declined the request in the panel."
-    assert context.index("Application guidance") < context.index("Follow the error-handling")
+    assert context.index("Application guidance") < context.index("`diagnose` skill")
 
 
 def test_framework_guidance_is_unchanged_by_an_app_map(
@@ -152,10 +152,7 @@ def test_framework_guidance_is_unchanged_by_an_app_map(
     )
     assert context == (
         "ERROR DETECTED [Connection]: refused\n\n"
-        "Follow the error-handling protocol (.claude/rules/error-handling.md):\n"
-        "- Report the error clearly to the user with actionable next steps.\n"
-        "- Do NOT debug infrastructure, write mock data, or work around the failure.\n"
-        "- Do NOT retry unless the error explicitly indicates a transient condition."
+        "In the main session open the `diagnose` skill; otherwise follow the error protocol."
     )
 
 

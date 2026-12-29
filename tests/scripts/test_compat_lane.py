@@ -197,8 +197,56 @@ def _contract_install(
             "origins": {"osprey_connectors": str(origin)},
         },
     )
+    monkeypatch.setattr(lane, "_matrix", lambda: _RetiredNodesOnly)
     lane.install_contract(lane.CONNECTORS, tmp_path / "contract", "head")
     return calls
+
+
+class _RetiredNodesOnly:
+    """A compat table whose retired contract tests are all node ids."""
+
+    PACKAGES = {"connectors": None}
+
+    @staticmethod
+    def retired_contract_tests(_package: object) -> list[str]:
+        return ["tests/osprey_connectors_tests/contract_v1/test_a.py::test_b"]
+
+
+def test_a_retired_module_is_removed_from_the_contract_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A module that no longer imports cannot be deselected, and the contract's
+    guards read every file of the suite, so the lane removes it."""
+    suite = tmp_path / "contract" / "packages" / "osprey-connectors" / "tests" / "contract_v1"
+    suite.mkdir(parents=True)
+    (suite / "gone.py").write_text("")
+    (suite / "kept.py").write_text("")
+
+    class _Table:
+        PACKAGES = {"connectors": None}
+
+        @staticmethod
+        def retired_contract_tests(_package: object) -> list[str]:
+            return ["tests/contract_v1/gone.py", "tests/contract_v1/kept.py::test_x"]
+
+    monkeypatch.setattr(lane, "_matrix", lambda: _Table)
+    monkeypatch.setattr(lane, "_must", lambda argv: None)
+    monkeypatch.setattr(lane, "target", lambda _lane, _under_test: ("dist/c.whl", "2026.12.2"))
+    monkeypatch.setattr(
+        lane,
+        "probe",
+        lambda python, *modules: {
+            "purelib": str(tmp_path / "site-packages"),
+            "connectors": "2026.12.2",
+            "origins": {
+                "osprey_connectors": str(
+                    tmp_path / "site-packages" / "osprey_connectors" / "__init__.py"
+                )
+            },
+        },
+    )
+    lane.install_contract(lane.CONNECTORS, tmp_path / "contract", "head")
+    assert sorted(p.name for p in suite.iterdir()) == ["kept.py"]
 
 
 def test_the_contract_release_keeps_its_environment_and_takes_the_connectors_under_test(

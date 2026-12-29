@@ -251,6 +251,7 @@ def _build_in_memory(
     import tempfile
 
     from osprey.registry.scenario_servers import check_scenario_servers
+    from osprey.simulation.scenario_settings import check_scenario_settings
     from osprey_connectors.errors import BuildProfileError
     from osprey_facility.build import LATER_STAGES
     from osprey_facility.layers.mml.response_check import check_responses
@@ -294,7 +295,7 @@ def _build_in_memory(
     try:
         resolved, overlays = _main_profile(repo_root)
         name = _project_name(resolved, repo_root)
-        roots = _facility_roots(resolved, repo_root)
+        roots = resolved.profile.resolved_facility_roots(repo_root)
     except (BuildProfileError, ValueError, RuntimeError) as error:
         fail("The profile does not resolve.", str(error))
         ctx.exit(1)
@@ -322,7 +323,7 @@ def _build_in_memory(
             later=LATER_STAGES,
             content_dir=content_dir,
             judges_kinds=_judges_kinds(build_profile, content_dir),
-            extra_checks=(check_scenario_servers,),
+            extra_checks=(check_scenario_servers, check_scenario_settings),
         )
         if not result.ok:
             report_errors(result.errors)
@@ -412,7 +413,7 @@ def _counts(records: FacilityRecords) -> dict[str, Any]:
     return counts
 
 
-def _views(built: _InMemoryBuild, served: list[str]) -> list[dict[str, Any]]:
+def _views(built: _InMemoryBuild, simulated: list[str]) -> list[dict[str, Any]]:
     """Every view with its path and whether the main render carries it.
 
     ``reason`` is present only on a view the render does not carry.
@@ -424,7 +425,7 @@ def _views(built: _InMemoryBuild, served: list[str]) -> list[dict[str, Any]]:
         records=FacilityRecords(built.document),
         rendered_config=built.rendered_config,
         facility_dir=built.facility_dir,
-        served=served,
+        simulated=simulated,
         content_dir=built.content_dir,
     )
     rows = []
@@ -445,17 +446,17 @@ def _overview(built: _InMemoryBuild) -> dict[str, Any]:
     """The ``facility show`` document of the whole facility."""
     from osprey.facility.views.facts import facts_document
     from osprey_facility.records import FacilityRecords
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
 
     records = FacilityRecords(built.document)
-    served = resolve_served(built.rendered_config, records)
+    simulated = resolve_simulated(built.rendered_config, records)
     project_name = built.rendered_config.get("project_name")
-    facts = facts_document(records, served, str(project_name) if project_name else None)
+    facts = facts_document(records, simulated, str(project_name) if project_name else None)
     return {
         "identity": facts["identity"],
         "counts": _counts(records),
         "models": facts["models"],
-        "views": _views(built, served),
+        "views": _views(built, simulated),
     }
 
 
@@ -571,7 +572,7 @@ def _print_overview(document: dict[str, Any], primary_config: str) -> None:
         [
             (
                 model["name"],
-                f"{model['engine']}, {'served' if model['served'] else 'not served'}, "
+                f"{model['engine']}, {'simulated' if model['simulated'] else 'not simulated'}, "
                 f"solve {model['solve'] if model['solve'] is not None else 'unset'}",
             )
             for model in document["models"]
@@ -686,7 +687,7 @@ def import_group() -> None:
 
 
 def _deployment_root(ctx: click.Context, repo: Path | None) -> Path:
-    """The deployment repo *repo* selects, as :func:`osprey.repo_retired.deployment_root` finds it.
+    """The deployment repo *repo* selects, as :func:`osprey.repo_roots.deployment_root` finds it.
 
     A directory outside every deployment that holds an engine declaration —
     a machine repository's checkout, or a facility tree with no profile beside
@@ -694,7 +695,7 @@ def _deployment_root(ctx: click.Context, repo: Path | None) -> Path:
     deployment's build records, so only a deployment can reach them. Without
     a declaration the repo-not-found error stands.
     """
-    from osprey.repo_retired import deployment_root
+    from osprey.repo_roots import deployment_root
 
     from .repo_resolver import RepoNotFoundError
 
@@ -785,6 +786,22 @@ def _main_profile(repo_root: Path) -> tuple[LoadedProfile, tuple[Path, ...]]:
     return resolve_build_document(repo_root / PROFILE_FILENAME, None, overlays), overlays
 
 
+def _profile_and_roots(ctx: click.Context, repo_root: Path) -> tuple[LoadedProfile, FacilityRoots]:
+    """The repo's resolved main profile and the facility roots it names.
+
+    Exits 1 with the refusal printed when either does not resolve.
+    """
+    from osprey_connectors.errors import BuildProfileError
+
+    try:
+        resolved = _main_profile(repo_root)[0]
+        roots = resolved.profile.resolved_facility_roots(repo_root)
+    except (BuildProfileError, ValueError, RuntimeError) as error:
+        fail("The profile does not resolve.", str(error))
+        ctx.exit(1)
+    return resolved, roots
+
+
 def _project_name(resolved: LoadedProfile, repo_root: Path) -> str:
     """The project's name as the build is given it: the profile's ``project_name:``.
 
@@ -800,33 +817,78 @@ def _project_name(resolved: LoadedProfile, repo_root: Path) -> str:
     return _profile_project_name(resolved.profile.project_name, repo_root)
 
 
-def _facility_roots(resolved: LoadedProfile, repo_root: Path) -> FacilityRoots:
-    """Where a resolved profile's machine facts and deployment content are read.
-
-    Every verb that reads or writes the facility resolves its roots here, so
-    a tree holding sources at retired paths stops each one before anything is
-    classified, read or written.
-
-    Raises:
-        FacilityBuildError: When a stated ``machine:`` root is missing or
-            overlaps the facility tree.
-        RetiredRootRefused: When the repo holds something at a retired path.
-        RetiredLayoutRefused: When either root holds a source at a retired
-            path.
-    """
-    from osprey.repo_retired import refuse_retired_layout
-
-    roots = resolved.profile.resolved_facility_roots(repo_root)
-    refuse_retired_layout(repo_root, roots)
-    return roots
-
-
 def _shown(path: Path, repo_root: Path) -> str:
     """A path as the verb prints it: relative to the repo when it is inside it."""
     try:
         return path.relative_to(repo_root).as_posix()
     except ValueError:
         return path.as_posix()
+
+
+def facility_held_facts(repo_root: Path) -> bool:
+    """Whether the facility row of *repo_root* holds machine facts before a write.
+
+    The row is located in the deployment the command already resolved, never
+    by discovery from the working directory. A stamp the write could later
+    have to raise is refused here when it cannot be read, so the refusal comes
+    before any byte of the write. A ``foreign`` root is never stamped, so its
+    stamp is not this command's to judge.
+
+    Raises:
+        click.ClickException: When the facility row's stamp cannot be read;
+            the message is the reader's repair sentence.
+    """
+    from osprey.repo_layout import entry
+    from osprey.upgrade.locate import locate_rows
+    from osprey.upgrade.stamp import RowState
+    from osprey_facility.format_stamp import read_facility_stamp
+    from osprey_facility.roots import holds_machine_facts
+
+    location = locate_rows(repo_root, repo_root=repo_root).row("facility")
+    if location is None:
+        return False
+    read = location.read
+    if location.state is RowState.NO_TREE:
+        # A single tree holding no facts yet: the stamp lands there once it does.
+        read = read_facility_stamp(repo_root / entry("facility").path)
+    elif location.foreign:
+        return location.root is not None and holds_machine_facts(location.root)
+    if read is not None and read.error is not None:
+        raise click.ClickException(read.error)
+    return location.root is not None and holds_machine_facts(location.root)
+
+
+def stamp_new_facility(repo_root: Path, *, held_facts: bool) -> None:
+    """Stamp the facility row of *repo_root* current when a write gave it its first facts.
+
+    *held_facts* is :func:`facility_held_facts` from before the write. The
+    stamp goes where the row lives: a single ``facility/`` tree, or a mounted
+    machine root, never the deployment's ``facility/`` under a mount. A
+    ``foreign`` root is never stamped.
+
+    Raises:
+        click.ClickException: When the stamp cannot be written; the message is
+            the stamp writer's repair sentence.
+    """
+    if held_facts:
+        return
+    from osprey.upgrade.locate import locate_rows
+    from osprey_facility.format_stamp import (
+        StampWriteError,
+        current_facility_format,
+        write_facility_stamp,
+    )
+    from osprey_facility.roots import holds_machine_facts
+
+    location = locate_rows(repo_root, repo_root=repo_root).row("facility")
+    if location is None or location.root is None or location.foreign:
+        return
+    if not holds_machine_facts(location.root):
+        return
+    try:
+        write_facility_stamp(location.root, current_facility_format())
+    except StampWriteError as exc:
+        raise click.ClickException(str(exc)) from exc
 
 
 #: The line an import prints when it seeds the blank knowledge index.
@@ -837,10 +899,10 @@ def _writes() -> dict[str, tuple[tuple[str, str], ...]]:
     """Per import verb, what it writes under ``facility/``: (file or directory, kind)."""
     from osprey_facility import source_tree
     from osprey_facility.layers.mml.seed import (
+        BEHAVIOURS_FILE,
         IDENTITY_FILE,
         LIMITS_FILE,
         MEASUREMENT_DIR,
-        SEEDS_FILE,
     )
 
     channels = (source_tree.path("channels"), "channel")
@@ -859,7 +921,7 @@ def _writes() -> dict[str, tuple[tuple[str, str], ...]]:
         (MEASUREMENT_DIR, "measurement"),
     )
     return {
-        "mml": (*lattice, (SEEDS_FILE, "seed"), *seeded),
+        "mml": (*lattice, (BEHAVIOURS_FILE, "seed"), *seeded),
         "pyaml": (*lattice, *seeded),
         "list": (channels, devices),
         # Writes only under imported/<layer>/ and never replaces or refuses
@@ -1098,19 +1160,14 @@ def import_mml(ctx: click.Context, exports: tuple[Path, ...], repo: Path | None)
       - The sub-machine's simulator model loaded, so THERING holds its
         lattice; the export refuses without it.
     """
-    from osprey_connectors.errors import BuildProfileError
     from osprey_facility.errors import FacilityUsageError, MappingProblems
     from osprey_facility.layers.mml.importer import import_mml as run_import
     from osprey_facility.layers.mml.mapping import MAPPING_FILE, MappingError
 
     repo_root = _deployment_root(ctx, repo)
-    try:
-        resolved = _main_profile(repo_root)[0]
-        roots = _facility_roots(resolved, repo_root)
-    except (BuildProfileError, ValueError, RuntimeError) as error:
-        fail("The profile does not resolve.", str(error))
-        ctx.exit(1)
+    resolved, roots = _profile_and_roots(ctx, repo_root)
     facility_dir = roots.machine
+    held_facts = facility_held_facts(repo_root)
 
     # The seeds reach a declared engine in the image the last build recorded;
     # it is bound before the tree is touched, so a refusal changes nothing.
@@ -1119,6 +1176,7 @@ def import_mml(ctx: click.Context, exports: tuple[Path, ...], repo: Path | None)
             _replace_or_refuse(ctx, "mml", roots, repo_root)
             for path in run_import(list(exports), facility_dir, echo=click.echo):
                 report(f"wrote {_shown(path, repo_root)}")
+        stamp_new_facility(repo_root, held_facts=held_facts)
     except MappingProblems as stop:
         raise MappingProblems(Path(_shown(stop.path, repo_root)), stop.problems) from None
     except FacilityUsageError as error:
@@ -1160,17 +1218,12 @@ def import_pyaml(
     the last group exits 1 and writes nothing, unless --allow-partial is
     given; then the rest is written and the group stays printed.
     """
-    from osprey_connectors.errors import BuildProfileError
     from osprey_facility.layers.pyaml.importer import import_pyaml as run_import
 
     repo_root = _deployment_root(ctx, repo)
-    try:
-        resolved = _main_profile(repo_root)[0]
-        roots = _facility_roots(resolved, repo_root)
-    except (BuildProfileError, ValueError, RuntimeError) as error:
-        fail("The profile does not resolve.", str(error))
-        ctx.exit(1)
+    resolved, roots = _profile_and_roots(ctx, repo_root)
     facility_dir = roots.machine
+    held_facts = facility_held_facts(repo_root)
 
     with _recorded_engines(ctx, repo_root, resolved, roots):
         written = run_import(
@@ -1182,6 +1235,7 @@ def import_pyaml(
         )
         for path in written:
             report(f"wrote {_shown(path, repo_root)}")
+    stamp_new_facility(repo_root, held_facts=held_facts)
 
 
 @import_group.command("list")
@@ -1224,25 +1278,22 @@ def import_list(ctx: click.Context, listing: Path, repo: Path | None) -> None:
     device, when the header names an unknown column, or while the profile does
     not resolve.
     """
-    from osprey.repo_retired import deployment_root
-    from osprey_connectors.errors import BuildProfileError
+    from osprey.repo_roots import deployment_root
     from osprey_facility.layers.list import import_list as run_import
 
     from .facility_report import report_lines
 
     repo_root = deployment_root(repo)
-    try:
-        roots = _facility_roots(_main_profile(repo_root)[0], repo_root)
-    except (BuildProfileError, ValueError, RuntimeError) as error:
-        fail("The profile does not resolve.", str(error))
-        ctx.exit(1)
+    _resolved, roots = _profile_and_roots(ctx, repo_root)
 
+    held_facts = facility_held_facts(repo_root)
     _replace_or_refuse(ctx, "list", roots, repo_root)
 
     written, lines = run_import(listing, roots.machine)
     report_lines(lines)
     for path in written:
         report(f"wrote {_shown(path, repo_root)}")
+    stamp_new_facility(repo_root, held_facts=held_facts)
 
 
 _TABLE_PATH = click.Path(exists=True, dir_okay=False, resolve_path=True, path_type=Path)
@@ -1296,17 +1347,13 @@ def import_relations(
     name is refused, when any table has a row the layer refuses, or while the
     profile does not resolve.
     """
-    from osprey.repo_retired import deployment_root
-    from osprey_connectors.errors import BuildProfileError
+    from osprey.repo_roots import deployment_root
     from osprey_facility.layers.relations import import_relations as run_import
 
     repo_root = deployment_root(repo)
-    try:
-        roots = _facility_roots(_main_profile(repo_root)[0], repo_root)
-    except (BuildProfileError, ValueError, RuntimeError) as error:
-        fail("The profile does not resolve.", str(error))
-        ctx.exit(1)
+    _resolved, roots = _profile_and_roots(ctx, repo_root)
 
+    held_facts = facility_held_facts(repo_root)
     written = run_import(
         table,
         roots.machine,
@@ -1318,6 +1365,7 @@ def import_relations(
     )
     for path in written:
         report(f"wrote {_shown(path, repo_root)}")
+    stamp_new_facility(repo_root, held_facts=held_facts)
 
 
 @facility.group("export")
@@ -1394,8 +1442,7 @@ def export_mml(
     absent, when an input is under its unkeyed name, or while the profile does
     not resolve.
     """
-    from osprey.repo_retired import deployment_root
-    from osprey_connectors.errors import BuildProfileError
+    from osprey.repo_roots import deployment_root
     from osprey_facility.layers.mml.configuration import export_configuration
     from osprey_facility.layers.mml.generate import (
         GenerateError,
@@ -1404,11 +1451,7 @@ def export_mml(
     )
 
     repo_root = deployment_root(repo)
-    try:
-        roots = _facility_roots(_main_profile(repo_root)[0], repo_root)
-    except (BuildProfileError, ValueError, RuntimeError) as error:
-        fail("The profile does not resolve.", str(error))
-        ctx.exit(1)
+    _resolved, roots = _profile_and_roots(ctx, repo_root)
 
     try:
         files = export_configuration(roots.machine, ring, mode, parts)

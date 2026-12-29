@@ -41,12 +41,13 @@ def _orm(**changes: Any) -> dict[str, Any]:
         "model": "SR",
         "sha256": SHA,
         "completed": True,
-        "deltas": {"SCOR:H:SP": 1e-5, "SCOR:V:SP": 1e-5},
+        "deltas": {"SR_COR1_h": 1e-5, "SR_COR1_v": 1e-5},
         "shape": [2, 2],
         "observables": [["SR_BPM1", "x"], ["SR_BPM1", "y"]],
-        "variables": ["SCOR:H:SP", "SCOR:V:SP"],
+        "variables": ["SR_COR1_h", "SR_COR1_v"],
         "data_file": "/exec/pyaml_measure_orm.json",
         "moved": [["SCOR:H:SP", 0.25]],
+        "restored": ["SCOR:H:SP"],
         "missing": {},
     } | changes
 
@@ -105,6 +106,7 @@ def test_a_completed_chromaticity_monitor_reads_the_chromaticity():
         chromaticity=[1.5, -2.5],
         data_file="/exec/c.json",
         moved=[],
+        restored=[],
         missing={},
     )
 
@@ -124,6 +126,7 @@ def test_a_completed_scalar_kind_reads_the_field_its_plan_names():
         coupling=[0.25, -0.5],
         data_file="/exec/c.json",
         moved=[],
+        restored=[],
         missing={},
     )
 
@@ -136,7 +139,7 @@ def test_a_completed_scalar_kind_reads_the_field_its_plan_names():
 
 
 def _stopped_orm() -> dict[str, Any]:
-    stopped = _orm(completed=False, missing={"SCOR:V:SP": None})
+    stopped = _orm(completed=False, missing={"SR_COR1_v": None})
     for key in ("shape", "observables", "variables", "data_file"):
         del stopped[key]
     return stopped
@@ -149,7 +152,7 @@ def test_every_result_carries_what_it_moved():
     assert completed["moved"] == [["SCOR:H:SP", 0.25]]
     assert completed["missing"] == {}
     assert stopped["moved"] == [["SCOR:H:SP", 0.25]]
-    assert stopped["missing"] == {"SCOR:V:SP": None}
+    assert stopped["missing"] == {"SR_COR1_v": None}
 
 
 @pytest.mark.parametrize("completed", [True, False], ids=["completed", "stopped"])
@@ -157,6 +160,7 @@ def test_every_result_carries_what_it_moved():
     ("field", "match"),
     [
         pytest.param("moved", "has no 'moved' field", id="moved"),
+        pytest.param("restored", "has no 'restored' field", id="restored"),
         pytest.param("missing", "has no 'missing' field", id="missing"),
     ],
 )
@@ -176,17 +180,61 @@ def test_a_moved_that_is_not_address_value_pairs_is_an_error(moved: Any):
         parse_measure_result(_line(**_orm(moved=moved)), "orm", matrix=True)
 
 
-def test_a_stopped_line_names_what_stopped_it_in_missing():
-    line = _stopped_orm() | {"missing": {"SCOR:V:SP": "KeyboardInterrupt"}}
+def test_a_result_names_the_moved_setpoints_that_were_written_back():
+    moved = [["SCOR:H:SP", 0.25], ["SCOR:V:SP", 0.5]]
+    why = {"SCOR:H:SP": "the run stopped before it was written back"}
+    line = _stopped_orm() | {"moved": moved, "restored": ["SCOR:V:SP"], "not_restored": why}
 
     result = parse_measure_result(_line(**line), "orm", matrix=True)
 
-    assert result["missing"] == {"SCOR:V:SP": "KeyboardInterrupt"}
+    assert result["moved"] == moved
+    assert result["restored"] == ["SCOR:V:SP"]
+    assert result["not_restored"] == why
+
+
+def test_a_result_with_every_moved_setpoint_back_has_no_not_restored():
+    assert "not_restored" not in parse_measure_result(_line(**_orm()), "orm", matrix=True)
+
+
+@pytest.mark.parametrize(
+    "not_restored",
+    [
+        pytest.param(None, id="left-out"),
+        pytest.param({}, id="empty"),
+        pytest.param({"SCOR:H:SP": ""}, id="no-reason"),
+        pytest.param({"SCOR:H:SP": "why", "SCOR:V:SP": "why"}, id="names-one-that-is-back"),
+        pytest.param({"SCOR:H:SP": "why", "RF:SP": "why"}, id="names-one-never-moved"),
+    ],
+)
+def test_restored_and_not_restored_must_cover_what_moved(not_restored: Any):
+    moved = [["SCOR:H:SP", 0.25], ["SCOR:V:SP", 0.5]]
+    line = _stopped_orm() | {"moved": moved, "restored": ["SCOR:V:SP"]}
+    if not_restored is not None:
+        line["not_restored"] = not_restored
+
+    with pytest.raises(MeasureResultError, match="not_restored"):
+        parse_measure_result(_line(**line), "orm", matrix=True)
+
+
+@pytest.mark.parametrize(
+    "restored", ["SCOR:H:SP", [1], [["SCOR:H:SP", 0.25]], ["SCOR:V:SP"]], ids=repr
+)
+def test_a_restored_that_is_not_a_list_of_moved_addresses_is_an_error(restored: Any):
+    with pytest.raises(MeasureResultError, match="restored"):
+        parse_measure_result(_line(**_orm(restored=restored)), "orm", matrix=True)
+
+
+def test_a_stopped_line_names_what_stopped_it_in_missing():
+    line = _stopped_orm() | {"missing": {"SR_COR1_v": "KeyboardInterrupt"}}
+
+    result = parse_measure_result(_line(**line), "orm", matrix=True)
+
+    assert result["missing"] == {"SR_COR1_v": "KeyboardInterrupt"}
     assert "error" not in result
 
 
 @pytest.mark.parametrize(
-    "missing", [["SCOR:V:SP"], "orm", {"SCOR:V:SP": 3}, {}], ids=["list", "name", "number", "empty"]
+    "missing", [["SR_COR1_v"], "orm", {"SR_COR1_v": 3}, {}], ids=["list", "name", "number", "empty"]
 )
 def test_a_stopped_line_whose_missing_is_not_a_text_map_is_an_error(missing: Any):
     line = _stopped_orm() | {"missing": missing}
@@ -196,7 +244,7 @@ def test_a_stopped_line_whose_missing_is_not_a_text_map_is_an_error(missing: Any
 
 
 def test_a_completed_line_that_names_something_missing_is_an_error():
-    line = _orm(missing={"SCOR:V:SP": None})
+    line = _orm(missing={"SR_COR1_v": None})
 
     with pytest.raises(MeasureResultError, match="'missing'"):
         parse_measure_result(_line(**line), "orm", matrix=True)
@@ -205,7 +253,8 @@ def test_a_completed_line_that_names_something_missing_is_an_error():
 def test_a_non_finite_before_value_is_spelled():
     moved = [["SCOR:H:SP", "nan"], ["SCOR:V:SP", "-inf"], ["RF:SP", 5.0e8]]
 
-    result = parse_measure_result(_line(**_orm(moved=moved)), "orm", matrix=True)
+    back = [address for address, _before in moved]
+    result = parse_measure_result(_line(**_orm(moved=moved, restored=back)), "orm", matrix=True)
 
     assert result["moved"] == moved
 
@@ -220,7 +269,10 @@ def test_a_stopped_run_with_no_partial_column_names_the_kind():
     }
 
     result = parse_measure_result(
-        _line(**stopped, moved=[]), "chromaticity_monitor", matrix=False, scalar="chromaticity"
+        _line(**stopped, moved=[], restored=[]),
+        "chromaticity_monitor",
+        matrix=False,
+        scalar="chromaticity",
     )
 
     assert result["missing"] == {"chromaticity_monitor": "the tune readback went away"}
@@ -248,7 +300,7 @@ def test_the_last_result_line_wins():
         (_line(**_orm(kind="trm")), "is for kind 'trm'"),
         (_line(**_orm(shape=[3, 2])), "does not match"),
         (_line(**_orm(observables=[["SR_BPM1", "s"]], shape=[1, 2])), "observables"),
-        (_line(**_orm(deltas={"SCOR:H:SP": float("nan")})), "not a finite number"),
+        (_line(**_orm(deltas={"SR_COR1_h": float("nan")})), "not a finite number"),
         (_line(**_orm(completed="yes")), "'completed' is not a boolean"),
     ],
 )
@@ -318,7 +370,7 @@ def _labels(render: Path) -> Any:
     return measure_labels(render, "SR", render / "data/pyaml/SR/configuration.yaml")
 
 
-def test_orm_rows_and_columns_are_labelled_by_address_and_device(render: Path):
+def test_orm_rows_and_columns_are_labelled_by_device_and_address(render: Path):
     labelled = label_result(_orm(), _labels(render))
 
     assert labelled["rows"] == [
@@ -326,10 +378,11 @@ def test_orm_rows_and_columns_are_labelled_by_address_and_device(render: Path):
         {"name": "SR_BPM1", "plane": "y", "address": "BPM1:Y", "device": "SR/BPM1"},
     ]
     assert labelled["columns"] == [
-        {"name": "SCOR:H:SP", "address": "SCOR:H:SP", "device": "SR/COR1"},
-        {"name": "SCOR:V:SP", "address": "SCOR:V:SP", "device": "SR/COR1"},
+        {"name": "SR_COR1_h", "address": "SCOR:H:SP", "device": "SR/COR1"},
+        {"name": "SR_COR1_v", "address": "SCOR:V:SP", "device": "SR/COR1"},
     ]
-    assert labelled["deltas"] == {"SCOR:H:SP": 1e-5, "SCOR:V:SP": 1e-5}
+    # One device steering both planes is two magnets: each step goes by its magnet's name.
+    assert labelled["deltas"] == {"SR_COR1_h": 1e-5, "SR_COR1_v": 1e-5}
     assert "observables" not in labelled and "variables" not in labelled
 
 
@@ -372,15 +425,15 @@ def test_a_tune_response_by_magnet_names_each_quadrupole_setpoint(render: Path):
     result = _orm(
         kind="trm",
         observables=[["BETATRON_TUNE", "x"], ["BETATRON_TUNE", "y"]],
-        variables=["QD:SP", "QF:SP"],
-        deltas={"QD:SP": 1e-3, "QF:SP": 1e-3},
+        variables=["SR_QD", "SR_QF"],
+        deltas={"SR_QD": 1e-3, "SR_QF": 1e-3},
     )
 
     labelled = label_result(result, _labels(render))
 
     assert labelled["columns"] == [
-        {"name": "QD:SP", "address": "QD:SP", "device": "SR/QD"},
-        {"name": "QF:SP", "address": "QF:SP", "device": "SR/QF"},
+        {"name": "SR_QD", "address": "QD:SP", "device": "SR/QD"},
+        {"name": "SR_QF", "address": "QF:SP", "device": "SR/QF"},
     ]
 
 
@@ -400,6 +453,12 @@ def test_moved_is_labelled_by_address_and_device(render: Path):
         {"address": "RF:SP", "device": "SR/CAV", "before": "nan"},
         {"address": "NOT:A:CHANNEL", "device": None, "before": 1.0},
     ]
+
+
+def test_restored_stays_a_list_of_addresses(render: Path):
+    result = _orm(moved=[["SCOR:H:SP", 0.25], ["RF:SP", 5.0e8]], restored=["RF:SP"])
+
+    assert label_result(result, _labels(render))["restored"] == ["RF:SP"]
 
 
 def test_a_refusal_is_labelled_unchanged(render: Path):
@@ -427,7 +486,7 @@ def test_labels_refuse_a_v3_facility_file_naming_the_rebuild(render: Path, tmp_p
 
     assert str(raised.value) == (
         f"{path} is osprey.facility.facility/3; this reader reads "
-        "osprey.facility.facility/4 -- rebuild with osprey build"
+        "osprey.facility.facility/7 -- rebuild with osprey build"
     )
 
 

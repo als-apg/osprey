@@ -18,10 +18,12 @@ selected entry. Below the mailboxes the rail counts the list's entries per
 author, source, tag, declared facet field and enhancement, with a day
 histogram; click a value or a day to filter by it. The search box also takes
 ``author:bob``, ``author:"a b"`` or ``date:2026-10`` (or a full day), and
+``channel:NAME`` for the entries whose logged screens show that channel (its
+full name, in the exact letter case).
 **Load more** at the end of the list fetches the next page. Drag the rail's edge to resize it; released narrow, it snaps
 to an icon strip. Below 640 px the list and reader stack and the reader gets a
-Back button. The **Status and settings** button in the header opens those
-drawers; Status counts each enabled enhancement module's entries as Complete,
+Back button. The status button in the header opens the Status drawer, which
+counts each enabled enhancement module's entries as Complete,
 Pending, Stale, Failed and N/A, as ``osprey ariel status`` does.
 
 The reader shows an entry's text as stored. An entry that declares
@@ -41,7 +43,8 @@ stacked) spans the panel. **Follow up** in the reader opens it
 prefilled from the entry and links the new entry to it; the reader lists an
 entry's parent and follow-ups. **Drafts** holds the drafts agents stage, shared
 across the deployment and expiring after an hour; open one in the sheet,
-**Discard** deletes it, Submit uses it up. The sheet autosaves to this browser
+**Discard** deletes it, Submit uses it up. A CANOPY screen you log opens as a
+draft too (:ref:`canopy-log-screen`). The sheet autosaves to this browser
 only, never credentials or attachments, and keeps it when closed until Submit
 or Discard. The footer line says where Submit goes: this Logbook only, or the
 facility logbook (and whether it needs credentials).
@@ -135,7 +138,7 @@ Display Preferences
 ===================
 
 The rightmost button in the header opens a small card holding everything
-about how the interface looks, plus the way in to its settings:
+about how the interface looks:
 
 **Appearance**
    Light or Dark. It flips the shade without changing which theme you are in.
@@ -149,15 +152,10 @@ about how the interface looks, plus the way in to its settings:
    Shows or hides the enhancement badges on list rows. Embedded, the tile
    bar's menu carries it, and it starts off when the panel is narrow.
 
-**Settings**
-   Opens the settings drawer, where you can read and edit ARIEL's
-   configuration block. The entry is there only where the profile
-   :ref:`turns the Config panel on <web-terminal-edit-switches>`.
-
-Appearance and Theme take effect straight away and leave the card open,
-so you can compare two looks without re-opening the menu. Settings closes it,
-because it takes you to a different surface. Click anywhere outside the card,
-or press ``Escape``, to dismiss it.
+Every choice takes effect straight away and leaves the card open, so you can
+compare two looks without re-opening the menu. Click anywhere outside the
+card, or press ``Escape``, to dismiss it. ARIEL's configuration changes in
+the deployment's files (:doc:`../build-profiles`), not from the browser.
 
 **Your picks follow you.** The theme is remembered by your browser and shared
 with every OSPREY interface served from the same address, the web terminal

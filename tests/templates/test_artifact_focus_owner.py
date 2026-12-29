@@ -5,8 +5,9 @@ answer and hands back the id; the session that answers the user focuses it.
 Two claims, on the demo render:
 
 1. No agent file names ``artifact_focus`` unless its ``tools:`` list holds it.
-2. The artifacts rule, which every session reads, addresses the call to the
-   main session, never to whoever created the artifact.
+2. The artifacts skill, which the main session opens on demand, addresses the
+   call to the main session, never to whoever created the artifact; no helper
+   reads it.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from osprey.mcp_server.dispatch_worker.agent_surfaces import parse_project_agent
 
 FOCUS_TOOL = "artifact_focus"
 AGENTS = Path(".claude") / "agents"
-RULE = Path(".claude") / "rules" / "artifacts.md"
+SKILL = Path(".claude") / "skills" / "artifacts" / "SKILL.md"
 
 
 def test_no_agent_names_artifact_focus_without_holding_it(
@@ -41,7 +42,7 @@ def test_no_agent_names_artifact_focus_without_holding_it(
 def test_the_artifacts_rule_leaves_focus_to_the_main_session(
     built_demo: BuiltProject,
 ) -> None:
-    rule = (built_demo.build_dir / RULE).read_text(encoding="utf-8")
+    rule = (built_demo.build_dir / SKILL).read_text(encoding="utf-8")
     assert f"After creating an artifact, call `{FOCUS_TOOL}" not in rule
     section = rule.split("## Directing User Attention", 1)[1].split("\n## ", 1)[0]
     assert "main session" in section, section

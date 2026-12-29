@@ -200,11 +200,11 @@ def test_a_label_disagreeing_with_the_role_fails_at_construction(tmp_path):
     """A label is ``None`` exactly for a document; anything else never exists."""
     from osprey.cli.build_profile_merge import ProfileInput, ProfileInputRole
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="label is None exactly when"):
         ProfileInput("x", None, tmp_path, ProfileInputRole.MATERIAL)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="label is None exactly when"):
         ProfileInput("profile.yml", "data", tmp_path, ProfileInputRole.DOCUMENT)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="non-empty key"):
         ProfileInput("", "data", tmp_path, ProfileInputRole.MATERIAL)
 
 

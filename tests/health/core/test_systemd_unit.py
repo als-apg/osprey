@@ -1,9 +1,9 @@
 """Tests for the core ``systemd_unit`` category.
 
 Branch coverage patches the module's ``_run_command`` helper and its
-``shutil.which``/``Path.home`` seams; a few tests patch
-``asyncio.create_subprocess_exec`` directly to exercise the real subprocess
-helper (success, timeout-kill, missing executable).
+``shutil.which``/``Path.home`` seams. That helper is ``claude_cli``'s, imported
+here; its real subprocess behaviour (success, timeout-kill-and-reap, missing
+executable) is tested once, in ``test_claude_cli.py::TestRunVersionCommand``.
 
 Every seam is patched, so the suite passes on hosts with no systemd at all
 (macOS, containers) as well as on Linux.
@@ -11,7 +11,6 @@ Every seam is patched, so the suite passes on hosts with no systemd at all
 
 from __future__ import annotations
 
-import asyncio
 from pathlib import Path
 
 import pytest
@@ -19,9 +18,7 @@ import pytest
 from osprey.health.core import systemd_unit as mod
 from osprey.health.core.systemd_unit import systemd_unit
 from osprey.health.models import Status
-from osprey.repo_layout import former_locations
 from tests._scoped_stdlib import scoped
-from tests.health._fakes import FakeProc
 
 _UNIT = "osprey.service"
 
@@ -88,12 +85,15 @@ def _install_dir(monkeypatch, tmp_path: Path, *, installed: bool) -> Path:
 class TestRetiredPaths:
     """Boot wiring left naming the unit or the boot hook where the layout retired them."""
 
-    def test_the_retired_locations_come_from_the_layout(self):
+    def test_the_retired_locations_are_the_ones_an_earlier_release_wrote(self, tmp_path):
         assert mod._UNIT_PATH == "ops/osprey.service"
         assert mod._UNIT_NAME == "osprey.service"
         assert mod._BOOT_HOOK_PATH == "ops/scripts/osprey-boot-hook.sh"
-        assert former_locations(mod._UNIT_PATH) == ("osprey.service",)
-        assert former_locations(mod._BOOT_HOOK_PATH) == ("scripts/osprey-boot-hook.sh",)
+        root = tmp_path.resolve()
+        assert mod._retired_paths(root) == (
+            str(root / "osprey.service"),
+            str(root / "scripts" / "osprey-boot-hook.sh"),
+        )
 
     async def test_a_unit_linked_to_its_retired_path_is_warning(self, monkeypatch, tmp_path):
         _stub_run(monkeypatch, raises=AssertionError("must not run systemctl"))
@@ -421,42 +421,3 @@ class TestCwdDefault:
         monkeypatch.chdir(repo)
         results = await callable_()
         assert results[0].status == Status.OK
-
-
-# --------------------------------------------------------------------------- #
-# _run_command against a fake asyncio subprocess
-# --------------------------------------------------------------------------- #
-
-
-class TestRunSystemctl:
-    async def test_success_decodes_output(self, monkeypatch):
-        proc = FakeProc(stdout=b"loaded\n", stderr=b"", returncode=0)
-
-        async def _fake_exec(*argv, **kwargs):
-            return proc
-
-        monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake_exec)
-        rc, out, err = await mod._run_command(["systemctl", "--user", "show"], 5.0)
-        assert rc == 0
-        assert out == "loaded\n"
-        assert err == ""
-
-    async def test_timeout_kills_and_reaps_process(self, monkeypatch):
-        proc = FakeProc(hang=True)
-
-        async def _fake_exec(*argv, **kwargs):
-            return proc
-
-        monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake_exec)
-        with pytest.raises((TimeoutError, asyncio.TimeoutError)):
-            await mod._run_command(["systemctl", "--user", "show"], 0.01)
-        assert proc.killed is True
-        assert proc.reaped is True
-
-    async def test_missing_executable_propagates(self, monkeypatch):
-        async def _fake_exec(*argv, **kwargs):
-            raise FileNotFoundError()
-
-        monkeypatch.setattr(asyncio, "create_subprocess_exec", _fake_exec)
-        with pytest.raises(FileNotFoundError):
-            await mod._run_command(["nope"], 5.0)

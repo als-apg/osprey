@@ -8,6 +8,12 @@ beta  = elemdata.beta            # (N, 2) beta_x, beta_y along the lattice
 disp  = elemdata.dispersion      # dispersion function
 ```
 
+`get_optics` returns three values, in this order: the optics at the ring entrance, the
+ring-wide data (`latticedata`: `tune`, `chromaticity`) and the per-element rows
+(`elemdata`). Only the second carries the tunes. Do not derive a tune from
+`elemdata.mu`: a row holds the phase at its element's entrance, so the last row is
+short of a full turn.
+
 `elemdata` has one row per entry of `refpts`, in that order. With
 `refpts=range(len(lattice4d))` a row's index is the element's index in the lattice, so
 `elemdata.beta[idx[0]]` is the value at the named element. With a shorter

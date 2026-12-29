@@ -1,0 +1,7 @@
+{% set guide = canopy_screen_guide | default(none) -%}
+{% for tool in guide.tools -%}
+- **{{ tool.title }}** (`open_tool` with `tool: {{ tool.tool }}`) opens by default on `{{ tool.query }}`.
+{% endfor -%}
+{% for collection in guide.collections -%}
+- Collection **{{ collection.name }}**: {{ collection.description }} Members: {{ collection.members | join(", ") }}.
+{% endfor -%}

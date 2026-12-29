@@ -26,8 +26,8 @@ import pytest
 
 import osprey.runtime
 from osprey.runtime import ENV_CONTROL_TARGET
-from osprey.runtime.guarded_run import GUARDED_RUN_DIR, LOCK_FILE_NAME, OspreyRunBusy, lock
 from osprey.services.python_executor.execution.wrapper import ExecutionWrapper
+from osprey_connectors.run_lock import GUARDED_RUN_DIR, LOCK_FILE_NAME, OspreyRunBusy, lock
 from osprey_connectors.workspace import reset_config_cache
 from tests._guarded_run import lock_path, reset_run_state, write_config
 
@@ -89,7 +89,7 @@ _DISPLACE_AND_WAIT = textwrap.dedent(
     import os, signal
 
     import osprey.runtime
-    from osprey.runtime.guarded_run import lock
+    from osprey_connectors.run_lock import lock
 
     with lock(None):
         osprey.runtime.write_channel("Q", 9.0)
@@ -113,7 +113,7 @@ _WRITE_UNDER_THE_LOCK_AND_WAIT = (
 #: User code that takes the run on this process's own target and names its directory.
 _TAKE_THE_RUN = textwrap.dedent(
     """
-    from osprey.runtime.guarded_run import lock
+    from osprey_connectors.run_lock import lock
 
     with lock(None) as directory:
         print(directory, flush=True)

@@ -8,13 +8,13 @@ reach it; the settings block is the engine's own under its name,
 
 * ``tables``: file names beside the deck, carried into a served view by
   :func:`served_settings`;
-* ``refuse_faults``: a text; when given, :func:`fault_variables` refuses the
+* ``refuse_errors``: a text; when given, :func:`error_variables` refuses the
   model with it.
 
 The element :data:`REPEATED` is one the engine holds twice: :func:`locate`
 and :func:`start_values` stop on it with :class:`ElementStop`. A model input's
 engine block names one ``signal``; any other block is refused. A scenario
-fault on a record whose engine block holds ``pinned`` is refused.
+error on a record whose engine block holds ``pinned`` is refused.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from collections.abc import Callable, Iterable, Mapping
 from importlib import metadata
 from typing import Any
 
-from osprey_connectors.simulation.engines import ENGINE_GROUP
+from osprey_connectors.simulation.engines import ENGINE_GROUP, record_addresses
 from osprey_facility.errors import FacilityBuildError
 
 #: The engine's name, the key of its settings block.
@@ -33,17 +33,17 @@ NAME = "full_hook"
 #: The settings key naming the files carried beside the deck.
 TABLES = "tables"
 
-#: The settings key whose text refuses the model's faults.
-REFUSE_FAULTS = "refuse_faults"
+#: The settings key whose text refuses the model's errors.
+REFUSE_ERRORS = "refuse_errors"
 
 #: The element the engine holds twice in any deck.
 REPEATED = "FH_TWICE"
 
-#: The engine block key that pins a record against scenario faults.
+#: The engine block key that pins a record against scenario errors.
 PINNED = "pinned"
 
 #: The keys of the settings block the engine reads itself, not pyat.
-_OWN_KEYS = (TABLES, REFUSE_FAULTS)
+_OWN_KEYS = (TABLES, REFUSE_ERRORS)
 
 
 def _pyat() -> Any:
@@ -71,6 +71,9 @@ REFUSAL_ERRORS: tuple[type[BaseException], ...] = tuple(_pyat().REFUSAL_ERRORS)
 
 #: The exceptions meaning the request has no solve: pyat's.
 SOLVE_ERRORS: tuple[type[BaseException], ...] = tuple(_pyat().SOLVE_ERRORS)
+
+#: The deck is pyat's: a lattice file ``at.load_lattice`` reads.
+deck_format: str = _pyat().deck_format
 
 #: A model with no deck still gets start values: zero for every setpoint.
 deckless_start_values = True
@@ -127,7 +130,7 @@ def start_values(
     for record in records:
         _repeated(str(_value(record, "element")), str(_value(record, "id")))
     if deck is None:
-        return {str(_value(record, "address")): 0.0 for record in records}
+        return {address: 0.0 for record in records for address in record_addresses(record)}
     values: dict[str, Any] = dict(
         _pyat().start_values(
             deck,
@@ -226,29 +229,34 @@ def error_text(exc: BaseException) -> str:
     return f"{NAME}: {_pyat().error_text(exc)}"
 
 
-def fault_variables(wiring: Iterable[Any], settings: Any) -> Any:
-    """pyat's faults; a ``refuse_faults`` text refuses the model.
+def error_variables(wiring: Iterable[Any], settings: Any) -> Any:
+    """pyat's errors; a ``refuse_errors`` text refuses the model.
 
     Raises:
-        ValueError: with the settings' ``refuse_faults`` text.
+        ValueError: with the settings' ``refuse_errors`` text.
     """
-    refusal = _block(settings).get(REFUSE_FAULTS)
+    refusal = _block(settings).get(REFUSE_ERRORS)
     if refusal:
         raise ValueError(str(refusal))
-    return _pyat().fault_variables(wiring, _pyat_settings(settings))
+    return _pyat().error_variables(wiring, _pyat_settings(settings))
 
 
-def scenario_stops(wiring: Iterable[Any], faults: Mapping[str, Any]) -> list[tuple[str, str, str]]:
-    """Refuse a scenario fault on a pinned record."""
+def scenario_stops(wiring: Iterable[Any], errors: Mapping[str, Any]) -> list[tuple[str, str, str]]:
+    """Refuse a scenario error on a pinned record."""
     pinned = {
-        str(_value(record, "address"))
+        address
         for record in wiring
         if isinstance(_value(record, "engine"), Mapping) and PINNED in _value(record, "engine")
+        for address in record_addresses(record)
     }
     return [
-        (str(fault), f"{fault} is pinned by engine {NAME}", f"drop {fault} from the scenario")
-        for fault in faults
-        if str(fault) in pinned
+        (
+            str(target),
+            f"{target} is pinned by engine {NAME}",
+            f"drop the error on {target} from the scenario",
+        )
+        for target in errors
+        if str(target) in pinned
     ]
 
 

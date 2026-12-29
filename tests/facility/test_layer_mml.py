@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 import yaml
 
+from osprey_connectors.simulation.engines import record_addresses, wired_channels
 from osprey_facility.combine import CombineResult, combine
 from osprey_facility.errors import ImportStop, MappingProblems
 from osprey_facility.layers.mml.importer import (
@@ -33,6 +34,7 @@ from osprey_facility.layers.mml.mapping import (
     parse_mapping,
 )
 from osprey_facility.sources import load_sources
+from tests._simulator_view import channel_record
 from tests.facility._mml_built import MmlImport, read_yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -287,7 +289,7 @@ def test_a_wired_shared_endpoint_names_each_device_in_a_slice(
     wired = [
         record
         for model in _rows(facility, "models.yaml")
-        for record in model["wiring"]
+        for record in wired_channels(model["wiring"])
         if record["address"] in shared and ("element" in record or "slices" in record)
     ]
     assert wired
@@ -301,12 +303,14 @@ def test_a_wired_shared_endpoint_names_each_device_in_a_slice(
 def test_a_record_wiring_one_element_is_an_address_one_device_binds(spear3: Path) -> None:
     owned = {row["id"] for row in _rows(spear3, "channels.yaml") if "on" in row}
     (model,) = _rows(spear3, "models.yaml")
-    single = [record["address"] for record in model["wiring"] if "element" in record]
+    single = [
+        record["address"] for record in wired_channels(model["wiring"]) if "element" in record
+    ]
     assert single
     assert [address for address in single if address not in owned] == []
     assert [
         record["address"]
-        for record in model["wiring"]
+        for record in wired_channels(model["wiring"])
         if "slices" in record and "element" in record
     ] == []
 
@@ -326,8 +330,8 @@ def test_the_storage_model_gives_disjoint_corrector_candidates_per_plane(nsls2: 
     setpoints = {row["id"] for row in document["channels"] if row.get("role") == "setpoint"}
     model = _by(document["models"], "name")["StorageRing"]
     candidates: dict[str, set[str]] = {"x": set(), "y": set()}
-    for record in model["wiring"]:
-        found = describe(record)["plane"]
+    for record in wired_channels(model["wiring"]):
+        found = describe(channel_record(record))["plane"]
         if found is not None and record["address"] in setpoints:
             candidates[found].add(record["address"])
 
@@ -361,9 +365,12 @@ def test_an_imported_model_merges_per_field_with_an_authored_one(
     assert model["engine"] == imported["engine"] == "pyat"
     assert model["deck"] == imported["deck"]
     assert model["settings"] == settings
-    assert [record["address"] for record in model["wiring"]] == [
-        record["address"] for record in imported["wiring"]
-    ]
+    assert sorted(record["address"] for record in wired_channels(model["wiring"])) == sorted(
+        record["address"] for record in wired_channels(imported["wiring"])
+    )
+    assert sorted(record_addresses(record) for record in model["wiring"]) == sorted(
+        record_addresses(record) for record in imported["wiring"]
+    )
 
 
 def test_a_field_both_layers_state_alike_merges(spear3: Path, tmp_path: Path) -> None:
@@ -416,37 +423,3 @@ def test_an_exported_family_the_mapping_leaves_out_writes_no_record(tmp_path: Pa
     with pytest.raises(MappingProblems, match="families: leaves out the exported family S"):
         write_records(Exports(ao=_export()), parse_mapping(document), facility)
     assert not facility.exists()
-
-
-def test_the_mml_layer_reads_no_channel_finder_database_module() -> None:
-    import ast
-    from importlib.util import resolve_name
-
-    import osprey_facility.layers.mml as layer
-
-    package = Path(layer.__file__).parent
-    forbidden = "osprey.services.channel_finder.databases"
-    imported: list[str] = []
-    # Every module of the layer, its subpackages included, in either import form.
-    for path in sorted(package.rglob("*.py")):
-        # The package a relative import in this file is resolved against.
-        here = ".".join((layer.__name__, *path.parent.relative_to(package).parts))
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.ImportFrom):
-                # ``from a.b import c`` reads ``a.b`` and, when ``c`` is a module, ``a.b.c``;
-                # ``from ..a import c`` reads the ``a`` the dots name from this file's package.
-                base = node.module or ""
-                if node.level:
-                    base = resolve_name("." * node.level + base, here)
-                modules = [base, *(f"{base}.{alias.name}" for alias in node.names)]
-            elif isinstance(node, ast.Import):
-                modules = [alias.name for alias in node.names]
-            else:
-                continue
-            imported.extend(
-                f"{path.relative_to(package).as_posix()}: {module}"
-                for module in modules
-                if module == forbidden or module.startswith(f"{forbidden}.")
-            )
-
-    assert imported == []

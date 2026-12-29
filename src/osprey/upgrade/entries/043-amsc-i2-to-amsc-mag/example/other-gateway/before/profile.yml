@@ -1,0 +1,11 @@
+extends: demo
+name: Ring assistant
+provider: amsc-mag
+model: claude-sonnet-5-5
+config:
+  # Our own gateway serves this name.
+  ariel.enhancement_modules.image_caption:
+    enabled: true
+    provider: house
+    model:
+      model_id: claude-sonnet

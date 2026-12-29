@@ -12,7 +12,12 @@ import pytest
 
 from osprey.simulation.engines import ladder as engine
 from osprey.simulation.engines import ladder_model
-from osprey_connectors.simulation.engines import ENGINE_GROUP, TIME_CONTRACT, EnginePlugin
+from osprey_connectors.simulation.engines import (
+    ENGINE_GROUP,
+    TIME_CONTRACT,
+    EnginePlugin,
+    record_addresses,
+)
 from osprey_facility.errors import FacilityBuildError
 
 MODEL = "DEVICE"
@@ -25,7 +30,7 @@ STATES = ("standby:on", "run:on")
 def _record(address: str, direction: str = "read", **block: Any) -> dict[str, Any]:
     return {
         "id": f"{MODEL}/{address}",
-        "address": address,
+        "inputs" if direction == "write" else "reads": [{"address": address}],
         "direction": direction,
         "engine": block,
     }
@@ -130,7 +135,7 @@ def test_a_state_is_an_output_refreshed_by_event():
     ],
 )
 def test_describe_refuses_naming_the_address(block: Any, text: str):
-    record = {"id": f"{MODEL}/x", "address": "x", "engine": block}
+    record = {"id": f"{MODEL}/x", "reads": [{"address": "x"}], "engine": block}
     with pytest.raises(ValueError, match=text) as refusal:
         engine.describe(record)
     assert str(refusal.value).startswith("x: ")
@@ -188,7 +193,7 @@ def test_every_command_starts_at_zero_and_no_state_has_a_start_value():
 
 
 def test_a_listed_rung_may_have_one_signal_alone():
-    wiring = [r for r in _wiring() if r["address"] != "run:cmd"]
+    wiring = [r for r in _wiring() if record_addresses(r)[0] != "run:cmd"]
     assert set(engine.start_values(None, wiring, SETTINGS)) == {"off:cmd", "standby:cmd"}
 
 

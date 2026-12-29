@@ -344,7 +344,7 @@ def test_the_device_class_and_those_above_it_are_declared() -> None:
 def test_the_view_writes_one_file(tmp_path: Path) -> None:
     doc = _doc()
     inputs = ViewInputs(
-        records=FacilityRecords(doc), rendered_config={}, facility_dir=tmp_path, served=[]
+        records=FacilityRecords(doc), rendered_config={}, facility_dir=tmp_path, simulated=[]
     )
 
     written = write_graph_view(tmp_path / "graph", inputs)
@@ -358,7 +358,9 @@ def test_the_graph_view_is_always_written() -> None:
 
     assert view.path == "graph"
     assert view.written_when(
-        ViewInputs(records=FacilityRecords({}), rendered_config={}, facility_dir=Path(), served=[])
+        ViewInputs(
+            records=FacilityRecords({}), rendered_config={}, facility_dir=Path(), simulated=[]
+        )
     ) == (True, "always written")
 
 

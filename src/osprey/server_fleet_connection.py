@@ -183,6 +183,11 @@ async def fetch_snapshot(
         snapshot when it is older than :data:`STALE_FACTOR` times the larger of
         its period and cycle duration; else ``unavailable`` with the reason.
     """
+    from osprey.mcp_server.control_system.login_start import NO_TARGET_WORD
+
+    if target == NO_TARGET_WORD:
+        # The login has no control target; no machine's fleet is this login's.
+        return FleetAnswer.unavailable(target, "this login has no control target")
     url = fleet_url(config)
     if url is None:
         return FleetAnswer.unavailable(

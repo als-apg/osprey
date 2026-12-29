@@ -148,6 +148,65 @@
   padding: var(--space-2) var(--space-3);
 }
 
+/* Screen records (screen-record.js): the capture's facts, its notices and the
+   writes made through the screen, or the signals of a tool's view. A long or
+   wide list scrolls in its card; its size containment keeps it from widening
+   the reader. */
+.screen-record {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.screen-record h4 {
+  margin: 0;
+}
+
+.screen-record-title {
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+
+.screen-record-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.screen-record-facts dt,
+.screen-record-note {
+  color: var(--text-muted);
+}
+
+.screen-record-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.screen-record-note {
+  font-size: var(--text-sm);
+}
+
+:is(.screen-record-writes, .screen-record-signals) {
+  contain: inline-size;
+  max-height: 40vh;
+  overflow: auto;
+}
+
+:is(.screen-record-writes, .screen-record-signals) table {
+  font-size: var(--text-md);
+}
+
+:is(.screen-record-writes, .screen-record-signals) :is(th, td) {
+  padding: var(--space-2);
+}
+
+.screen-record-nowrap {
+  white-space: nowrap;
+}
+
 /* Id, time, author, source: one quiet line under the title, at metadata size.
    The id and time keep their monospace face but not a louder size or hue. */
 .entry-detail-meta {

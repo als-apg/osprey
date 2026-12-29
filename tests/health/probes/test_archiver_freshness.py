@@ -139,6 +139,17 @@ async def test_empty_archiver_block_is_error() -> None:
     assert "no archiver configured" in result.message
 
 
+async def test_a_deployment_that_keeps_no_history_is_skipped_not_failed() -> None:
+    """``archiver.type: no_archiver`` states there is no store: nothing is
+    queried, and no failure is reported for a store that is not meant to exist."""
+    ctx, runtime = _ctx(_SpyArchiver(), config={"archiver": {"type": "no_archiver"}})
+    result = await run({"channel": "BEAM:CURRENT"}, ctx)
+    assert result.status is Status.SKIP
+    assert "keeps no history" in result.message
+    assert "no_archiver" in result.message
+    assert runtime.get_archiver_calls == []
+
+
 # --- Unreachable archiver ---------------------------------------------------
 
 

@@ -68,13 +68,13 @@ _THIS_FILE = Path(__file__).resolve()
 SHIPPED_ROOTS = ("src/osprey", "docs/source", "packages", "plugins")
 
 #: The trees a simulation engine's neutrality is held in: the framework, and
-#: the installable engine package that reads an Open XAL deck. The engine is
-#: written against the deck format, never against the reference machine whose
-#: published deck its tests are measured on, so that machine's name, its
-#: section and device names and its constants stay out of both. The reference
+#: the installable engine packages. An engine is written against its deck
+#: format, never against the reference machine whose published deck its tests
+#: are measured on, so that machine's name, its section and device names and
+#: its constants stay out of them all. The reference
 #: deck itself, vendored as test data outside these trees, is exempt by
 #: construction rather than by an ``allow`` entry.
-ENGINE_NEUTRAL_ROOTS = ("src/osprey", "packages/osprey-pyorbit")
+ENGINE_NEUTRAL_ROOTS = ("src/osprey", "packages/osprey-pyorbit", "packages/osprey-dt4acc")
 
 #: The trees that describe what ships without shipping themselves. An identity
 #: reaches them once the repo is clean of it there, so a sweep stays swept
@@ -156,8 +156,6 @@ DENIED: tuple[Denied, ...] = (
         ),
         sample="  epics_gateway: cagw-alsdmz.example-site.org:5064",
         roots=REPO_ROOTS,
-        # A case that asserts the literal's absence has to spell it.
-        allow=frozenset({"tests/mcp_server/test_phoebus_plt_generator.py"}),
     ),
     Denied(
         name="maintainers' gateway host",
@@ -547,7 +545,6 @@ def test_an_entry_on_the_repo_roots_reaches_them() -> None:
     scanned = {str(path.relative_to(_REPO_ROOT)) for path in _sources(_REPO_ROOT, REPO_ROOTS)}
     for required in (
         "tests/services/bluesky_bridge/test_live_rows.py",
-        "tests/mcp_server/test_phoebus_plt_generator.py",
         "scripts/qmd_probe/export_corpus.py",
         "tests/vitest.setup.mjs",
     ):
@@ -588,6 +585,7 @@ def test_the_neutral_sweep_reaches_the_engine_package() -> None:
     for required in (
         "packages/osprey-pyorbit/src/osprey_pyorbit/deck.py",
         "packages/osprey-pyorbit/README.md",
+        "packages/osprey-dt4acc/README.md",
         "src/osprey/simulation/engines/pyat.py",
     ):
         assert required in scanned, f"{required} is shipped but the neutral sweep cannot see it"

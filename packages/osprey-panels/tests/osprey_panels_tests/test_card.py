@@ -1470,8 +1470,8 @@ def test_a_ring_strip_draws_its_group_in_number_order_when_a_position_is_missing
     first, second = ring.members
     assert first.focus and first.link is None and second.link.target.id == "XR01:IP2"
     assert [r.channel for r in first.rows] == ["XR01-IP1:Pressure-RB"]
-    if ring.ordered == "number":
-        assert ring.caption.startswith("in number order: positions not stated")
+    assert ring.ordered == "number"
+    assert ring.caption.startswith("in number order: positions not stated")
     doc = stub_render(device_card(graph, "XR01:IP1"), graph)
     assert [n for n in nodes(doc) if n["props"].get("tooltip") == "open XR01:IP2"]
 
@@ -1698,21 +1698,41 @@ def test_a_ladder_marks_the_set_points_in_order_and_names_those_not_served(tmp_p
     assert _text(doc, "set points not served, left out: Lolo")
 
 
-def test_entries_of_one_role_are_each_named_by_their_channel(tmp_path):
+@pytest.mark.parametrize(
+    ("role", "names", "labels"),
+    [
+        # one word ("Set point") for two channels would say nothing
+        pytest.param(
+            ("set-point", "entry", None, None),
+            ("Current-SP", "Voltage-SP"),
+            ["Current-SP", "Voltage-SP"],
+            id="entries-by-their-channel",
+        ),
+        # "Enable" twice would not say which is which
+        pytest.param(
+            ("enable", "action", 1.0, "Enable"),
+            ("CH1:ENABLE", "CH2:ENABLE"),
+            ["Enable CH1", "Enable CH2"],
+            id="presses-by-what-tells-their-channel-apart",
+        ),
+    ],
+)
+def test_controls_of_one_role_are_each_named_apart(tmp_path, role, names, labels):
     from osprey_panels.describe import _operate
     from osprey_panels.model import RoleHit
     from osprey_panels.tables import ChannelRole
 
-    role = ChannelRole(
-        "PowerSupply", "set-point", "*", "device", "entry", None, None, None, None, "stated",
+    word, shown_as, press_value, label = role
+    stated = ChannelRole(
+        "PowerSupply", word, "*", "device", shown_as, None, None, press_value, label, "stated",
         "S", "1", "l",
     )  # fmt: skip
     graph = _fronted(tmp_path)
     thing = graph.thing("XR01:PS1", "device")
-    hits = [RoleHit(role, f"XR01:PS1:{name}", "XR01:PS1") for name in ("Current-SP", "Voltage-SP")]
+    hits = [RoleHit(stated, f"XR01:PS1:{name}", "XR01:PS1") for name in names]
     operate, _used, _left = _operate(graph, thing, hits, [])
-    (group,) = operate.groups  # one word ("Set point") for two channels would say nothing
-    assert [c.label for c in group.controls] == ["Current-SP", "Voltage-SP"]
+    (group,) = operate.groups
+    assert [c.label for c in group.controls] == labels
 
 
 def _switch(tmp_path, signal: str | None = "*:TSW1-Sts"):
@@ -2241,23 +2261,6 @@ def test_a_device_whose_presses_all_stand_on_its_front_has_no_operate_block(tmp_
     assert "no operator actions stated" not in [n["props"].get("text") for n in nodes(doc)]
 
 
-def test_presses_that_share_a_word_are_each_named_by_what_tells_their_channel_apart(tmp_path):
-    from osprey_panels.describe import _operate
-    from osprey_panels.model import RoleHit
-    from osprey_panels.tables import ChannelRole
-
-    role = ChannelRole(
-        "PowerSupply", "enable", "*", "device", "action", None, None, 1.0, "Enable", "stated",
-        "S", "1", "l",
-    )  # fmt: skip
-    graph = _fronted(tmp_path)
-    thing = graph.thing("XR01:PS1", "device")
-    hits = [RoleHit(role, f"XR01:PS1:{name}:ENABLE", "XR01:PS1") for name in ("CH1", "CH2")]
-    operate, _used, _left = _operate(graph, thing, hits, [])
-    (group,) = operate.groups  # "Enable" twice would not say which is which
-    assert [c.label for c in group.controls] == ["Enable CH1", "Enable CH2"]
-
-
 def test_what_tells_names_apart_drops_the_segments_they_share():
     from osprey_panels.describe import _apart
 
@@ -2386,7 +2389,7 @@ def test_a_shared_supply_on_a_member_card_links_to_no_unwritten_channels_list(
     out = tmp_path / "out"
     draw = Draw(write_under=write_under)
     write(graph, out, draw=draw)
-    assert not list(out.glob("channels/channels-XR01*"))
+    assert not list(out.glob("channels/*xr01-qf1*"))
     problems = check(graph, out, draw=draw)
     assert not [p for p in problems if p.failing], problems
 
@@ -2693,25 +2696,32 @@ def test_a_device_with_two_own_channels_of_a_role_gets_no_default_tile_for_it(tm
     assert ("State", "XR01-IP1:State-Sts") in tiles  # a role of one own channel still is
 
 
+def _with_operate(graph, operate) -> dict:
+    """The card of XR01:PS1 drawn with *operate* in place of its own operate block."""
+    from dataclasses import replace
+
+    from osprey_panels.view import Operate
+
+    card = device_card(graph, "XR01:PS1")
+    sections = tuple(
+        replace(s, items=(operate,)) if any(isinstance(i, Operate) for i in s.items) else s
+        for s in card.sections
+    )
+    assert sections != card.sections  # the card has an operate block to replace
+    return stub_render(replace(card, sections=sections), graph)
+
+
 def test_short_control_rows_use_the_width_in_columns(panel_graph) -> None:
     """Rows that end at their button stand side by side in as many columns as fit
     the panel, filled downward, each on the panel's columns moved over; an
     entry's rows stand one under the other."""
-    from dataclasses import replace
-
     from osprey_panels.view import Control, ControlGroup, Operate
 
     presses = tuple(
         Control(f"Reset {i}", f"XR01-PS1:Reset{i}-Cmd", press_value=1.0) for i in range(1, 7)
     )
     operate = Operate((ControlGroup("action", "reset", presses, ""),))
-    card = device_card(panel_graph, "XR01:PS1")
-    sections = tuple(
-        replace(s, items=(operate,)) if any(isinstance(i, Operate) for i in s.items) else s
-        for s in card.sections
-    )
-    assert sections != card.sections  # the card has an operate block to replace
-    doc = stub_render(replace(card, sections=sections), panel_graph)
+    doc = _with_operate(panel_graph, operate)
     buttons = [
         n["geometry"] for n in _by_type(doc, "pv-button")
         if str(n["props"].get("label", "")).startswith("Reset")
@@ -2730,8 +2740,6 @@ def test_choices_in_a_row_stand_side_by_side_in_cells(panel_graph) -> None:
     """Several choices of two segments each stand in cells side by side, their
     segments right after the name, each cell's segments in one column, and the
     run is less tall than one choice to a row."""
-    from dataclasses import replace
-
     from osprey_panels.view import Control, ControlGroup, Operate
 
     def choice(i: int) -> ControlGroup:
@@ -2744,12 +2752,7 @@ def test_choices_in_a_row_stand_side_by_side_in_cells(panel_graph) -> None:
         return ControlGroup("choice", f"Mode {i}", segments, f"writes XR01-PS1:Mode{i}-Sel")
 
     operate = Operate(tuple(choice(i) for i in range(1, 7)))
-    card = device_card(panel_graph, "XR01:PS1")
-    sections = tuple(
-        replace(s, items=(operate,)) if any(isinstance(i, Operate) for i in s.items) else s
-        for s in card.sections
-    )
-    doc = stub_render(replace(card, sections=sections), panel_graph)
+    doc = _with_operate(panel_graph, operate)
     tags = [n["geometry"] for n in _by_type(doc, "text-label") if n["props"]["text"] == "CHOICE"]
     rows = [g for g in tags if g["y"] > min(t["y"] for t in tags)]  # not the legend's
     assert len(rows) == 1  # the kind's tag once, at the head of the run
@@ -2762,8 +2765,6 @@ def test_choices_in_a_row_stand_side_by_side_in_cells(panel_graph) -> None:
 def test_a_choice_too_long_for_its_line_reads_downward(panel_graph) -> None:
     """A choice whose segments do not fit one line stands in columns read downward,
     as an action group's rows do: the second segment under the first."""
-    from dataclasses import replace
-
     from osprey_panels.view import Control, ControlGroup, Operate
 
     segments = tuple(
@@ -2771,12 +2772,7 @@ def test_a_choice_too_long_for_its_line_reads_downward(panel_graph) -> None:
         for v in range(12)
     )
     operate = Operate((ControlGroup("choice", "Mode", segments, "writes XR01-PS1:Mode-Sel"),))
-    card = device_card(panel_graph, "XR01:PS1")
-    sections = tuple(
-        replace(s, items=(operate,)) if any(isinstance(i, Operate) for i in s.items) else s
-        for s in card.sections
-    )
-    doc = stub_render(replace(card, sections=sections), panel_graph)
+    doc = _with_operate(panel_graph, operate)
     at = {n["props"]["label"]: n["geometry"] for n in _by_type(doc, "pv-button")
           if str(n["props"].get("label", "")).startswith("S")}  # fmt: skip
     assert len({g["y"] for g in at.values()}) > 1  # more than one line
@@ -2831,20 +2827,13 @@ def test_a_device_s_channels_and_its_card_rows_stand_in_number_order(tmp_path) -
 def test_groups_of_one_kind_that_follow_each_other_carry_one_tag(panel_graph) -> None:
     """Two entry groups, each with its line of what it writes, are one run: the
     kind's tag stands once, at its head; each group keeps its own rows."""
-    from dataclasses import replace
-
     from osprey_panels.view import Control, ControlGroup, Operate
 
     groups = tuple(
         ControlGroup("entry", role, (Control(role, f"XR01-PS1:{role}-SP"),), f"writes {role}")
         for role in ("Low", "High")
     )
-    card = device_card(panel_graph, "XR01:PS1")
-    sections = tuple(
-        replace(s, items=(Operate(groups),)) if any(isinstance(i, Operate) for i in s.items) else s
-        for s in card.sections
-    )
-    doc = stub_render(replace(card, sections=sections), panel_graph)
+    doc = _with_operate(panel_graph, Operate(groups))
     tags = [n for n in _by_type(doc, "text-label") if n["props"]["text"] == "ENTRY"]
     assert len(tags) == 2  # the legend's and the run's, not one per group
     assert len(_by_type(doc, "pv-text-input")) == 2

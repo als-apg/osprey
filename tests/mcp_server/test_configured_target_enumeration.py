@@ -1,7 +1,7 @@
 """Enumerators walk the targets a deployment configures, not the vocabulary.
 
 ``osprey_connectors.types.CONTROL_TARGETS`` is the list of machines that *can*
-exist — it grew a third name when the live stand-in became a target of its own.
+exist — it grew a third name when the stand-in became a target of its own.
 Anything that enumerates targets *for a deployment* has to walk
 :func:`~osprey_connectors.types.configured_targets` instead, or widening the
 vocabulary silently grows a ``standin`` row, probe and posture on every
@@ -32,12 +32,12 @@ def _config(*, standin: bool) -> dict:
     """
     connector = {"epics": dict(_EPICS_BLOCK), "virtual_accelerator": dict(_VA_BLOCK)}
     if standin:
-        connector["live_standin"] = dict(_STANDIN_BLOCK)
+        connector["standin"] = dict(_STANDIN_BLOCK)
     return {"control_system": {"type": "virtual_accelerator", "connector": connector}}
 
 
 def test_two_target_roster_has_no_standin_row():
-    """A deployment with no ``live_standin`` block gets no ``standin`` row.
+    """A deployment with no ``standin`` block gets no ``standin`` row.
 
     Absent, not present-and-unavailable: a row saying a stand-in cannot be
     switched to is a claim that there is one, and an operator reading the

@@ -19,4 +19,4 @@ WORKSPACE_MEMBERS: tuple[str, ...] = (
     "pyaml-cs-osprey",
 )
 
-NOT_SHIPPED: tuple[str, ...] = ("osprey-panels", "osprey-pyorbit")
+NOT_SHIPPED: tuple[str, ...] = ("osprey-panels", "osprey-pyorbit", "osprey-dt4acc")

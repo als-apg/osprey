@@ -120,7 +120,9 @@ def _motion_bands(records: FacilityRecords) -> dict[str, float]:
     from osprey_connectors.simulation.envelope import motion_envelope
 
     return {
-        channel["id"]: motion_envelope(channel.get("simulation"))
+        channel["id"]: motion_envelope(
+            channel.get("simulation"), start=records.engine_start(channel["id"])
+        )
         for channel in records.of_kind("channel")
     }
 

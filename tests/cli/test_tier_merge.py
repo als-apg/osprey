@@ -5,8 +5,7 @@ and it never subtracts. An app is attached to its deployment by what it is, not
 by what it spells: the resolver sets the attachment facts (no services of its
 own, no web-terminal tier of its own) and refuses a file that spells them. Root
 profiles and host-variant overlays keep ``exclude:`` — it is the only way an
-overlay subtracts — and a the retired layer directory file is read with its old meaning for
-the one release it is still accepted.
+overlay subtracts.
 """
 
 from __future__ import annotations
@@ -24,7 +23,6 @@ from osprey.cli.build_profile_merge import (
 from osprey.cli.build_profile_resolve import resolve_build_profile
 from osprey.cli.profile_root import ProfileKind
 from osprey_connectors.errors import BuildProfileError
-from tests._retired_layout import RETIRED_LAYER_DIRNAME
 
 _ROOT = {
     "name": "Facility",
@@ -151,12 +149,11 @@ def test_attachment_of_a_shared_login_over_a_bare_root(tmp_path: Path) -> None:
     assert config.pop("modules.web_terminals.enabled") is False
     assert config.pop("modules.web_terminals.shared") == ["logbook"]
     # What remains is only the shared login's seal: writes off, setup tool
-    # denied, Config panel and gallery writes off.
+    # denied, Config panel and raw terminal off.
     assert config == {
         "control_system.writes": "never",
         "claude_code.permissions.deny": ["mcp__osprey_workspace__setup_patch"],
         "web.config_panel.enabled": False,
-        "web.scaffold_gallery.write_enabled": False,
         "web.terminal": False,
     }
 
@@ -228,12 +225,15 @@ def test_container_runtime_spelled_in_a_layer_is_refused(
 
 
 def test_other_web_terminals_keys_in_a_tier_are_not_attachment(tmp_path: Path) -> None:
+    """Another login-service key is the deployment's setting, not an attachment fact."""
     path = _repo(
         tmp_path, "tiers/readonly.yml", {"config": {"modules.web_terminals.idle_timeout": 30}}
     )
-    config = _resolve(path).raw["config"]
-    assert config["modules.web_terminals.idle_timeout"] == 30
-    assert config["modules.web_terminals.enabled"] is False
+    with pytest.raises(BuildProfileError) as excinfo:
+        _resolve(path)
+    message = str(excinfo.value)
+    assert message.startswith("tiers/readonly.yml:2 sets modules.web_terminals.idle_timeout,")
+    assert "set it in profile.yml" in message
 
 
 # ── exclude: refused in every login ──────────────────────────────────────────
@@ -319,15 +319,7 @@ def test_golden_variant_overlay_subtracts_a_service(tmp_path: Path) -> None:
     assert profile_dir == repo.resolve()
 
 
-# ── the retired layer directory ──────────────────────────────────────────────
-
-
-def test_a_file_in_the_retired_layer_directory_is_refused_naming_revalidate(
-    tmp_path: Path,
-) -> None:
-    path = _repo(tmp_path, f"{RETIRED_LAYER_DIRNAME}/reader.yml", {"name": "Reader"})
-    with pytest.raises(BuildProfileError, match="osprey init --revalidate"):
-        _resolve(path)
+# ── kind by location ─────────────────────────────────────────────────────────
 
 
 def test_kind_is_location_not_content(tmp_path: Path) -> None:

@@ -1,0 +1,5 @@
+name: Demo Light Source
+web_panels: [ariel, lattice]
+apps:
+  lattice:
+    shown: [operators]

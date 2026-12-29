@@ -1,0 +1,10 @@
+row: deployment
+format: 22
+kind: guided
+refuse_from: "2026.12"
+files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  What `roster-keys-to-tier` leaves to you: a `persona` beside a different
+  `tier`, a field of the `personas` catalog with no clear place in a login
+  file, and a key a login file in `tiers/` may not hold (`exclude`,
+  `deploy_services`, `services` or `modules.web_terminals.enabled`).

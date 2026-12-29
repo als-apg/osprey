@@ -1,0 +1,8 @@
+{% for name, entry in facility_facts.device_classes | dictsort(case_sensitive=true) %}| {{ ('"' ~ (entry.aliases | join('", "')) ~ '"') if entry.aliases else name }} | channels of {{ name }} devices ({{ entry.count }}); their names and descriptions name the device |
+{% endfor %}{% for place in facility_facts.places if place.names %}| "{{ place.names | join('", "') }}" | the place `{{ place.id }}`{% if place.level %} ({{ place.level }}){% endif %}; match its id or names in channel names and descriptions |
+{% endfor %}{% set role_words = {
+  "readback": '"readback" / "monitor" / "measured"',
+  "setpoint": '"setpoint" / "control" / "set"',
+  "none": '"status" / "neither read back nor set"',
+} %}{% for role in facility_facts.vocabulary.roles | dictsort(case_sensitive=true) | map("first") %}{% set signals = facility_facts.vocabulary.signals | dictsort(case_sensitive=true) | selectattr("1.roles." ~ role, "defined") | map("first") | list %}| {{ role_words.get(role, '"' ~ role ~ '"') }} | a {{ role }} channel{% if signals %}; this facility's {{ role }} signals are {{ '`' ~ (signals | join('`, `')) ~ '`' }} — put the signal's words in the question{% endif %} |
+{% endfor -%}

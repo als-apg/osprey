@@ -1,0 +1,2 @@
+- {id: QD:SP, role: setpoint, unit: Amp, on: {device: SR/QD}}
+- {id: RACK3:QD:SP, role: setpoint, unit: Amp, tags: [rack], on: {device: SR/QD}}

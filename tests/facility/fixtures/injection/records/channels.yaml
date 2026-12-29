@@ -1,16 +1,16 @@
 # The chain's setpoints: the request and the four parameters.
-- {id: INJ:SHOT:REQ, role: setpoint}
-- {id: INJ:GUN:CHARGE:SP, role: setpoint}
-- {id: INJ:TRANSFER:EFF:SP, role: setpoint}
-- {id: INJ:RING:EFF:SP, role: setpoint}
-- {id: INJ:RING:CURRENT:SP, role: setpoint}
+- {id: INJ:SHOT:REQ, role: setpoint, 'on': {device: INJ/SHOT}}
+- {id: INJ:GUN:CHARGE:SP, role: setpoint, 'on': {device: INJ/GUN}}
+- {id: INJ:TRANSFER:EFF:SP, role: setpoint, 'on': {device: INJ/TRANSFER}}
+- {id: INJ:RING:EFF:SP, role: setpoint, 'on': {device: INJ/RING}}
+- {id: INJ:RING:CURRENT:SP, role: setpoint, 'on': {device: INJ/RING}}
 # The chain's readings.
-- {id: INJ:SHOT:COUNT}
-- {id: INJ:TRANSFER:COUNT}
-- {id: INJ:TRANSFER:CHARGE}
-- {id: INJ:TRANSFER:EFF}
-- {id: INJ:RING:CHARGE}
-- {id: INJ:RING:EFF}
-- {id: INJ:RING:CURRENT}
-- {id: INJ:RING:CURRENT:FAST}
-- {id: INJ:SHOT:BUSY}
+- {id: INJ:SHOT:COUNT, 'on': {device: INJ/SHOT}}
+- {id: INJ:TRANSFER:COUNT, 'on': {device: INJ/TRANSFER}}
+- {id: INJ:TRANSFER:CHARGE, 'on': {device: INJ/TRANSFER}}
+- {id: INJ:TRANSFER:EFF, 'on': {device: INJ/TRANSFER}}
+- {id: INJ:RING:CHARGE, 'on': {device: INJ/RING}}
+- {id: INJ:RING:EFF, 'on': {device: INJ/RING}}
+- {id: INJ:RING:CURRENT, 'on': {device: INJ/RING}}
+- {id: INJ:RING:CURRENT:FAST, 'on': {device: INJ/RING}}
+- {id: INJ:SHOT:BUSY, 'on': {device: INJ/SHOT}}

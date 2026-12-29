@@ -36,9 +36,11 @@ from osprey.audit.envelope import DECISION_ALLOWED
 from osprey.deployment.runtime_helper import get_runtime_command
 from osprey.deployment.web_terminals.naming import web_container_name
 from osprey.deployment.web_terminals.ports import allocate_ports, base_ports_from_config
+from osprey.deployment.web_terminals.render_naming import RENDER_KIND_PERSON
 from osprey.deployment.web_terminals.roster import (
     entry_is_shared,
     is_app_entry,
+    is_card_member,
     resolve_access_principals,
     resolve_cards,
 )
@@ -96,12 +98,21 @@ def _principals(entry: Mapping[str, Any]) -> list[str]:
 
 
 def _opened_by(principals: list[str]) -> str:
-    """The principals in words, for the table's last column."""
+    """The principals in words, for the table's last column.
+
+    A bare card-name member is printed as the card name it is.
+    """
     words = {"roster": "any roster login", "self": "self"}
     return ", ".join(words.get(member, member) for member in principals)
 
 
-def _may_open(person: Mapping[str, Any], card: Mapping[str, Any], *, claim: str) -> bool:
+def _may_open(
+    person: Mapping[str, Any],
+    card: Mapping[str, Any],
+    *,
+    claim: str,
+    method: str | None = None,
+) -> bool:
     """Whether a person on the roster may open a card, under the sidecar's rules."""
     identity = person.get("identity") or person["name"]
     for member in card["access"]:
@@ -110,11 +121,21 @@ def _may_open(person: Mapping[str, Any], card: Mapping[str, Any], *, claim: str)
         if member == "self" and person["name"] == card["name"]:
             return True
         # The render spells a tier out as its people's identities, so a person
-        # without one is admitted by nothing it expands to.
+        # without one is admitted by nothing it expands to. A tier is the
+        # card's tier, never its render: a card on a derived group keeps it.
         if (
             member.startswith(_TIER_PREFIX)
             and person.get("identity")
-            and person.get("render") == member[len(_TIER_PREFIX) :]
+            and person.get("tier") == member[len(_TIER_PREFIX) :]
+        ):
+            return True
+        # A bare card name admits the person whose card it is. The render
+        # spells it as that person's identity: the roster name under
+        # password, the oidc_subject under oidc, nobody under any other method.
+        if (
+            is_card_member(member)
+            and member == person["name"]
+            and (method == "password" or (method == "oidc" and person.get("identity")))
         ):
             return True
         if member.startswith(_USER_PREFIX) and same_identity(
@@ -134,6 +155,7 @@ def build_roster_report(
     *,
     project_name: str,
     shared_titles: Mapping[str, str] | None = None,
+    person_files: Mapping[str, Path] | None = None,
 ) -> dict[str, Any]:
     """The whole answer for one deployment, as a JSON-ready document.
 
@@ -142,12 +164,17 @@ def build_roster_report(
         repo_root: The deployment repo root, which render paths are relative to.
         project_name: The deployment's project name.
         shared_titles: Each shared login's title, as :func:`login_titles_in` reads them.
+        person_files: The repo's person files, as
+            :func:`~osprey.cli.profile_root.person_files` lists them.
 
     Returns:
         ``deployment``, ``auth``, ``default_tier``, ``cards`` (every card, with
-        ``kind`` ``user`` or ``app``), ``people`` (each named login with the
-        cards it may open), ``off_roster`` (cards a ``user:`` or ``domain:``
-        principal opens beyond the roster) and ``unused_tiers``.
+        ``kind`` ``user`` or ``app``; a person's card carries ``own_file``, the
+        repo-relative path of their person file or ``None``), ``people`` (each
+        named login with the cards it may open), ``off_roster`` (cards a
+        ``user:`` or ``domain:`` principal opens beyond the roster),
+        ``unused_tiers`` and ``own_files_not_built`` (every name on which the
+        person files and the last build's ``kind: person`` renders disagree).
     """
     modules = _as_dict(config.get("modules"))
     web_terminals = _as_dict(modules.get("web_terminals"))
@@ -157,6 +184,13 @@ def build_roster_report(
     catalog = _as_dict(web_terminals.get("renders"))
     registry = _as_dict(web_terminals.get("registry"))
     base_ports = base_ports_from_config(web_terminals, base=resolve_port_base(config))
+
+    files = dict(person_files or {})
+    built = {
+        name
+        for name, render in catalog.items()
+        if _as_dict(render).get("kind") == RENDER_KIND_PERSON
+    }
 
     cards: list[dict[str, Any]] = []
     for entry in resolve_cards(
@@ -180,12 +214,14 @@ def build_roster_report(
                 "display_name": entry.get("display_name"),
                 "identity": entry.get("oidc_subject"),
                 "control_identity": entry.get("control_identity"),
+                "tier": entry.get("tier"),
                 "render": render,
                 "writes": _render_writes(repo_root, _as_dict(catalog.get(render or ""))),
                 "port": port,
                 "access": principals,
                 "opened_by": _opened_by(principals),
                 "shared": is_app or entry_is_shared(dict(entry)),
+                "own_file": None if is_app else _own_file(repo_root, files.get(entry["name"])),
             }
         )
 
@@ -193,7 +229,9 @@ def build_roster_report(
     for card in cards:
         if card["kind"] != "user" or card["shared"]:
             continue
-        opens = [other["name"] for other in cards if _may_open(card, other, claim=claim)]
+        opens = [
+            other["name"] for other in cards if _may_open(card, other, claim=claim, method=method)
+        ]
         people.append(
             {
                 "name": card["name"],
@@ -204,7 +242,8 @@ def build_roster_report(
             }
         )
 
-    used = {card["render"] for card in cards}
+    # A tier is used when a card runs it, on its base render or a derived group.
+    used = {card["tier"] for card in cards}
     used.add(_as_dict(_as_dict(config.get("services")).get("dispatch_worker")).get("tier"))
     unused_tiers = sorted(
         name
@@ -239,7 +278,18 @@ def build_roster_report(
         "people": people,
         "off_roster": off_roster,
         "unused_tiers": unused_tiers,
+        "own_files_not_built": sorted(built.symmetric_difference(files)),
     }
+
+
+def _own_file(repo_root: Path, path: Path | None) -> str | None:
+    """A person file's path relative to the repo, or ``None`` when there is none."""
+    if path is None:
+        return None
+    try:
+        return Path(path).relative_to(repo_root).as_posix()
+    except ValueError:
+        return Path(path).as_posix()
 
 
 def _container_state(runtime: str, container: str) -> str | None:

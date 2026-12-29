@@ -32,6 +32,7 @@ from osprey.simulation.engines.pyat_tolerant import (
     NoClosedOrbit,
     TolerantPeriodicSimulator,
 )
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.records import FacilityRecords
 
 MODEL = "SR"
@@ -264,7 +265,7 @@ class TestALoadThroughAnUnstableMiddle:
         model = _build(demo, demo["settings"])
         quadrupole = min(
             entry["address"]
-            for entry in demo["wiring"]
+            for entry in wired_channels(demo["wiring"])
             if entry.get("direction") == "write" and ":MAG:QF:" in entry["address"]
         )
         held = model.get([quadrupole, CORRECTOR])

@@ -17,6 +17,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from osprey.cli.build_profile_deploy import limits_block_errors
 
 CUSTOM_TYPE = "mypkg.SiteConnector"
@@ -131,7 +133,7 @@ def test_a_deeper_pair_below_control_system_passes() -> None:
 
 def test_a_config_with_no_limits_keys_passes() -> None:
     config = {
-        "control_system.type": "live_standin",
+        "control_system.type": "standin",
         "control_system.writes_enabled": False,
         "control_system.connector.virtual_accelerator.writes_enabled": True,
     }
@@ -167,9 +169,28 @@ def test_a_stray_block_for_a_type_the_deployment_does_not_run_is_still_checked()
     config = {
         "control_system.type": "virtual_accelerator",
         "control_system.connector.virtual_accelerator.serving": "in_process",
-        "control_system.connector.live_standin.limits_checking.enabled": True,
+        "control_system.connector.standin.limits_checking.enabled": True,
     }
     errors = limits_block_errors(config)
     assert len(errors) == 1
-    assert "live_standin" in errors[0]
+    assert "standin" in errors[0]
     assert "mode" in errors[0]
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"control_system.connector.live_standin.gateways": {}},
+        {"control_system.connector": {"mock": {}}},
+        {"control_system": {"connector": {"mock": {"response_delay_ms": 1}}}},
+    ],
+    ids=["flat", "prefix", "nested"],
+)
+def test_a_connector_block_no_target_resolves_beside_is_refused(config: dict[str, Any]) -> None:
+    (error,) = limits_block_errors(config)
+    assert "no connector type is named" in error
+    assert "rename the block to the connector type it configures or remove it" in error
+
+
+def test_a_connector_block_of_a_custom_type_passes() -> None:
+    assert limits_block_errors({"control_system.connector": {CUSTOM_TYPE: {"host": "x"}}}) == []

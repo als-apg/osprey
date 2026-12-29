@@ -53,7 +53,6 @@ def gated(service) -> TestClient:
     app = FastAPI()
     app.include_router(routes.router)
     app.state.ariel_service = service
-    app.state.config_panel_enabled = True
     app.state.web_credentials = WebCredentials(
         operator_secret=OPERATOR_SECRET, panel_token="ariel-upload-panel-token"
     )
@@ -80,14 +79,13 @@ def test_the_upload_without_the_header_is_refused_and_creates_nothing(gated, ser
 
 
 def test_the_upload_with_the_header_passes_the_gate(gated):
-    """Admitted: whatever the route then answers, it is not the gate's refusal.
+    """Admitted: whatever the route then answers, it is none of the gate's refusals.
 
     The route itself is exercised by ``test_routes.py``; here only the gate's
     decision is under test, so the route's own answer is not asserted on.
     """
     response = _upload(gated, {FORM_UPLOAD_HEADER: "1"})
-    assert response.status_code != 415, response.text
-    assert response.json().get("detail") != REFUSAL["detail"]
+    assert response.status_code not in (401, 403, 415), response.text
 
 
 def test_a_urlencoded_entry_create_is_refused(gated, service):

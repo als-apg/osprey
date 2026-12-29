@@ -19,7 +19,13 @@ both at the root, so adding, changing or dropping either is neither breaking nor
 additive; the generator's own test checks that the identity is right. Below the
 root, ``$schema`` and ``$id`` compare like any other keyword.
 
-**Additive**: a new optional property, a new ``$defs`` entry, a new enum member.
+A ``$defs`` entry is a name inside the schema, never a key of a document. One
+the newer schema drops while it adds exactly one entry that is an additive
+extension of it is a rename: each ``$ref`` from the old name to the new one
+compares as the two definitions, and the rename is additive.
+
+**Additive**: a new optional property, a new ``$defs`` entry, a new enum member,
+a renamed ``$defs`` entry.
 **Breaking**: a removed or renamed property, a changed ``type``, ``$ref``,
 ``anyOf`` or ``const``, a removed enum member, a newly required field. Any other
 difference is one the classifier cannot vouch for, and is breaking too.
@@ -30,6 +36,7 @@ Standard library only.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
@@ -45,6 +52,13 @@ _SCHEMA_MAPS = frozenset({"properties", "$defs"})
 
 #: Keywords whose value is one subschema (or a boolean schema).
 _SUBSCHEMAS = frozenset({"items", "additionalProperties"})
+
+#: The prefix of a ``$ref`` to a root definition.
+_DEFS_REF = "#/$defs/"
+
+#: The root ``$defs`` entries the newer schema renamed, old name to new, for the
+#: classification in progress.
+_RENAMES: ContextVar[Mapping[str, str]] = ContextVar("_RENAMES")
 
 
 @dataclass(frozen=True)
@@ -79,8 +93,33 @@ def classify(old: Mapping[str, Any], new: Mapping[str, Any]) -> Compatibility:
     """
     breaking: list[str] = []
     additions: list[str] = []
-    _compare(without_identity(old), without_identity(new), "#", breaking, additions)
+    old, new = without_identity(old), without_identity(new)
+    token = _RENAMES.set(_renames(old.get("$defs"), new.get("$defs")))
+    try:
+        _compare(old, new, "#", breaking, additions)
+    finally:
+        _RENAMES.reset(token)
     return Compatibility(tuple(breaking), tuple(additions))
+
+
+def _renames(before: Any, after: Any) -> dict[str, str]:
+    """The root definitions *after* renamed: old name to new.
+
+    A name *before* holds that *after* does not is renamed to the one name
+    *after* adds whose definition is an additive extension of it; with no such
+    name, or more than one, it is removed.
+    """
+    if not isinstance(before, Mapping) or not isinstance(after, Mapping):
+        return {}
+    added = [name for name in after if name not in before]
+    renames: dict[str, str] = {}
+    for name in before:
+        if name in after:
+            continue
+        matches = [new for new in added if classify(before[name], after[new]).additive]
+        if len(matches) == 1:
+            renames[name] = matches[0]
+    return renames
 
 
 def _compare(old: Any, new: Any, where: str, breaking: list[str], additions: list[str]) -> None:
@@ -112,8 +151,19 @@ def _compare(old: Any, new: Any, where: str, breaking: list[str], additions: lis
             _compare_enum(before, after, at, breaking, additions)
         elif key == "required":
             _compare_required(before, after, at, breaking)
+        elif key == "$ref" and _renamed(before, after):
+            continue
         elif before != after:
             breaking.append(f"{at}: changed from {before!r} to {after!r}")
+
+
+def _renamed(before: Any, after: Any) -> bool:
+    """Whether ``$ref`` *after* names the definition *before* names, renamed."""
+    if not isinstance(before, str) or not isinstance(after, str):
+        return False
+    if not before.startswith(_DEFS_REF) or not after.startswith(_DEFS_REF):
+        return False
+    return _RENAMES.get({}).get(before[len(_DEFS_REF) :]) == after[len(_DEFS_REF) :]
 
 
 def _compare_map(
@@ -134,7 +184,11 @@ def _compare_map(
     for name in sorted(set(before) | set(after)):
         here = f"{at}/{name}"
         if name not in after:
-            breaking.append(f"{here}: removed")
+            renamed = _RENAMES.get({}).get(name) if key == "$defs" else None
+            if renamed is None:
+                breaking.append(f"{here}: removed")
+            else:
+                additions.append(f"{here}: renamed {renamed}")
         elif name not in before:
             if key == "properties" and name in required:
                 breaking.append(f"{here}: added as a required property")

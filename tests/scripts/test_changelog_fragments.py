@@ -1010,6 +1010,15 @@ class TestNeedsFragment:
     def test_an_empty_diff_needs_nothing(self):
         assert cf.needs_fragment([]) is False
 
+    @pytest.mark.parametrize("path", cf.RELEASE_LISTED)
+    def test_a_manifest_the_release_lists_needs_none(self, path):
+        assert path.startswith(cf.GATED_PREFIXES)
+        assert cf.needs_fragment([path]) is False
+
+    def test_a_manifest_the_release_lists_does_not_excuse_the_file_beside_it(self):
+        beside = "src/osprey/apps/js_check/vitest.config.js"
+        assert cf.needs_fragment([*cf.RELEASE_LISTED, beside]) is True
+
 
 class TestGateFailures:
     """The three PR-shape rules, exercised without a git repository.

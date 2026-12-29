@@ -15,8 +15,9 @@ A served value is therefore the held value plus at most its envelope::
       + _MOTION_SIGMAS x noise sigma
       + tooth depth
 
-where a relative noise sigma is taken at the seed's own ``nominal``, or at
-the level a ``topoff`` seed holds, and the tooth depth is how far a
+where a relative noise sigma is taken at the behaviour's own ``start``, at
+the level a ``topoff`` behaviour holds, or, on a channel a model wires, at the
+start value its engine gives, and the tooth depth is how far a
 ``topoff`` seed's sawtooth carries the reading from that level. A
 channel that declares no motion, or that an active scenario stills, has an
 envelope of 0.0.
@@ -37,9 +38,9 @@ from osprey_connectors.simulation.values import _real
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from osprey_connectors.simulation.records import (
+        BehaviourRecord,
         NoiseRecord,
         ResolvedCoupling,
-        SeedRecord,
     )
 
 __all__ = [
@@ -128,13 +129,13 @@ def _noise_sigma(noise: object, nominal: object = None) -> float:
     Args:
         noise: A ``noise`` record, ``{absolute: <sigma>}`` or ``{relative:
             <fraction>}``, or None.
-        nominal: The seed's ``nominal``, which a relative term is taken of.
+        nominal: The behaviour's ``start``, which a relative term is taken of.
 
     Returns:
         ``|absolute|``, or ``|relative| x |nominal|``; 0.0 for no record.
 
     Raises:
-        ValueError: The record is relative and ``nominal`` is not a number.
+        ValueError: The record is relative and ``start`` is not a number.
     """
     if not noise:
         return 0.0
@@ -145,7 +146,7 @@ def _noise_sigma(noise: object, nominal: object = None) -> float:
         return 0.0
     base = _number(nominal)
     if base is None:
-        raise ValueError(f"a relative noise is taken of a numeric nominal, not {nominal!r}")
+        raise ValueError(f"a relative noise is taken of a numeric start value, not {nominal!r}")
     return relative * abs(base)
 
 
@@ -156,7 +157,7 @@ def _term(noise: NoiseRecord | None) -> float:
     return float(noise.get(_ABSOLUTE) or noise.get(_RELATIVE) or 0.0)
 
 
-def declares_motion(seed: SeedRecord | None) -> bool:
+def declares_motion(seed: BehaviourRecord | None) -> bool:
     """Whether a seed states motion: a non-zero noise term, ``drift``, or ``topoff``."""
     if not seed:
         return False
@@ -166,11 +167,12 @@ def declares_motion(seed: SeedRecord | None) -> bool:
 
 
 def motion_envelope(
-    seed: SeedRecord | None,
+    seed: BehaviourRecord | None,
     *,
     noise: NoiseRecord | None = None,
     couplings: Iterable[ResolvedCoupling] = (),
     still: bool = False,
+    start: object = None,
 ) -> float:
     """The band a channel's motion keeps its value within around the held value.
 
@@ -182,6 +184,8 @@ def motion_envelope(
             drive}`` with ``drive`` the driver's ``{kind, amplitude,
             period_s}``.
         still: The active scenarios still the channel.
+        start: The start value a wired channel has from its engine, which a
+            relative noise is taken of when the behaviour states none.
 
     Returns:
         ``|drift.amplitude| + sum |gain| x (1 + |gain_wander.amplitude|) x
@@ -196,14 +200,16 @@ def motion_envelope(
             for coupling in couplings
         ),
         still,
+        start,
     )
 
 
 def _envelope(
-    seed: SeedRecord | None,
+    seed: BehaviourRecord | None,
     noise: object,
     couplings: Iterable[tuple[object, object, object]],
     still: bool,
+    start: object = None,
 ) -> float:
     """:func:`motion_envelope`, each coupling as ``(gain, gain_wander, drive)``."""
     if still:
@@ -222,14 +228,15 @@ def _envelope(
         envelope += topoff.tooth_depth(shape)
     held = topoff.held_value(seed)
     record = noise if noise is not None else seed.get("noise")
-    nominal = held if held is not None else seed.get("nominal")
-    return envelope + _MOTION_SIGMAS * _noise_sigma(record, nominal)
+    level = held if held is not None else seed.get("start", start)
+    return envelope + _MOTION_SIGMAS * _noise_sigma(record, level)
 
 
 def active_envelopes(
-    seeds: Mapping[str, SeedRecord],
+    seeds: Mapping[str, BehaviourRecord],
     scenarios: Mapping[str, Mapping[str, object]],
     active: Sequence[str],
+    starts: Mapping[str, object] | None = None,
 ) -> dict[str, float]:
     """Every seeded, coupled or noise-replaced channel's envelope under ``active``.
 
@@ -246,6 +253,9 @@ def active_envelopes(
             ``noise`` are read.
         active: The active scenario names, in order; a name ``scenarios``
             lacks adds nothing.
+        starts: The start values the engines give the wired channels, by
+            address, which a relative noise is taken of when the channel's
+            behaviour states none.
 
     Returns:
         The envelope by address, sorted.
@@ -283,6 +293,7 @@ def active_envelopes(
             noise.get(address),
             resolved.get(address, ()),
             address in still,
+            (starts or {}).get(address),
         )
         for address in sorted(addresses)
     }

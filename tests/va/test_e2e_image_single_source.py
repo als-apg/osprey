@@ -22,7 +22,7 @@ CONSUMERS = frozenset(
         "tests/va/e2e/conftest.py",
         "tests/va/e2e/_guarded_measure.py",
         "tests/va/e2e/test_bench_ioc_live.py",
-        "tests/va/e2e/test_live_standin.py",
+        "tests/va/e2e/test_standin.py",
         "tests/va/e2e/test_model_status_va.py",
         "tests/va/e2e/test_per_target_posture.py",
         "tests/va/e2e/test_planted_journal.py",

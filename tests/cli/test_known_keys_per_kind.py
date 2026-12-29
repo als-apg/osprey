@@ -30,6 +30,7 @@ from osprey.cli.build_profile_load import (
     reject_unknown_kind_keys,
 )
 from osprey.cli.profile_root import ProfileKind
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from osprey.utils.workspace import LAYER_DIR_KINDS
 from osprey_connectors.errors import BuildProfileError
 
@@ -48,6 +49,9 @@ _DEPLOYMENT_KEYS = frozenset(
         "exclude",
         "agent_record",
         "watchdogs",
+        # App selection has one home: the app's line in profile.yml. A tier
+        # file's `apps:` is refused with a pointer to it.
+        "apps",
     }
 )
 
@@ -120,7 +124,9 @@ def test_a_deployment_key_in_a_tier_is_refused_naming_the_tier_keys(key: str) ->
     assert "tiers/ro.yml" in message
     assert f"{key!r} (legal only in the deployment's profile.yml)" in message
     assert "valid keys in a tier are:" in message
-    listed = message.split("valid keys in a tier are:", 1)[1]
+    # The key list is the first line; a key with a replacement spelling (`apps`)
+    # adds a pointer on the lines after it.
+    listed = message.split("valid keys in a tier are:", 1)[1].split("\n", 1)[0]
     for legal in ("extra_mounts", "seed_base", "image", "skills", "config"):
         assert legal in listed
     assert f" {key}," not in listed and not listed.rstrip(".").endswith(f" {key}")
@@ -150,8 +156,8 @@ def test_the_root_kind_uses_the_root_set() -> None:
         reject_unknown_kind_keys({"name": "p", "image": "x"}, ProfileKind.ROOT, "p")
 
 
-def test_a_retired_preset_key_keeps_its_own_message_in_a_layer() -> None:
-    with pytest.raises(BuildProfileError, match="no longer a profile key"):
+def test_a_preset_only_key_is_refused_in_a_layer() -> None:
+    with pytest.raises(BuildProfileError, match="Unknown tier key.*'app_template'"):
         reject_unknown_kind_keys({"app_template": "x"}, ProfileKind.TIER, "tiers/ro.yml")
 
 
@@ -180,14 +186,6 @@ def test_the_loader_refuses_extends_in_a_tier_naming_the_tier_keys(tmp_path: Pat
     layer = _write_yaml(repo / "tiers" / "ro.yml", {"name": "ro", "extends": "hello-world"})
 
     with pytest.raises(BuildProfileError, match="valid keys in a tier are:"):
-        load_profile_document(layer)
-
-
-def test_the_loader_refuses_a_login_file_left_in_apps(tmp_path: Path) -> None:
-    repo = _repo(tmp_path)
-    layer = _write_yaml(repo / "apps" / "lb.yml", {"name": "lb", "lists": "own"})
-
-    with pytest.raises(BuildProfileError, match="apps/lb.yml is a login file"):
         load_profile_document(layer)
 
 
@@ -236,9 +234,47 @@ def test_the_parser_accepts_a_profile_spelling_the_tier_roster() -> None:
     assert profile.config["modules.web_terminals.default_tier"] == "readonly"
 
 
-def test_a_tier_may_carry_roster_config() -> None:
-    """``config:`` is legal in a tier; the dotted roster keys live inside it."""
-    reject_unknown_kind_keys({"config": dict(_ROSTER_CONFIG)}, ProfileKind.TIER, "tiers/a.yml")
+@pytest.mark.parametrize("key", sorted(_ROSTER_CONFIG))
+def test_a_tier_carrying_roster_config_is_refused(tmp_path: Path, key: str) -> None:
+    """The roster is the deployment's: a login file stating it is refused at render."""
+    from osprey.cli.validate_cmd import validate
+
+    repo = _repo(tmp_path)
+    layer = _write_yaml(
+        repo / "tiers" / "ro.yml", {"name": "ro", "config": {key: _ROSTER_CONFIG[key]}}
+    )
+    write_deployment_stamp(repo, current_deployment_format(), release=None)
+
+    result = CliRunner().invoke(validate, [str(layer)])
+
+    assert result.exit_code == 2, result.output
+    assert "tiers/ro.yml:3 sets modules.web_terminals." in result.output
+    assert "set it in profile.yml" in result.output
+
+
+def test_build_and_validate_refuse_a_deployment_key_in_a_tier_alike(tmp_path: Path) -> None:
+    """The build and ``osprey validate`` take one path, so they say one thing."""
+    from osprey.cli.build_profile_resolve import resolve_build_document
+    from osprey.cli.validate_cmd import validate
+
+    repo = _repo(tmp_path)
+    layer = _write_yaml(
+        repo / "tiers" / "ro.yml",
+        {"name": "ro", "config": {"web.theme": "dark", "images": {"tag": "dev"}}},
+    )
+    write_deployment_stamp(repo, current_deployment_format(), release=None)
+
+    with pytest.raises(BuildProfileError) as excinfo:
+        resolve_build_document(layer, None)
+    result = CliRunner().invoke(validate, [str(layer)])
+
+    message = str(excinfo.value)
+    assert message == (
+        "tiers/ro.yml:5 sets images.tag, which the deployment decides for every login: "
+        "set it in profile.yml and remove it from tiers/ro.yml."
+    )
+    assert result.exit_code == 2, result.output
+    assert " ".join(result.output.split()).endswith(f"Error: {message}")
 
 
 # ---------------------------------------------------------------------------
@@ -251,25 +287,13 @@ def test_validate_refuses_a_deployment_key_in_a_tier_file(tmp_path: Path) -> Non
 
     repo = _repo(tmp_path)
     layer = _write_yaml(repo / "tiers" / "ro.yml", {"name": "ro", "services": {}})
+    write_deployment_stamp(repo, current_deployment_format(), release=None)
 
     result = CliRunner().invoke(validate, [str(layer)])
 
     assert result.exit_code == 2, result.output
     assert "Unknown tier key(s) in tiers/ro.yml" in result.output
     assert "valid keys in a tier are:" in result.output
-
-
-def test_validate_refuses_a_login_file_left_in_apps(tmp_path: Path) -> None:
-    from osprey.cli.validate_cmd import validate
-
-    repo = _repo(tmp_path)
-    layer = _write_yaml(repo / "apps" / "lb.yml", {"name": "lb", "provider": "x"})
-
-    result = CliRunner().invoke(validate, [str(layer)])
-
-    assert result.exit_code != 0, result.output
-    assert "apps/lb.yml is a login file" in result.output
-    assert "osprey init --revalidate" in result.output
 
 
 def test_set_names_the_keys_legal_in_the_profile(tmp_path: Path) -> None:

@@ -1,0 +1,1 @@
+- **Use SQL queries** for structural questions (counting, date ranges, metadata filtering)

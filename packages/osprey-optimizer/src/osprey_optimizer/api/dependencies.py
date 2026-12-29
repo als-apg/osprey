@@ -13,6 +13,7 @@ from fastapi import Depends, Query, Request
 from osprey_optimizer.api.job_status import load_job_meta
 from osprey_optimizer.api.job_tracker import JobMeta, JobTracker
 from osprey_optimizer.models.config import ControlTarget, ExecutionMode, machine_config
+from osprey_optimizer.services.environment_store import EnvironmentStore
 from osprey_optimizer.services.plugin_registry import EnvironmentRegistry
 
 
@@ -33,6 +34,10 @@ def require_job_meta(job_id: str, tracker: JobTracker = Depends(get_job_tracker)
 
 def get_environment_registry(request: Request) -> EnvironmentRegistry:
     return request.app.state.environment_registry  # type: ignore[no-any-return]
+
+
+def get_environment_store(request: Request) -> EnvironmentStore:
+    return request.app.state.environment_store  # type: ignore[no-any-return]
 
 
 @dataclass(frozen=True)

@@ -155,13 +155,9 @@ class _DriverThatWillNotStart:
 
     def __init__(self, error: BaseException) -> None:
         self.error = error
-        self.exited = False
 
     def start(self):
         raise self.error
-
-    def __exit__(self, *exc_info) -> None:
-        self.exited = True
 
 
 @pytest.mark.parametrize(
@@ -170,9 +166,7 @@ class _DriverThatWillNotStart:
     ids=["no-node-options", "node-options"],
 )
 def test_driver_that_exits_before_its_handshake_is_a_skip(monkeypatch, node_options) -> None:
-    error = AttributeError(
-        "'PlaywrightContextManager' object has no attribute '_playwright'", name="_playwright"
-    )
+    error = Exception("Connection closed while reading from the driver")
     stub = _DriverThatWillNotStart(error)
     monkeypatch.setattr("playwright.sync_api.sync_playwright", lambda: stub)
     if node_options is None:
@@ -185,7 +179,6 @@ def test_driver_that_exits_before_its_handshake_is_a_skip(monkeypatch, node_opti
             pytest.fail("no browser should be yielded")
 
     assert info.value.__cause__ is error
-    assert stub.exited is True
     if node_options is None:
         assert "NODE_OPTIONS" not in str(info.value)
     else:
@@ -205,17 +198,16 @@ def test_driver_that_cannot_be_spawned_is_a_skip(monkeypatch) -> None:
     assert "/gone/node" in str(info.value)
     assert "NODE_OPTIONS" not in str(info.value)
     assert info.value.__cause__ is error
-    assert stub.exited is True
 
 
 @pytest.mark.parametrize(
     "error",
     [
-        AttributeError("boom", name="_connection"),
+        AttributeError("boom"),
         PlaywrightError("It looks like you are using Playwright Sync API inside the asyncio loop."),
         RuntimeError("boom"),
     ],
-    ids=["other-attribute", "sync-api-in-loop", "runtime-error"],
+    ids=["attribute-error", "sync-api-in-loop", "runtime-error"],
 )
 def test_other_start_failures_are_not_a_skip(monkeypatch, error) -> None:
     stub = _DriverThatWillNotStart(error)
@@ -465,3 +457,166 @@ def test_run_fails_a_rejected_recipe_and_keeps_going(monkeypatch, tmp_path) -> N
     ]
     assert capture.run(shots) is False
     assert stamped == ["good"]
+
+
+# ---------------------------------------------------------------------------
+# Driver sub-views: a view reached by steps, not by a URL or one click
+# ---------------------------------------------------------------------------
+
+_STEPPED_HTML = (
+    "<!doctype html><html><head><title>t</title></head><body>"
+    '<button id="first" onclick="document.body.dataset.step = \'1\'">first</button>'
+    '<button id="second" onclick="if (document.body.dataset.step === \'1\') {'
+    " const t = document.createElement('div'); t.id = 'target';"
+    " t.style.cssText = 'width:100px;height:40px;background:#333';"
+    ' document.body.append(t); }">second</button>'
+    "</body></html>"
+)
+
+
+def make_stepped_app() -> FastAPI:
+    """A page whose ``#target`` exists only after two clicks, in order."""
+    app = FastAPI()
+
+    @app.get("/", response_class=HTMLResponse)
+    async def root() -> str:
+        return _STEPPED_HTML
+
+    return app
+
+
+DRIVEN: list[str] = []
+
+
+def reveal_target(page) -> None:
+    """Drive :func:`make_stepped_app`'s page to its ``#target``, in two steps."""
+    DRIVEN.append(page.url)
+    page.click("#first")
+    page.click("#second")
+    page.wait_for_selector("#target")
+
+
+def _driven(**subview) -> DocShot:
+    return DocShot(
+        name="stepped",
+        environment="standalone_interface",
+        kind="static",
+        app_factory="tests.docs.screenshots.test_capture:make_stepped_app",
+        subviews=(SubView(**{"anchor": "", "out": "stepped_view", **subview}),),
+        capture_mode="element",
+        element_selector="#target",
+        themes=("light", "dark"),
+    )
+
+
+def test_a_driver_view_has_no_hash_and_no_click() -> None:
+    (view,) = capture._views(_driven(driver="tests.docs.screenshots.test_capture:reveal_target"))
+
+    assert (view.hash, view.click_selector) == ("", None)
+    assert view.driver == "tests.docs.screenshots.test_capture:reveal_target"
+    assert view.out == "stepped_view"
+
+
+def test_a_driver_view_is_captured_in_every_theme_once_driven(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(capture, "output_dir", lambda: tmp_path)
+    DRIVEN.clear()
+    shot = _driven(driver="tests.docs.screenshots.test_capture:reveal_target")
+
+    try:
+        with capture.chromium_context() as browser:
+            paths = capture._capture_standalone(browser, shot)
+    except ScreenshotSkip as exc:
+        pytest.skip(f"chromium/playwright unavailable: {exc}")
+
+    assert paths == [tmp_path / "stepped_view_light.png", tmp_path / "stepped_view_dark.png"]
+    assert all(path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n") for path in paths)
+    assert [url.split("?")[1] for url in DRIVEN] == ["theme=light", "theme=dark"]
+
+
+def make_panel_host_app() -> FastAPI:
+    """A web terminal's page with one panel, whose ``#target`` two clicks reveal."""
+    app = FastAPI()
+
+    @app.get("/panel", response_class=HTMLResponse)
+    async def panel() -> str:
+        return _STEPPED_HTML
+
+    @app.get("/", response_class=HTMLResponse)
+    async def root() -> str:
+        return (
+            "<!doctype html><html><body><p>chat</p>"
+            '<iframe class="panel-iframe" data-panel-id="demo" src="/panel"></iframe>'
+            "</body></html>"
+        )
+
+    return app
+
+
+def reveal_panel_target(page) -> None:
+    """Drive the panel of :func:`make_panel_host_app` to its ``#target``."""
+    frame = page.frame_locator('iframe[data-panel-id="demo"]')
+    frame.locator("#first").click()
+    frame.locator("#second").click()
+
+
+def test_a_panel_recipe_runs_its_driver_and_crops_inside_the_panel(tmp_path, monkeypatch) -> None:
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    from osprey.interfaces._serving import run_app_server
+
+    @contextmanager
+    def _web(_project_dir):
+        with run_app_server(make_panel_host_app()) as base_url:
+            yield SimpleNamespace(base_url=base_url, operator_secret="s")
+
+    monkeypatch.setattr(capture, "web_terminal", _web)
+    monkeypatch.setattr(capture, "output_dir", lambda: tmp_path)
+    shot = DocShot(
+        name="panel_probe",
+        environment="tutorial_stack",
+        kind="static",
+        panel="demo",
+        subviews=(
+            SubView(
+                anchor="",
+                out="panel_view",
+                driver="tests.docs.screenshots.test_capture:reveal_panel_target",
+            ),
+        ),
+        capture_mode="element",
+        element_selector="#target",
+        themes=("light",),
+    )
+
+    try:
+        with capture.chromium_context() as browser:
+            paths = capture._capture_web_terminal_panel(browser, tmp_path, shot)
+    except ScreenshotSkip as exc:
+        pytest.skip(f"chromium/playwright unavailable: {exc}")
+
+    assert paths == [tmp_path / "panel_view.png"]
+    # The 100 x 40 element at two device pixels per CSS pixel, not the viewport.
+    assert capture._png_dimensions(paths[0].read_bytes()) == (200, 80)
+
+
+def test_validate_registry_accepts_a_resolvable_driver() -> None:
+    recipes.validate_registry([_driven(driver="tests.docs.screenshots.test_capture:reveal_target")])
+
+
+@pytest.mark.parametrize(
+    ("subview", "match"),
+    [
+        ({}, "names no anchor or driver"),
+        (
+            {"driver": "tests.docs.screenshots.test_capture.reveal_target"},
+            "is not 'module:callable'",
+        ),
+        ({"driver": "tests.docs.screenshots.test_capture:no_such_driver"}, "does not resolve"),
+        ({"driver": "tests.docs.screenshots.no_such_module:reveal_target"}, "does not resolve"),
+        ({"driver": "tests.docs.screenshots.test_capture:DRIVEN"}, "is not callable"),
+    ],
+)
+def test_validate_registry_refuses_a_driverless_or_broken_view(subview, match) -> None:
+    with pytest.raises(ValueError, match=match):
+        recipes.validate_registry([_driven(**subview)])

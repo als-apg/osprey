@@ -12,6 +12,7 @@ from osprey_connectors.archiver._epics_archiver_connector import EPICSArchiverCo
 from osprey_connectors.archiver._mock_archiver_connector import MockArchiverConnector
 from osprey_connectors.archiver._mongodb_archiver_connector import MongoDBArchiverConnector
 from osprey_connectors.archiver._mya_archiver_connector import MYAArchiverConnector
+from osprey_connectors.archiver._no_archiver_connector import NoArchiverConnector
 
 #: Every built-in implementation of the archiver contract.
 ARCHIVERS = [
@@ -20,6 +21,7 @@ ARCHIVERS = [
     MongoDBArchiverConnector,
     DOOCSArchiverConnector,
     MYAArchiverConnector,
+    NoArchiverConnector,
 ]
 
 

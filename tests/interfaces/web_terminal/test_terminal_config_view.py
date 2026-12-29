@@ -33,7 +33,6 @@ GATE_KEYS = {
     "web": {
         "terminal": False,
         "config_panel": {"enabled": False},
-        "scaffold_gallery": {"write_enabled": False},
     },
     "control_system": {"writes": "asked"},
 }
@@ -66,7 +65,6 @@ def _view(tmp_path: Path, case: str) -> TerminalConfigView:
                 "web": {
                     "terminal": ["not", "a", "flag"],
                     "config_panel": {"enabled": {"nested": 1}},
-                    "scaffold_gallery": {"write_enabled": 7},
                 }
             },
         )
@@ -75,16 +73,16 @@ def _view(tmp_path: Path, case: str) -> TerminalConfigView:
 
 # ---- the semantics table, one row per case and method ----
 
-#: case -> (flag(KEY, True), tier, unreadable is the path, gates). Both gates stay
-#: closed unless the config opens them, whatever else the file says.
+#: case -> (flag(KEY, True), tier, unreadable is the path, gates). The admin gate
+#: stays closed unless the config opens it, whatever else the file says.
 SEMANTICS = {
-    "no-file": (True, TIER_UNKNOWN, False, PrivilegeGates(False, False)),
+    "no-file": (True, TIER_UNKNOWN, False, PrivilegeGates(False)),
     "broken-yaml": (False, TIER_UNKNOWN, True, None),
     "not-a-mapping": (False, TIER_UNKNOWN, True, None),
     "gone": (False, TIER_UNKNOWN, True, None),
-    "absent-key": (True, "never", False, PrivilegeGates(False, False)),
-    "uninterpretable": (True, "never", False, PrivilegeGates(False, False)),
-    "closed": (False, TIER_UNKNOWN, False, PrivilegeGates(False, False)),
+    "absent-key": (True, "never", False, PrivilegeGates(False)),
+    "uninterpretable": (True, "never", False, PrivilegeGates(False)),
+    "closed": (False, TIER_UNKNOWN, False, PrivilegeGates(False)),
 }
 
 
@@ -108,7 +106,7 @@ def test_unreadable(tmp_path, case):
 @pytest.mark.parametrize("case", sorted(SEMANTICS))
 def test_gates(tmp_path, case):
     view = _view(tmp_path, case)
-    expected = SEMANTICS[case][3] or PrivilegeGates(False, False, view.path)
+    expected = SEMANTICS[case][3] or PrivilegeGates(False, view.path)
     assert view.gates() == expected
 
 
@@ -132,7 +130,7 @@ def test_a_readable_file_answers_its_keys(tmp_path):
 
     assert view.flag(KEY, True) is False
     assert view.tier("alice") == "asked"
-    assert view.gates() == PrivilegeGates(False, False)
+    assert view.gates() == PrivilegeGates(False)
     assert view.unreadable is None
 
 

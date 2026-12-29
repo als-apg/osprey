@@ -1,0 +1,2 @@
+- '`simulation/seeds.yaml` and `simulation/behaviours.yaml` both exist; put what you want to keep in `simulation/behaviours.yaml`
+  and delete `simulation/seeds.yaml`'

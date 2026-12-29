@@ -1,0 +1,1 @@
+- To show a channel or server, call `open_panel` with the result's `links.panel`. It opens the page in a new split tile, or focuses it when it is already on screen.

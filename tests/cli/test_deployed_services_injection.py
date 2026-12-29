@@ -72,6 +72,12 @@ PRESET_APP_CONTAINERS = ("panel-builder",)
 #: The first service an injector adds, after the profile's own and the applications'.
 FIRST_INJECTED_SERVICE = "event_dispatcher"
 
+#: The injected service the live-switches service is injected just before.
+VIRTUAL_ACCELERATOR_SERVICE = "virtual_accelerator"
+
+#: The live-switches service, injected for a roster deployment with an admin.
+LIVE_SWITCHES_SERVICE = "live_switches"
+
 #: The external graph store the attached-profile cell names. Unroutable on
 #: purpose: nothing in a build dials it.
 EXTERNAL_GRAPH_URI = "bolt://graph.example.invalid:7687"
@@ -109,17 +115,23 @@ def _expected_deployed_services() -> list[str]:
     ``channel_directory.fleet`` block postdates the baseline, and its injector
     runs last. The baseline is frozen with no application, so the container of
     the one the preset lists joins it where the build projects applications:
-    after the profile's own services, before the first injected one.
+    after the profile's own services, before the first injected one. The
+    live-switches service postdates the baseline too: the demo is a roster
+    deployment with an admin access level, and its injector runs just before
+    the virtual accelerator's.
 
     Returns:
         The ordered list the deploying render must carry.
     """
     baseline = list(_baseline_root().get("deployed_services") or [])
     declared = baseline.index(FIRST_INJECTED_SERVICE)
+    accelerator = baseline.index(VIRTUAL_ACCELERATOR_SERVICE)
     return [
         *baseline[:declared],
         *PRESET_APP_CONTAINERS,
-        *baseline[declared:],
+        *baseline[declared:accelerator],
+        LIVE_SWITCHES_SERVICE,
+        *baseline[accelerator:],
         SERVER_FLEET_SERVICE,
     ]
 
@@ -438,50 +450,51 @@ def test_an_attached_render_keeps_the_external_store_it_names(
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-def test_attached_overrides_strip_the_stack_the_profile_claims_to_deploy() -> None:
-    """The claimed stack goes, in both spellings, and nothing else does."""
-    overrides = _attached_service_overrides(
-        {
-            "services": {"graphdb": {"image": "graphdb:11"}},
-            "services.postgresql.username": "osprey",
-            "deployed_services": ["postgresql", "graphdb"],
-            "approval.enabled": True,
-            "archiver.mongodb_archiver.port": 10061,
-        }
-    )
-
-    assert overrides == {
-        "deployed_services": [],
-        "approval.enabled": True,
-        "archiver.mongodb_archiver.port": 10061,
-    }
-
-
-def test_attached_overrides_keep_an_endpoint_the_profile_does_not_claim_to_deploy() -> None:
-    """A service absent from ``deployed_services`` is an EXTERNAL endpoint, and it stays.
-
-    The two statements look alike and mean opposite things. ``services.qmd.*``
-    beside ``qmd`` in the list is "I run this", which an attached render must
-    not say. ``services.graphdb.uri`` with ``graphdb`` NOT in the list is "the
-    facility already runs one over there" — the spelling
-    :func:`osprey.deployment.reach.reach_errors` itself prescribes when a
-    consumer has nothing to dial, so dropping it would delete the answer to the
-    refusal it prevents.
-    """
-    overrides = _attached_service_overrides(
-        {
-            "services.qmd.path": "./services/qmd",
-            "services.graphdb.uri": "bolt://graph.example:7687",
-            "services.graphdb.http_port_host": 10803,
-            "deployed_services": ["qmd"],
-        }
-    )
-
-    assert overrides == {
-        "deployed_services": [],
-        "services.graphdb.uri": "bolt://graph.example:7687",
-        "services.graphdb.http_port_host": 10803,
-    }
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [
+        # The claimed stack goes, in both spellings, and nothing else does.
+        pytest.param(
+            {
+                "services": {"graphdb": {"image": "graphdb:11"}},
+                "services.postgresql.username": "osprey",
+                "deployed_services": ["postgresql", "graphdb"],
+                "approval.enabled": True,
+                "archiver.mongodb_archiver.port": 10061,
+            },
+            {
+                "deployed_services": [],
+                "approval.enabled": True,
+                "archiver.mongodb_archiver.port": 10061,
+            },
+            id="strips-the-stack-the-profile-claims-to-deploy",
+        ),
+        # A service absent from ``deployed_services`` is an EXTERNAL endpoint, and it
+        # stays. The two statements look alike and mean opposite things.
+        # ``services.qmd.*`` beside ``qmd`` in the list is "I run this", which an attached
+        # render must not say. ``services.graphdb.uri`` with ``graphdb`` NOT in the list
+        # is "the facility already runs one over there" -- the spelling
+        # :func:`osprey.deployment.reach.reach_errors` itself prescribes when a consumer
+        # has nothing to dial, so dropping it would delete the answer to the refusal it
+        # prevents.
+        pytest.param(
+            {
+                "services.qmd.path": "./services/qmd",
+                "services.graphdb.uri": "bolt://graph.example:7687",
+                "services.graphdb.http_port_host": 10803,
+                "deployed_services": ["qmd"],
+            },
+            {
+                "deployed_services": [],
+                "services.graphdb.uri": "bolt://graph.example:7687",
+                "services.graphdb.http_port_host": 10803,
+            },
+            id="keeps-an-endpoint-the-profile-does-not-claim",
+        ),
+    ],
+)
+def test_attached_overrides(config: dict[str, object], expected: dict[str, object]) -> None:
+    assert _attached_service_overrides(config) == expected
 
 
 def test_attached_overrides_state_an_empty_list_when_the_profile_stated_none() -> None:

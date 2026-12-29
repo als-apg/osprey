@@ -5,12 +5,13 @@ The write gates ask two separate questions and these helpers answer one each.
 the generated ``write_tools`` list, matching an entry exactly or, when the entry
 ends in ``.*``, on the prefix before it — the spelling ``settings.json``
 PreToolUse matchers use for a self-gated MCP server, carried verbatim into
-``hook_config.json``. ``is_write_call(tool_name, tool_input, short_name)`` asks
-whether the call in hand actually writes, which only the python server's
-``execute`` can answer with "no": a ``readonly`` execution_mode — or a missing
-one, the server's default — is not a write. It matches on the SHORT name, so an
-``extends`` clone of that server keeps the carve-out. Both degrade rather than
-raise on malformed input.
+``hook_config.json``. ``is_write_call(tool_name, tool_input)`` asks whether
+the call in hand actually writes, which only the framework's ``execute`` can
+answer with "no": a ``readonly`` execution_mode — or a missing one, the
+server's default — is not a write. It reads the full name against the render's
+``framework_prefixes``, so an ``extends`` clone of that server keeps the
+carve-out and a facility tool named ``execute`` does not. Both degrade rather
+than raise on malformed input.
 
 ``write_tools()`` and ``short_tool_name(tool_name, prefixes)`` are the other
 half: the list the gates read, with the fail-closed fallback applied in ONE
@@ -25,6 +26,21 @@ import json
 import pytest
 
 import osprey.templates.claude_code.claude.hooks.osprey_hook_log as hook_log
+
+#: The render the carve-out tests read: the python server and one clone of it.
+_EXECUTE_RENDER = {
+    "server_prefixes": ["mcp__python__", "mcp__pyva__", "mcp__plc__", "mcp__osprey__python__"],
+    "framework_prefixes": ["mcp__python__", "mcp__pyva__", "mcp__osprey__python__"],
+}
+
+
+@pytest.fixture(autouse=True)
+def _execute_render(tmp_path, monkeypatch):
+    path = tmp_path / "hook_config_execute.json"
+    path.write_text(json.dumps(_EXECUTE_RENDER))
+    monkeypatch.setenv("OSPREY_HOOK_CONFIG", str(path))
+    hook_log._hook_config_cache = None
+
 
 # ---------------------------------------------------------------------------
 # is_write_call
@@ -75,20 +91,25 @@ def test_a_cloned_python_server_keeps_the_readonly_carve_out():
     assert hook_log.is_write_call("mcp__pyva__execute", {"execution_mode": "readwrite"}) is True
 
 
-def test_a_supplied_short_name_decides_the_carve_out():
-    """A caller that already stripped the prefix hands its answer in.
-
-    Server prefixes are generated per render and can carry `__` themselves,
-    which the bare `mcp__<server>__<tool>` split would mis-strip. The hooks
-    resolve the short name against their own prefix list and pass it.
-    """
+def test_a_prefix_carrying_underscores_resolves_against_the_render():
+    """Server prefixes can carry `__` themselves; the render's own list decides."""
     assert (
-        hook_log.is_write_call(
-            "mcp__osprey__python__execute", {"execution_mode": "readonly"}, "execute"
-        )
+        hook_log.is_write_call("mcp__osprey__python__execute", {"execution_mode": "readonly"})
         is False
     )
-    assert hook_log.is_write_call("mcp__python__execute", {}, "channel_write") is True
+
+
+def test_a_facility_execute_writes_whatever_mode_it_names():
+    """The carve-out is the framework's; a facility server's `execute` always writes."""
+    assert hook_log.is_write_call("mcp__plc__execute", {"execution_mode": "readonly"}) is True
+
+
+def test_a_render_naming_no_framework_server_has_no_carve_out(tmp_path, monkeypatch):
+    path = tmp_path / "hook_config_bare.json"
+    path.write_text(json.dumps({"server_prefixes": ["mcp__python__"]}))
+    monkeypatch.setenv("OSPREY_HOOK_CONFIG", str(path))
+    hook_log._hook_config_cache = None
+    assert hook_log.is_write_call("mcp__python__execute", {"execution_mode": "readonly"}) is True
 
 
 # ---------------------------------------------------------------------------

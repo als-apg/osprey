@@ -1,0 +1,5 @@
+config:
+  modules.web_terminals:
+    shared:
+      - logbook
+      - name: knowledge

@@ -28,7 +28,7 @@ def _config(
             "connector": {
                 "virtual_accelerator": {"serving": "container"},
                 "epics": {"gateways": {"read_only": {"address": "gw.facility", "port": 5064}}},
-                "live_standin": {"gateways": {"read_only": {"address": host, "port": port}}},
+                "standin": {"gateways": {"read_only": {"address": host, "port": port}}},
             },
         },
         "channel_directory": {
@@ -37,7 +37,7 @@ def _config(
         },
     }
     if standin_port is not None:
-        config["services"] = {"live_standin": {"port": standin_port}}
+        config["services"] = {"standin": {"port": standin_port}}
     return config
 
 
@@ -53,14 +53,14 @@ def test_the_deployments_own_standin_is_rehearsal() -> None:
 
 def _split() -> dict[str, Any]:
     config = _config()
-    gateways = config["control_system"]["connector"]["live_standin"]["gateways"]
+    gateways = config["control_system"]["connector"]["standin"]["gateways"]
     gateways["write_access"] = {"address": "localhost", "port": 5099}
     return config
 
 
 def _portless() -> dict[str, Any]:
     config = _config()
-    config["control_system"]["connector"]["live_standin"]["gateways"]["read_only"].pop("port")
+    config["control_system"]["connector"]["standin"]["gateways"]["read_only"].pop("port")
     return config
 
 

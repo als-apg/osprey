@@ -159,6 +159,21 @@ COPIED_FROM_CANOPY = {
     "src/osprey/templates/claude_code/claude/skills/canopy-operator/SKILL.md": (
         "src/canopy_mcp/skill/operator/SKILL.md"
     ),
+    "src/osprey/services/ariel_search/screen-record.schema.json": (
+        "src/canopy_mcp/data/screen-record.schema.json"
+    ),
+    "tests/services/ariel_search/fixtures/tool-records/correlation.json": (
+        "tests/canopy_mcp/fixtures/tool-records/correlation.json"
+    ),
+    "tests/services/ariel_search/fixtures/tool-records/trace.json": (
+        "tests/canopy_mcp/fixtures/tool-records/trace.json"
+    ),
+    "tests/services/ariel_search/fixtures/tool-records/waveform.json": (
+        "tests/canopy_mcp/fixtures/tool-records/waveform.json"
+    ),
+    "tests/services/ariel_search/fixtures/tool-records/waveform-from-record.json": (
+        "tests/canopy_mcp/fixtures/tool-records/waveform-from-record.json"
+    ),
 }
 
 

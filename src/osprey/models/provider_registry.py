@@ -77,10 +77,10 @@ _BUILTIN_PROVIDERS: dict[str, _ProviderEntry] = {
         key_env_var="CBORG_API_KEY",
         api_protocol="anthropic",
     ),
-    "amsc-i2": _ProviderEntry(
-        "osprey.models.providers.amsc_i2",
-        "AMSCI2ProviderAdapter",
-        key_env_var="AMSC_I2_API_KEY",
+    "amsc-mag": _ProviderEntry(
+        "osprey.models.providers.amsc_mag",
+        "AMSCMAGProviderAdapter",
+        key_env_var="AMSC_MAG_API_KEY",
         api_protocol="openai",
     ),
     "argo": _ProviderEntry(

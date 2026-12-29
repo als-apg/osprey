@@ -229,11 +229,9 @@ def test_the_oracle_answers_asked_only_for_the_tier_key_spelling_it():
 _APP_BASE = {
     "name": "Logbook Research",
     "lists": "own",
-    "claude_md_template": "CLAUDE.logbook.md.j2",
     "default_panel": "ariel",
     "channel_finder_mode": None,
     "hooks": ["hook-log", "target-state"],
-    "rules": ["safety"],
     "skills": ["session-report"],
     "agents": [],
     "output_styles": ["control-operator"],
@@ -247,6 +245,45 @@ def _write_yaml(path: Path, document: dict) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
     return path
+
+
+_EPICS_TIMEOUT = "control_system.connector.epics.timeout_s"
+_CONNECTOR_TABLE = "control_system.connector"
+
+
+def _split_connection_keys(config: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """*config* without its connector blocks' connection keys, and those keys alone.
+
+    A connection key is the deployment's to state, so a tier or login never
+    spells one: the per-type leaf a login spells finds its block's connection
+    key in ``profile.yml``, which keeps the merged block configured.
+    """
+    posture = dict(config)
+    connection: dict[str, Any] = {}
+    if _EPICS_TIMEOUT in posture:
+        connection[_EPICS_TIMEOUT] = posture.pop(_EPICS_TIMEOUT)
+    table = posture.get(_CONNECTOR_TABLE)
+    if isinstance(table, dict):
+        posture[_CONNECTOR_TABLE] = {
+            kind: {k: v for k, v in block.items() if k == "writes_enabled"}
+            for kind, block in table.items()
+        }
+        connection[_CONNECTOR_TABLE] = {
+            kind: {k: v for k, v in block.items() if k != "writes_enabled"}
+            for kind, block in table.items()
+        }
+    return posture, connection
+
+
+def _merged(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
+    """*base* with *over* merged in, mappings merged key by key."""
+    merged = dict(base)
+    for key, value in over.items():
+        if isinstance(value, dict) and isinstance(merged.get(key), dict):
+            merged[key] = _merged(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
 
 
 def _deployment(
@@ -265,6 +302,9 @@ def _deployment(
     """
     repo = tmp_path / "repo"
     root_config = dict(root)
+    if layer is not None:
+        layer, connection = _split_connection_keys(layer)
+        root_config = _merged(root_config, connection)
     if layer_dir == "shared":
         root_config["modules.web_terminals.shared"] = ["logbook"]
     root_doc: dict[str, Any] = {"name": "Facility", "config": root_config}
@@ -445,25 +485,26 @@ def _deployment_with(tmp_path: Path, where: str, config: dict[str, Any]) -> Path
 
 @pytest.mark.parametrize("retired", list(RETIRED))
 @pytest.mark.parametrize("where", _LAYERS)
-def test_a_retired_leaf_is_refused_on_every_layer_naming_revalidate(where, retired, tmp_path):
+def test_a_retired_leaf_is_refused_on_every_layer_naming_the_tier_key(where, retired, tmp_path):
     path = _deployment_with(tmp_path, where, RETIRED[retired])
     with pytest.raises(BuildProfileError) as excinfo:
         resolve_build_document(path, None)
     message = str(excinfo.value)
     assert "writes_enabled" in message
-    assert "osprey init --revalidate" in message
+    assert (
+        "with `control_system.writes: " in message or "with one `control_system.writes: " in message
+    )
 
 
 @pytest.mark.parametrize("edit", list(RETIRED_SET_EDITS))
 def test_a_retired_set_edit_is_refused_naming_the_pair_to_pass(edit, tmp_path):
-    """A command line has no file to revalidate; the refusal names the current pair."""
+    """The refusal names the pair to pass, not a line to edit."""
     path = _deployment_with(tmp_path, "root", {})
     with pytest.raises(BuildProfileError) as excinfo:
         resolve_build_document(path, None, (), RETIRED_SET_EDITS[edit])
     message = str(excinfo.value)
     answer = "allowed" if edit.endswith("-true") else "never"
     assert f"pass `--set config.control_system.writes={answer}` instead" in message
-    assert "revalidate" not in message
 
 
 @pytest.mark.parametrize("mixed", list(MIXED))
@@ -511,6 +552,26 @@ def test_an_invalid_tier_value_in_a_set_edit_is_refused(where, edit, tmp_path):
         resolve_build_profile(None, "hello-world", set_pairs=INVALID_SET_EDITS[edit])
 
 
+_CONNECTION_SPELLINGS: dict[str, dict[str, Any]] = {
+    "per-type": {_EPICS_TIMEOUT: 5},
+    "custom-type": {_CONNECTOR_TABLE: {"mypkg.Mod": {"option": 1}}},
+}
+
+
+@pytest.mark.parametrize("connection", list(_CONNECTION_SPELLINGS))
+@pytest.mark.parametrize("where", ["tiers", "shared", "own"])
+def test_a_login_spelling_a_connection_key_is_refused(where, connection, tmp_path):
+    """A connector block's connection key is the deployment's: a login is told to move it."""
+    config = _CONNECTION_SPELLINGS[connection]
+    path = _deployment(tmp_path, {}, layer={}, layer_dir=where)
+    layer = yaml.safe_load(path.read_text(encoding="utf-8"))
+    layer["config"] = {**(layer.get("config") or {}), **config}
+    _write_yaml(path, layer)
+    with pytest.raises(BuildProfileError, match=r"set it in profile\.yml") as excinfo:
+        resolve_build_document(path, None)
+    assert "control_system.connector" in str(excinfo.value)
+
+
 # ── settings.json: the two arming words render alike ─────────────────────────
 #
 # The tier is a ceiling for the switch; what prompts is decided per write at run
@@ -531,13 +592,13 @@ def _settings_of(tmp_path: Path, word: str, **kwargs: Any) -> tuple[dict, str]:
 
 
 @pytest.mark.parametrize(
-    ("servers", "write_tools"),
-    [(None, None), (_FACILITY, None), ({"dumb": _DUMB}, ["mcp__dumb__poke"])],
-    ids=["shipped-servers", "facility-servers", "uncovered-write-tool"],
+    "servers",
+    [None, _FACILITY, {"dumb": _DUMB}],
+    ids=["shipped-servers", "facility-servers", "ungated-server"],
 )
-def test_settings_json_for_asked_equals_the_allowed_render(servers, write_tools, tmp_path):
-    asked, asked_text = _settings_of(tmp_path, _ASKED, servers=servers, write_tools=write_tools)
-    _, allowed_text = _settings_of(tmp_path, _ALLOWED, servers=servers, write_tools=write_tools)
+def test_settings_json_for_asked_equals_the_allowed_render(servers, tmp_path):
+    asked, asked_text = _settings_of(tmp_path, _ASKED, servers=servers)
+    _, allowed_text = _settings_of(tmp_path, _ALLOWED, servers=servers)
     assert asked_text == allowed_text
     # Not two equally wrong renders: neither carries the `never` deny.
     assert "mcp__controls__channel_write" not in asked["permissions"]["deny"]

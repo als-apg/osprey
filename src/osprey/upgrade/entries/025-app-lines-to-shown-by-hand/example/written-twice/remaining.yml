@@ -1,0 +1,3 @@
+- '`profile.yml` line 6 spells the retired `apps.scope.shown: false`; list the members that see the app, such as `[host, roster]`, or `[]` for nobody'
+- '`profile.yml` line 6 spells the retired `apps.viewer.shown: false`; list the members that see the app, such as `[host, roster]`, or `[]` for nobody'
+- '`profile.yml` line 9 spells the retired `apps.trim.shown: false`; list the members that see the app, such as `[host, roster]`, or `[]` for nobody'

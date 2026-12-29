@@ -28,7 +28,7 @@ def _config(address: str = "localhost") -> dict[str, Any]:
                     "gateways": {"read_only": dict(row), "write_access": dict(row)},
                     "pva_gateway": dict(row, port=5075),
                 },
-                "live_standin": {
+                "standin": {
                     "gateways": {"read_only": dict(row), "write_access": dict(row)},
                     "pva_gateway": dict(row, port=5075),
                 },
@@ -47,9 +47,9 @@ def _pva(doc: dict[str, Any], block: str) -> dict[str, Any]:
 
 
 def test_a_deployed_machines_loopback_gateways_name_its_service() -> None:
-    out = in_network_gateways(_config(), ["virtual_accelerator", "live_standin"])
+    out = in_network_gateways(_config(), ["virtual_accelerator", "standin"])
     assert _gateways(out, "virtual_accelerator") == {"virtual-accelerator"}
-    assert _gateways(out, "live_standin") == {"live-standin"}
+    assert _gateways(out, "standin") == {"standin"}
     assert _pva(out, "virtual_accelerator") == {
         "address": "virtual-accelerator",
         "use_name_server": True,
@@ -59,8 +59,8 @@ def test_a_deployed_machines_loopback_gateways_name_its_service() -> None:
 
 def test_the_stand_ins_pva_gateway_names_the_simulator() -> None:
     """Only the simulator publishes pvAccess, so a loopback one is its server."""
-    out = in_network_gateways(_config(), ["virtual_accelerator", "live_standin"])
-    assert _pva(out, "live_standin")["address"] == "virtual-accelerator"
+    out = in_network_gateways(_config(), ["virtual_accelerator", "standin"])
+    assert _pva(out, "standin")["address"] == "virtual-accelerator"
 
 
 @pytest.mark.parametrize("address", ["127.0.0.2", "::1"])
@@ -71,8 +71,8 @@ def test_every_loopback_spelling_is_readdressed(address: str) -> None:
 
 def test_a_machine_not_deployed_is_left_alone() -> None:
     out = in_network_gateways(_config(), ["virtual_accelerator"])
-    assert _gateways(out, "live_standin") == {"localhost"}
-    assert _pva(out, "live_standin")["address"] == "localhost"
+    assert _gateways(out, "standin") == {"localhost"}
+    assert _pva(out, "standin")["address"] == "localhost"
 
 
 def test_an_operators_address_is_left_alone() -> None:
@@ -101,7 +101,7 @@ def _stage(
     config = {
         "project_name": "p",
         "build_dir": "./build",
-        "deployed_services": ["virtual_accelerator", "live_standin"],
+        "deployed_services": ["virtual_accelerator", "standin"],
         "services": services,
     }
 
@@ -129,7 +129,7 @@ def test_an_application_container_on_the_bridge_names_the_machines(
 ) -> None:
     """A projected app that drives the target reaches the stand-in by service name."""
     staged = _stage(tmp_path, monkeypatch, {"trajectory": {"drives_target": True}})
-    assert _gateways(staged["trajectory"], "live_standin") == {"live-standin"}
+    assert _gateways(staged["trajectory"], "standin") == {"standin"}
     assert _gateways(staged["trajectory"], "virtual_accelerator") == {"virtual-accelerator"}
 
 
@@ -138,7 +138,7 @@ def test_an_application_container_that_reads_the_target_names_the_machines(
 ) -> None:
     """A projected app that only reads the target reaches the machines by service name too."""
     staged = _stage(tmp_path, monkeypatch, {"lattice": {"reads_target": True}})
-    assert _gateways(staged["lattice"], "live_standin") == {"live-standin"}
+    assert _gateways(staged["lattice"], "standin") == {"standin"}
     assert _gateways(staged["lattice"], "virtual_accelerator") == {"virtual-accelerator"}
 
 
@@ -146,7 +146,7 @@ def test_a_container_that_reads_the_target_on_the_host_network_keeps_loopback(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     staged = _stage(tmp_path, monkeypatch, {"lattice": {"reads_target": True, "network": "host"}})
-    assert _gateways(staged["lattice"], "live_standin") == {"localhost"}
+    assert _gateways(staged["lattice"], "standin") == {"localhost"}
 
 
 def test_a_container_on_the_host_network_keeps_loopback(
@@ -156,7 +156,7 @@ def test_a_container_on_the_host_network_keeps_loopback(
     staged = _stage(
         tmp_path, monkeypatch, {"trajectory": {"drives_target": True, "network": "host"}}
     )
-    assert _gateways(staged["trajectory"], "live_standin") == {"localhost"}
+    assert _gateways(staged["trajectory"], "standin") == {"localhost"}
 
 
 def test_a_container_that_does_not_drive_the_target_is_left_alone(

@@ -1,0 +1,7 @@
+name: Read only
+config:
+  control_system.writes: never
+  # The simple layout for this login.
+  web.ui_mode: simple
+  # No example plot: this login cannot ask for one.
+  artifact_server.example_artifact: false

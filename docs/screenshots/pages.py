@@ -12,8 +12,14 @@ the code that serves it, on state that never changes between runs.
 * :func:`history_app` — the history page on a canned agent record, behind a
   stand-in for the web tier that signs the request in as ``alice``.
 
-:func:`activity_hub` is the one context manager here, for a ``hermetic_hub``
-recipe: the web terminal with one recorded session behind its Activity page.
+Two context managers serve ``hermetic_hub`` recipes:
+
+* :func:`activity_hub` — the web terminal with one recorded session behind its
+  Activity page.
+* :func:`settings_hub` — the admin's web terminal on a built ``demo``
+  deployment with change proposals, another login's request waiting and a
+  change of the admin's own proposed. Settings has no URL of its own, so the
+  ``settings_*`` drivers below take a loaded page into each view of it.
 """
 
 from __future__ import annotations
@@ -30,10 +36,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
-from docs.screenshots.recipes import ACTIVITY_SESSION, HISTORY_SESSION
+from docs.screenshots.recipes import ACTIVITY_SESSION, HISTORY_SESSION, SETTINGS_ADMIN
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Callable, Iterator, Mapping
 
     from docs.screenshots.contact_sheet import HermeticHub
     from fastapi import FastAPI
@@ -414,3 +420,374 @@ def activity_hub() -> Iterator[HermeticHub]:
         ),
     ):
         yield hub
+
+
+# ---------------------------------------------------------------------------
+# Settings, on a deployment with a request waiting and a change proposed
+# ---------------------------------------------------------------------------
+
+#: The login whose request waits in the admin's incoming list.
+SETTINGS_REQUESTER = "alice"
+#: The access level whose render each settings login's terminal serves.
+_SETTINGS_RENDERS = {SETTINGS_ADMIN: "admin", SETTINGS_REQUESTER: "readwrite"}
+#: What declares the change-proposals service in a profile.
+_SERVICE_ENTRY = "\nchange_proposals: {}\n"
+#: Where the settings-changes routes answer.
+_CHANGES = "/api/settings-changes"
+#: The text whose part the settings views open, and that part.
+SETTINGS_HELPER = "channel-finder"
+SETTINGS_PART = "helper-channel-finder-guidelines"
+#: The part the requester's waiting request changes, and the sentence it adds.
+_REQUESTED_PART = "safety"
+_REQUESTED = "Read every value back after a write."
+#: The admin's proposed change to :data:`SETTINGS_PART`: one guideline reworded,
+#: so the tray's diff marks the words that changed.
+_PROPOSED = (
+    "Present results clearly to the user for confirmation",
+    "Present results clearly to the user, address by address, for confirmation",
+)
+
+
+@dataclass(frozen=True)
+class SettingsHub:
+    """A served settings deployment: the admin's terminal, under its login's mount."""
+
+    base_url: str
+    """The server's origin; a recipe's ``path`` names the login's mount."""
+
+
+def _build_settings_renders(root: Path) -> dict[str, Path]:
+    """Build the demo deployment with change proposals; each settings login's render.
+
+    A render with no repository above it is its own repository root, as in a
+    container, so each keeps the repository's copy of the deployment's texts.
+    """
+    from docs.screenshots.capture import _run_stack_step
+
+    repo = root / "repo" / _PROJECT_NAME
+    _run_stack_step(
+        [
+            "osprey",
+            "init",
+            str(repo),
+            "--preset",
+            "demo",
+            "--no-git",
+            "--set",
+            f"config.web.theme={_THEME_FAMILY}",
+        ],
+        cwd=None,
+        what="create the demo repo",
+    )
+    profile = repo / "profile.yml"
+    profile.write_text(profile.read_text(encoding="utf-8") + _SERVICE_ENTRY, encoding="utf-8")
+    _run_stack_step(["osprey", "build", "--skip-deps", "--dev"], cwd=repo, what="build the demo")
+    renders: dict[str, Path] = {}
+    for login, level in _SETTINGS_RENDERS.items():
+        render = root / "renders" / login
+        shutil.copytree(
+            repo / "build" / f"{_PROJECT_NAME}-{level}",
+            render,
+            ignore=shutil.ignore_patterns(".image"),
+            symlinks=True,
+        )
+        shutil.copytree(repo / "agent", render / "agent")
+        renders[login] = render
+    shutil.rmtree(root / "repo", ignore_errors=True)
+    return renders
+
+
+def _login_env(login: str, render: Path, root: Path) -> dict[str, str]:
+    """What one login's terminal is handed: its login, the request store, its directories.
+
+    The first-visit tour never invites: its card would cover the page.
+    """
+    from docs.screenshots.capture import WEB_TOUR_ENV
+
+    from osprey.agent_runner.project_paths import CLAUDE_CONFIG_DIR_ENV
+    from osprey.interfaces.common_middleware import TERMINAL_USER_ENV
+    from osprey.services.auth_sidecar.revocation import STATE_DIR_ENV
+    from osprey.settings_changes.store import ADMINS_ENV, STORE_ROOT_ENV
+
+    home = root / "logins" / login
+    (home / "state").mkdir(parents=True, exist_ok=True)
+    (home / "claude").mkdir(parents=True, exist_ok=True)
+    return {
+        TERMINAL_USER_ENV: login,
+        STORE_ROOT_ENV: str(root / "store"),
+        ADMINS_ENV: SETTINGS_ADMIN,
+        "CONFIG_FILE": str(render / "config.yml"),
+        "OSPREY_CONFIG": str(render / "config.yml"),
+        STATE_DIR_ENV: str(home / "state"),
+        CLAUDE_CONFIG_DIR_ENV: str(home / "claude"),
+        WEB_TOUR_ENV: "never",
+    }
+
+
+class _CookieJar:
+    """The slice of a browser context :func:`authorize_browser_context` uses."""
+
+    def __init__(self, cookies: Any) -> None:
+        self.cookies = cookies
+
+    def add_cookies(self, cookies: list[dict[str, Any]]) -> None:
+        for cookie in cookies:
+            self.cookies.set(cookie["name"], cookie["value"])
+
+
+def _signed_in(client: Any) -> Any:
+    """``client`` holding the operator session a capture's browser holds."""
+    from osprey.interfaces._serving import authorize_browser_context
+
+    authorize_browser_context(_CookieJar(client.cookies))
+    return client
+
+
+def _propose(client: Any, origin: str, part: str, change: Callable[[str], str]) -> None:
+    """Put ``change`` of ``part``'s current source in the login's tray.
+
+    The terminal takes writes from its own ``origin`` only, as a browser sends them.
+    """
+    handle = f"text:{part}"
+    rows = client.get(f"{_CHANGES}/draftable")
+    rows.raise_for_status()
+    current = next(row["current"] for row in rows.json()["rows"] if row["handle"] == handle)
+    staged = client.post(
+        f"{_CHANGES}/draft-line",
+        json={"handle": handle, "new": change(current)},
+        headers={"Origin": origin},
+    )
+    staged.raise_for_status()
+
+
+def _added(sentence: str) -> Callable[[str], str]:
+    return lambda current: current.rstrip("\n") + f"\n\n{sentence}\n"
+
+
+def _reworded(old: str, new: str) -> Callable[[str], str]:
+    def change(current: str) -> str:
+        if old not in current:
+            raise RuntimeError(f"{SETTINGS_PART} no longer holds {old!r}")
+        return current.replace(old, new, 1)
+
+    return change
+
+
+@contextmanager
+def _no_panels() -> Iterator[None]:
+    """Start no panel server and no sidecar: Settings reads the render, not the panels."""
+
+    async def no_sidecars(*_args: Any) -> None:
+        return None
+
+    app_mod = "osprey.interfaces.web_terminal.app"
+    with (
+        mock.patch(f"{app_mod}._launch_panel_server", new=lambda *_args: None),
+        mock.patch(f"{app_mod}._launch_enabled_sidecars", new=no_sidecars),
+    ):
+        yield
+
+
+def _file_request(render: Path, root: Path) -> None:
+    """The requester sends a change to the safety text, through her own terminal."""
+    from fastapi.testclient import TestClient
+
+    from osprey.interfaces.web_terminal.app import create_app
+
+    with mock.patch.dict(os.environ, _login_env(SETTINGS_REQUESTER, render, root)), _no_panels():
+        app = create_app(project_dir=str(render), shell_command=["/bin/sh"])
+        with TestClient(app) as client:
+            origin = str(client.base_url)
+            _propose(_signed_in(client), origin, _REQUESTED_PART, _added(_REQUESTED))
+            client.post(f"{_CHANGES}/send", headers={"Origin": origin}).raise_for_status()
+
+
+def _under_mount(app: Any, mount: str) -> Any:
+    """``app`` with ``mount`` stripped from every path, as the front door forwards it."""
+
+    async def asgi(scope: dict, receive: Any, send: Any) -> None:
+        if scope["type"] in ("http", "websocket"):
+            path = scope["path"]
+            if path == mount or path.startswith(mount + "/"):
+                bare = path[len(mount) :] or "/"
+                scope = {**scope, "path": bare, "raw_path": bare.encode("utf-8")}
+        await app(scope, receive, send)
+
+    return asgi
+
+
+@contextmanager
+def settings_hub() -> Iterator[SettingsHub]:
+    """The admin's web terminal on the demo deployment, with requests in both directions.
+
+    The deployment declares change proposals. Before the admin's terminal
+    starts, the requester sends a change to the safety text through her own
+    terminal, so it waits in the admin's incoming list; once it answers, the
+    admin proposes a change to :data:`SETTINGS_PART`, so the tray holds a marked
+    line. Both go through the routes the page itself calls.
+
+    Raises :class:`~docs.screenshots.capture.ScreenshotSkip` when the
+    ``osprey`` CLI is missing or the build fails.
+    """
+    import httpx
+
+    from osprey.interfaces._serving import run_app_server
+    from osprey.interfaces.common_middleware import url_mount_prefix
+    from osprey.interfaces.web_terminal.app import create_app
+
+    root = Path(tempfile.mkdtemp(prefix="osprey-docshot-settings-")).resolve()
+    try:
+        (root / "store").mkdir()
+        with mock.patch.dict(os.environ, {"OSPREY_CANOPY_PAYLOAD_CHECK": "0"}):
+            renders = _build_settings_renders(root)
+        _file_request(renders[SETTINGS_REQUESTER], root)
+        render = renders[SETTINGS_ADMIN]
+        with mock.patch.dict(os.environ, _login_env(SETTINGS_ADMIN, render, root)), _no_panels():
+            app = create_app(project_dir=str(render), shell_command=["/bin/sh"])
+            mount = url_mount_prefix(SETTINGS_ADMIN)
+            with run_app_server(_under_mount(app, mount)) as url:
+                with httpx.Client(base_url=f"{url}{mount}", timeout=60) as client:
+                    _propose(_signed_in(client), url, SETTINGS_PART, _reworded(*_PROPOSED))
+                yield SettingsHub(base_url=url)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------
+# Drivers: each takes the loaded page to one settings view
+# ---------------------------------------------------------------------------
+
+_DRAWER = "#settings-drawer"
+_PANE = "#settings-page .settings-pane"
+_TREE = "#settings-page .settings-tree"
+_TEXT = f"{_PANE} .settings-text"
+
+
+def _settings_open(page: Any) -> None:
+    """Open Settings from the More menu and wait until the overview has settled."""
+    from playwright.sync_api import expect
+
+    expect(page.locator("#more-btn")).to_be_enabled(timeout=15_000)
+    page.click("#more-btn")
+    page.click("#more-settings")
+    drawer = page.locator(_DRAWER)
+    expect(drawer).to_have_attribute("open", "", timeout=5_000)
+    expect(drawer).to_have_css("transform", "matrix(1, 0, 0, 1, 0, 0)", timeout=5_000)
+    expect(page.locator(f"{_PANE} .settings-rows button.row[data-section]").first).to_be_visible(
+        timeout=10_000
+    )
+    expect(page.locator(f"{_TREE} .tr").first).to_be_attached(timeout=10_000)
+
+
+def _tree_row(page: Any, node: str) -> Any:
+    return page.locator(f"{_TREE} .tr[data-node='{node}']")
+
+
+def _unfold(page: Any, *nodes: str) -> None:
+    from playwright.sync_api import expect
+
+    for node in nodes:
+        row = _tree_row(page, node)
+        expect(row).to_be_visible(timeout=10_000)
+        if row.get_attribute("aria-expanded") == "false":
+            row.locator(".dis").click()
+        expect(row).to_have_attribute("aria-expanded", "true")
+
+
+def _settings_text(page: Any) -> Any:
+    """Open Settings on :data:`SETTINGS_HELPER`'s text; its column once drawn."""
+    from playwright.sync_api import expect
+
+    _settings_open(page)
+    _unfold(page, "s:assistant", "a:helpers")
+    _tree_row(page, f"t:helper:{SETTINGS_HELPER}").locator(".tt").click()
+    column = page.locator(f"{_TEXT}[data-text='helper:{SETTINGS_HELPER}']")
+    expect(column).to_be_visible(timeout=10_000)
+    expect(column.locator("[data-part]").first).to_be_visible(timeout=10_000)
+    return column
+
+
+def _text_view(page: Any, view: str) -> None:
+    from playwright.sync_api import expect
+
+    button = page.locator(f"{_PANE} .text-view button[data-view='{view}']")
+    button.click()
+    expect(button).to_have_attribute("aria-pressed", "true")
+
+
+def _rest(page: Any) -> None:
+    """Move the pointer off the drawer, so no hover state or tooltip is in the shot."""
+    page.mouse.move(0, 0)
+    page.wait_for_timeout(300)
+
+
+def settings_overview(page: Any) -> None:
+    """The overview Settings opens on."""
+    _settings_open(page)
+    _rest(page)
+
+
+def settings_tree(page: Any) -> None:
+    """The tree unfolded down to a part of :data:`SETTINGS_HELPER`'s text, chosen."""
+    from playwright.sync_api import expect
+
+    _settings_text(page)
+    node = f"t:helper:{SETTINGS_HELPER}|p:{SETTINGS_PART}"
+    _unfold(page, f"t:helper:{SETTINGS_HELPER}")
+    _tree_row(page, node).locator(".tt").click()
+    expect(page.locator(f"{_TREE} .tr[aria-selected='true']")).to_have_attribute("data-node", node)
+    _rest(page)
+
+
+def settings_text_formatted(page: Any) -> None:
+    """:data:`SETTINGS_HELPER`'s text, Formatted."""
+    _settings_text(page)
+    _text_view(page, "formatted")
+    _rest(page)
+
+
+def settings_text_markdown(page: Any) -> None:
+    """:data:`SETTINGS_HELPER`'s text, as its Markdown."""
+    _settings_text(page)
+    _text_view(page, "markdown")
+    _rest(page)
+
+
+def settings_editor(page: Any) -> None:
+    """The text's opening part open in its editor, in place in the text."""
+    from playwright.sync_api import expect
+
+    column = _settings_text(page)
+    section = column.locator(".text-part[data-part]").first
+    section.scroll_into_view_if_needed()
+    section.hover()
+    section.locator(".text-open").click()
+    area = section.locator("textarea.text-edit")
+    expect(area).to_be_visible(timeout=10_000)
+    area.evaluate("area => { area.scrollTop = 0; }")
+    _rest(page)
+
+
+def settings_tray(page: Any) -> None:
+    """The tray, holding the admin's proposed line with its marked diff."""
+    from playwright.sync_api import expect
+
+    _settings_open(page)
+    page.locator(f"{_DRAWER} .tray-bar button").last.click()
+    line = page.locator(f"{_PANE} .tray-view .sl[data-handle='text:{SETTINGS_PART}']")
+    expect(line).to_be_visible(timeout=10_000)
+    expect(line.locator(".settings-diff mark").first).to_be_visible(timeout=10_000)
+    _rest(page)
+
+
+def settings_incoming(page: Any) -> None:
+    """Incoming, with the requester's line waiting for the admin."""
+    from playwright.sync_api import expect
+
+    _settings_open(page)
+    page.click(f"{_PANE} .settings-rows button.row[data-section='incoming']")
+    detail = page.locator(f"{_PANE} .settings-detail[data-section='incoming']")
+    expect(detail.locator(f".sl[data-handle='text:{_REQUESTED_PART}']")).to_be_visible(
+        timeout=10_000
+    )
+    _rest(page)

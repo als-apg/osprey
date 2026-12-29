@@ -134,10 +134,29 @@ def _remove_property_named_description(schema: dict[str, Any]) -> str:
     return "#/$defs/Channel/properties/description"
 
 
+def _rename(schema: dict[str, Any], old: str, new: str) -> None:
+    """Rename the definition *old* to *new* and every ``$ref`` to it."""
+    schema["$defs"][new] = schema["$defs"].pop(old)
+    text = json.dumps(schema).replace(f'"#/$defs/{old}"', f'"#/$defs/{new}"')
+    schema.clear()
+    schema.update(json.loads(text))
+
+
+def _rename_def(schema: dict[str, Any]) -> str:
+    _rename(schema, "PlaneEnum", "FixturePlane")
+    return "#/$defs/PlaneEnum"
+
+
+def _rename_def_and_change_it(schema: dict[str, Any]) -> str:
+    _rename(schema, "PlaneEnum", "FixturePlane")
+    schema["$defs"]["FixturePlane"]["enum"].remove("y")
+    return "#/$defs/PlaneEnum"
+
+
 @pytest.mark.parametrize(
     "mutate",
-    [_add_optional_property, _add_def, _change_description],
-    ids=["new-optional-property", "new-defs-entry", "changed-description"],
+    [_add_optional_property, _add_def, _change_description, _rename_def],
+    ids=["new-optional-property", "new-defs-entry", "changed-description", "renamed-def"],
 )
 def test_classifier_passes_an_additive_change(floor: dict[str, Any], mutate: Any) -> None:
     newer = copy.deepcopy(floor)
@@ -158,6 +177,7 @@ def test_classifier_passes_an_additive_change(floor: dict[str, Any], mutate: Any
         _require_new_property,
         _remove_property_named_title,
         _remove_property_named_description,
+        _rename_def_and_change_it,
     ],
     ids=[
         "removed-property",
@@ -167,6 +187,7 @@ def test_classifier_passes_an_additive_change(floor: dict[str, Any], mutate: Any
         "new-required-property",
         "removed-property-named-title",
         "removed-property-named-description",
+        "renamed-and-changed-def",
     ],
 )
 def test_classifier_fails_a_breaking_change_with_bump_n(floor: dict[str, Any], mutate: Any) -> None:

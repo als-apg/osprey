@@ -1,0 +1,1 @@
+A pyAML measurement on shared supplies now refuses a preview record whose numbers or stepping differ from what the run would write, refuses any shared supply with no `max_step`, finishes writing the supplies back when interrupted meanwhile, and keeps a completed measurement when a supply cannot be written back, naming it in `not_restored`.

@@ -107,7 +107,7 @@ def test_an_absent_qmd_sidecar_is_not_an_error() -> None:
     assert_no_ariel_errors([absent])
 
 
-def test_a_refused_ariel_request_the_agent_corrected_is_not_an_error() -> None:
+def test_a_refused_ariel_request_is_not_an_error_wherever_it_falls() -> None:
     refused = _trace(
         "mcp__ariel__keyword_search",
         result='{"error": true, "error_type": "validation_error", "error_message": "bad date"}',
@@ -116,8 +116,28 @@ def test_a_refused_ariel_request_the_agent_corrected_is_not_an_error() -> None:
     answered = _trace("mcp__ariel__keyword_search", result='{"entries": []}')
 
     assert_no_ariel_errors([refused, answered])
-    with pytest.raises(AssertionError, match="mcp__ariel__keyword_search"):
-        assert_no_ariel_errors([answered, refused])
+    assert_no_ariel_errors([answered, refused])
+
+
+def test_an_entry_that_does_not_exist_is_not_an_error() -> None:
+    missing = _trace(
+        "mcp__ariel__entry_get",
+        result='{"error": true, "error_type": "not_found", "error_message": "Entry X not found."}',
+        is_error=True,
+    )
+
+    assert_no_ariel_errors([missing])
+
+
+def test_an_ariel_fault_is_an_error_even_when_a_call_succeeds_later() -> None:
+    crashed = _trace(
+        "mcp__ariel__sql_query",
+        result='{"error": true, "error_type": "internal_error", "error_message": "boom"}',
+        is_error=True,
+    )
+
+    with pytest.raises(AssertionError, match="mcp__ariel__sql_query"):
+        assert_no_ariel_errors([crashed, _trace("mcp__ariel__sql_query", result="{}")])
 
 
 def test_errors_from_other_servers_are_not_counted() -> None:

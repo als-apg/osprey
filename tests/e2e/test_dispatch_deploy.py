@@ -76,12 +76,13 @@ entry's ``project`` as ``<repo>-<render>``), which keeps them off a real
 deployment's tags for free. Teardown names exact resources only — never a
 prune or wildcard.
 
-The worker receives its provider key via ``env_file: ./.env`` (see the
-dispatch_worker compose template) — the compose CLI reads the repo's ``.env``
-on the HOST (as its owner, even when it's 0600) and injects the vars directly
-into the container environment, so the non-root worker never has to open the
-file itself. Without that wiring the agent run cannot authenticate, so this
-test also guards it.
+The worker receives its provider key via ``env_file: .env.dispatch-worker``
+(see the dispatch_worker compose template), the allow-list ``osprey build`` and
+``osprey up`` generate from the repo's env chain — never the chain itself. The
+compose CLI reads that file on the HOST (as its owner, even though it is 0600)
+and injects the vars directly into the container environment, so the non-root
+worker never has to open the file itself. Without that wiring the agent run
+cannot authenticate, so this test also guards it.
 
 Gating: needs Docker and ``ALS_APG_API_KEY``. We do NOT gate on a host
 ``claude`` binary — the CLI lives inside the built image, not on the runner.
@@ -679,10 +680,11 @@ def _deploy_stack(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
         f"{WORKER_TIER!r}: every worker-side path below is rooted at the tier's project"
     )
 
-    # The repo root's .env is the deployment's whole secret store — the file the
-    # worker's env_file (compose template) delivers to the container so
-    # inject_provider_env can resolve the provider key, and the file `osprey up`
-    # refuses to start without. The compose templates have no token default
+    # The repo root's .env is the deployment's whole secret store — the chain
+    # `osprey up` derives the worker's generated env file (.env.dispatch-worker)
+    # from, which delivers the provider key to the container so
+    # inject_provider_env can resolve it, and the file `osprey up` refuses to
+    # start without. The compose templates have no token default
     # (they fail closed), and `up` would otherwise auto-generate a random token;
     # we write fixed tokens here so the bearer below is predictable, and pass the
     # provider secret through. The endpoint override rides the same .env: without

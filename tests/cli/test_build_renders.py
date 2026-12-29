@@ -20,6 +20,7 @@ import pytest
 import yaml
 
 from osprey.cli import build_cmd
+from osprey.cli.build_persistence import read_pieces_record
 from osprey.deployment.web_terminals.render_images import (
     render_build_profile_shape_problem,
     verify_renders,
@@ -208,13 +209,21 @@ def test_logbook_image_copy_names_the_same_servers(built):
 
 
 def test_logbook_selects_the_graph_subagent_and_the_safety_rule(built):
-    claude = _render(built["repo"], "logbook") / ".claude"
+    render = _render(built["repo"], "logbook")
+    claude = render / ".claude"
 
     agents = {p.stem for p in (claude / "agents").glob("*.md")}
-    rules = {p.stem for p in (claude / "rules").glob("*.md")}
+    record = read_pieces_record(render)
+    assert record is not None
+    composed = {
+        row["name"]: row["body"]
+        for row in record["pieces"]
+        if row["present"] and any(r["home"] == "claude-md" for r in row["readers"])
+    }
 
     assert "facility-knowledge-graph" in agents
-    assert "safety" in rules
+    assert "safety" in composed
+    assert composed["safety"].strip() in (render / "CLAUDE.md").read_text(encoding="utf-8")
 
 
 def test_logbook_writes_nothing(built):

@@ -94,6 +94,9 @@ _GOLDEN_DIR = Path(__file__).parent / "data" / "json_keysets"
 #: means the stream moved rather than that the text was reshaped.
 _PROBE = "json-contract-probe-line"
 
+#: The same for a warning, so one run can print both and tell them apart.
+_TROUBLE_PROBE = "json-contract-trouble-line"
+
 
 def _sole_document(stdout: str) -> dict[str, Any]:
     """Parse *stdout* as one JSON object, failing if anything else is there.
@@ -350,12 +353,23 @@ _UNGROUPED_CHANNEL = {"id": "BR:DIAG:SPARE:01:POSITION:X", "on": {"device": "BR/
 _LEFT_OUT_NOTE = "channels in no family left out"
 
 
+#: The demo's deck models, each of which loses its measurement file in the probe.
+_DECK_MODELS = ("BR", "BTS", "LTB", "SR")
+#: The notes the pyAML view prints, one per served deck model with no measurement file.
+_PYAML_OMITTED_NOTES = tuple(
+    f"pyAML view omitted for {model}: no simulation/measurement/{model}.yaml"
+    for model in _DECK_MODELS
+)
+
+
 @pytest.fixture(scope="module")
 def facility_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A demo repo selecting the middle-layer index, with one ungrouped device.
+    """A demo repo whose render prints a note from two of its views.
 
-    The render writes the middle-layer view, which counts the channels it
-    leaves out in a note on stderr. Never edited after it is made.
+    It selects the middle-layer index and has one ungrouped device, so the
+    middle-layer view counts the channels it leaves out in a note on stderr.
+    None of its served deck models has a measurement file, so it carries no
+    pyAML view and names each model in one. Never edited after it is made.
     """
     import yaml
 
@@ -368,6 +382,9 @@ def facility_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
     for name, record in (("devices", _UNGROUPED_DEVICE), ("channels", _UNGROUPED_CHANNEL)):
         with (records / f"{name}.yaml").open("a", encoding="utf-8") as stream:
             stream.write(yaml.safe_dump([record], sort_keys=False))
+    measurements = repo / repo_layout.entry("facility").path / "simulation" / "measurement"
+    for model in _DECK_MODELS:
+        (measurements / f"{model}.yaml").unlink()
     return repo
 
 
@@ -386,18 +403,29 @@ def _invoke_facility(runner: CliRunner, repo: Path, hook: Callable[[], None], *a
         return runner.invoke(facility, ["show", "--repo", str(repo), "--json", *args])
 
 
-def _invoke_facility_show(
-    runner: CliRunner, _tmp_path: Path, repo: Path, hook: Callable[[], None]
-) -> Result:
-    """Run ``facility show --json`` over the probe repo."""
-    return _invoke_facility(runner, repo, hook)
+#: Golden name -> the arguments of ``facility show --json`` that print that document.
+_FACILITY_VERBS: dict[str, tuple[str, ...]] = {
+    "facility_show": (),
+    "facility_show_record": (str(_UNGROUPED_DEVICE["id"]),),
+}
 
 
-def _invoke_facility_show_record(
-    runner: CliRunner, _tmp_path: Path, repo: Path, hook: Callable[[], None]
-) -> Result:
-    """Run ``facility show --json ID`` for the probe's ungrouped device."""
-    return _invoke_facility(runner, repo, hook, str(_UNGROUPED_DEVICE["id"]))
+@pytest.fixture(scope="module")
+def facility_runs(facility_probe: Path) -> dict[str, Result]:
+    """Each ``facility show --json`` document of the probe repo, printed once.
+
+    Both human lines are printed mid-run, so each contract reads its own
+    stream or line off the one result.
+    """
+
+    def _both_lines() -> None:
+        output.report(_PROBE)
+        output.warn(_TROUBLE_PROBE)
+
+    return {
+        verb: _invoke_facility(CliRunner(), facility_probe, _both_lines, *args)
+        for verb, args in _FACILITY_VERBS.items()
+    }
 
 
 #: Golden name -> the invoker that drives that verb's ``--json`` path.
@@ -405,19 +433,14 @@ _INVOKERS: dict[str, Any] = {
     "ariel_search": _invoke_ariel_search,
     "ariel_status": _invoke_ariel_status,
     "audit": _invoke_audit,
-    "facility_show": _invoke_facility_show,
-    "facility_show_record": _invoke_facility_show_record,
     "health": _invoke_health,
     "query": _invoke_query,
 }
 
-#: The golden names driven over a real build of the probe repo.
-_FACILITY_VERBS = frozenset({"facility_show", "facility_show_record"})
-
 #: Every golden name, the ones over a real build marked slow.
 _VERBS = [
     pytest.param(verb, marks=pytest.mark.slow) if verb in _FACILITY_VERBS else verb
-    for verb in sorted(_INVOKERS)
+    for verb in sorted({*_INVOKERS, *_FACILITY_VERBS})
 ]
 
 
@@ -425,13 +448,17 @@ _VERBS = [
 def json_run(
     runner: CliRunner, tmp_path: Path, lifecycle_repo: Path, request: pytest.FixtureRequest
 ):
-    """Return ``run(verb, hook=None)``, driving one verb's ``--json`` path."""
+    """Return ``run(verb, hook=None)``, driving one verb's ``--json`` path.
+
+    A facility verb's result is the module's one run of it, which printed both
+    human lines already.
+    """
 
     def _run(verb: str, hook: Callable[[], None] | None = None) -> Result:
-        repo = (
-            request.getfixturevalue("facility_probe") if verb in _FACILITY_VERBS else lifecycle_repo
-        )
-        return _INVOKERS[verb](runner, tmp_path, repo, hook or (lambda: None))
+        if verb in _FACILITY_VERBS:
+            result: Result = request.getfixturevalue("facility_runs")[verb]
+            return result
+        return _INVOKERS[verb](runner, tmp_path, lifecycle_repo, hook or (lambda: None))
 
     return _run
 
@@ -471,10 +498,10 @@ def test_human_lines_from_inside_the_verb_land_on_stderr(verb: str, json_run) ->
 @pytest.mark.parametrize("verb", _VERBS)
 def test_trouble_from_inside_the_verb_lands_on_stderr(verb: str, json_run) -> None:
     """A warning printed mid-run reaches stderr, not the document."""
-    result = json_run(verb, hook=lambda: output.warn(_PROBE))
+    result = json_run(verb, hook=lambda: output.warn(_TROUBLE_PROBE))
 
-    assert _PROBE in result.stderr, "the warning did not reach stderr"
-    assert _PROBE not in result.stdout, "the warning landed in the document's stream"
+    assert _TROUBLE_PROBE in result.stderr, "the warning did not reach stderr"
+    assert _TROUBLE_PROBE not in result.stdout, "the warning landed in the document's stream"
     _sole_document(result.stdout)
 
 
@@ -536,15 +563,15 @@ def test_audit_verbose_keeps_the_reviewer_transcript_off_the_document(
 
 def test_every_json_verb_has_a_golden_and_an_invoker() -> None:
     """The contracts cover every ``--json`` verb the goldens record."""
-    assert {path.stem for path in _GOLDEN_DIR.glob("*.json")} == set(_INVOKERS)
+    assert {path.stem for path in _GOLDEN_DIR.glob("*.json")} == {*_INVOKERS, *_FACILITY_VERBS}
 
 
 @pytest.mark.slow
 def test_facility_show_prints_its_counted_notice_while_stdout_parses(
-    runner: CliRunner, facility_probe: Path
+    facility_runs: dict[str, Result],
 ) -> None:
     """The middle-layer view's left-out count reaches stderr; stdout is one document."""
-    result = _invoke_facility(runner, facility_probe, lambda: None)
+    result = facility_runs["facility_show"]
 
     assert result.exit_code == 0, result.output
     (note,) = [line for line in result.stderr.splitlines() if _LEFT_OUT_NOTE in line]
@@ -555,40 +582,12 @@ def test_facility_show_prints_its_counted_notice_while_stdout_parses(
     assert view["written"] is True
 
 
-#: The notes the pyAML view prints, one per served deck model with no measurement file.
-#: The demo's deck models, each of which loses its measurement file in the probe.
-_DECK_MODELS = ("BR", "BTS", "LTB", "SR")
-_PYAML_OMITTED_NOTES = tuple(
-    f"pyAML view omitted for {model}: no simulation/measurement/{model}.yaml"
-    for model in _DECK_MODELS
-)
-
-
-@pytest.fixture(scope="module")
-def pyaml_omitted_probe(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A demo repo whose served deck models have no measurement file.
-
-    The render carries no pyAML view and names each model in a note on stderr.
-    Never edited after it is made.
-    """
-    repo = init_project(tmp_path_factory.mktemp("pyaml-omitted"), "demo", "demo")
-    for model in _DECK_MODELS:
-        (
-            repo
-            / repo_layout.entry("facility").path
-            / "simulation"
-            / "measurement"
-            / f"{model}.yaml"
-        ).unlink()
-    return repo
-
-
 @pytest.mark.slow
 def test_facility_show_prints_the_pyaml_omitted_notice_while_stdout_parses(
-    runner: CliRunner, pyaml_omitted_probe: Path
+    facility_runs: dict[str, Result],
 ) -> None:
     """The omitted pyAML view's notices reach stderr; stdout is one document."""
-    result = _invoke_facility(runner, pyaml_omitted_probe, lambda: None)
+    result = facility_runs["facility_show"]
 
     assert result.exit_code == 0, result.output
     for note in _PYAML_OMITTED_NOTES:

@@ -51,7 +51,7 @@ from osprey.mcp_server.control_system.target_eligibility import (
 from osprey.mcp_server.control_system.tools import control_target
 from osprey.mcp_server.python_executor import executor as py_executor
 from osprey_connectors import control_context
-from osprey_connectors.types import LIVE_STANDIN
+from osprey_connectors.types import STANDIN
 from osprey_connectors_tests._harness import owner, write_control_context, write_server_report
 from tests._live import async_wait_until
 from tests.mcp_server._switch_harness import SETTLE_TIMEOUT_S, raw_config
@@ -265,13 +265,13 @@ def config_with_a_standin(
     """The gateway harness config, plus the stand-in this deployment co-deploys.
 
     Three connector blocks, so all three targets resolve: the harness's own live
-    and virtual-accelerator blocks, and a ``live_standin`` one dialling the soft
+    and virtual-accelerator blocks, and a ``standin`` one dialling the soft
     IOC on loopback at :data:`STANDIN_PORT` — matched by the
-    ``services.live_standin.port`` the build projects, which is the evidence the
+    ``services.standin.port`` the build projects, which is the evidence the
     deployment stood one up.
 
     *baseline_standin* makes the stand-in this deployment's *own* machine
-    (``control_system.type: live_standin``), which is what puts a deployment on
+    (``control_system.type: standin``), which is what puts a deployment on
     ``standin`` with nothing switched and makes ``live`` a destination to be
     gated. *acknowledged* sets the FR-8 fact the live machine is judged on,
     the operator acknowledgment. *strict_limits* sets the limits block, which
@@ -283,17 +283,17 @@ def config_with_a_standin(
     """
     raw = config_with_gateways(**({"live_type": live_type} if live_type else {}))
     control_system = raw["control_system"]
-    control_system["connector"][LIVE_STANDIN] = {
+    control_system["connector"][STANDIN] = {
         "probe_channel": STANDIN_PROBE,
         "gateways": {"read_only": {"address": "127.0.0.1", "port": STANDIN_PORT}},
     }
     if baseline_standin:
-        control_system["type"] = LIVE_STANDIN
+        control_system["type"] = STANDIN
     if strict_limits:
         control_system["limits_checking"] = {"enabled": True, "mode": "exclusive"}
     if acknowledged:
         control_system["target_switch"] = {ACK_LEAF: ACK_HOST}
-    raw["services"] = {"live_standin": {"port": STANDIN_PORT}}
+    raw["services"] = {"standin": {"port": STANDIN_PORT}}
     raw["deployed_services"] = ["archiver_recorder"] if recorder else []
     return raw
 
@@ -625,7 +625,7 @@ class TestTheStandinIsGatedAsAThirdTarget:
     time by the profile line that stood it up.
 
     The other half is direction. A deployment may be baselined on
-    ``live_standin``, and on such a deployment ``live`` is a switch *away* —
+    ``standin``, and on such a deployment ``live`` is a switch *away* —
     the exemption that lets a stranded deployment come home follows the
     baseline, and the baseline here is the stand-in.
     """

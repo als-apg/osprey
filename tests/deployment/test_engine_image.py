@@ -490,7 +490,7 @@ def _render_image(profile: _Profile, tmp_path: Path, monkeypatch: pytest.MonkeyP
 
     out = tmp_path / "render"
     out.mkdir()
-    config = _expand_dotted(build_lint_view(profile.deploy, profile.config, PROJECT))
+    config = _expand_dotted(build_lint_view(profile.deploy, profile.config, PROJECT, groups=()))
     va_block = {"path": "./services/virtual_accelerator", "port": 5064}
     va_block.update(config.get("services", {}).get("virtual_accelerator") or {})
     config.update(

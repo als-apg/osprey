@@ -14,7 +14,7 @@ machine repository.
 | --- | --- | --- |
 | `provenance/fixes.yaml` | The maintainer's decisions about records | Writes confirmed rulings |
 | `provenance/policy.yaml` | The maintainer's ranking rules | Writes confirmed rulings |
-| `records/*.yaml`, `provenance/documents.yaml`, `vocabulary/classes.yaml`, `vocabulary/signals.yaml`, `simulation/models.yaml`, `limits.yaml`, `simulation/seeds.yaml`, `simulation/measurement/`, `simulation/scenarios/`, `knowledge/` | Hand-written (layer `authored`) | Proposes a diff, edits after approval |
+| `records/*.yaml`, `provenance/documents.yaml`, `vocabulary/classes.yaml`, `vocabulary/signals.yaml`, `simulation/models.yaml`, `limits.yaml`, `simulation/behaviours.yaml`, `simulation/measurement/`, `simulation/scenarios/`, `knowledge/` | Hand-written (layer `authored`) | Proposes a diff, edits after approval |
 | `imported/<layer>/` | `osprey facility import`, replaced whole on each import | Reads only |
 
 The files under `imported/<layer>/` include byte copies of the tables an import was
@@ -25,7 +25,6 @@ given. They are the evidence for what the source said on the day of the import.
 One decision per record: change it, add it, or drop it.
 
 ```yaml
-schema: osprey.facility.fixes/1
 fixes:
   - op: set
     kind: channel
@@ -82,7 +81,6 @@ Rules for ranking relation claims that disagree. It changes no record; its whole
 is the `standing` and `contests` the build computes for each claim.
 
 ```yaml
-schema: osprey.facility.policy/1
 relations:
   precedence:
     default: [spec, drawing]

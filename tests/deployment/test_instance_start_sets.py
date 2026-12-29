@@ -1,4 +1,4 @@
-"""The deploy path gives each simulator instance its own start set.
+"""The deploy path gives each simulator target its own start set.
 
 ``_activate_default_scenarios`` activates the start set of the instance the
 stored data follows, then of a second instance the deployment runs. A second
@@ -40,7 +40,7 @@ def _config(defaults: Any, *services: str) -> dict[str, Any]:
     }
 
 
-TWO = ("virtual_accelerator", "live_standin")
+TWO = ("virtual_accelerator", "standin")
 
 #: Where the simulator's compose file is rendered, and the config that says so.
 SERVICES = {"virtual_accelerator": {"path": "services/virtual_accelerator"}}
@@ -51,7 +51,7 @@ STATE = "./var/agent_data/simulation"
 
 def _standin_has_served(project: Path) -> None:
     """Leave what a stand-in container leaves behind: a model log in its own directory."""
-    logs = project / simulator_log_mount_sources()["live_standin"]
+    logs = project / simulator_log_mount_sources()["standin"]
     logs.mkdir(parents=True)
     (logs / "model.log").write_text("served\n", encoding="utf-8")
 
@@ -64,8 +64,8 @@ def _render(project: Path, standin_state: str) -> None:
                 "environment": {"VA_INSTANCE": "virtual_accelerator"},
                 "volumes": ["./build/data:/data:ro", f"{STATE}:/state/simulation:ro"],
             },
-            "live-standin": {
-                "environment": {"VA_INSTANCE": "live_standin"},
+            "standin": {
+                "environment": {"VA_INSTANCE": "standin"},
                 "volumes": ["./build/data:/data:ro", f"{standin_state}:/state/simulation:ro"],
             },
         }
@@ -216,7 +216,7 @@ def test_a_render_with_a_state_mount_per_instance_is_not_shared(project: Path) -
     [
         None,
         {},
-        {"virtual_accelerator": {"port": 5064}, "live_standin": {"port": 5066}},
+        {"virtual_accelerator": {"port": 5064}, "standin": {"port": 5066}},
         {"virtual_accelerator": None},
         ["virtual_accelerator"],
     ],
@@ -253,8 +253,8 @@ def test_nothing_is_handed_over_on_a_render_that_shares_the_state(
     assert not _has_state(config, project, "standin")
     assert steps == [
         "standin follows the va scenario set: this render mounts one scenario state into "
-        "both simulator instances. Run `osprey build`, then `osprey up`, to give each "
-        "instance a set of its own"
+        "both simulator targets. Run `osprey build`, then `osprey up`, to give each "
+        "a set of its own"
     ]
 
     # Built again: the hand-over happens at the next deploy, and says so once.

@@ -222,8 +222,8 @@ class TestPanelPathIsARewritePrefix:
     @pytest.mark.parametrize(
         "path",
         [
-            "/vnc.html?path=/u/alice/panel/phoebus/websockify&autoconnect=1",
-            "/vnc.html?path=panel/phoebus/websockify&autoconnect=1",
+            "/vnc.html?path=/u/alice/panel/display/websockify&autoconnect=1",
+            "/vnc.html?path=panel/display/websockify&autoconnect=1",
         ],
     )
     def test_a_query_string_is_not_part_of_the_prefix(self, path):

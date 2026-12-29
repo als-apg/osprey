@@ -1,0 +1,9 @@
+config:
+  approval:
+    enabled: true
+    # Per tool.
+    tools:
+      entry_create: always
+      # Reading a screen asks nobody.
+      phoebus_perceive: skip
+      phoebus_snapshot: skip

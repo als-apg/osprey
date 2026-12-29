@@ -237,14 +237,40 @@ class TestShapeProblems:
         claim = _claim("a", rtype, subject, object_)
         assert shape_problems(claim, types) == []
 
-    def test_end_naming_no_kind(self, types) -> None:
-        claim = _claim("a", "powered_by", {"port": "IN"}, {"device": "PS1"})
-        assert shape_problems(claim, types) == [
-            (
+    @pytest.mark.parametrize(
+        ("rtype", "subject", "object_", "problem", "remedy"),
+        [
+            pytest.param(
+                "powered_by",
+                {"port": "IN"},
+                {"device": "PS1"},
                 "`subject` names no device, place or group",
                 "name one of `device`, `place`, `group` in `subject`",
-            )
-        ]
+                id="end_naming_no_kind",
+            ),
+            pytest.param(
+                "powered_by",
+                {"group": "SR/QUAD"},
+                {"device": "PS1"},
+                "`subject` names a group; powered_by allows device or place there",
+                "name a device or place as the subject of powered_by",
+                id="end_kind_outside_the_type",
+            ),
+            pytest.param(
+                "supplied_by",
+                {"device": "M1"},
+                {"device": "LCW1"},
+                "supplied_by gives no `attributes.medium`",
+                "state the medium in `attributes.medium`",
+                id="supplied_by_without_medium",
+            ),
+        ],
+    )
+    def test_one_shape_problem_and_its_remedy(
+        self, types, rtype, subject, object_, problem, remedy
+    ) -> None:
+        claim = _claim("a", rtype, subject, object_)
+        assert shape_problems(claim, types) == [(problem, remedy)]
 
     def test_end_naming_two_kinds(self, types) -> None:
         claim = _claim("a", "powered_by", {"device": "Q1"}, {"device": "PS1", "place": "R1"})
@@ -253,15 +279,6 @@ class TestShapeProblems:
     def test_unit_on_a_device_end(self, types) -> None:
         claim = _claim("a", "powered_by", {"device": "Q1", "unit": 3}, {"device": "PS1"})
         assert _details(claim, types) == ["`subject` gives `unit` on an end that names no place"]
-
-    def test_end_kind_outside_the_type(self, types) -> None:
-        claim = _claim("a", "powered_by", {"group": "SR/QUAD"}, {"device": "PS1"})
-        assert shape_problems(claim, types) == [
-            (
-                "`subject` names a group; powered_by allows device or place there",
-                "name a device or place as the subject of powered_by",
-            )
-        ]
 
     def test_end_kind_read_from_the_rows_argument(self, types) -> None:
         table = {**types, "powered_by": {**types["powered_by"], "subject": ["group"]}}
@@ -273,12 +290,6 @@ class TestShapeProblems:
         assert _details(claim, types) == ["`basis` is inferred and `rule` is missing"]
         claim["rule"] = "slot-in-chassis"
         assert shape_problems(claim, types) == []
-
-    def test_supplied_by_without_medium(self, types) -> None:
-        claim = _claim("a", "supplied_by", {"device": "M1"}, {"device": "LCW1"})
-        assert shape_problems(claim, types) == [
-            ("supplied_by gives no `attributes.medium`", "state the medium in `attributes.medium`")
-        ]
 
     def test_subject_equal_to_object(self, types) -> None:
         claim = _claim(

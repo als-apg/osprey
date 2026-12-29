@@ -1,0 +1,58 @@
+extends: hello-world
+name: Six Logins
+project_name: six-logins
+
+skills:
+  - diagnose
+  - session-report
+
+agents:
+  - data-visualizer
+
+web_panels:
+  - system-health
+
+# The application's tool server is a hand entry, as any HTTP tool server is.
+mcp_servers:
+  controls_admin:
+    url: http://controls-admin.example/mcp
+    writes: []
+
+apps:
+  controls-admin-like:
+    services:
+      controls-admin:
+        network: host
+        env: [CONTROLS_ADMIN_EXTRA]
+  # Shown everywhere, the `lists: own` tiers included; hidden panel; a root
+  # access list the shared logins inherit.
+  beta-like:
+    shown: true          # every render
+    panel_hidden: true
+    access: [tier:admin, user:bob]
+  # Hidden on the root; one tier and one shared login show it.
+  gamma-like:
+    shown: false
+  # No `shown` anywhere: every render keeps its `lists:` default.
+  delta-like:
+    panel_hidden: true
+
+config:
+  control_system.writes: allowed
+  control_system.connector.epics.gateways.read_only.address: gw.example
+  control_system.connector.epics.gateways.read_only.port: 5064
+  modules.web_terminals:
+    enabled: true
+    image_source: local
+    default_tier: readonly
+    auth:
+      method: password
+      allow_insecure_http: true
+    users:
+      - {name: alice, index: 0, tier: readwrite}
+      - {name: bob, index: 1, tier: readonly}
+      - {name: carol, index: 2, tier: admin}
+    shared:
+      - controls
+      - knowledge
+      - logbook

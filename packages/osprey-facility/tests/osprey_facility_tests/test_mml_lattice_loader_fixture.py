@@ -7,19 +7,17 @@ nothing else: no AO, so every family keeps its mode.
 
 ``fixtures/mml_lattice_loader/`` holds the MATLAB self-test
 (``mml_lattice_loader_selftest.m``), the configuration it runs on (``config/``: the
-lattice loader and lattice record the generator writes) and, once a MATLAB run has
-recorded them, what it wrote: the result of each check (``selftest.txt``) and the
-SHA-256 of each source the fixture depends on (``sources.sha256``).
+lattice loader and lattice record the generator writes) and what its MATLAB run
+wrote: the result of each check (``selftest.txt``) and the SHA-256 of each source the
+fixture depends on (``sources.sha256``).
 
 Held without MATLAB: ``config/`` is what the generator writes, the script names
-every required check, and it lists every source. With the record here: every check
-passed, every required check was made, and the listed sources are the sources in this
-tree, or the fixture is stale.
+every required check and lists every source, every check passed, every required check
+was made, and the listed sources are the sources in this tree, or the fixture is stale.
 """
 
 from __future__ import annotations
 
-import hashlib
 import re
 from pathlib import Path
 
@@ -28,13 +26,17 @@ import pytest
 from osprey_facility.layers.mml import generate as gen
 from osprey_facility.layers.mml import record
 from osprey_facility.layers.mml.record import Cell, char, numeric
+from osprey_facility_tests._harness._paths import PACKAGE_ROOT
+from osprey_facility_tests._mml_selftest import (
+    host_paths,
+    listed_sources,
+    report,
+    stale_sources,
+)
 
 #: The fixture folder.
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "mml_lattice_loader"
 SELFTEST = "mml_lattice_loader_selftest.m"
-
-#: The package root, which the paths in ``sources.sha256`` are relative to.
-PACKAGE = Path(__file__).resolve().parents[2]
 
 GENERATED_DIR = "src/osprey_facility/layers/mml/matlab/generated"
 FIXTURE_DIR = "tests/osprey_facility_tests/fixtures/mml_lattice_loader"
@@ -56,7 +58,6 @@ REQUIRED_CHECKS = [
 ]
 
 STALE = f"fixture is stale, re-run the self-test ({SELFTEST})"
-NOT_RECORDED = f"the lattice-only loader self-test is not recorded yet: run {SELFTEST}"
 
 
 def _element(name: str, length: float, method: str) -> record.Value:
@@ -78,12 +79,8 @@ def config_files() -> dict[str, bytes]:
     }
 
 
-def _recorded() -> bool:
-    return (FIXTURE / "selftest.txt").is_file() and (FIXTURE / "sources.sha256").is_file()
-
-
 class TestTheScript:
-    """Held without MATLAB, recorded or not."""
+    """The self-test's script and inputs, held without MATLAB."""
 
     @pytest.fixture(scope="class")
     def script(self) -> str:
@@ -94,7 +91,7 @@ class TestTheScript:
         assert on_disk == config_files()
 
     def test_the_lattice_folder_holds_the_loader_alone(self):
-        on_disk = sorted(p.name for p in (PACKAGE / GENERATED_DIR / "lattice").glob("*.m"))
+        on_disk = sorted(p.name for p in (PACKAGE_ROOT / GENERATED_DIR / "lattice").glob("*.m"))
         assert on_disk == [f"{gen.LATTICE_LOADER}.m"]
 
     def test_the_ad_of_the_script_names_the_loader(self, script):
@@ -112,46 +109,21 @@ class TestTheScript:
         for path in REQUIRED_SOURCES:
             assert Path(path).name in script, path
 
-    def test_the_record_is_both_files_or_neither(self):
+    def test_the_record_is_beside_the_script(self):
         present = [n for n in ("selftest.txt", "sources.sha256") if (FIXTURE / n).is_file()]
-        assert len(present) in (0, 2), present
+        assert present == ["selftest.txt", "sources.sha256"]
 
 
 class TestTheRecord:
-    """The recorded run. Skipped, with the reason, until a MATLAB run is recorded."""
-
-    @pytest.fixture(autouse=True, scope="class")
-    def recorded(self):
-        if not _recorded():
-            pytest.skip(NOT_RECORDED)
+    """The recorded run."""
 
     @pytest.fixture(scope="class")
     def sources(self) -> dict[str, str]:
-        listed: dict[str, str] = {}
-        text = (FIXTURE / "sources.sha256").read_text(encoding="ascii")
-        for line in text.splitlines():
-            match = re.fullmatch(r"([0-9a-f]{64})  (\S+)", line)
-            assert match, f"sources.sha256 has a line that is not '<sha256>  <path>': {line!r}"
-            listed[match.group(2)] = match.group(1)
-        return listed
+        return listed_sources(FIXTURE)
 
     @pytest.fixture(scope="class")
     def checks(self) -> tuple[list[str], list[str], dict[str, str]]:
-        passed: list[str] = []
-        failed: list[str] = []
-        keys: dict[str, str] = {}
-        text = (FIXTURE / "selftest.txt").read_text(encoding="ascii")
-        for line in text.splitlines():
-            if line.startswith("#"):
-                continue
-            if line.startswith("pass "):
-                passed.append(line[len("pass ") :])
-            elif line.startswith("FAIL "):
-                failed.append(line[len("FAIL ") :])
-            else:
-                key, _, value = line.partition(": ")
-                keys[key] = value
-        return passed, failed, keys
+        return report(FIXTURE)
 
     def test_every_check_passed(self, checks):
         passed, failed, keys = checks
@@ -168,16 +140,11 @@ class TestTheRecord:
             (FIXTURE / name).read_text(encoding="ascii")
             for name in ("selftest.txt", "sources.sha256")
         )
-        assert not re.search(r"(^|[\s\"])/(home|Users|tmp|remote)/", text, re.M)
+        assert host_paths(text) == []
 
     def test_the_fixture_lists_every_source(self, sources):
         assert set(sources) == REQUIRED_SOURCES
 
     def test_each_listed_source_is_unchanged(self, sources):
-        stale = [
-            path
-            for path, digest in sources.items()
-            if not (PACKAGE / path).is_file()
-            or hashlib.sha256((PACKAGE / path).read_bytes()).hexdigest() != digest
-        ]
+        stale = stale_sources(sources)
         assert not stale, f"{STALE}: {', '.join(stale)}"

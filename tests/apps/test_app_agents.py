@@ -327,7 +327,7 @@ def test_an_override_of_an_app_agent_is_refused(lifecycle_repo: Path) -> None:  
         check_deployment(lifecycle_repo)
     [violation] = exc.value.violations
     assert violation.rule == "app_agent_override"
-    assert "apps.knob.shown: false" in violation.message
+    assert "`apps.knob.shown`" in violation.message
 
 
 # --- the projection ------------------------------------------------------------

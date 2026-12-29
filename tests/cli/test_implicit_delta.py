@@ -367,12 +367,43 @@ def test_the_two_spellings_are_not_interchangeable(host: Path) -> None:
     assert bare_loaded.profile.agents != qualified_loaded.profile.agents
 
 
-def test_a_bare_non_library_name_records_a_file_omission(host: Path) -> None:
-    """It cannot be a built-in selection, so the profile's own file is what it means."""
-    _write(host / "agent" / "agents" / "orbit-writer.md", "facility agent\n")
-    render = _excluding(host, "reader", "name: Reader\nexclude:\n  agents: [orbit-writer]\n")
+@pytest.mark.parametrize(
+    ("path", "exclude", "excluded"),
+    [
+        # It cannot be a built-in selection, so the profile's own file is what it means.
+        pytest.param(
+            "agents/orbit-writer.md",
+            "agents: [orbit-writer]",
+            "agents/orbit-writer",
+            id="bare-name-the-library-lacks",
+        ),
+        # ``commands/`` has no profile list, so exclusion is the only way to drop one.
+        pytest.param(
+            "commands/scan.md", "commands: [scan]", "commands/scan", id="directory-with-no-list"
+        ),
+        # A profile writes ``output_styles``; the directory is ``output-styles/``.
+        pytest.param(
+            "output-styles/terse.md",
+            "output_styles: [terse]",
+            "output-styles/terse",
+            id="hyphenated-directory-by-its-field-spelling",
+        ),
+        # ``mcp_servers/`` really does carry an underscore -- it must survive intact.
+        pytest.param(
+            "mcp_servers/facility/server.py",
+            "mcp_servers: [facility]",
+            "mcp_servers/facility",
+            id="underscored-directory-is-not-rewritten",
+        ),
+    ],
+)
+def test_an_exclusion_records_the_file_it_omits(
+    host: Path, path: str, exclude: str, excluded: str
+) -> None:
+    _write(host / "agent" / path, "facility file\n")
+    render = _excluding(host, "reader", f"name: Reader\nexclude:\n  {exclude}\n")
 
-    assert load_profile_document(render).excluded_artifacts == frozenset({"agents/orbit-writer"})
+    assert load_profile_document(render).excluded_artifacts == frozenset({excluded})
 
 
 @pytest.mark.parametrize(
@@ -406,30 +437,6 @@ def test_a_malformed_exclusion_is_rejected(host: Path, exclude: str, match: str)
 
     with pytest.raises(BuildProfileError, match=match):
         load_profile(render)
-
-
-def test_a_convention_dir_with_no_list_field_can_be_excluded(host: Path) -> None:
-    """``commands/`` has no profile list, so exclusion is the only way to drop one."""
-    _write(host / "agent" / "commands" / "scan.md", "slash command\n")
-    render = _excluding(host, "reader", "name: Reader\nexclude:\n  commands: [scan]\n")
-
-    assert load_profile_document(render).excluded_artifacts == frozenset({"commands/scan"})
-
-
-def test_the_hyphenated_directory_is_reachable_by_its_field_spelling(host: Path) -> None:
-    """A profile writes ``output_styles``; the directory is ``output-styles/``."""
-    _write(host / "agent" / "output-styles" / "terse.md", "style\n")
-    render = _excluding(host, "reader", "name: Reader\nexclude:\n  output_styles: [terse]\n")
-
-    assert load_profile_document(render).excluded_artifacts == frozenset({"output-styles/terse"})
-
-
-def test_an_underscored_directory_is_not_rewritten(host: Path) -> None:
-    """``mcp_servers/`` really does carry an underscore — it must survive intact."""
-    (host / "agent" / "mcp_servers" / "facility").mkdir(parents=True)
-    render = _excluding(host, "reader", "name: Reader\nexclude:\n  mcp_servers: [facility]\n")
-
-    assert load_profile_document(render).excluded_artifacts == frozenset({"mcp_servers/facility"})
 
 
 def test_a_dict_shaped_declaration_is_dropped_with_its_files(host: Path) -> None:
@@ -568,35 +575,30 @@ def test_a_root_edit_the_loader_sees_also_moves_the_hash(host: Path) -> None:
     assert compute_profile_hash(render) != before_hash
 
 
-def test_a_convention_only_exclusion_moves_the_hash(host: Path) -> None:
-    """Two renders differing only by an exclusion build different projects.
-
-    ``commands:`` has no list to subtract from, so the exclusion lives entirely
-    in the derived record — invisible to a hash over the resolved YAML. Without
-    folding that record, neither render would ever report itself stale against
-    the other.
-    """
-    _write(host / "agent" / "commands" / "scan.md", "slash command\n")
+@pytest.mark.parametrize(
+    ("path", "exclude"),
+    [
+        # ``commands:`` has no list to subtract from, so the exclusion lives entirely in
+        # the derived record -- invisible to a hash over the resolved YAML. Without
+        # folding that record, neither render would ever report itself stale against
+        # the other.
+        pytest.param("commands/scan.md", "commands: [scan]", id="convention-only"),
+        # Pinned as a decision, not an accident: the hash folds the DECLARED lists. This
+        # exclusion renders byte-identical output -- the shadow file is copied either
+        # way -- so the hash move is a false positive on staleness. It is the accepted
+        # direction to be wrong in: deriving the effective post-shadow selection would
+        # duplicate the build's shadow rule inside the hash, and drift between the two
+        # would make the hash miss a REAL divergence, which is the failure the advisory
+        # exists to catch. An extra idempotent rebuild is cheap; a project that silently
+        # stops matching its source is not.
+        pytest.param("agents/channel-finder.md", "agents: [channel-finder]", id="shadowed-bare"),
+    ],
+)
+def test_an_exclusion_moves_the_hash(host: Path, path: str, exclude: str) -> None:
+    """Two renders differing only by an exclusion hash apart."""
+    _write(host / "agent" / path, "facility file\n")
     plain = _excluding(host, "plain", "name: Reader\n")
-    excluding = _excluding(host, "excl", "name: Reader\nexclude:\n  commands: [scan]\n")
-
-    assert compute_profile_hash(excluding) != compute_profile_hash(plain)
-
-
-def test_a_shadowed_bare_exclusion_still_moves_the_hash(host: Path) -> None:
-    """Pinned as a decision, not an accident: the hash folds the DECLARED lists.
-
-    This exclusion renders byte-identical output — the shadow file is copied
-    either way — so the hash move is a false positive on staleness. It is the
-    accepted direction to be wrong in: deriving the effective post-shadow
-    selection would duplicate the build's shadow rule inside the hash, and drift
-    between the two would make the hash miss a REAL divergence, which is the
-    failure the advisory exists to catch. An extra idempotent rebuild is cheap;
-    a project that silently stops matching its source is not.
-    """
-    _write(host / "agent" / "agents" / "channel-finder.md", "facility override\n")
-    plain = _excluding(host, "plain", "name: Reader\n")
-    excluding = _excluding(host, "excl", "name: Reader\nexclude:\n  agents: [channel-finder]\n")
+    excluding = _excluding(host, "excl", f"name: Reader\nexclude:\n  {exclude}\n")
 
     assert compute_profile_hash(excluding) != compute_profile_hash(plain)
 

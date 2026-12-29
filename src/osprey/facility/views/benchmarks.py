@@ -94,7 +94,7 @@ def benchmarks_wanted(inputs: ViewInputs) -> tuple[bool, str]:
 
 def _refusal(kind: str, record_id: str, detail: str, remedy: str) -> FacilityBuildError:
     from osprey_facility.errors import FacilityBuildError
-    from osprey_facility.served import CONFIG_SOURCE
+    from osprey_facility.simulated_models import CONFIG_SOURCE
 
     return FacilityBuildError(
         kind, record_id, [CONFIG_SOURCE], remedy, record_kind="path", detail=detail

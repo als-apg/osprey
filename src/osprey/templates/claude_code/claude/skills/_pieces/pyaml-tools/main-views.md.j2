@@ -1,0 +1,7 @@
+{% set measured = facility_facts.measurement_models | default({}) -%}
+{% set solves = {} -%}
+{% for model in facility_facts.models | default([]) %}{% set _ = solves.update({model.name: model.solve}) %}{% endfor -%}
+{% for model in measured -%}
+- `{{ model }}`: `{{ pyaml_dir }}/{{ model }}/configuration.yaml`{% if solves.get(model) == "single_pass" %} (single pass: no design simulator){% endif %}
+{% endfor %}
+---

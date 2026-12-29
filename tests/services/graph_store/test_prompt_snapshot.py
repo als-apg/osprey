@@ -683,8 +683,9 @@ class TestBakeSnapshot:
 def test_shared_partial_carries_exactly_these_markers():
     """A marker respelled on either side turns every bake into a silent no-op.
 
-    Every graph-querying agent includes this one partial, so pinning it pins
-    them all; the channel finder's render test checks its graph arm includes it.
+    Every graph-querying agent's prompt places this one shared piece, so
+    pinning it pins them all; the channel finder's render test checks its graph
+    arm carries it.
     """
     from osprey.cli.templates.manager import TemplateManager
 
@@ -694,7 +695,7 @@ def test_shared_partial_carries_exactly_these_markers():
         / "claude"
         / "agents"
         / "_shared"
-        / "graph_snapshot.md.j2"
+        / "graph-snapshot.md"
     ).read_text(encoding="utf-8")
 
     assert mod.SNAPSHOT_HEADING in template

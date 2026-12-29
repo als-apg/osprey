@@ -369,7 +369,7 @@ SURFACE_PREFLIGHT = "preflight"
 
 def _verdict_detail(
     lane: str,
-    target: str,
+    target: str | None,
     addresses: list[str],
     *,
     owner: object,
@@ -783,7 +783,7 @@ def probe_before_motion(plan_name: str, declared: Mapping[str, Any]) -> Iterator
         )
     raise ConnectionError(
         f"refusing plan {plan_name!r} before it moves anything — "
-        f"lane {lane} (target {target}):\n" + "\n".join(clauses)
+        f"lane {lane} (target {target or 'not set'}):\n" + "\n".join(clauses)
     )
 
 

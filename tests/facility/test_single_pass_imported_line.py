@@ -18,6 +18,7 @@ import pytest
 
 from osprey.simulation.engines import pyat as engine
 from osprey.simulation.engines.pyat_single_pass import SinglePassSimulator
+from osprey_connectors.simulation.engines import wired_channels
 from tests.facility._mml_built import BuiltModel
 from tests.facility._model_reference import (
     ORM_RMS_FRACTION,
@@ -69,7 +70,7 @@ def _ltb_wired(
         for channel in built.document["channels"]
     }
     found: dict[tuple[int, ...], dict[str, Any]] = {}
-    for entry in built.wiring:
+    for entry in wired_channels(built.wiring):
         device = on_device.get(str(entry["address"]))
         if (
             entry.get("direction") == direction

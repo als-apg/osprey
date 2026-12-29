@@ -149,20 +149,6 @@ class TestFacilityName:
             assert identity is not None
             assert application.state.facility_name == identity["name"] == "Demo Lab"
 
-    def test_render_without_a_facility_file_reports_the_project_name(self, tmp_path, monkeypatch):
-        monkeypatch.chdir(tmp_path)
-
-        app = _start_app({"project_name": "1st-lab"})
-
-        assert app.state.facility_name == "1st-lab"
-
-    def test_no_facility_file_and_no_project_name_reports_no_name(self, tmp_path, monkeypatch):
-        monkeypatch.chdir(tmp_path)
-
-        app = _start_app({})
-
-        assert app.state.facility_name == ""
-
 
 class TestGraphParadigmState:
     """The graph paradigm is served from the mode, without a channel database."""

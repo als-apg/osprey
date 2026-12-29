@@ -44,7 +44,10 @@ agent and a human approval step in front.
       The PLAN and BLUESKY tabs these guides use.
 
    :doc:`/how-to/control-systems/use-virtual-accelerator`
-      The simulated machine the tutorial runs against.
+      The simulated facility the tutorial runs against.
+
+   :doc:`/architecture/toolkits`
+      How Bluesky is integrated, beside pyAML and the optimizer.
 
 .. toctree::
    :hidden:

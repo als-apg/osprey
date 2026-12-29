@@ -14,9 +14,10 @@ from tests.apps.panel_builder.fakes import PNG, FakeForge, screen
 
 pytest.importorskip("osprey.apps.sdk", reason="the application SDK is not in this osprey")
 from fastapi.testclient import TestClient
-from panel_builder_app import DRAFTS_ROUTE, NOT_SET_UP_STATUS, PROPOSALS_ROUTE, forge, server
-from panel_builder_app.forge import OpenRequest
+from panel_builder_app import DRAFTS_ROUTE, NOT_SET_UP_STATUS, PROPOSALS_ROUTE, server
 
+from osprey.apps.sdk import forge
+from osprey.apps.sdk.forge import OpenRequest
 from osprey.interfaces.common_middleware import OPERATOR_SECRET_HEADER
 from osprey.interfaces.web_auth import WebCredentials
 

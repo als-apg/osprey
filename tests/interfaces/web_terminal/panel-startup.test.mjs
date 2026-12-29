@@ -3,7 +3,7 @@
  * Contract tests for the hub's start-up tail (panel-startup.js):
  *   npx vitest run tests/interfaces/web_terminal/panel-startup.test.mjs
  *
- * finishStartup(panelConfig) hands the /api/panels payload to the six hub
+ * finishStartup(panelConfig) hands the /api/panels payload to the four hub
  * surfaces outside the panel stack, in order, and sets the page-ready mark
  * (html[data-page-ready="true"]) only after the last of them. A failed fetch (null) still reaches every
  * consumer, and first contact is told the facts are in with nothing in them.
@@ -23,9 +23,6 @@ const { calls, spies } = vi.hoisted(() => {
   return {
     calls,
     spies: {
-      applyConfigTabGate: record('applyConfigTabGate'),
-      applyConfigUnreadableNotice: record('applyConfigUnreadableNotice'),
-      applyScaffoldWriteGate: record('applyScaffoldWriteGate'),
       applyTourConfig: record('applyTourConfig'),
       applyLoginNudge: record('applyLoginNudge'),
       setFacts: record('setFacts'),
@@ -33,13 +30,6 @@ const { calls, spies } = vi.hoisted(() => {
   };
 });
 
-vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/config-tab.js', () => ({
-  applyConfigTabGate: spies.applyConfigTabGate,
-  applyConfigUnreadableNotice: spies.applyConfigUnreadableNotice,
-}));
-vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/scaffold/write-gate.js', () => ({
-  applyScaffoldWriteGate: spies.applyScaffoldWriteGate,
-}));
 vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/tour.js', () => ({
   applyTourConfig: spies.applyTourConfig,
 }));
@@ -55,14 +45,7 @@ const { finishStartup } =
 const { SETTLE_BUDGET_MS } =
   await import('../../../src/osprey/interfaces/web_terminal/static/js/shell-reveal.js');
 
-const ORDER = [
-  'applyConfigTabGate',
-  'applyConfigUnreadableNotice',
-  'applyScaffoldWriteGate',
-  'applyTourConfig',
-  'applyLoginNudge',
-  'setFacts',
-];
+const ORDER = ['applyTourConfig', 'applyLoginNudge', 'setFacts'];
 
 beforeEach(() => {
   calls.length = 0;
@@ -71,7 +54,7 @@ beforeEach(() => {
 });
 
 describe('finishStartup', () => {
-  test('hands the payload to the six consumers in order', () => {
+  test('hands the payload to the four consumers in order', () => {
     const tour = { invite: 'first-visit', capabilities: [] };
     const panelConfig = { panels: [], tour };
 

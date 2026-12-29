@@ -1,4 +1,4 @@
-"""Served models: a simulated line's channels read fresh, as the single-pass tables."""
+"""Simulated models: a simulated line's channels read fresh, as the single-pass tables."""
 
 from __future__ import annotations
 

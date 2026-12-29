@@ -1,7 +1,7 @@
 """``osprey facility import pyaml``: a pyAML configuration written as the pyaml layer's sources.
 
-Each repo case copies one initialised demo repo, whose ``facility/`` holds the
-bundled example facility, and imports a small configuration the test writes
+Each repo case copies one initialised hello-world repo, whose ``facility/`` holds
+that preset's bundled facility, and imports a small configuration the test writes
 (:mod:`tests.facility._pyaml_configs`). What the layer maps is proved in
 ``tests/facility/test_pyaml_import.py``; this file proves the verb.
 """
@@ -29,8 +29,8 @@ LAYER = "facility/imported/pyaml"
 
 @pytest.fixture(scope="module")
 def initialised(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A demo repo, initialised once for this module and never edited."""
-    return init_project(tmp_path_factory.mktemp("pyaml"), "demo", "demo")
+    """A hello-world repo, initialised once for this module and never edited."""
+    return init_project(tmp_path_factory.mktemp("pyaml"), "hello-world", "demo")
 
 
 @pytest.fixture
@@ -79,7 +79,7 @@ def test_a_bundled_facility_is_replaced_and_the_layer_written(repo: Path, mappab
 
     assert result.exit_code == 0, result.output
     assert result.stderr.splitlines()[0] == (
-        f"import pyaml: replaced the bundled example facility ({count} files)"
+        f"import pyaml: replaced the bundled hello_world facility ({count} files)"
     )
     assert "could not express: 0" in result.stdout.splitlines()
     layer = [path for path in _written(result) if path.startswith(f"{LAYER}/")]
@@ -120,7 +120,8 @@ def test_allow_partial_writes_the_rest(repo: Path, partial: Path) -> None:
 
 
 def test_a_hand_written_record_of_a_kind_it_writes_refuses(repo: Path, mappable: Path) -> None:
-    path = repo / "facility" / "records" / "devices.yaml"
+    (repo / "facility" / "records" / "devices.yaml").write_text("[]\n", encoding="utf-8")
+    path = repo / "facility" / "records" / "channels.yaml"
     lines = path.read_text(encoding="utf-8").split("\n")
     assert lines[0].startswith("# Bundled with OSPREY")
     path.write_text("\n".join(lines[1:]), encoding="utf-8")
@@ -130,14 +131,16 @@ def test_a_hand_written_record_of_a_kind_it_writes_refuses(repo: Path, mappable:
 
     assert result.exit_code == 1
     assert result.stderr.splitlines()[0] == (
-        "import pyaml: facility/ holds hand-written device records, which this import writes:"
+        "import pyaml: facility/ holds hand-written channel and device records, "
+        "which this import writes:"
     )
     assert _snapshot(repo) == before
 
 
-def test_the_imported_repo_builds(repo: Path, mappable: Path) -> None:
+def test_the_imported_repo_builds(tmp_path: Path, mappable: Path) -> None:
     from tests.cli.test_mml_build_recipes import NO_START_SET, invoke
 
+    repo = init_project(tmp_path, "demo", "demo")
     runner = CliRunner()
     invoke(runner, "facility", "import", "pyaml", str(mappable), "--repo", str(repo))
     invoke(runner, "set", "--repo", str(repo), NO_START_SET)

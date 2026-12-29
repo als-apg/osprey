@@ -63,6 +63,7 @@ here when a parallel pytest was live.
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import time
@@ -758,8 +759,10 @@ def _run_next_cell(page: Page, code: str) -> Any:
 
 def _cell_output(cell: Any) -> str:
     """Everything the cell printed, waited for rather than sampled."""
-    expect(cell.locator(".jp-OutputArea-output")).to_have_count(1, timeout=_EXEC_MS)
-    return cell.locator(".jp-OutputArea-output").inner_text()
+    output = cell.locator(".jp-OutputArea-output")
+    # JupyterLab draws the output's box before its text.
+    expect(output).to_have_text(re.compile(r"\S"), use_inner_text=True, timeout=_EXEC_MS)
+    return output.inner_text()
 
 
 def _switch_from_the_lab_bar(page: Page, target: str) -> None:

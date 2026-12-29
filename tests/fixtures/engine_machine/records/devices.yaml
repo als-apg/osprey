@@ -1,0 +1,6 @@
+# The devices the wired channels are on; a wiring record is one quantity of one of them.
+- {id: LN/HCM1}
+- {id: LN/HCM2}
+- {id: LN/BPM1}
+- {id: LN/BPM2}
+- {id: LN/BPM3}

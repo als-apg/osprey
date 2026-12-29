@@ -110,7 +110,7 @@ def write_manifest(collection: Any) -> None:
         {
             "_id": MANIFEST_ID,
             "fingerprint": {"source": "osprey-tests"},
-            "seeded_at": datetime.now(UTC),
+            "generated_until": datetime.now(UTC),
             "touched_windows": [],
         },
         upsert=True,

@@ -18,9 +18,9 @@ def _emit(preset: str) -> str:
     return emit_standalone_profile_yaml(preset, (), "Emitted", project_name="emitted")
 
 
-def test_catalog_covers_the_six_profile_list_keys() -> None:
+def test_catalog_covers_the_five_profile_list_keys() -> None:
     menu = artifact_menu_catalog()
-    assert set(menu) == {"hooks", "rules", "skills", "agents", "output_styles", "web_panels"}
+    assert set(menu) == {"hooks", "skills", "agents", "output_styles", "web_panels"}
     # Panels that are universal (always served) are not offered as opt-ins.
     panel_names = [name for name, _ in menu["web_panels"]]
     assert "artifacts" not in panel_names
@@ -49,11 +49,18 @@ def test_every_selectable_artifact_is_active_or_offered() -> None:
 
 
 def test_empty_lists_still_offer_the_menu() -> None:
-    # hello-world's skills list is inline-empty (`skills: []`); the menu still
-    # lands beneath it.
+    # hello-world selects few skills; the menu lands beneath its list.
     text = _emit("hello-world")
     assert _MENU_HEADER in text
-    assert "# - diagnose" in text
+    assert "# - session-report" in text
+
+
+def test_the_skills_menu_offers_no_skill_a_pointer_ships() -> None:
+    # `diagnose` and `artifacts` ship with the always-on pointers that name
+    # them, so neither is an opt-in.
+    text = _emit("hello-world")
+    for skill in ("diagnose", "artifacts"):
+        assert f"# - {skill} " not in text, skill
 
 
 def test_menu_insertion_is_deterministic(tmp_path) -> None:

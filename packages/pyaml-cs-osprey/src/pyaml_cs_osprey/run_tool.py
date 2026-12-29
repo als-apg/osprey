@@ -4,18 +4,25 @@ A pyAML tuning tool (a response-matrix measurement, a tune or orbit correction)
 writes many setpoints in sequence. :func:`run_tool` calls it inside the
 process's pyAML run, under the run lock the process already holds; it never
 takes the lock itself, and with none held the tool is not called. The tool's
-writes are accepted only when that lock was admitted for ``pyaml_measure``
-(:mod:`pyaml_cs_osprey._run`); under any other hold, ``execute`` included, each
+writes are accepted only when that lock was admitted for ``pyaml_measure`` or
+``pyaml_apply`` (:mod:`pyaml_cs_osprey._run`); under any other hold, ``execute`` included, each
 write is refused. Before the first write of each address its value
 is read once and listed in memory, in the order the writes were made; the
 address is taken off only when the runtime showed its write never went out (no
 attempt, or ``refused``). A write whose outcome is unknown stays listed.
 
-Nothing is written back. A run that stops, fails or is interrupted leaves the
-machine where it stopped, and the call lists every setpoint it moved with its
-value before the call: :attr:`ToolRun.moved` on return, ``moved_setpoints`` on
-an escaping exception. A run that reaches the executor's timeout is killed like
-any other; it gets no reserve and no early stop.
+``run_tool`` writes nothing back: a run that stops, fails or is interrupted is
+left as the tool left it. The tool may put back what it stepped. pyAML's own
+measurement tools do, in a ``finally``: each writes the setpoint it was stepping
+back to its value before the measurement when it stops or fails.
+:class:`~pyaml_cs_osprey.measure.StepMeasurement`, which runs the unipolar
+and group steppings, leaves it where it stopped. The call
+lists every setpoint it moved with its value before the call, and names those
+whose last write put that value back: :attr:`ToolRun.moved` and
+:attr:`ToolRun.restored` on return, ``moved_setpoints`` and
+``restored_setpoints`` on an escaping exception. A run that reaches the
+executor's timeout is killed like any other; it gets no reserve and no early
+stop, and writes nothing back.
 
 Each ``run_tool`` call reports its own outcome: a stop in a nested call does not
 stop the outer one. A ``run_tool`` on a helper thread runs under the process's
@@ -31,7 +38,8 @@ main-thread tool that takes none the handler raises ``KeyboardInterrupt`` at
 once. A helper-thread tool that takes no callback is not stopped by the flag:
 it ends with the process when the main thread's ``KeyboardInterrupt`` ends the
 script. After a Ctrl-C ``run_tool`` raises ``KeyboardInterrupt`` carrying
-``moved_setpoints``, so the script ends and no later statement writes.
+``moved_setpoints`` and ``restored_setpoints``, so the script ends and no later
+statement writes.
 """
 
 from __future__ import annotations
@@ -61,11 +69,15 @@ class ToolRun:
         moved: Each address whose write may have gone out, with its value
             before its first write, in the order the writes were made. An
             address whose write the runtime showed never went out is not
-            listed. Nothing was written back.
+            listed.
+        restored: The addresses of ``moved`` whose last write put back the
+            value before the call, in the order of ``moved``. Every other
+            address of ``moved`` is where the tool left it.
     """
 
     completed: bool
     moved: dict[str, Any]
+    restored: tuple[str, ...] = ()
 
 
 @dataclass
@@ -203,21 +215,23 @@ def run_tool(
       interrupted run), the caller's callback returns a falsy value, or the
       method raises ``KeyboardInterrupt`` after such a callback (how pyAML's
       callback machinery aborts): the tool stopped, ``completed`` is ``False``,
-      and the machine is left where it stopped.
+      and the machine is left as the tool left it: ``restored`` names what it
+      put back.
     * A Ctrl-C (``SIGINT``) while the tool runs, in this or any other
       ``run_tool`` of the process: the tool is stopped (through its callback
       when it takes one) and ``KeyboardInterrupt`` is raised carrying
-      ``moved_setpoints``, whatever the method returned.
+      ``moved_setpoints`` and ``restored_setpoints``, whatever the method
+      returned.
     * The method raises any other exception, ``KeyboardInterrupt``,
       ``SystemExit`` and ``GeneratorExit`` included: it propagates carrying
-      ``moved_setpoints``.
+      ``moved_setpoints`` and ``restored_setpoints``.
 
     In every case the tool's own callback slot is cleared afterwards, and
-    nothing is written back.
+    ``run_tool`` itself writes nothing back.
 
     The call runs under the run lock the process already holds, from this
     thread or another, and never takes it. Its writes are accepted only when
-    that lock's context was admitted for ``pyaml_measure``. A method that
+    that lock's context was admitted for ``pyaml_measure`` or ``pyaml_apply``. A method that
     takes a ``callback`` always gets one, which returns ``False``
     once a Ctrl-C asked the run to stop and otherwise passes the caller's
     callback's result through.
@@ -230,18 +244,20 @@ def run_tool(
         **kwargs: Keyword arguments for the method.
 
     Returns:
-        Whether the tool completed, and every setpoint whose write may have
-        gone out, with its value before its first write.
+        Whether the tool completed, every setpoint whose write may have gone
+        out, with its value before its first write, and which of them the
+        tool's last write put back to that value.
 
     Raises:
-        osprey.runtime.guarded_run.OspreyWriteRefused: The process holds no
+        osprey_connectors.run_lock.OspreyWriteRefused: The process holds no
             run lock with a context; the method was not called. Raised from a
             write, carrying ``moved_setpoints``, when the lock was not
-            admitted for ``pyaml_measure``.
+            admitted for ``pyaml_measure`` or ``pyaml_apply``.
         KeyboardInterrupt: The run got a ``SIGINT``, or the method was
             interrupted without a callback asking it to stop; carries
-            ``moved_setpoints``.
-        Exception: Whatever the method raised, carrying ``moved_setpoints``.
+            ``moved_setpoints`` and ``restored_setpoints``.
+        Exception: Whatever the method raised, carrying ``moved_setpoints``
+            and ``restored_setpoints``.
     """
     with _interrupt_scope() as state:
         level = _Level(accepts_callback=_accepts_callback(tool_method))
@@ -254,11 +270,13 @@ def run_tool(
                 except BaseException as exc:
                     aborted = _run.abort_requested()
                     moved = _run.moved()
+                    restored = _run.restored()
                     if isinstance(exc, KeyboardInterrupt) and level.stopped and not aborted:
-                        return ToolRun(completed=False, moved=moved)
+                        return ToolRun(completed=False, moved=moved, restored=restored)
                     # Bypasses a class __setattr__: every BaseException has a
                     # __dict__, so the record always rides the escape.
                     object.__setattr__(exc, "moved_setpoints", moved)
+                    object.__setattr__(exc, "restored_setpoints", restored)
                     raise
         finally:
             state.levels.remove(level)
@@ -305,4 +323,4 @@ def _run_level(
         raise KeyboardInterrupt
     if result is False:
         level.stopped = True
-    return ToolRun(completed=not level.stopped, moved=_run.moved())
+    return ToolRun(completed=not level.stopped, moved=_run.moved(), restored=_run.restored())

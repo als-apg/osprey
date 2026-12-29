@@ -35,7 +35,7 @@ import yaml
 from osprey.audit import protected
 from osprey.audit.protected import SURFACE_SETUP_PATCH
 from osprey.cli.profile_conventions import RESERVED_PATH_CHANNELS, is_protected_key
-from osprey.utils.workspace import RUNTIME_WRITE_PATH_KEYS
+from osprey.settings_registry import registry
 from tests.mcp_server.conftest import assert_raises_error, extract_response_dict, get_tool_fn
 
 SETUP_MOD = "osprey.mcp_server.workspace.tools.setup"
@@ -141,16 +141,16 @@ async def test_protected_key_is_refused(file, key_path):
     assert SENTINEL not in json.dumps(ctx["envelope"]), "the rejected value must not be echoed"
 
 
-@pytest.mark.parametrize("key_path", RUNTIME_WRITE_PATH_KEYS)
+@pytest.mark.parametrize("key_path", registry().runtime_write_path_keys())
 @pytest.mark.usefixtures("render")
 async def test_every_runtime_write_path_key_is_refused(key_path):
     """Repointing a runtime-write path moves what a safety layer treats as writable.
 
-    Parametrized over the tuple itself rather than a copy of it: a key added to
-    ``RUNTIME_WRITE_PATH_KEYS`` later must be covered here without an edit.
+    Parametrized over the registry's runtime-write keys rather than a copy of
+    them: a key the manifest marks later must be covered here without an edit.
     """
     assert is_protected_key("config.yml", key_path), (
-        "precondition: the protected table unpacks RUNTIME_WRITE_PATH_KEYS"
+        "precondition: the protected table holds every runtime-write key"
     )
     fn = _get_setup_patch()
     with _notify(), assert_raises_error(error_type="protected_key"):

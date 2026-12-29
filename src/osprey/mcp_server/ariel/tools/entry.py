@@ -9,6 +9,7 @@ PROMPT-PROVIDER: Tool docstrings are static prompts visible to the agent.
 import json
 import logging
 import os
+import shutil
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -22,6 +23,8 @@ from osprey.mcp_server.ariel.server import (
     build_entry_url,
     make_error,
     mcp,
+    screen_record_fields,
+    without_channel_names,
 )
 from osprey.mcp_server.ariel.server_context import get_ariel_context
 from osprey.mcp_server.ariel.tools.search_envelope import serialize_page
@@ -44,9 +47,11 @@ from osprey.services.ariel_search.entry_fields import (
     validate_entry_fields,
 )
 from osprey.services.ariel_search.models import SyncStatus, with_sync_status
+from osprey.utils.owner_header import owner_from_header
+from osprey_connectors.identity import acting_identity
 
 if TYPE_CHECKING:
-    from osprey.services.ariel_search.models import EnhancedLogbookEntry
+    from osprey.services.ariel_search.models import EnhancedLogbookEntry, EntryAttachment
     from osprey.services.ariel_search.search.base import ParameterDescriptor
 
 logger = logging.getLogger("osprey.mcp_server.ariel.tools.entry")
@@ -119,7 +124,10 @@ async def entry_get(
         entry_id: The unique entry identifier.
 
     Returns:
-        JSON with the full entry data, or a not_found error.
+        JSON with the full entry data, or a not_found error. An entry with
+        screen records carries `record_count` and `channel_count`, and
+        `metadata.screen_records` says which screen each record `n` shows;
+        entry_screen_record reads a record.
     """
     if not entry_id or not entry_id.strip():
         return make_error(
@@ -175,11 +183,12 @@ async def entry_get(
             "raw_text": entry["raw_text"],
             # With the view off the stored items go out as stored.
             "attachments": summaries if view_enabled else entry.get("attachments", []),
-            "metadata": entry.get("metadata", {}),
+            "metadata": without_channel_names(entry.get("metadata", {})),
             "summary": entry.get("summary"),
             "keywords": entry.get("keywords", []),
             "created_at": to_facility_iso(entry["created_at"]),
             "updated_at": to_facility_iso(entry["updated_at"]),
+            **screen_record_fields(entry.get("metadata")),
         }
         if summaries:
             result["attachment_count"] = len(summaries)
@@ -300,13 +309,14 @@ async def entry_open(
 
     Returns:
         JSON with `entry_id`, `attachment_id`, `opened` ("entry" or
-        "entry_and_picture"), `shown` (true only when the web terminal
-        confirmed the panel shows it; false with `status: "not_shown"` and a
-        `reason` otherwise, and then the operator opens `url`), `pictures`
-        (the `attachment_id` and `filename`
-        of each viewable picture of the entry; absent while the attachment
-        view is off), the panel `url` (a link the
-        operator can follow when no web terminal is running) and a `message`.
+        "entry_and_picture"), `shown`, `pictures` (the `attachment_id` and
+        `filename` of each viewable picture of the entry; absent while the
+        attachment view is off), the panel `url` and a `message`. `shown` is
+        true only when the web terminal confirmed the panel shows the entry.
+        Otherwise the result has `status: "not_shown"`, a `reason`, and
+        `operator_link` in place of `url`: the address to give the operator. Not
+        shown describes this call only; a later request to open the entry calls
+        entry_open again.
         Opened without `attachment_id`, the message names the entry's viewable
         pictures, so a call that left out the picture under discussion can be
         repeated with it. Errors:
@@ -411,12 +421,20 @@ async def entry_open(
             "message": f"{message} If no Logbook panel is in view, open {url}",
         }
         if not shown:
-            why = f" ({detail})" if detail else ""
+            # What this call did, and nothing that reads as standing: the address goes to
+            # the operator under its own key, never as a url another tool could take.
+            why = f" ({detail.rstrip('.')})" if detail else ""
             result["status"] = "not_shown"
             result["reason"] = reason
-            result["message"] = (
-                f"Entry {entry['entry_id']} is not on screen: the Logbook panel did not "
-                f"confirm opening it{why}. Tell the operator to open {url}"
+            result["operator_link"] = result.pop("url")
+            result["message"] = "\n".join(
+                (
+                    f"Entry {entry['entry_id']} is not on screen: the Logbook panel did not "
+                    f"confirm this call{why}.",
+                    "A later request to open this entry calls entry_open again.",
+                    "Tell the operator the entry did not open; operator_link is its address "
+                    "for their browser.",
+                )
             )
         if view_enabled:
             result["pictures"] = pictures
@@ -513,10 +531,73 @@ async def _check_parent(follows_up: str | None) -> str | None:
         )
 
 
+def _draft_owner() -> str | None:
+    """The account a draft of this process belongs to, as the web terminal names it."""
+    return owner_from_header(acting_identity())
+
+
+def _draft_reply(draft_id: str, url: str, done: str) -> str:
+    return json.dumps(
+        {
+            "draft_id": draft_id,
+            "url": url,
+            "message": f"{done} Open the URL to review and submit: {url}",
+        }
+    )
+
+
+async def _add_to_open_draft(files: list["EntryAttachment"]) -> str:
+    """Add files to the operator's open draft and show it; the reply of ``entry_create``."""
+    from osprey.interfaces.ariel.api.drafts import DraftRefusal, add_files_to_draft, open_draft
+
+    caller = _draft_owner()
+    drafts_dir = _get_drafts_dir()
+
+    def add() -> str | None:
+        draft_id = open_draft(caller, drafts_dir=drafts_dir)
+        if draft_id is not None:
+            add_files_to_draft(
+                draft_id,
+                [(file.filename, file.data) for file in files],
+                caller=caller,
+                drafts_dir=drafts_dir,
+            )
+        return draft_id
+
+    try:
+        draft_id = await anyio.to_thread.run_sync(add)
+    except DraftRefusal as refusal:
+        if refusal.code == "too_many":
+            make_error(
+                "validation_error",
+                f"The open draft cannot take these files: {refusal.detail}.",
+                ["Nothing was added. Create a new draft for them, without add_to_open_draft."],
+                details={"code": "too_many"},
+            )
+        draft_id = None  # sent or discarded since it was looked up
+    except Exception as exc:
+        logger.exception("entry_create (add to the open draft) failed")
+        make_error(
+            "internal_error",
+            f"Failed to add to the open draft: {exc}",
+            ["Check that _agent_data/drafts/ is writable."],
+        )
+    if draft_id is None:
+        make_error(
+            "validation_error",
+            "There is no open draft with a logged screen or tool.",
+            ["Create a draft: pass subject and details, without add_to_open_draft."],
+            details={"code": "no_open_draft"},
+        )
+    url = ariel_panel_url(f"create?draft={draft_id}")
+    await _focus_ariel_panel(url)
+    return _draft_reply(draft_id, url, f"{len(files)} file(s) added to draft {draft_id}.")
+
+
 @mcp.tool()
 async def entry_create(
-    subject: str,
-    details: str,
+    subject: str = "",
+    details: str = "",
     author: str | None = None,
     logbook: str | None = None,
     shift: str | None = None,
@@ -526,6 +607,7 @@ async def entry_create(
     draft: bool = True,
     fields: dict[str, Any] | None = None,
     follows_up: str | None = None,
+    add_to_open_draft: bool = False,
 ) -> str:
     """Create a new logbook entry, optionally with file attachments.
 
@@ -537,14 +619,21 @@ async def entry_create(
     observation, a fix for a reported fault), pass that entry's id as
     `follows_up`: the Logbook threads it under its parent.
 
+    To put a further screen or tool into the draft the operator already has
+    open, pass its files with `add_to_open_draft`.
+
     Args:
-        subject: Entry subject/title (required).
-        details: Entry body/details (required).
+        subject: Entry subject/title (required, except with add_to_open_draft).
+        details: Entry body/details (required, except with add_to_open_draft).
         author: Author name (default: "Anonymous").
         logbook: Logbook name to file under.
         shift: Shift or run-block identifier as your facility names it (free-form).
         tags: List of tags for the entry.
-        file_paths: Local file paths to attach (max 10 MB each).
+        file_paths: Local file paths to attach (max 10 MB each). To log a
+            screen or tool that was captured, pass both the `record_path` and
+            the `image_path` of its capture: the picture shows it, the record
+            keeps its channels and values searchable. An entry holds up to 8
+            screen and tool records.
         artifact_ids: Artifact IDs from the gallery to attach. HTML artifacts
             (e.g. Plotly plots) are auto-converted to PNG.
         draft: If True (default), create a draft for human review in the web UI.
@@ -559,17 +648,54 @@ async def entry_create(
             parent ("Follows up" / "Follow-ups"), exactly as the operator's own
             Follow up does. An id ARIEL does not hold is refused naming
             follows_up. Omit it for a standalone entry.
+        add_to_open_draft: If True, create nothing and add the files to the open
+            draft: the operator's newest unsent draft made from a logged CANOPY
+            screen or tool, in the viewer or by this tool. Its subject, details
+            and other values stay as they are: subject and details are ignored,
+            and of the other arguments only file_paths and artifact_ids are
+            accepted. Refused, with the reason in `details.code`, when there is
+            no such draft (no_open_draft) and when it would hold more than 8
+            records (too_many).
 
     Returns:
         JSON with draft_id and URL (draft mode), or entry_id and confirmation (direct mode).
     """
-    if not subject or not subject.strip():
+    if add_to_open_draft:
+        if not draft:
+            return make_error(
+                "validation_error",
+                "add_to_open_draft adds to a draft; it cannot be combined with draft=False.",
+                ["Omit draft, or omit add_to_open_draft to write a new entry directly."],
+            )
+        values = {
+            "author": author,
+            "logbook": logbook,
+            "shift": shift,
+            "tags": tags,
+            "fields": fields,
+            "follows_up": follows_up,
+        }
+        if unused := [name for name, value in values.items() if value]:
+            return make_error(
+                "validation_error",
+                f"add_to_open_draft leaves the draft's own values as they are; "
+                f"it does not take {', '.join(unused)}.",
+                ["Pass only file_paths and artifact_ids, or create a new draft."],
+                details={"arguments": unused},
+            )
+        if not file_paths and not artifact_ids:
+            return make_error(
+                "validation_error",
+                "add_to_open_draft needs file_paths or artifact_ids.",
+                ["Pass the record_path and the image_path of the capture as file_paths."],
+            )
+    elif not subject or not subject.strip():
         return make_error(
             "validation_error",
             "subject is required.",
             ["Provide a subject/title for the entry."],
         )
-    if not details or not details.strip():
+    elif not details or not details.strip():
         return make_error(
             "validation_error",
             "details is required.",
@@ -626,21 +752,37 @@ async def entry_create(
     # a usable path regardless of their working directory.
     all_file_paths = [str(Path(p).resolve()) for p in all_file_paths]
 
+    # Read and checked in both modes, before anything is written.
+    read_files: list[EntryAttachment] = []
+    files: list[EntryAttachment] = []
+    has_record = False
     if all_file_paths:
         from osprey.services.ariel_search.attachments import (
             AttachmentValidationError,
-            read_local_file,
+            ScreenRecordsFile,
+            collect_screen_records,
+            read_entry_attachment,
         )
 
         try:
-            for path in all_file_paths:
-                read_local_file(path)  # validates existence + size
+            read_files = [read_entry_attachment(path) for path in all_file_paths]
         except AttachmentValidationError as exc:
             return make_error(
                 "validation_error",
                 str(exc),
                 ["Check file path and ensure file is under 10 MB."],
             )
+        if add_to_open_draft:
+            return await _add_to_open_draft(read_files)
+        try:
+            files = await collect_screen_records(read_files)
+        except AttachmentValidationError as exc:
+            return make_error(
+                "validation_error",
+                str(exc),
+                ["Attach fewer records, or split them over several entries."],
+            )
+        has_record = any(isinstance(file, ScreenRecordsFile) for file in files)
 
     # --- Draft mode: write a JSON file for the web UI to pick up ---
     if draft:
@@ -658,7 +800,7 @@ async def entry_create(
                 # The compose sheet forwards the draft's metadata on submit, so
                 # the entry threads under its parent as a Follow up does.
                 draft_metadata[FOLLOWS_UP_KEY] = parent_id
-            draft_data = {
+            draft_data: dict[str, Any] = {
                 "draft_id": draft_id,
                 "subject": subject.strip(),
                 "details": details.strip(),
@@ -670,10 +812,30 @@ async def entry_create(
             }
             if fields:
                 draft_data["fields"] = declared
-            if all_file_paths:
-                draft_data["attachment_paths"] = all_file_paths
+            if has_record:
+                from osprey.interfaces.ariel.api.drafts import FROM_SCREEN_KEY, OWNER_KEY
+
+                # What makes it the open draft, here and in the viewer.
+                draft_data[OWNER_KEY] = _draft_owner()
+                draft_data[FROM_SCREEN_KEY] = True
             filepath = drafts_dir / f"{draft_id}.json"
-            atomic_write_json(filepath, draft_data)
+            try:
+                if read_files:
+                    from osprey.interfaces.ariel.api.drafts import stage_draft_files
+
+                    # The draft keeps its own copies: a capture can be gone before a
+                    # human submits.
+                    draft_data["attachment_paths"] = await anyio.to_thread.run_sync(
+                        lambda: stage_draft_files(
+                            draft_id,
+                            [(file.filename, file.data) for file in read_files],
+                            drafts_dir=drafts_dir,
+                        )
+                    )
+                atomic_write_json(filepath, draft_data)
+            except Exception:
+                shutil.rmtree(drafts_dir / draft_id, ignore_errors=True)
+                raise
 
             url = ariel_panel_url(f"create?draft={draft_id}")
 
@@ -681,15 +843,7 @@ async def entry_create(
 
             await _focus_ariel_panel(url)
 
-            return json.dumps(
-                {
-                    "draft_id": draft_id,
-                    "url": url,
-                    "message": (
-                        f"Draft {draft_id} created. Open the URL to review and submit: {url}"
-                    ),
-                }
-            )
+            return _draft_reply(draft_id, url, f"Draft {draft_id} created.")
         except ToolError:
             raise
         except Exception as exc:
@@ -747,18 +901,20 @@ async def entry_create(
 
         # Process attachments if provided
         attachment_count = 0
-        if all_file_paths:
+        if files:
             from osprey.services.ariel_search.attachments import (
                 process_attachments_for_entry,
+                with_screen_records,
             )
 
             attachment_infos = await process_attachments_for_entry(
                 entry_id=entry_id,
-                file_paths=all_file_paths,
+                files=files,
                 repository=service.repository,
             )
             # Update entry's attachments JSONB
             entry["attachments"] = attachment_infos
+            entry["metadata"] = with_screen_records(entry["metadata"], files, attachment_infos)
             await service.repository.upsert_entry(entry)
             attachment_count = len(attachment_infos)
 

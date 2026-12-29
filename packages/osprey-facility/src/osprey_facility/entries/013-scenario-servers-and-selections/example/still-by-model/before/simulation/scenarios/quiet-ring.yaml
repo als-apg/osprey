@@ -1,0 +1,4 @@
+still:
+  # Everything that moves in the ring.
+  - {model: SR}
+  - BR:DCCT:CURRENT

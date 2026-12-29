@@ -65,7 +65,6 @@ def test_a_session_with_no_skips_passes_and_prints_the_message(tmp_path: Path) -
     assert "✅ every lane test ran" in done.stdout
 
 
-@pytest.mark.parametrize("xdist", [False, True], ids=["serial", "xdist"])
 @pytest.mark.parametrize(
     ("modules", "skipped"),
     [
@@ -76,13 +75,28 @@ def test_a_session_with_no_skips_passes_and_prints_the_message(tmp_path: Path) -
     ],
     ids=["one-skip", "all-skip", "module-skip", "xfail"],
 )
-def test_any_skip_fails_the_session(
-    tmp_path: Path, modules: dict[str, str], skipped: int, xdist: bool
-) -> None:
-    """Under xdist the skips happen in the workers and the controller still sees them."""
-    done = _session(tmp_path, modules, *(["-n", "2"] if xdist else []))
+def test_any_skip_fails_the_session(tmp_path: Path, modules: dict[str, str], skipped: int) -> None:
+    done = _session(tmp_path, modules)
     assert done.returncode == 1, done.stdout
     assert f"::error::{skipped} skipped test(s)" in done.stdout
+    assert "every test ran; none skipped" not in done.stdout
+
+
+def test_every_kind_of_skip_reaches_the_controller_under_xdist(tmp_path: Path) -> None:
+    """Under xdist the skips happen in the workers and the controller still sees each one."""
+    kinds = {
+        "test_skip.py::test_skipped": _ONE_SKIP,
+        "test_all.py::test_a": _ALL_SKIP,
+        "test_mod.py": _MODULE_SKIP,
+        "test_xfail.py::test_known": _XFAIL,
+    }
+    done = _session(
+        tmp_path, {name.split("::")[0]: body for name, body in kinds.items()}, "-n", "2"
+    )
+    assert done.returncode == 1, done.stdout
+    (error,) = [line for line in done.stdout.splitlines() if line.startswith("::error::")]
+    assert "::error::5 skipped test(s)" in error
+    assert [name for name in kinds if name not in error] == []
     assert "every test ran; none skipped" not in done.stdout
 
 

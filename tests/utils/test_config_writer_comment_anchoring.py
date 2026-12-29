@@ -11,7 +11,10 @@ section boundary.
 
 from __future__ import annotations
 
+from io import StringIO
+
 from ruamel.yaml import YAML
+from ruamel.yaml.comments import CommentedSeq
 
 from osprey.utils.config_writer import (
     anchored_append,
@@ -282,3 +285,31 @@ class TestConfigDeleteField:
         assert config_delete_field(path, "web.panels.bluesky") is False
         assert config_delete_field(path, "nothing.here") is False
         assert path.read_text(encoding="utf-8") == self._DOC
+
+
+def test_a_put_one_line_list_keeps_the_comment_below_it():
+    yaml = YAML()
+    doc = yaml.load("config:\n  a: 1\n\n# What the next block is for.\nnext: 2\n")
+    names = CommentedSeq(["b"])
+    names.fa.set_flow_style()
+
+    anchored_put(doc["config"], "names", names)
+
+    out = StringIO()
+    yaml.dump(doc, out)
+    assert out.getvalue() == (
+        "config:\n  a: 1\n  names: [b]\n\n# What the next block is for.\nnext: 2\n"
+    )
+
+
+def test_a_one_line_list_already_last_gives_up_the_comment_below_it():
+    yaml = YAML()
+    doc = yaml.load("config:\n  a: [1]  # one\n\n# What the next block is for.\nnext: 2\n")
+
+    anchored_put(doc["config"], "b", 2)
+
+    out = StringIO()
+    yaml.dump(doc, out)
+    assert out.getvalue() == (
+        "config:\n  a: [1]  # one\n  b: 2\n\n# What the next block is for.\nnext: 2\n"
+    )

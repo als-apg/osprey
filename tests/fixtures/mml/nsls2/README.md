@@ -56,7 +56,7 @@ Three families stand still for reasons worth knowing:
 This deck carries no cavity element at all, so the import builds one: a
 single zero-length cavity on harmonic 1320, which is the number the Accelerator
 Data states, at the deck's own revolution frequency. The `RF` family then couples
-to it the way it would on any ring, and the served model solves in six dimensions
+to it the way it would on any ring, and the simulated model solves in six dimensions
 instead of four.
 
 Two frequencies are in play and they are not the same number. The

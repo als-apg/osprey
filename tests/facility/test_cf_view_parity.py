@@ -724,7 +724,7 @@ def test_the_in_context_view_holds_the_golden_addresses(in_context_view: dict[st
 
 
 @pytest.mark.slow
-def test_the_hierarchical_view_keeps_the_machine_and_family_descriptions(
+def test_the_hierarchical_view_keeps_the_machine_descriptions(
     hierarchical_view: dict[str, Any],
 ) -> None:
     machines = {key: node.get("_description") for key, node in _children(hierarchical_view["tree"])}

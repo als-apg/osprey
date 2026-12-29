@@ -46,6 +46,10 @@ providers:
     keyless: true
     protocol: openai
     judge: { via: als-apg, model: claude-haiku-5-5 }
+    # Facts about the served model. Each project a cell builds carries them in
+    # this provider's providers.yml entry; a model row may set its own.
+    # context_window: 131072        # the served --max-model-len
+    # supports_images: true         # the served model takes images
 
 # --- defaults applied to every model row unless overridden ------------------
 defaults:

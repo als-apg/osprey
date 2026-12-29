@@ -14,17 +14,20 @@ or the fixture is stale and the self-test must be run again.
 
 from __future__ import annotations
 
-import hashlib
-import re
 from pathlib import Path
 
 import pytest
 
+from osprey_facility_tests._harness._paths import PACKAGE_ROOT
+from osprey_facility_tests._mml_selftest import (
+    host_paths,
+    listed_sources,
+    report,
+    stale_sources,
+)
+
 #: The fixture folder.
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "mml_generated"
-
-#: The package root, which the paths in ``sources.sha256`` are relative to.
-PACKAGE = Path(__file__).resolve().parents[2]
 
 #: The four MATLAB files of the install step.
 GENERATED_DIR = "src/osprey_facility/layers/mml/matlab/generated"
@@ -76,43 +79,19 @@ REQUIRED_CHECKS = [
 STALE = "fixture is stale, re-run the self-test (mml_generated_selftest.m)"
 
 
-def _fixture_file(name: str) -> Path:
-    path = FIXTURE / name
-    assert path.is_file(), f"{name} is missing: {STALE}"
-    return path
-
-
 @pytest.fixture(scope="module")
 def sources() -> dict[str, str]:
-    listed: dict[str, str] = {}
-    for line in _fixture_file("sources.sha256").read_text(encoding="ascii").splitlines():
-        match = re.fullmatch(r"([0-9a-f]{64})  (\S+)", line)
-        assert match, f"sources.sha256 has a line that is not '<sha256>  <path>': {line!r}"
-        listed[match.group(2)] = match.group(1)
-    return listed
+    return listed_sources(FIXTURE)
 
 
 @pytest.fixture(scope="module")
 def checks() -> tuple[list[str], list[str], dict[str, str]]:
-    passed: list[str] = []
-    failed: list[str] = []
-    keys: dict[str, str] = {}
-    for line in _fixture_file("selftest.txt").read_text(encoding="ascii").splitlines():
-        if line.startswith("#"):
-            continue
-        if line.startswith("pass "):
-            passed.append(line[len("pass ") :])
-        elif line.startswith("FAIL "):
-            failed.append(line[len("FAIL ") :])
-        else:
-            key, _, value = line.partition(": ")
-            keys[key] = value
-    return passed, failed, keys
+    return report(FIXTURE)
 
 
 class TestTheInstallFiles:
     def test_the_four_files_are_in_the_generated_folder(self):
-        on_disk = sorted(p.name for p in (PACKAGE / GENERATED_DIR).glob("*.m"))
+        on_disk = sorted(p.name for p in (PACKAGE_ROOT / GENERATED_DIR).glob("*.m"))
         assert on_disk == sorted(INSTALL_FILES)
 
 
@@ -129,10 +108,10 @@ class TestTheSelfTest:
 
     def test_the_fixture_names_no_host_path(self):
         text = "".join(
-            _fixture_file(name).read_text(encoding="ascii")
+            (FIXTURE / name).read_text(encoding="ascii")
             for name in ("selftest.txt", "sources.sha256")
         )
-        assert not re.search(r"(^|[\s\"])/(home|Users|tmp|remote)/", text, re.M)
+        assert host_paths(text) == []
 
 
 class TestStaleness:
@@ -140,10 +119,5 @@ class TestStaleness:
         assert REQUIRED_SOURCES <= set(sources)
 
     def test_each_listed_source_is_unchanged(self, sources):
-        stale = [
-            path
-            for path, digest in sources.items()
-            if not (PACKAGE / path).is_file()
-            or hashlib.sha256((PACKAGE / path).read_bytes()).hexdigest() != digest
-        ]
+        stale = stale_sources(sources)
         assert not stale, f"{STALE}: {', '.join(stale)}"

@@ -27,15 +27,12 @@ from urllib.parse import unquote, urlparse
 
 from osprey.apps.errors import AppManifestError, Violation
 from osprey.apps.manifest import AppManifest, launch_token_env
-from osprey.bluesky_tool_names import QUEUE_CONTROL_TOOLS, QUEUE_TOOLS
 from osprey.utils.workspace import PROFILE_FILENAME
 
 if TYPE_CHECKING:
     from osprey.apps.origin import AppOrigin
 
 __all__ = [
-    "HOOK_DISPATCHED_TOOLS",
-    "QUEUE_TOOL_PREFIX",
     "TAKEN_PACKAGES",
     "AppSelection",
     "LoginSelection",
@@ -46,22 +43,10 @@ __all__ = [
     "fixed_names",
     "framework_pins",
     "refuse_shadowed_packages",
-    "reserved_tool_name",
     "shadows_installed",
     "taken_package",
     "validate",
 ]
-
-#: Built-in tools the approval hook dispatches on their short name alone, whatever
-#: server they come from. An application or facility tool spelled the same would
-#: be read as the built-in. Restated from ``osprey_approval.py`` (a hook script this package
-#: cannot import); ``tests/apps/test_manifest_rules.py`` pins them to the hook.
-HOOK_DISPATCHED_TOOLS: tuple[str, ...] = (
-    "execute",
-    "execute_file",
-    "pyaml_measure",
-    "channel_write",
-)
 
 #: Import names an application's package may not take: a package so named would shadow
 #: the module it is named for.
@@ -69,13 +54,6 @@ TAKEN_PACKAGES: frozenset[str] = frozenset(sys.stdlib_module_names) | {
     "osprey",
     "osprey_connectors",
 }
-
-#: The prefix that makes a tool lane-addressed: the hooks carve such tools out of
-#: the posture gates (``_QUEUE_TOOL_PREFIX`` and ``_LANE_ADDRESSED_TOOL`` in
-#: ``osprey_approval.py``, ``_is_lane_addressed`` in ``osprey_writes_check.py``,
-#: which reads ``hook_config.json``'s ``lane_addressed_tools``). Restated from
-#: ``osprey_approval.py``; the test pins the spelling to the hook.
-QUEUE_TOOL_PREFIX = "queue_"
 
 #: Every field an approval binds is spelled with this prefix; the approval itself
 #: records :data:`APPROVED_TARGET`, so an entry may require it without binding it.
@@ -464,24 +442,6 @@ def taken_package(package: str) -> bool:
     return keyword.iskeyword(package) or package in TAKEN_PACKAGES
 
 
-def reserved_tool_name(name: str) -> tuple[str, str] | None:
-    """Why no application or facility tool may be named *name*, as ``(rule, reason)``.
-
-    The write hooks recognise these names on the bare tool name, whatever
-    server serves the tool, so a tool spelled the same would be handled as the
-    framework's own. ``None`` when the name is free.
-    """
-    if name in HOOK_DISPATCHED_TOOLS:
-        return "builtin_tool_name", f"{name!r} is a built-in tool the approval hook handles by name"
-    if name in QUEUE_CONTROL_TOOLS or name in QUEUE_TOOLS or name.startswith(QUEUE_TOOL_PREFIX):
-        return (
-            "queue_tool_name",
-            f"{name!r} is a queue tool name ({QUEUE_TOOL_PREFIX}*), which the write "
-            "gates address by lane",
-        )
-    return None
-
-
 def _check_tools(m: AppManifest, reserved: Reserved) -> list[Violation]:
     tools = m.tools
     assert tools is not None
@@ -517,12 +477,6 @@ def _check_tools(m: AppManifest, reserved: Reserved) -> list[Violation]:
             "OSPREY module",
         )
 
-    named = [(f"tools.read.{i}", name) for i, name in enumerate(tools.read)]
-    named += [(f"tools.approval.{i}.tool", e.tool) for i, e in enumerate(tools.approval)]
-    named += [(f"tools.confirm.{i}.tool", e.tool) for i, e in enumerate(tools.confirm)]
-    for field, name in named:
-        if (taken := reserved_tool_name(name)) is not None:
-            refuse(field, *taken)
     _check_confirm(m, refuse)
 
     get_routes = {r.path for r in m.panel.agent_routes if r.method == "GET"} if m.panel else set()

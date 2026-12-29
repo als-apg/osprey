@@ -1,0 +1,6 @@
+x-machine: &machine {writes_enabled: true, timeout_s: 3.0}
+config:
+  control_system:
+    connector:
+      epics:
+        <<: *machine

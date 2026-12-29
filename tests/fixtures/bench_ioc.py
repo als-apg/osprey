@@ -212,8 +212,16 @@ def _logs(name: str, *, tail: str = "60") -> str:
 
 
 def _initialized(name: str) -> bool:
-    """Whether the IOC has finished loading its database, per its own log."""
-    return READY_MARKER in _logs(name)
+    """Whether the IOC has finished loading its database, per its own log.
+
+    A log read that times out is "not yet", not a failure: on a host where
+    another deployment is building or starting containers the runtime can hold
+    one call for longer than its timeout, and the boot deadline is what decides.
+    """
+    try:
+        return READY_MARKER in _logs(name)
+    except subprocess.TimeoutExpired:
+        return False
 
 
 def _serving(port: int) -> bool:
@@ -298,7 +306,11 @@ def bench_ioc(
                     if initialized
                     else f"never printed {READY_MARKER!r}"
                 )
-                raise RuntimeError(f"{name} {stage} within {boot_timeout}s.\n{_logs(name)}")
+                try:
+                    log = _logs(name)
+                except subprocess.TimeoutExpired:
+                    log = "(the container's log could not be read: docker logs timed out)"
+                raise RuntimeError(f"{name} {stage} within {boot_timeout}s.\n{log}")
             yield BenchIOC(port=port, container=name)
         finally:
             # A wedged daemon makes this call time out, and a raise from a finally

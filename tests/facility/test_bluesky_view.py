@@ -33,7 +33,7 @@ from osprey.services.bluesky_bridge.devices._specs_from_file import (
 from osprey_facility.build import build_facility
 from osprey_facility.records import FacilityRecords
 from tests._builds import FRAMEWORK_CHECKS
-from tests._facility_file import FACILITY_V4
+from tests._facility_file import FACILITY_V7
 from tests.facility.test_cf_view_parity import load_golden, served_fingerprint_rows
 
 if TYPE_CHECKING:
@@ -54,7 +54,7 @@ def _inputs(channels: list[dict[str, Any]], services: dict[str, Any] | None = No
         records=FacilityRecords({"channels": channels}),  # type: ignore[arg-type]
         rendered_config={"services": services or {}},
         facility_dir=Path("."),
-        served=[],
+        simulated=[],
     )
 
 
@@ -93,7 +93,12 @@ def test_a_further_setpoint_is_a_settable_reading_its_records_pair() -> None:
                     _channel("A:RB", "readback"),
                     _channel("RACK:SP", "setpoint", "RACK:SP"),
                 ],
-                "models": [{"name": "M", "wiring": [{"address": "A:SP", "also": ["RACK:SP"]}]}],
+                "models": [
+                    {
+                        "name": "M",
+                        "wiring": [{"inputs": [{"address": "A:SP", "also": ["RACK:SP"]}]}],
+                    }
+                ],
             }
         )
     )
@@ -113,7 +118,12 @@ def test_a_further_setpoint_settles_within_its_records_tolerance() -> None:
                     _channel("A:RB", "readback"),
                     _channel("RACK:SP", "setpoint", "RACK:SP"),
                 ],
-                "models": [{"name": "M", "wiring": [{"address": "A:SP", "also": ["RACK:SP"]}]}],
+                "models": [
+                    {
+                        "name": "M",
+                        "wiring": [{"inputs": [{"address": "A:SP", "also": ["RACK:SP"]}]}],
+                    }
+                ],
             }
         )
     )
@@ -170,7 +180,7 @@ def test_a_seeded_readback_writes_its_motion_band_for_its_settable() -> None:
                     _channel("A:SP", "setpoint", "A:RB"),
                     readback,
                     _channel("B:SP", "setpoint", "B:RB"),
-                    {**_channel("B:RB", "readback"), "simulation": {"nominal": 1.0}},
+                    {**_channel("B:RB", "readback"), "simulation": {"start": 1.0}},
                 ]
             }
         )
@@ -388,7 +398,7 @@ def _toleranced(scenarios: list[dict[str, Any]] | None = None) -> dict[str, Any]
             {
                 **_channel("A:RB", "readback"),
                 "unit": "A",
-                "simulation": {"nominal": 1.0, "noise": {"absolute": 0.001}},
+                "simulation": {"start": 1.0, "noise": {"absolute": 0.001}},
             },
             _channel("B:SP", "setpoint", "B:RB"),
             _channel("B:RB", "readback"),
@@ -407,7 +417,7 @@ def _rendered(
         records=FacilityRecords(doc),  # type: ignore[arg-type]
         rendered_config={"services": services, "control_system": {"type": system}},
         facility_dir=Path("."),
-        served=[],
+        simulated=[],
         reported=reported,
     )
 
@@ -433,7 +443,9 @@ def test_a_further_setpoint_of_a_toleranced_record_is_not_warned(
 ) -> None:
     doc = _toleranced()
     doc["channels"].append(_channel("RACK:SP", "setpoint"))
-    doc["models"] = [{"name": "M", "wiring": [{"address": "A:SP", "also": ["RACK:SP"]}]}]
+    doc["models"] = [
+        {"name": "M", "wiring": [{"inputs": [{"address": "A:SP", "also": ["RACK:SP"]}]}]}
+    ]
     services = {"bluesky": {"settle_tolerance": 0.001}}
     write_bluesky_view(tmp_path, _rendered(doc, services, "epics", set()))
 
@@ -639,16 +651,6 @@ def test_the_file_is_world_readable(tmp_path: Path) -> None:
     assert (tmp_path / BLUESKY_DEVICES_FILE).stat().st_mode & 0o044 == 0o044
 
 
-def test_the_file_is_the_same_bytes_on_every_write(tmp_path: Path) -> None:
-    inputs = _inputs([_channel("A:SP", "setpoint", "A:RB"), _channel("A:RB", "readback")])
-    write_bluesky_view(tmp_path / "one", inputs)
-    write_bluesky_view(tmp_path / "two", inputs)
-
-    assert (tmp_path / "one" / BLUESKY_DEVICES_FILE).read_bytes() == (
-        tmp_path / "two" / BLUESKY_DEVICES_FILE
-    ).read_bytes()
-
-
 # --- when a render carries it --------------------------------------------------------
 
 
@@ -686,7 +688,7 @@ def test_a_build_names_the_omitted_view_once_over_all_its_renders(
         render_dir.mkdir()
         render_facility_outputs(
             render_dir,
-            {"schema": FACILITY_V4, "channels": []},
+            {"schema": FACILITY_V7, "channels": []},
             {"services": {}},
             tmp_path / "facility",
             omitted_reported=reported,

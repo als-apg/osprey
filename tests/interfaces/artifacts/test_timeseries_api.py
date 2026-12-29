@@ -599,6 +599,11 @@ class TestArtifactTablePivotRobustness:
         table_resp = app_client.get(f"/api/artifacts/{entry.id}/data?format=table")
         assert chart_resp.status_code == 200
         assert table_resp.status_code == 200
+        table = table_resp.json()
+        # Every timestamp has its row; one without a sample shows an empty cell.
+        assert table["index"] == ["t0", "t1", "t2", "t3", "t4"]
+        assert table["data"] == [[1.0], [2.0], [3.0], [None], [None]]
+        assert table["total_rows"] == 5
 
     def test_duplicate_detection_names_the_first_repeat_by_position(self, app_client, tmp_path):
         """Which duplicate the 500 names is part of the contract.

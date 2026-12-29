@@ -1,8 +1,9 @@
 """The shared tool-error check of the agentic e2e tests, on hand-built traces.
 
-``tests/e2e/tool_errors.py`` fails a run on a tool error, save a refusal of the
-agent's input that the same agent corrected. The envelopes below are the ones
-:func:`osprey.mcp_server.errors.make_error` raises.
+``tests/e2e/tool_errors.py`` fails a run on a fault of the stack and counts,
+without failing it, what a working tool answers to the request it was handed.
+The envelopes below are the ones :func:`osprey.mcp_server.errors.make_error`
+raises.
 """
 
 from __future__ import annotations
@@ -17,9 +18,8 @@ from fastmcp.exceptions import ToolError
 from osprey.mcp_server.errors import make_error
 from tests.e2e.tool_errors import (
     assert_no_tool_errors,
-    corrected_refusals,
     error_type,
-    input_refusal,
+    tool_answer,
     tool_error_count,
 )
 
@@ -59,51 +59,38 @@ def test_the_error_type_is_read_from_the_envelope():
         assert error_type(no_envelope) is None
 
 
-def test_a_refusal_followed_by_a_successful_call_of_that_tool_passes():
-    refused = _refused()
-    run = _run(refused, _trace())
+@pytest.mark.parametrize("kind", ["validation_error", "not_found"])
+def test_what_a_working_tool_answers_does_not_fail_a_run(kind):
+    """Refused input and a lookup that finds nothing, corrected later or not."""
+    answered = _trace(result=_envelope(kind), is_error=True)
 
-    assert input_refusal(refused)
-    assert corrected_refusals(run.tool_traces) == [refused]
-    assert_no_tool_errors(run)
+    assert tool_answer(answered)
+    for run in (_run(answered, _trace()), _run(_trace(), answered), _run(answered, answered)):
+        assert_no_tool_errors(run)
 
 
-def test_a_corrected_refusal_is_still_counted_as_a_tool_error():
+def test_the_place_of_a_refusal_among_parallel_calls_decides_nothing():
+    """One refused call in a batch passes wherever the batch lists it."""
+    batch = [_trace(), _trace(), _refused()]
+
+    for rotation in range(len(batch)):
+        assert_no_tool_errors(_run(*batch[rotation:], *batch[:rotation]))
+
+
+def test_a_tool_answer_is_still_counted_as_a_tool_error():
     run = _run(_refused(), _refused(), _trace(), _trace(OTHER))
 
     assert_no_tool_errors(run)
     assert tool_error_count(run) == 2
 
 
-def test_a_refusal_nothing_corrects_fails():
-    last_call = _run(_trace(), _refused())
-    other_tool_answers = _run(_refused(), _trace(OTHER))
-    only_refused_again = _run(_refused(), _refused())
-
-    for run in (last_call, other_tool_answers, only_refused_again):
-        assert corrected_refusals(run.tool_traces) == []
-        with pytest.raises(AssertionError, match=r"tool error\(s\)"):
-            assert_no_tool_errors(run)
-
-
-def test_a_refusal_is_corrected_only_by_the_agent_that_made_it():
-    """A subagent's calls follow the main agent's in the list whatever their time."""
-    run = _run(_refused(parent_tool_use_id="toolu_a"), _trace(parent_tool_use_id="toolu_b"))
-
-    with pytest.raises(AssertionError, match=r"1 tool error\(s\)"):
-        assert_no_tool_errors(run)
-    assert_no_tool_errors(
-        _run(_refused(parent_tool_use_id="toolu_a"), _trace(parent_tool_use_id="toolu_a"))
-    )
-
-
 @pytest.mark.parametrize(
-    "kind", ["internal_error", "service_unavailable", "gallery_unreachable", "not_found"]
+    "kind", ["internal_error", "service_unavailable", "gallery_unreachable", "unreachable"]
 )
-def test_an_envelope_of_another_type_fails_even_when_a_call_succeeds_later(kind):
+def test_a_fault_of_the_stack_fails_even_when_a_call_succeeds_later(kind):
     erred = _trace(result=_envelope(kind), is_error=True)
 
-    assert not input_refusal(erred)
+    assert not tool_answer(erred)
     with pytest.raises(AssertionError, match=kind):
         assert_no_tool_errors(_run(erred, _trace()))
 
@@ -114,12 +101,13 @@ def test_an_envelope_of_another_type_fails_even_when_a_call_succeeds_later(kind)
 def test_an_error_that_is_no_envelope_fails(text):
     erred = _trace(result=text, is_error=True)
 
+    assert not tool_answer(erred)
     with pytest.raises(AssertionError, match=r"1 tool error\(s\)"):
         assert_no_tool_errors(_run(erred, _trace()))
 
 
-def test_a_validation_envelope_not_marked_as_an_error_is_no_refusal():
-    assert not input_refusal(_trace(result=_envelope("validation_error")))
+def test_an_envelope_not_marked_as_an_error_is_no_tool_answer():
+    assert not tool_answer(_trace(result=_envelope("validation_error")))
 
 
 def test_an_exempt_trace_is_not_counted():

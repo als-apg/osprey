@@ -336,8 +336,6 @@ class ConnectorFactory:
                 connector_class = _dotted_class(connector_type, _control_system_class)
                 cls._control_system_connectors[connector_type] = connector_class
             else:
-                if connector_type in types.RETIRED_CONTROL_SYSTEM_TYPES:
-                    raise ValueError(types.retired_type_message(connector_type))
                 available = list(cls._control_system_connectors.keys())
                 raise ValueError(
                     f"Unknown control system type: '{connector_type}'. "
@@ -670,19 +668,19 @@ BUILTIN_CONNECTORS: tuple[BuiltinConnector, ...] = (
         "OPCUAConnector",
         "OPC UA control system connector (requires asyncua)",
     ),
-    # The live stand-in is a soft IOC, so the EPICS connector is what reaches
+    # The stand-in is a soft IOC, so the EPICS connector is what reaches
     # it — but it registers under its own name rather than sharing 'epics'.
     # The registry key is what build_control_system_connector() stamps onto
     # the instance as its connector type, and that stamp is what selects the
-    # connector block ('control_system.connector.live_standin') and the write
+    # connector block ('control_system.connector.standin') and the write
     # posture read from it. Registering the stand-in as 'epics' would give it
     # the facility's authored block and the facility's arming.
     BuiltinConnector(
-        types.LIVE_STANDIN,
+        types.STANDIN,
         "control_system",
         "osprey_connectors.control_system._epics_connector",
         "EPICSConnector",
-        "Live stand-in connector: the facility-shaped soft IOC a deployment runs "
+        "Stand-in connector: the facility-shaped soft IOC a deployment runs "
         "for itself, served over Channel Access",
     ),
     BuiltinConnector(
@@ -720,6 +718,13 @@ BUILTIN_CONNECTORS: tuple[BuiltinConnector, ...] = (
         "MYAArchiverConnector",
         "MYA archiver connector, read over the myquery HTTP service "
         "(requires jlab-archiver-client)",
+    ),
+    BuiltinConnector(
+        types.NO_ARCHIVER,
+        "archiver",
+        "osprey_connectors.archiver._no_archiver_connector",
+        "NoArchiverConnector",
+        "The archiver of a deployment that keeps no history: every read is empty",
     ),
 )
 

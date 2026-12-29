@@ -1,0 +1,5 @@
+name: Demo Light Source
+extends: site/base.yml
+config:
+  prebuilt_images: false
+  images: {registry: null}

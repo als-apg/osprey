@@ -16,10 +16,10 @@ tool emits and the key this prose tells the agent to read are one string. Its
 other half lives beside the tool, in
 ``tests/mcp_server/test_channel_write_tool.py``.
 
-These tests exercise the real delivery path: ``safety.md`` is a non-Jinja
-template copied into ``.claude/rules/safety.md`` by the Claude Code
-integration (catalog entry ``rules/safety``), so the assertions run against a
-scaffolded project rather than the template file.
+These tests exercise the real delivery path: ``safety.md`` is the authored
+``safety`` piece the build composes into ``CLAUDE.md`` (catalog entry
+``rules/safety``), so the assertions run against a scaffolded project's
+``CLAUDE.md`` rather than the source file.
 """
 
 import pytest
@@ -34,7 +34,7 @@ OUTCOME_WORDS = ("confirmed", "mismatch", "unconfirmed", "unrequested", "refused
 
 @pytest.fixture(scope="module")
 def rendered_safety_rule(tmp_path_factory) -> str:
-    """Scaffold a project and return its rendered ``.claude/rules/safety.md``."""
+    """Scaffold a project and return the safety piece of its ``CLAUDE.md``."""
     manager = TemplateManager()
     project_dir = create_project_as_built(
         manager,
@@ -43,9 +43,11 @@ def rendered_safety_rule(tmp_path_factory) -> str:
         data_bundle="demo",
         context={"channel_finder_mode": "hierarchical"},
     )
-    rule = project_dir / ".claude" / "rules" / "safety.md"
-    assert rule.is_file(), "safety.md did not reach the generated project"
-    return rule.read_text(encoding="utf-8")
+    claude_md = (project_dir / "CLAUDE.md").read_text(encoding="utf-8")
+    start = claude_md.find("# Safety Rules\n")
+    assert start != -1, "the safety piece did not reach the generated CLAUDE.md"
+    end = claude_md.find("\n# ", start + 1)
+    return claude_md[start : end if end != -1 else len(claude_md)]
 
 
 @pytest.fixture(scope="module")
@@ -115,3 +117,31 @@ def test_rule_leaves_the_confirm_decision_to_the_deployment(item_six: str) -> No
     """What survives of "do not override the level": the agent does not decide
     whether a write is checked."""
     assert "the deployment's decision, not yours" in item_six
+
+
+def test_the_safety_piece_is_always_on_for_everyone_and_short(rendered_safety_rule: str) -> None:
+    """The safety rule is read by every session and helper, so it stays near
+    its ruled size of about 200 words."""
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+
+    piece = instruction_pieces().get("safety")
+    assert [(r.reader, r.home, r.read) for r in piece.readers] == [
+        ("everyone", "claude-md", "always")
+    ]
+    assert piece.kind == "authored"
+    assert piece.condition is None and piece.safety
+    assert len(rendered_safety_rule.split()) <= 240
+
+
+def test_the_safety_piece_keeps_confinement_and_address_provenance(rendered_safety_rule):
+    """Reading config or source is banned outright, not only as a workaround, and
+    addresses come from the resolvers, the user or the session, never any tool."""
+    prose = " ".join(rendered_safety_rule.split())
+    assert (
+        "Never read configuration, databases or source code for state, mode or "
+        "another route, or guess them; tools are the authority." in prose
+    )
+    assert (
+        "Use only addresses from a channel-finding or facility-knowledge tool, the user, "
+        "or earlier session context" in prose
+    )

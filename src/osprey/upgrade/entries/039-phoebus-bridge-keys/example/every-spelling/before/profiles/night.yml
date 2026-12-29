@@ -1,0 +1,3 @@
+config:   # the night shift
+  phoebus:
+    require_handle: true

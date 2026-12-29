@@ -1,0 +1,10 @@
+name: Demo Light Source
+web_panels:
+  - ariel
+  - okf
+config:
+  web:
+    app_name: Control room
+
+  # Approval prompts.
+  approval.enabled: true

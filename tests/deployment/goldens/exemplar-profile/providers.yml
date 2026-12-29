@@ -48,14 +48,20 @@ providers:
       - claude-opus-5
       - claude-sonnet-5
       - claude-haiku-4-5
-  amsc-i2:
-    api_key: ${AMSC_I2_API_KEY}
-    base_url: https://api.i2-core.american-science-cloud.org/v1
-    default_model: claude-sonnet
+  amsc-mag:
+    api_key: ${AMSC_MAG_API_KEY}
+    base_url: https://mag.genesis.americansciencecloud.org/v1
+    default_model: claude-sonnet-5-5
+    health_model: claude-haiku-5-5
     models:
-      - claude-haiku
-      - claude-sonnet
-      - claude-opus
+      - claude-fable-5-2
+      - claude-opus-5-5
+      - claude-sonnet-5-5
+      - claude-haiku-5-5
+      - gpt-6-sol
+      - gpt-6-luna
+      - gpt-6-astra
+      - gemini-3.8-flash
   stanford:
     api_key: ${STANFORD_API_KEY}
     base_url: https://aiapi-prod.stanford.edu/v1

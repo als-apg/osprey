@@ -524,33 +524,6 @@ async def get_panels(request: Request):
     state_labels = getattr(request.app.state, "panel_labels", None)
     builtin_labels = state_labels if state_labels is not None else panel_labels()
     labels = {pid: builtin_labels[pid] for pid in enabled if pid in builtin_labels}
-    # Whether the Config panel's SERVER surface is live (web.config_panel.enabled).
-    # `false` means /api/config and /api/claude-setup refuse every verb with 403,
-    # so this payload must not advertise the panel in any form: the client reads
-    # the flag to decide whether to render the Config tab at all, and a tab
-    # rendered against a refusing surface is a dead control, not a gated one.
-    # An app whose state carries no flag has refused the surface, as the
-    # routes behind it do, so absence reads as False.
-    config_panel_enabled = bool(getattr(request.app.state, "config_panel_enabled", False))
-    # Whether the scaffold gallery's write surface is live
-    # (web.scaffold_gallery.write_enabled). `false` means every write/delete
-    # verb under /api/scaffold answers 403, so the browser must stop painting
-    # the create/claim/save/delete/register controls that reach for them; the
-    # gallery reads this flag to do that (static/js/scaffold/write-gate.js).
-    # Absent reads as False, as the routes' own gate does.
-    scaffold_write_enabled = bool(getattr(request.app.state, "scaffold_write_enabled", False))
-    if not config_panel_enabled:
-        # Belt and braces for the id itself. ``config`` is not a built-in panel
-        # (it is a drawer tab, not a dock tile), so nothing puts it in these
-        # lists today — but a config-defined custom panel may claim any id, and
-        # a disabled deployment whose payload still named ``config`` would hand
-        # the client back exactly the entry this key exists to withhold.
-        enabled = [pid for pid in enabled if pid != _CONFIG_PANEL_ID]
-        visible = [pid for pid in visible if pid != _CONFIG_PANEL_ID]
-        custom = [cp for cp in custom if cp.get("id") != _CONFIG_PANEL_ID]
-        labels.pop(_CONFIG_PANEL_ID, None)
-        default = None if default == _CONFIG_PANEL_ID else default
-        active = None if active == _CONFIG_PANEL_ID else active
     allow_runtime = bool(getattr(request.app.state, "allow_runtime_panels", False))
     presets = list(getattr(request.app.state, "panel_presets", []))
     project_key = _project_key(getattr(request.app.state, "project_cwd", None))
@@ -612,13 +585,6 @@ async def get_panels(request: Request):
         "feedback_email": feedback_email,
         "feedback_deployment": feedback_deployment,
         "feedback_escalation_url": feedback_escalation_url,
-        "config_panel_enabled": config_panel_enabled,
-        "scaffold_write_enabled": scaffold_write_enabled,
-        # The config file that exists but could not be read, which closed both
-        # gates above; the browser names the file from this key and invents nothing.
-        "config_unreadable_path": (
-            str(p) if (p := getattr(request.app.state, "config_unreadable_path", None)) else None
-        ),
         "tour": tour,
         # Whether this deployment lets a user run on a personal Claude login,
         # and whether this terminal's user has one: the browser's nudge
@@ -679,12 +645,6 @@ def agent_hop_refusal(request: Request, member: str, url: str) -> str | None:
 
     return agent_hop_url_refusal(member, url, hop_ids=hop_ids, is_hop_origin=is_hop_origin)
 
-
-#: Panel id of the Config surface. It is not a built-in dock panel — the Config
-#: tab is static drawer markup served by ``index.html`` — so this is the id the
-#: payload must never carry while ``web.config_panel.enabled`` is false, whether
-#: it arrives as a built-in, a config-defined custom panel, or a focus target.
-_CONFIG_PANEL_ID = "config"
 
 #: Dock id of the native terminal/chat tile (``PANEL_TERMINAL`` in
 #: ``dock-workspace.js``). It carries no server-side panel state and is never a

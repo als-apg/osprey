@@ -1,16 +1,14 @@
 """``osprey init --revalidate`` fills a profile from its preset and refreshes providers.yml.
 
-A profile written while ``templates/apps/<name>/config.yml.j2`` still existed
-spells only what its facility changed. The template is gone, so such a profile
-is refused outright, and the one migration verb is the way back: it writes every
-``config:`` key the preset documents into the profile itself, under the preset's
-own comments, drops the retired ``app_template:`` key, refreshes the provider
+A profile no saved copy covers, whose preset has moved on since it was written,
+is filled once: the verb writes every ``config:`` key the preset documents into
+the profile itself, under the preset's own comments, refreshes the provider
 entries OSPREY ships and re-stamps provenance. It never invents the deployment's
 own selections — the roster, the shared apps, the default tier, role tiers, the
 landing groups — and names each one it leaves out.
 
 The shape under test throughout is a REAL one — a repo ``osprey init`` made,
-edited back into the old shape — rather than a hand-written stub, because what
+with the keys taken out again — rather than a hand-written stub, because what
 the verb has to reproduce is the emitted file, comments and all, and only an
 emitted file specifies that.
 """
@@ -20,7 +18,7 @@ from __future__ import annotations
 import io
 import shutil
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import pytest
@@ -31,15 +29,15 @@ from osprey.cli.build_profile_deploy import (
     IMAGE_SOURCE_CONFIG_KEY,
     config_image_source_spelling,
 )
-from osprey.cli.build_profile_document import RETIRED_CATALOG_KEY, RETIRED_DEFAULT_TIER_KEY
 from osprey.cli.build_profile_emit import emit_standalone_profile_yaml, materialized_profile
 from osprey.cli.build_profile_merge import compute_preset_hash
 from osprey.cli.build_profile_presets import PRESET_DATA_BUNDLE_KEY
-from osprey.cli.build_profile_updates import PRESET_BASE_DIR, read_saved_copy
+from osprey.cli.build_profile_updates import PRESET_BASE_DIR
 from osprey.cli.init_cmd import init
 from osprey.cli.main import cli
 from osprey.cli.validate_cmd import validate
 from osprey.profiles.providers import PROVIDERS_FILENAME, packaged_catalog_path
+from tests._builds import init_project, strip_machine
 from tests.cli._lifecycle_build import invoke_build, rendered_config
 
 #: The four ``approval`` leaves plus their two neighbours, as a "whole branch
@@ -73,19 +71,39 @@ SITE_GATEWAY = (
 )
 
 
-@pytest.fixture(autouse=True)
-def _no_harvested_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.fixture(scope="module", autouse=True)
+def _no_harvested_secrets() -> Iterator[None]:
     """Keep a developer's exported API keys out of the repos these tests make."""
     from osprey.cli.templates.scaffolding import provider_api_key_entries
 
-    for entry in provider_api_key_entries():
-        monkeypatch.delenv(entry["var"], raising=False)
+    with pytest.MonkeyPatch.context() as patch:
+        for entry in provider_api_key_entries():
+            patch.delenv(entry["var"], raising=False)
+        yield
 
 
 def _init(runner: CliRunner, target: Path, preset: str) -> None:
     """Materialize a deployment repo — the only way one comes into existence."""
     result = runner.invoke(init, [str(target), "--preset", preset, "--no-" + "git"])
     assert result.exit_code == 0, result.output
+
+
+@pytest.fixture(scope="module")
+def _demo(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """One demo materialization to edit copies of.
+
+    It holds no machine: what the rewrite reads is the profile files, and every
+    validate and build here would read the machine too.
+    """
+    root = init_project(tmp_path_factory.mktemp("demo"), "demo", "facility")
+    strip_machine(root)
+    return root
+
+
+@pytest.fixture
+def demo_repo(_demo: Path, tmp_path: Path) -> Path:
+    """A demo repo of this test's own, named ``facility``."""
+    return Path(shutil.copytree(_demo, tmp_path / "facility"))
 
 
 def _revalidate(runner: CliRunner, repo: Path, *extra: str):
@@ -152,14 +170,12 @@ def _to_old_shape(
     profile: Path,
     *,
     drop: Sequence[str] = DROPPED_BRANCHES,
-    template: str | None = "hello_world",
     keep_provenance: bool = True,
 ) -> list[str]:
-    """Edit an emitted profile back into the shape the fill migrates.
+    """Edit an emitted profile back into the shape the fill completes.
 
-    Each dropped key goes with the comment block above it, which is what makes
-    the fixture honest: an old profile did not carry the template's prose any
-    more than it carried the template's keys.
+    Each dropped key goes with the comment block above it: a profile that never
+    held a key never held its prose either.
 
     Returns:
         The dotted keys removed, so a test can assert on exactly them.
@@ -189,8 +205,6 @@ def _to_old_shape(
         text = text.replace("  preset_hash: sha256:", "  preset_hash: sha256:01d", 1)
     # And it predates the saved copy of what its preset produced.
     shutil.rmtree(profile.parent / ".osprey", ignore_errors=True)
-    if template is not None:
-        text = text.replace("\nconfig:\n", f"\n{PRESET_DATA_BUNDLE_KEY}: {template}\nconfig:\n", 1)
     profile.write_text(text, encoding="utf-8")
     return removed
 
@@ -307,26 +321,20 @@ def _edit_round_trip(profile: Path, edit) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_old_shape_refused_then_revalidate_then_build_green(
-    runner: CliRunner, tmp_path: Path, caplog: pytest.LogCaptureFixture
+def test_a_filled_profile_builds_and_a_second_run_changes_nothing(
+    runner: CliRunner, tmp_path: Path
 ) -> None:
-    """The migration, end to end: refused, revalidated, built, and stable."""
+    """The fill, end to end: filled, built, and stable."""
     repo = tmp_path / "facility"
     _init(runner, repo, "hello-world")
     profile = repo / "profile.yml"
     removed = _to_old_shape(profile)
     assert removed, "fixture removed nothing"
 
-    refused = invoke_build(repo)
-    assert refused.exit_code != 0
-    # The refusal reaches the operator through the build's logger.
-    assert "osprey init --revalidate" in caplog.text
-
     revalidated = _revalidate(runner, repo)
     assert revalidated.exit_code == 0, revalidated.output
 
     text = profile.read_text(encoding="utf-8")
-    assert PRESET_DATA_BUNDLE_KEY not in _profile_data(profile)
     assert [key for key in removed if key not in _config_keys(text)] == []
 
     built = invoke_build(repo)
@@ -517,17 +525,12 @@ def _drop_nested_leaf(profile: Path) -> str:
     raise AssertionError("no nested leaf found under modules.web_terminals")
 
 
-def test_a_nested_preset_branch_fills_its_leaves(runner: CliRunner, tmp_path: Path) -> None:
+def test_a_nested_preset_branch_fills_its_leaves(runner: CliRunner, demo_repo: Path) -> None:
     """The demo presets spell ``modules.web_terminals:`` nested."""
-    repo = tmp_path / "facility"
-    _init(runner, repo, "demo")
+    repo = demo_repo
     profile = repo / "profile.yml"
     text = profile.read_text(encoding="utf-8")
     assert "  modules.web_terminals:" in text, "preset no longer nests this branch"
-    profile.write_text(
-        text.replace("\nconfig:\n", f"\n{PRESET_DATA_BUNDLE_KEY}: demo\nconfig:\n", 1),
-        encoding="utf-8",
-    )
     dropped = _drop_nested_leaf(profile)
     _as_older_repo(repo)
 
@@ -542,17 +545,17 @@ def test_a_nested_preset_branch_fills_its_leaves(runner: CliRunner, tmp_path: Pa
 # ---------------------------------------------------------------------------
 
 
-def test_a_profile_without_provenance_fills_from_the_retired_key(
+def test_a_profile_without_provenance_fills_from_the_named_preset(
     runner: CliRunner, tmp_path: Path
 ) -> None:
-    """The shape with nothing else to go on — and the block is written back."""
+    """``--preset`` is all there is to go on — and the block is written back."""
     repo = tmp_path / "facility"
     _init(runner, repo, "hello-world")
     profile = repo / "profile.yml"
     removed = _to_old_shape(profile, keep_provenance=False)
     assert "provenance" not in _profile_data(profile)
 
-    result = _revalidate(runner, repo)
+    result = _revalidate(runner, repo, "--preset", "hello-world")
     assert result.exit_code == 0, result.output
 
     data = _profile_data(profile)
@@ -562,8 +565,8 @@ def test_a_profile_without_provenance_fills_from_the_retired_key(
     assert invoke_build(repo).exit_code == 0
 
 
-def test_provenance_outranks_the_retired_key(runner: CliRunner, tmp_path: Path) -> None:
-    """``provenance.preset`` names the exact preset; the retired key named a bundle."""
+def test_the_fill_is_from_the_recorded_preset(runner: CliRunner, tmp_path: Path) -> None:
+    """``provenance.preset`` names the preset whose keys and values are filled in."""
     bundle = _preset_config("demo")
     recorded = _preset_config("hello-world")
     serving = "control_system.connector.virtual_accelerator.serving"
@@ -579,7 +582,7 @@ def test_provenance_outranks_the_retired_key(runner: CliRunner, tmp_path: Path) 
     repo = tmp_path / "facility"
     _init(runner, repo, "hello-world")
     profile = repo / "profile.yml"
-    removed = _to_old_shape(profile, drop=("control_system.",), template="demo")
+    removed = _to_old_shape(profile, drop=("control_system.",))
 
     result = _revalidate(runner, repo)
     assert result.exit_code == 0, result.output
@@ -587,7 +590,6 @@ def test_provenance_outranks_the_retired_key(runner: CliRunner, tmp_path: Path) 
     data = _profile_data(profile)
     assert data["provenance"]["preset"] == "hello-world"
     assert data["provenance"]["preset_hash"] == compute_preset_hash("hello-world")
-    assert PRESET_DATA_BUNDLE_KEY not in data
     # The fill never writes the tier key: a root that does not state it reads
     # as `never`, so neither preset's value is taken, and the output says so.
     assert [key for key in removed if key not in data["config"]] == ["control_system.writes"]
@@ -596,7 +598,7 @@ def test_provenance_outranks_the_retired_key(runner: CliRunner, tmp_path: Path) 
     assert epics_timeout not in data["config"]
 
 
-def test_preset_overrides_every_other_source(runner: CliRunner, tmp_path: Path) -> None:
+def test_preset_overrides_the_recorded_one(runner: CliRunner, tmp_path: Path) -> None:
     repo = tmp_path / "facility"
     _init(runner, repo, "hello-world")
     profile = repo / "profile.yml"
@@ -607,7 +609,6 @@ def test_preset_overrides_every_other_source(runner: CliRunner, tmp_path: Path) 
 
     data = _profile_data(profile)
     assert data["provenance"]["preset"] == "demo"
-    assert PRESET_DATA_BUNDLE_KEY not in data
 
 
 def test_an_unshipped_preset_is_refused_with_nothing_written(
@@ -645,13 +646,13 @@ def test_a_tier_named_as_the_preset_gets_the_layer_refusal(
 
 
 def test_underscore_spelling_of_the_preset_is_accepted(runner: CliRunner, tmp_path: Path) -> None:
-    """``app_template: hello_world`` is the underscore spelling ``--preset`` takes."""
+    """``hello_world`` names the preset ``hello-world``."""
     repo = tmp_path / "facility"
     _init(runner, repo, "hello-world")
     profile = repo / "profile.yml"
-    _to_old_shape(profile, keep_provenance=False, template="hello_world")
+    _to_old_shape(profile, keep_provenance=False)
 
-    assert _revalidate(runner, repo).exit_code == 0
+    assert _revalidate(runner, repo, "--preset", "hello_world").exit_code == 0
     assert _profile_data(profile)["provenance"]["preset"] == "hello-world"
 
 
@@ -661,7 +662,7 @@ def test_a_profile_naming_no_preset_skips_the_fill_and_says_how_to_name_one(
     repo = tmp_path / "facility"
     _init(runner, repo, "hello-world")
     profile = repo / "profile.yml"
-    removed = _to_old_shape(profile, template=None, keep_provenance=False)
+    removed = _to_old_shape(profile, keep_provenance=False)
 
     result = _revalidate(runner, repo)
 
@@ -673,30 +674,22 @@ def test_a_profile_naming_no_preset_skips_the_fill_and_says_how_to_name_one(
     assert "provenance" not in _profile_data(profile)
 
 
-def test_an_unknown_recorded_preset_skips_the_fill_but_still_rewrites_the_roster(
-    runner: CliRunner, tmp_path: Path
-) -> None:
+def test_an_unknown_recorded_preset_skips_the_fill(runner: CliRunner, demo_repo: Path) -> None:
     """A profile from a release that shipped a preset this one does not."""
-    repo = tmp_path / "facility"
-    _init(runner, repo, "demo")
+    repo = demo_repo
     profile = repo / "profile.yml"
     text = profile.read_text(encoding="utf-8")
-    assert "    default_tier: readonly" in text
+    assert "  preset: demo\n" in text
     profile.write_text(
-        text.replace("  preset: demo", "  preset: neutrino-standalone").replace(
-            "    default_tier: readonly", f"    {RETIRED_DEFAULT_TIER_KEY}: readonly"
-        ),
-        encoding="utf-8",
+        text.replace("  preset: demo\n", "  preset: neutrino-standalone\n"), encoding="utf-8"
     )
-    _to_old_shape(profile, drop=("approval.",), template=None)
+    _to_old_shape(profile, drop=("approval.",))
 
     result = _revalidate(runner, repo)
 
     assert result.exit_code == 0, result.output
     assert "osprey init --revalidate --preset NAME" in result.output
     after = profile.read_text(encoding="utf-8")
-    assert "    default_tier: readonly" in after
-    assert RETIRED_DEFAULT_TIER_KEY not in after
     assert [key for key in _config_keys(after) if key.startswith("approval")] == []
     assert _profile_data(profile)["provenance"]["preset"] == "neutrino-standalone"
 
@@ -793,7 +786,7 @@ def test_an_unparsable_catalog_refuses_with_the_repo_untouched(
 
 
 def test_demo_keeps_every_section_header_where_it_belongs(
-    runner: CliRunner, tmp_path: Path
+    runner: CliRunner, demo_repo: Path
 ) -> None:
     """Two comment blocks stored on a key other than the one they introduce.
 
@@ -803,15 +796,13 @@ def test_demo_keeps_every_section_header_where_it_belongs(
     therefore stores on that list's last item. Appending to the block must move
     the first and copy the second.
     """
-    repo = tmp_path / "facility"
-    _init(runner, repo, "demo")
+    repo = demo_repo
     profile = repo / "profile.yml"
     before = profile.read_text(encoding="utf-8")
+    emitted = _profile_data(profile)
     heading = _block_above(before, "dispatch:")
     assert heading, "preset no longer heads dispatch: with a comment block"
-    removed = _to_old_shape(
-        profile, drop=("approval.", "execution.execution_method"), template="demo"
-    )
+    removed = _to_old_shape(profile, drop=("approval.", "execution.execution_method"))
     assert "execution.execution_method" in removed
 
     assert _revalidate(runner, repo).exit_code == 0
@@ -829,15 +820,15 @@ def test_demo_keeps_every_section_header_where_it_belongs(
     ] == []
     # Not vacuous: the key after the trailing list has a header of its own.
     assert _comment_block_above(reference, "execution.execution_method")
-    assert invoke_build(repo).exit_code == 0
+    # The document is the emitted one again, so it builds as a fresh init does.
+    assert _profile_data(profile) == emitted
 
 
 def test_a_deploy_block_keeps_image_source_out_of_the_config_block(
-    runner: CliRunner, tmp_path: Path
+    runner: CliRunner, demo_repo: Path
 ) -> None:
     """One fact, one home: ``deploy.image_source`` claims the config leaf."""
-    repo = tmp_path / "facility"
-    _init(runner, repo, "demo")
+    repo = demo_repo
     profile = repo / "profile.yml"
     text = profile.read_text(encoding="utf-8")
     assert "\n    image_source:" in text, "preset no longer nests image_source"
@@ -888,14 +879,7 @@ def test_the_exemplar_gains_none_of_the_deployments_own_selections(
         assert after.get(key) == before.get(key), key
     assert after.get("landing", {}).get("groups") == before.get("landing", {}).get("groups")
     strays = [
-        key
-        for key in dict(_flatten(config))
-        if key.startswith(
-            (
-                "modules.web_terminals.renders",
-                f"modules.web_terminals.{RETIRED_CATALOG_KEY}",
-            )
-        )
+        key for key in dict(_flatten(config)) if key.startswith("modules.web_terminals.renders")
     ]
     assert strays == []
     assert config_image_source_spelling(config) is None
@@ -909,16 +893,6 @@ def test_the_exemplar_gains_none_of_the_deployments_own_selections(
             "a preset never fills it in."
         ) in flat_output
     assert not (repo / "apps").exists()
-
-
-def test_the_exemplar_validates_after_revalidate(runner: CliRunner, tmp_path: Path) -> None:
-    """The golden holds no data tree, so it never builds on a host; it validates."""
-    repo = _exemplar(tmp_path)
-
-    assert _revalidate(runner, repo, "--preset", "demo").exit_code == 0
-
-    validated = runner.invoke(validate, ["--repo", str(repo)])
-    assert validated.exit_code == 0, validated.output
 
 
 def test_revalidating_the_exemplar_twice_changes_nothing(runner: CliRunner, tmp_path: Path) -> None:
@@ -935,7 +909,10 @@ def test_revalidating_the_exemplar_twice_changes_nothing(runner: CliRunner, tmp_
 
 
 def test_a_re_pointed_profile_still_validates(runner: CliRunner, tmp_path: Path) -> None:
-    """Stamping provenance makes no difference from the preset a refusal, and no marker hint."""
+    """Stamping provenance makes no difference from the preset a refusal, and no marker hint.
+
+    The golden holds no data tree, so it never builds on a host; it validates.
+    """
     repo = _exemplar(tmp_path)
 
     result = _revalidate(runner, repo, "--preset", "demo")
@@ -948,10 +925,9 @@ def test_a_re_pointed_profile_still_validates(runner: CliRunner, tmp_path: Path)
 
 
 def test_an_old_demo_profile_without_shared_does_not_gain_it(
-    runner: CliRunner, tmp_path: Path
+    runner: CliRunner, demo_repo: Path
 ) -> None:
-    repo = tmp_path / "facility"
-    _init(runner, repo, "demo")
+    repo = demo_repo
     profile = repo / "profile.yml"
     _edit_round_trip(profile, lambda doc: doc["config"]["modules.web_terminals"].pop("shared"))
     assert "shared" not in _profile_data(profile)["config"]["modules.web_terminals"]
@@ -967,11 +943,10 @@ def test_an_old_demo_profile_without_shared_does_not_gain_it(
 
 
 def test_a_profile_without_dispatch_gains_no_dispatch_block(
-    runner: CliRunner, tmp_path: Path
+    runner: CliRunner, demo_repo: Path
 ) -> None:
     """The fill reads ``config:`` only, so a top-level block is never filled."""
-    repo = tmp_path / "facility"
-    _init(runner, repo, "demo")
+    repo = demo_repo
     profile = repo / "profile.yml"
     assert "dispatch" in _profile_data(profile)
     profile.write_text(
@@ -986,9 +961,8 @@ def test_a_profile_without_dispatch_gains_no_dispatch_block(
     assert "dispatch" not in _profile_data(profile)
 
 
-def test_a_dispatch_block_without_a_tier_gains_none(runner: CliRunner, tmp_path: Path) -> None:
-    repo = tmp_path / "facility"
-    _init(runner, repo, "demo")
+def test_a_dispatch_block_without_a_tier_gains_none(runner: CliRunner, demo_repo: Path) -> None:
+    repo = demo_repo
     profile = repo / "profile.yml"
     _edit_round_trip(profile, lambda doc: doc["dispatch"].pop("tier"))
     assert "tier" not in _profile_data(profile)["dispatch"]
@@ -1000,7 +974,7 @@ def test_a_dispatch_block_without_a_tier_gains_none(runner: CliRunner, tmp_path:
 
 
 def test_authorization_roles_are_never_filled(
-    runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    runner: CliRunner, demo_repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A preset that spelled role tiers would still not hand them to a profile."""
     from osprey.cli import build_profile_emit
@@ -1013,8 +987,7 @@ def test_authorization_roles_are_never_filled(
         document["config"][f"{roles}.operator"] = "readwrite"
         return document
 
-    repo = tmp_path / "facility"
-    _init(runner, repo, "demo")
+    repo = demo_repo
     monkeypatch.setattr(build_profile_emit, "materialized_profile", with_roles)
     profile = repo / "profile.yml"
 
@@ -1102,11 +1075,10 @@ def _saved_config(repo: Path, key: str, leaves: dict[str, object]) -> None:
 
 
 def test_the_one_time_fill_leaves_a_list_the_profile_holds_alone(
-    runner: CliRunner, tmp_path: Path
+    runner: CliRunner, demo_repo: Path
 ) -> None:
     """A member missing from a list the profile holds is the operator's removal, not a gap."""
-    repo = tmp_path / "demo"
-    _init(runner, repo, "demo")
+    repo = demo_repo
     _as_older_repo(repo)
     profile = repo / "profile.yml"
     _replace_once(profile, "    - graphdb\n", "")
@@ -1116,7 +1088,7 @@ def test_the_one_time_fill_leaves_a_list_the_profile_holds_alone(
         "  claude_code.permissions.deny: []\n",
     )
     _replace_once(profile, "      max_input_tokens: 2048\n", "")
-    _to_old_shape(profile, drop=("hooks.debug",), template=None)
+    _to_old_shape(profile, drop=("hooks.debug",))
 
     result = _revalidate(runner, repo)
 
@@ -1140,61 +1112,55 @@ def test_the_one_time_fill_leaves_a_list_the_profile_holds_alone(
     )
 
 
-@pytest.mark.parametrize(
-    ("block", "removed", "left"),
-    [
-        pytest.param(
-            "  facility:\n    extra:\n      flag: 1\n    other: 2\n",
-            {"facility.extra.flag": 1, "facility.other": 2},
-            None,
-            id="two-siblings",
-        ),
-        pytest.param(
-            "  facility:\n    theme:\n      dark: 1\n",
-            {"facility.theme.dark": 1},
-            None,
-            id="one-nested-leaf",
-        ),
-        pytest.param(
-            "  facility:\n    extra:\n      flag: 1\n    mine: {}\n",
-            {"facility.extra.flag": 1},
-            {"mine": {}},
-            id="the-operators-own-empty-mapping-stays",
-        ),
-    ],
-)
+#: Per tier: a nested block put in its ``config:``, the leaves of it the preset
+#: removed since, and what is left of the block.
+NESTED_REMOVALS: dict[str, tuple[str, dict[str, object], dict[str, object] | None]] = {
+    # Two siblings.
+    "admin": (
+        "  facility:\n    extra:\n      flag: 1\n    other: 2\n",
+        {"facility.extra.flag": 1, "facility.other": 2},
+        None,
+    ),
+    # One nested leaf.
+    "readwrite": ("  facility:\n    theme:\n      dark: 1\n", {"facility.theme.dark": 1}, None),
+    # The operator's own empty mapping stays.
+    "readonly": (
+        "  facility:\n    extra:\n      flag: 1\n    mine: {}\n",
+        {"facility.extra.flag": 1},
+        {"mine": {}},
+    ),
+}
+
+
 def test_a_removed_nested_key_takes_the_mappings_it_emptied(
-    runner: CliRunner,
-    tmp_path: Path,
-    block: str,
-    removed: dict[str, object],
-    left: dict[str, object] | None,
+    runner: CliRunner, demo_repo: Path
 ) -> None:
     """A nested ``config:`` leaf the preset removed leaves no empty parent, and valid YAML."""
-    repo = tmp_path / "demo"
-    _init(runner, repo, "demo")
-    tier = repo / "tiers" / "admin.yml"
-    _replace_once(tier, "\nconfig:\n", "\nconfig:\n" + block)
-    _saved_config(repo, "tiers/admin.yml", removed)
+    before: dict[str, dict[str, object]] = {}
+    for name, (block, removed, _left) in NESTED_REMOVALS.items():
+        tier = demo_repo / "tiers" / f"{name}.yml"
+        before[name] = _profile_data(tier)["config"]
+        _replace_once(tier, "\nconfig:\n", "\nconfig:\n" + block)
+        _saved_config(demo_repo, f"tiers/{name}.yml", removed)
 
-    result = _revalidate(runner, repo)
+    result = _revalidate(runner, demo_repo)
 
     assert result.exit_code == 0, result.output
-    for key in removed:
-        assert f"tiers/admin.yml: removed config.{key}" in result.output
-    config = yaml.safe_load(tier.read_text(encoding="utf-8"))["config"]
-    assert config.get("facility") == left
-    assert config["control_system.writes"] == "allowed"
-    validated = runner.invoke(validate, ["--repo", str(repo)])
+    for name, (_block, removed, left) in NESTED_REMOVALS.items():
+        for key in removed:
+            assert f"tiers/{name}.yml: removed config.{key}" in result.output
+        config = _profile_data(demo_repo / "tiers" / f"{name}.yml")["config"]
+        assert config.pop("facility", None) == left, name
+        assert config == before[name], name
+    validated = runner.invoke(validate, ["--repo", str(demo_repo)])
     assert validated.exit_code == 0, validated.output
 
 
 def test_a_list_the_removal_empties_is_written_as_an_empty_list(
-    runner: CliRunner, tmp_path: Path
+    runner: CliRunner, demo_repo: Path
 ) -> None:
     """A list's last member and the key after it both go, and the file is still YAML."""
-    repo = tmp_path / "demo"
-    _init(runner, repo, "demo")
+    repo = demo_repo
     tier = repo / "tiers" / "admin.yml"
     tool = "mcp__osprey_workspace__setup_patch"
     _replace_once(
@@ -1217,41 +1183,9 @@ def test_a_list_the_removal_empties_is_written_as_an_empty_list(
     assert config["web.config_panel.enabled"] is True
 
 
-def test_a_tier_renamed_in_the_same_run_keeps_its_saved_copy(
-    runner: CliRunner, tmp_path: Path
-) -> None:
-    """A retired catalog entry renames ``tiers/readwrite.yml``; the tier is still covered."""
-    repo = tmp_path / "demo"
-    _init(runner, repo, "demo")
-    profile = repo / "profile.yml"
-    _replace_once(
-        profile,
-        "    image_source: local\n",
-        "    image_source: local\n"
-        f"    {RETIRED_CATALOG_KEY}:\n      ops:\n        build_profile: tiers/readwrite.yml\n",
-    )
-    _replace_once(profile, "        tier: readwrite\n", "        tier: ops\n")
-    _saved_config(repo, "tiers/readwrite.yml", {"facility.retired": 1})
-    _replace_once(
-        repo / "tiers" / "readwrite.yml", "\nconfig:\n", "\nconfig:\n  facility.retired: 1\n"
-    )
-
-    result = _revalidate(runner, repo)
-
-    assert result.exit_code == 0, result.output
-    renamed = repo / "tiers" / "ops.yml"
-    assert renamed.is_file() and not (repo / "tiers" / "readwrite.yml").exists()
-    # Keyed by the bundled login it was made from, whatever the file is called.
-    assert "tiers/readwrite.yml" in read_saved_copy(repo)
-    # And what that login changed is applied to it in the same run.
-    assert "tiers/ops.yml: removed config.facility.retired" in result.output
-    assert "facility.retired" not in yaml.safe_load(renamed.read_text(encoding="utf-8"))["config"]
-
-
-def test_a_preset_switch_says_it_is_one(runner: CliRunner, tmp_path: Path) -> None:
+def test_a_preset_switch_says_it_is_one(runner: CliRunner, demo_repo: Path) -> None:
     """``--preset`` on a repo with a full saved copy is not a repo from before the saved copy."""
-    repo = tmp_path / "demo"
-    _init(runner, repo, "demo")
+    repo = demo_repo
 
     result = _revalidate(runner, repo, "--preset", "hello-world")
 
@@ -1262,7 +1196,7 @@ def test_a_preset_switch_says_it_is_one(runner: CliRunner, tmp_path: Path) -> No
 
 
 # ---------------------------------------------------------------------------
-# One migration verb
+# One fill verb
 # ---------------------------------------------------------------------------
 
 
@@ -1272,8 +1206,8 @@ def test_the_retired_expand_verb_is_gone(runner: CliRunner) -> None:
     assert result.exit_code == 2
 
 
-def test_set_names_the_retired_key_for_what_it_is(runner: CliRunner, tmp_path: Path) -> None:
-    """``osprey set app_template=...`` gets the retired-key message, naming revalidate."""
+def test_set_says_app_template_is_no_profile_key(runner: CliRunner, tmp_path: Path) -> None:
+    """``osprey set app_template=...`` is told the key is not the profile's."""
     from osprey.cli.set_cmd import set as set_cmd
 
     repo = tmp_path / "facility"
@@ -1282,10 +1216,10 @@ def test_set_names_the_retired_key_for_what_it_is(runner: CliRunner, tmp_path: P
     result = runner.invoke(set_cmd, ["--repo", str(repo), f"{PRESET_DATA_BUNDLE_KEY}=hello_world"])
 
     assert result.exit_code == 0, result.output
-    assert "osprey init --revalidate" in result.output
+    assert f"Not a profile key: {PRESET_DATA_BUNDLE_KEY}" in result.output
 
 
-def test_every_remedy_names_the_one_migration_verb() -> None:
+def test_no_text_names_the_retired_expand_verb() -> None:
     """No tracked text tells an operator to run the retired verb."""
     retired = "profile " + "expand"
     listed = subprocess.run(
@@ -1297,8 +1231,8 @@ def test_every_remedy_names_the_one_migration_verb() -> None:
         timeout=60,
     ).stdout.splitlines()
     this_file = Path(__file__).resolve().relative_to(REPO_ROOT).as_posix()
-    # The previous release's profile text, held as the revalidate gate's swaps.
-    previous_release = "tests/cli/test_init_revalidate.py"
+    # The previous release's profile text, held as the swap table.
+    previous_release = "tests/fixtures/previous_release.py"
     offenders = []
     for rel in listed:
         if rel in (this_file, previous_release, "CHANGELOG.md"):

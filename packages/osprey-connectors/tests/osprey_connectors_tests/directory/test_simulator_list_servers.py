@@ -13,11 +13,11 @@ from osprey_connectors.simulation.servers import TEXTURE_SERVER
 from osprey_connectors.simulation.view import (
     ADDRESSES_FILE,
     ADDRESSES_SCHEMA,
-    IOC_HEALTH_SIGNALS,
     SCENARIOS_FILE,
     SCENARIOS_SCHEMA,
-    SERVED_MODELS_FILE,
-    SERVED_MODELS_SCHEMA,
+    SERVER_HEALTH_SIGNALS,
+    SIMULATED_MODELS_FILE,
+    SIMULATED_MODELS_SCHEMA,
     VARIABLES_FILE,
     VARIABLES_SCHEMA,
     VIEW_RELPATH,
@@ -25,7 +25,7 @@ from osprey_connectors.simulation.view import (
 
 DEADLINE = 6.0
 HOST = "virtual-accelerator"
-HEALTH = len(IOC_HEALTH_SIGNALS)
+HEALTH = len(SERVER_HEALTH_SIGNALS)
 
 
 def _channel(address: str, owner: str) -> dict[str, Any]:
@@ -44,7 +44,7 @@ def _channel(address: str, owner: str) -> dict[str, Any]:
 
 
 def _health(model: str) -> list[str]:
-    return [f"T:SIM:{model}:{signal}" for signal in IOC_HEALTH_SIGNALS]
+    return [f"T:SIM:{model}:{signal}" for signal in SERVER_HEALTH_SIGNALS]
 
 
 _CHANNELS = [
@@ -60,8 +60,8 @@ def _write_view(
     project: Path,
     *,
     channels: list[dict[str, Any]],
-    ioc_health: list[str] | None = None,
-    stopped: list[str] | None = None,
+    server_health: list[str] | None = None,
+    unreachable: list[str] | None = None,
 ) -> None:
     """A view serving physics models ``SR`` and ``BARE`` (no deck) and the texture.
 
@@ -72,27 +72,31 @@ def _write_view(
         "channels": sorted(entry["address"] for entry in channels),
         "status": ["T:SIM:BARE:STATUS", "T:SIM:SR:STATUS"],
     }
-    if ioc_health is not None:
-        addresses["ioc_health"] = ioc_health
+    if server_health is not None:
+        addresses["server_health"] = server_health
     documents: dict[str, Any] = {
         ADDRESSES_FILE: addresses,
-        SERVED_MODELS_FILE: {"schema": SERVED_MODELS_SCHEMA, "models": ["BARE", "SR", "texture"]},
+        SIMULATED_MODELS_FILE: {
+            "schema": SIMULATED_MODELS_SCHEMA,
+            "models": ["BARE", "SR", "texture"],
+        },
         VARIABLES_FILE: {
             "schema": VARIABLES_SCHEMA,
             "code": "T",
             "models": [
-                {"name": "BARE", "engine": "pyat", "served": True},
-                {"name": "LN", "engine": "pyat", "served": False},
-                {"name": "SR", "engine": "pyat", "served": True},
-                {"name": "texture", "engine": "texture", "served": True},
+                {"name": "BARE", "engine": "pyat", "simulated": True},
+                {"name": "LN", "engine": "pyat", "simulated": False},
+                {"name": "SR", "engine": "pyat", "simulated": True},
+                {"name": "texture", "engine": "texture", "simulated": True},
             ],
             "channels": channels,
         },
     }
-    if stopped is not None:
+    if unreachable is not None:
+        outage = {"name": "outage", "channel_faults": dict.fromkeys(unreachable, "unreachable")}
         documents[SCENARIOS_FILE] = {
             "schema": SCENARIOS_SCHEMA,
-            "scenarios": [{"name": "nominal"}, {"name": "outage", "stopped_servers": stopped}],
+            "scenarios": [{"name": "nominal"}, outage],
         }
     view_dir = project / VIEW_RELPATH
     view_dir.mkdir(parents=True)
@@ -111,7 +115,7 @@ async def test_every_simulated_server_is_one_row_with_its_channel_count(tmp_path
     _write_view(
         tmp_path,
         channels=_CHANNELS,
-        ioc_health=_health("BARE") + _health("SR") + _health("texture"),
+        server_health=_health("BARE") + _health("SR") + _health("texture"),
     )
 
     servers = await _directory(tmp_path).list_servers(DEADLINE)
@@ -124,7 +128,7 @@ async def test_every_simulated_server_is_one_row_with_its_channel_count(tmp_path
 
 
 async def test_the_counts_agree_with_the_directorys_own_search(tmp_path: Path) -> None:
-    _write_view(tmp_path, channels=_CHANNELS, ioc_health=_health("SR") + _health("texture"))
+    _write_view(tmp_path, channels=_CHANNELS, server_health=_health("SR") + _health("texture"))
     directory = _directory(tmp_path)
 
     servers = await directory.list_servers(DEADLINE)
@@ -151,8 +155,11 @@ async def test_a_server_serving_no_channel_is_still_listed(tmp_path: Path) -> No
     }
 
 
-async def test_a_stopped_server_is_still_listed(tmp_path: Path) -> None:
-    _write_view(tmp_path, channels=_CHANNELS, stopped=["sim-SR", TEXTURE_SERVER])
+async def test_a_server_whose_channels_a_scenario_makes_unreachable_is_still_listed(
+    tmp_path: Path,
+) -> None:
+    unreachable = [str(channel["address"]) for channel in _CHANNELS]
+    _write_view(tmp_path, channels=_CHANNELS, unreachable=unreachable)
 
     servers = await _directory(tmp_path).list_servers(DEADLINE)
 
@@ -165,7 +172,7 @@ async def test_a_stopped_server_is_still_listed(tmp_path: Path) -> None:
 
 
 async def test_rows_are_unique_and_sorted_by_name(tmp_path: Path) -> None:
-    _write_view(tmp_path, channels=_CHANNELS, ioc_health=_health("SR"))
+    _write_view(tmp_path, channels=_CHANNELS, server_health=_health("SR"))
 
     servers = await _directory(tmp_path).list_servers(DEADLINE)
 

@@ -13,7 +13,7 @@ One ``osprey up --dev`` of a ``demo`` render, trimmed to one
 roster user (``alice``) on one render that keeps the preset's write gate armed
 and inherits the preset's panel set — which is what selects the JUPYTER
 panel. The control system is the virtual accelerator, baselined as the ``va``
-target, with the live stand-in deployed beside it as the ``standin`` target,
+target, with the stand-in deployed beside it as the ``standin`` target,
 because a switch needs two targets.
 
 Everything is reached at the per-user web port directly, carrying the operator
@@ -897,15 +897,15 @@ def lane(terminal: Terminal) -> LaneChannels:
     """The lane's channels, taken once from the view the deployment built."""
     view = repo_view(terminal.repo)
     channel = seeded_readback(view)
-    seed = view.seed(channel)
-    assert seed is not None and "nominal" in seed, f"{channel} has no seeded nominal"
+    seed = view.behaviour(channel)
+    assert seed is not None and "start" in seed, f"{channel} has no seeded nominal"
     write_target, write_readback, _model = bounded_corrector(terminal.repo)
     value_range = view.channel(write_target).value_range
     assert value_range is not None, f"{write_target} has no band"
     low, high = value_range
     return LaneChannels(
         channel=channel,
-        nominal=float(seed["nominal"]),
+        nominal=float(seed["start"]),
         envelope=view.motion_envelope(channel),
         write_target=write_target,
         write_readback=write_readback,

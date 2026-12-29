@@ -125,16 +125,16 @@ def test_the_package_declares_its_version() -> None:
     assert "`osprey_facility.__version__`" in readme, "the README does not declare the version"
 
 
-def test_the_accessor_returns_the_current_schema() -> None:
-    schema = published_schema()
-    assert schema.name == "facility.schema.json"
-    assert schema.is_file()
-    assert isinstance(json.loads(schema.read_text(encoding="utf-8")), dict)
-
-
-def test_the_accessor_returns_a_version_floor() -> None:
-    schema = published_schema(4)
-    assert schema.name == "facility-4.schema.json"
+@pytest.mark.parametrize(
+    ("args", "name"),
+    [
+        pytest.param((), "facility.schema.json", id="the_current_schema"),
+        pytest.param((4,), "facility-4.schema.json", id="a_version_floor"),
+    ],
+)
+def test_the_accessor_returns_a_shipped_schema(args: tuple[int, ...], name: str) -> None:
+    schema = published_schema(*args)
+    assert schema.name == name
     assert schema.is_file()
     assert isinstance(json.loads(schema.read_text(encoding="utf-8")), dict)
 

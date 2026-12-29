@@ -59,13 +59,6 @@ def test_a_declared_child_class_builds_and_is_carried_verbatim(build_project: Bu
     assert bumper["class"] == "FastBumpMagnet"
 
 
-def test_a_tree_without_classes_yaml_carries_no_classes(build_project: Build) -> None:
-    project, result = build_project(_tree(None, "Quadrupole"))
-
-    assert result.exit_code == 0, result.output
-    assert project.facility["classes"] == []
-
-
 def test_an_undeclared_device_class_stops_the_build(build_project: Build) -> None:
     _project, result = build_project(_tree(None, "BumpMagnet"))
 

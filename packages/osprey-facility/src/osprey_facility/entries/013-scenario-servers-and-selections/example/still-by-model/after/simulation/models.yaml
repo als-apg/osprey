@@ -1,0 +1,14 @@
+- name: BR
+  engine: beamline
+  wiring:
+  - {address: BR:DCCT:CURRENT, engine: {variable: current}}
+- name: SR
+  engine: pyat
+  deck: simulation/decks/sr.json
+  wiring:
+  - {address: SR:BPM1:X, element: BPM1, engine: {axis: x}}
+  - {address: SR:BPM1:Y, element: BPM1, engine: {axis: y}}
+  - address: SR:HCM1:SP
+    also: [SR:HCM1:SP:SLOW]
+    element: HCM1
+    engine: {attribute: KickAngle, index: 0}

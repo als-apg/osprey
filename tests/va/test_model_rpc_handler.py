@@ -220,9 +220,15 @@ def test_a_call_the_loop_never_runs_is_answered_with_the_timeout() -> None:
     server did not answer; the contract's own message says why."""
     op = FakeOp()
     loop = Loop()
+    # Only the call's own timer: another test in this process may leave one of its own.
+    before = set(threading.enumerate())
     _door(FakeSurface(), loop, timeout_s=0.05)(None, op)
 
-    timers = [each for each in threading.enumerate() if isinstance(each, threading.Timer)]
+    timers = [
+        each
+        for each in threading.enumerate()
+        if isinstance(each, threading.Timer) and each not in before
+    ]
     assert timers
     # Daemon, so a call still being waited on never holds up a shutdown.
     assert all(timer.daemon for timer in timers)

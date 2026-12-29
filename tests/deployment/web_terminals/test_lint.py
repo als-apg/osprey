@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-from osprey.agent_record.config import RETIRED_CONFIG_KEYS
 from osprey.deployment.web_terminals import lint
 from osprey.deployment.web_terminals.lint import (
     Finding,
@@ -26,7 +25,7 @@ from osprey.port_layout import (
     default_port,
 )
 from osprey.services.auth_sidecar.passwords import hash_password
-from osprey.utils.workspace import RETIRED_LAYER_DIRS, TIERS_DIRNAME
+from osprey.utils.workspace import TIERS_DIRNAME
 from osprey_connectors.types import WRITES_KEY
 from tests._renders import tier_render
 
@@ -797,10 +796,6 @@ def test_lint_empty_access_list_is_an_error() -> None:
         # refuses it by name — "not supported yet" is a different instruction to
         # an operator than "unknown prefix".
         pytest.param("group:operators", "not supported yet", id="group-prefix"),
-        # Only `self` and `roster` are written bare. A word that names no kind at
-        # all is the slip a reader of the shorthands makes, so the refusal says
-        # which members carry a prefix rather than only that this one is wrong.
-        pytest.param("everyone", "names no principal kind", id="bare-word"),
         # `user:` members that name no usable identity.
         # No identity claim holds a value with a space in it, and the member is
         # compared byte-exact — so a pasted display name never matches anybody, and
@@ -835,6 +830,43 @@ def test_lint_an_unusable_access_member_is_an_error(member: str, reason: str) ->
     assert len(offenders) == 1
     assert f"'{member}'" in offenders[0].message
     assert reason in offenders[0].message
+
+
+def test_lint_a_bare_word_naming_no_card_is_an_error() -> None:
+    """A bare word is a card name; one that names no card in the roster admits
+    nobody, so lint refuses it with the word quoted, as the render does."""
+    # Arrange
+    config = copy.deepcopy(_CLEAN_CONFIG)
+    config["modules"]["web_terminals"]["users"] = [
+        {"name": "alice", "index": 0, "access": ["everyone"]}
+    ]
+
+    # Act
+    findings = lint_web_terminals(config)
+
+    # Assert
+    offenders = [f for f in _errors(findings) if f.code == "web_terminals.unknown_card_member"]
+    assert len(offenders) == 1
+    assert "'everyone'" in offenders[0].message
+    assert "no card in the roster" in offenders[0].message
+
+
+def test_lint_a_bare_word_naming_a_card_is_clean() -> None:
+    """A bare word that names another card admits that card's person."""
+    # Arrange
+    config = copy.deepcopy(_CLEAN_CONFIG)
+    config["modules"]["web_terminals"]["users"] = [
+        {"name": "alice", "index": 0, "access": ["self", "bob"]},
+        {"name": "bob", "index": 1},
+    ]
+
+    # Act
+    findings = lint_web_terminals(config)
+
+    # Assert
+    codes = {f.code for f in _errors(findings)}
+    assert "web_terminals.unknown_card_member" not in codes
+    assert "web_terminals.invalid_user_access" not in codes
 
 
 def test_lint_non_string_access_member_is_an_error() -> None:
@@ -1713,7 +1745,6 @@ def test_lint_local_mode_missing_project_path_with_build_profile_is_a_warning(
     config["web"] = {
         "terminal": True,
         "config_panel": {"enabled": True},
-        "scaffold_gallery": {"write_enabled": True},
     }
 
     # Act
@@ -1855,14 +1886,13 @@ def test_lint_local_mode_build_profile_shape_is_checked_even_when_rendered(tmp_p
     assert any(f.code == "web_terminals.render_build_profile_not_a_delta" for f in errors)
 
 
-@pytest.mark.parametrize("layer_dir", [TIERS_DIRNAME, *RETIRED_LAYER_DIRS])
-def test_lint_local_mode_delta_valued_build_profile_is_accepted(tmp_path, layer_dir: str) -> None:
+def test_lint_local_mode_delta_valued_build_profile_is_accepted(tmp_path) -> None:
     """The one accepted shape -- what `osprey init` emits -- draws no
     shape finding at all. Lint cannot check the file exists (it holds a config,
     not the deployed project), and must not pretend otherwise."""
     # Act
     findings = lint_web_terminals(
-        _local_mode_build_profile_config(tmp_path, f"{layer_dir}/assistant.yml")
+        _local_mode_build_profile_config(tmp_path, f"{TIERS_DIRNAME}/assistant.yml")
     )
 
     # Assert
@@ -6145,15 +6175,9 @@ def test_without_the_history_page_there_is_no_history_origin_to_check() -> None:
 
 
 def test_no_history_rule_names_the_retired_reader_keys() -> None:
-    retired_web_keys = [
-        key.rsplit(".", 1)[1]
-        for key in RETIRED_CONFIG_KEYS
-        if key.startswith("modules.web_terminals.")
-    ]
-    assert len(retired_web_keys) == 2, retired_web_keys
     web = {"external_origin": "https://osprey.lab.example", "history_port": "x"}
     for finding in lint.lint_web_terminals(_history_config(web)):
-        for key in retired_web_keys:
+        for key in ("reader_port", "reader_origin"):
             assert key not in finding.message
         assert "readers' origin" not in finding.message
 

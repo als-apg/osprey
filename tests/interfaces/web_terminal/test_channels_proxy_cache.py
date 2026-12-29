@@ -19,6 +19,7 @@ proxy-transparency half.
 from __future__ import annotations
 
 import json
+from unittest.mock import patch
 
 import pytest
 
@@ -61,7 +62,7 @@ def bluesky_url(monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def hub_client(tmp_path, bluesky_url, monkeypatch):
+def hub_client(tmp_path, bluesky_url):
     """Hub app whose ``bluesky`` custom panel points at the live sidecar."""
     ws = tmp_path / "_agent_data"
     ws.mkdir()
@@ -74,12 +75,10 @@ def hub_client(tmp_path, bluesky_url, monkeypatch):
         # sidecar app is imported at module scope, so it was seeded from a
         # different holder than this per-test hub; pin them together so the
         # secret the proxy forwards authenticates on the upstream hop.
-        # Through monkeypatch: the sidecar app is module-global, and a
+        # For this test only: the sidecar app is module-global, and a
         # credential left on it would authenticate the next test that imports it.
-        monkeypatch.setattr(
-            bluesky_app.state, "web_credentials", _app.state.web_credentials, raising=False
-        )
-        yield client
+        with patch.object(bluesky_app.state, "web_credentials", _app.state.web_credentials):
+            yield client
 
 
 def test_route_cache_decision_survives_the_proxy(hub_client):

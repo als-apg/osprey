@@ -175,10 +175,7 @@ def _expected_m12(kernel, run: list[tuple[float, float]]) -> float:
 def test_the_response_matrix_is_the_kernels_m12(plugin, site: Path) -> None:  # noqa: ARG001
     import linac_kernel
 
-    wiring = [
-        {**record, "direction": "write" if record["address"].endswith(":SP") else None}
-        for record in _models()[0]["wiring"]
-    ]
+    wiring = _wiring()
     answer = plugin.response_matrix(str(DECK), wiring, None, [HCM1, HCM2], {HCM1: 0.1, HCM2: 0.1})
 
     assert answer.rows == list(BPMS)
@@ -213,6 +210,14 @@ def _models() -> list[dict]:
     return yaml.safe_load((FIXTURE / "simulation" / "models.yaml").read_text(encoding="utf-8"))
 
 
+def _wiring() -> list[dict]:
+    """The model's wiring records, each with the ``direction`` a build writes on it."""
+    return [
+        {**record, "direction": "write" if record.get("inputs") else None}
+        for record in _models()[0]["wiring"]
+    ]
+
+
 @pytest.fixture(scope="module")
 def view_dir(site: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:  # noqa: ARG001
     from osprey.facility.views.outputs import render_facility_outputs
@@ -234,7 +239,7 @@ def view_dir(site: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:  # n
 
 
 def test_the_facility_builds_and_a_monitor_moves_after_a_corrector_write(
-    view_dir: Path, monkeypatch: pytest.MonkeyPatch
+    plugin, view_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(composite_module, "default_config_path", lambda: None)
     served = Composite(view_dir, clock=lambda: T0, evolve=True, model_log=False)
@@ -245,4 +250,9 @@ def test_the_facility_builds_and_a_monitor_moves_after_a_corrector_write(
 
     after = served.get([*BPMS, "LN:HCM1:KICK:RB"])
     assert float(after["LN:HCM1:KICK:RB"]) == 0.5
-    assert all(float(after[name]) != 0.0 for name in BPMS)
+    # The model is linear: each monitor moves by the kick times its response to the corrector.
+    response = plugin.response_matrix(str(DECK), _wiring(), None, [HCM1], {HCM1: 0.1})
+    assert response.rows == list(BPMS)
+    for name, (m12,) in zip(response.rows, response.matrix, strict=True):
+        assert m12 != 0.0, name
+        assert float(after[name]) == pytest.approx(0.5 * m12), name

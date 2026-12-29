@@ -72,7 +72,7 @@ def test_a_block_with_no_type_names_a_placeholder():
         {"control_system.connector.tango.timeout": 5.0},
         {"control_system.connector": {"doocs": {"timeout": 5.0}}},
         {"control_system": {"connector.virtual_accelerator.timeout": 5.0}},
-        {"control_system": {"connector": {"live_standin": {"timeout": 5.0}}}},
+        {"control_system": {"connector": {"standin": {"timeout": 5.0}}}},
     ],
 )
 def test_a_config_that_still_spells_timeout_is_refused(config):

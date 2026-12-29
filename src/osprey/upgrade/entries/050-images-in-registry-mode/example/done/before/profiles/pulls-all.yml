@@ -1,0 +1,5 @@
+config:
+  prebuilt_images: true
+  images.registry: registry.example.org/accelerator/demo
+  images.tag: "2026.12"
+  modules.web_terminals.image_tag: "2026.12"

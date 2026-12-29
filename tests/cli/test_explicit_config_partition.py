@@ -34,7 +34,8 @@ preset admits), the keys of the frozen root render are partitioned into:
 ``W``
     Keys the build writes that no preset states: the MCP health address a
     render serving web terminals pins, the bundled record archive's compose
-    directory, and the render projection — each login's ``kind``, project
+    directory, the live switches service and its door-only panel entry, and
+    the render projection — each login's ``kind``, project
     name and project directory, derived from the files in ``tiers/``.
 ``A``
     Keys the projection of a listed application writes: its ``apps.<name>``
@@ -124,19 +125,27 @@ _VALUE_REWRITTEN_BY_BUILD = ("container_runtime", "deployed_services")
 #: The render projection's leaves, ``modules.web_terminals.renders.<name>.*``:
 #: the build writes one entry per file in ``tiers/``
 #: (:func:`~osprey.deployment.web_terminals.render_naming.render_projection`),
-#: its ``kind`` ``tier`` and its ``project`` and
-#: ``project_path`` from the deployment's ``project_name`` and the file's stem.
+#: its ``kind`` ``tier``, the render group it stands for (``tier``, the tier
+#: file's stem; ``cards``, its member cards; ``build_profile``, the tier file it
+#: renders from) and its ``project`` and ``project_path`` from the deployment's
+#: ``project_name`` and the group's name.
 #: No profile may spell any of it
 #: (:func:`~osprey.cli.build_profile_model.render_key_errors`).
 _RENDER_PROJECTION_PATTERN = re.compile(
-    rf"^{re.escape(RENDERS_KEY)}\.(?P<name>[^.]+)\.(kind|project|project_path)$"
+    rf"^{re.escape(RENDERS_KEY)}\.(?P<name>[^.]+)\."
+    r"(kind|tier|cards|build_profile|project|project_path)$"
 )
 #: Keys the build writes that no preset states: the MCP health address a
 #: render serving web terminals pins (:mod:`osprey.cli.build_profile_health`),
-#: the compose directory of the record archive the build bundles, and the
-#: render projection (:data:`_RENDER_PROJECTION_PATTERN`).
+#: the compose directory of the record archive the build bundles, the live
+#: switches service (its directory and its layout port) and its door-only panel entry, which the build injects for
+#: a roster deployment with an admin access level
+#: (:func:`~osprey.cli.build_injectors._inject_live_switches`), and the render
+#: projection (:data:`_RENDER_PROJECTION_PATTERN`).
 _WRITTEN_BY_BUILD_PATTERN = re.compile(
-    rf"^({re.escape(MCP_URL_KEY)}|services\.archive\.path)$|{_RENDER_PROJECTION_PATTERN.pattern}"
+    rf"^({re.escape(MCP_URL_KEY)}|services\.archive\.path|services\.live_switches\.(path|port)"
+    r"|web\.panels\.live-switches\.(url|door_only|enabled))$"
+    rf"|{_RENDER_PROJECTION_PATTERN.pattern}"
 )
 
 
@@ -240,9 +249,9 @@ def _block_derived_prefixes(document: Mapping[str, Any]) -> dict[str, str]:
     virtual_accelerator = document.get("virtual_accelerator")
     if isinstance(virtual_accelerator, Mapping):
         prefixes["services.virtual_accelerator"] = "virtual_accelerator:"
-        if virtual_accelerator.get("live_standin"):
-            prefixes["services.live_standin"] = "virtual_accelerator.live_standin"
-            prefixes["control_system.connector.live_standin"] = "virtual_accelerator.live_standin"
+        if virtual_accelerator.get("standin"):
+            prefixes["services.standin"] = "virtual_accelerator.standin"
+            prefixes["control_system.connector.standin"] = "virtual_accelerator.standin"
     if isinstance(document.get("dispatch"), Mapping):
         for prefix in (
             "services.event_dispatcher",

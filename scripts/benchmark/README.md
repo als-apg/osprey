@@ -26,6 +26,7 @@ them by hand.
 | `OSPREY_E2E_FORCE_PROVIDER` | build every project with this provider | `e2e.provider` |
 | `OSPREY_E2E_FORCE_MODEL` | collapse all tiers (haiku/sonnet/opus) → this id | `sdk_helpers._apply_e2e_overrides` |
 | `OSPREY_E2E_PROXY_UPSTREAM` | (open models) start the translation proxy + rewrite base URL | `conftest._e2e_translation_proxy` |
+| `OSPREY_E2E_CATALOG_OVERLAY` | JSON facts about the served model (`context_window`, `supports_images`), written into the forced provider's `providers.yml` entry of every project the run builds | `e2e.provider.apply_catalog_overlay` |
 | `OSPREY_E2E_PROXY_KEY` | upstream auth for the proxy (`""` for keyless local servers — honored by presence, not truthiness) | `conftest._e2e_translation_proxy` |
 | `OSPREY_E2E_BUDGET_SCALE` | multiply per-query `max_budget_usd` (pricier refs need headroom); `inf` sends no cap | `sdk_helpers.e2e_budget_scale` |
 | `OSPREY_E2E_JUDGE_MODEL` / `ALS_APG_BASE_URL` | redirect the LLM judge to a reachable endpoint | `judge.py` |
@@ -68,6 +69,22 @@ reference model doesn't blow the haiku-tuned ceiling mid-query. It applies to
 direct (`anthropic`) cells only: a proxied model reaches the SDK under a Claude
 alias and is priced at Claude rates, so its dollar figure is fiction and the
 runner sends `inf` — no cap, bounded by the turn limit and `timeout_s`.
+
+A provider entry may also state two facts about the model it serves:
+`context_window` (a vLLM server's `--max-model-len`) and `supports_images`. A
+model row overrides them, for one server name serving models that differ.
+
+```yaml
+  vllm:    { base_url: ..., keyless: true, protocol: openai, context_window: 131072,
+             supports_images: true, judge: { via: als-apg, model: claude-haiku-5-5 } }
+models:
+  - { id: qwen4-35b, provider: vllm, context_window: 262144 }
+```
+
+Each project the cell builds gets them in that provider's `providers.yml` entry,
+with the model id listed under `models`, so the agent sees the window the way a
+deployment serving that model would. Without `context_window` the agent assumes
+200,000 tokens and overflows a smaller window before it compacts.
 
 ## Layer A — portable mechanism
 

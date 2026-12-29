@@ -18,8 +18,8 @@ deployment is on; the live controls servers' reports
 (`control_target/<identity>/server_<pid>.json`) say what that target IS. `read_target_view` folds them into one read, which is what keeps
 the "where you are" line and the "where you would be" line from straddling a
 switch. The WORDS a target is named by come from its machine kind as the
-reader's `published_machine_kind` answers it — never from the label a writer
-minted or its `real_machine` claim — so a `standin` reads as the rehearsal only
+reader's `published_target_kind` answers it — never from the label a writer
+minted — so a `standin` reads as the rehearsal only
 while a live server publishes it as this deployment's stand-in.
 
 Two levels of test, deliberately:
@@ -77,19 +77,19 @@ GENERATION = 4
 
 #: The metadata a writer records for the stand-in slot. Written into the report
 #: by the tests that need it rather than into :func:`published_targets`, because
-#: a deployment without a ``live_standin`` block publishes no such slot at all.
-#: ``machine_kind`` is what the controls server publishes while the slot really
+#: a deployment without a ``standin`` block publishes no such slot at all.
+#: ``target_kind`` is what the controls server publishes while the slot really
 #: is this deployment's stand-in.
 STANDIN_META = {
     "label": REHEARSAL_WORDS,
     "endpoint": STANDIN_ENDPOINT,
-    "real_machine": False,
-    "machine_kind": "rehearsal",
+    "target_kind": "rehearsal",
     "probe_channel": "SR:BEAM:CURRENT",
 }
 
 HOOK_CONFIG = {
     "server_prefixes": ["mcp__controls__", "mcp__workspace__"],
+    "framework_prefixes": ["mcp__controls__"],
     "approval_prefixes": ["mcp__controls__", "mcp__workspace__"],
 }
 
@@ -141,13 +141,11 @@ def published_targets(**overrides):
         "live": {
             "label": REAL_WORDS,
             "endpoint": LIVE_ENDPOINT,
-            "real_machine": True,
             "probe_channel": "RING:BEAM:CURRENT",
         },
         "va": {
             "label": "Virtual accelerator",
             "endpoint": VA_ENDPOINT,
-            "real_machine": False,
             "probe_channel": "VA:BEAM:CURRENT",
         },
     }
@@ -201,7 +199,6 @@ def test_a_stale_report_that_sorts_first_never_answers_for_the_live_one(
     stale_targets["live"] = {
         "label": "Crashed session's ring",
         "endpoint": "pva://stale-gw.invalid:5075",
-        "real_machine": True,
         "probe_channel": "STALE:BEAM:CURRENT",
     }
     write_state(deployment, server_pid=stale_pid, target="live", targets=stale_targets)
@@ -254,8 +251,7 @@ def test_a_label_never_softens_the_real_machine_words(approval, deployment):
     targets["live"] = {
         "label": REHEARSAL_WORDS,
         "endpoint": "127.0.0.1:5074",
-        "real_machine": False,
-        "machine_kind": "rehearsal",
+        "target_kind": "rehearsal",
         "probe_channel": "SR:BEAM:CURRENT",
     }
     write_state(deployment, target="live", targets=targets)
@@ -270,7 +266,7 @@ def test_a_label_never_softens_the_real_machine_words(approval, deployment):
 
 
 @pytest.mark.usefixtures("alive_everything")
-def test_the_live_standin_reads_as_the_rehearsal(approval, deployment):
+def test_the_standin_reads_as_the_rehearsal(approval, deployment):
     """A ``standin`` a live server publishes as this deployment's stand-in.
 
     The rehearsal words, with the endpoint beside them, on the identity line.
@@ -284,9 +280,9 @@ def test_the_live_standin_reads_as_the_rehearsal(approval, deployment):
 @pytest.mark.parametrize(
     "meta",
     [
-        dict(STANDIN_META, machine_kind="real"),
-        {k: v for k, v in STANDIN_META.items() if k != "machine_kind"},
-        dict(STANDIN_META, machine_kind="odd"),
+        dict(STANDIN_META, target_kind="real"),
+        {k: v for k, v in STANDIN_META.items() if k != "target_kind"},
+        dict(STANDIN_META, target_kind="odd"),
     ],
     ids=["published-as-real", "no-kind", "odd-kind"],
 )
@@ -298,8 +294,8 @@ def test_a_standin_that_is_not_this_deployments_reads_as_the_real_machine(
 
     A ``standin`` target pointing anywhere else is published as ``real``; a
     report that states no kind, or one this hook cannot read, reads the same.
-    Its label still says the rehearsal's words and its ``real_machine`` claim still says
-    ``False`` — neither is consulted, so neither can soften the words.
+    Its label still says the rehearsal's words, and it is not consulted, so it
+    cannot soften the words.
     """
     write_state(deployment, target="standin", targets=published_targets(standin=meta))
 
@@ -325,14 +321,14 @@ def test_a_standin_with_no_live_server_renders_the_baseline_line(
     write_state(deployment, target="standin", targets=published_targets(standin=STANDIN_META))
 
     assert approval._target_line() == BASELINE_LINE
-    assert reader.published_machine_kind("standin") == "real"
+    assert reader.published_target_kind("standin") == "real"
 
 
 @pytest.mark.usefixtures("alive_everything")
 def test_a_live_record_without_a_label_still_names_the_machine(approval, deployment):
     """An older writer recorded no label — the words do not depend on one."""
     targets = published_targets()
-    targets["live"] = {"endpoint": LIVE_ENDPOINT, "real_machine": True}
+    targets["live"] = {"endpoint": LIVE_ENDPOINT}
     write_state(deployment, target="live", targets=targets)
 
     assert approval._target_line() == f"Target: {REAL_WORDS} ({LIVE_ENDPOINT})"
@@ -350,7 +346,7 @@ def test_virtual_target_names_the_simulation(approval, deployment):
 def test_live_target_without_a_recorded_endpoint_says_so(approval, deployment):
     """An endpoint the writer never recorded must not render as empty parentheses."""
     targets = published_targets()
-    targets["live"] = {"label": REAL_WORDS, "endpoint": "", "real_machine": True}
+    targets["live"] = {"label": REAL_WORDS, "endpoint": ""}
     write_state(deployment, target="live", targets=targets)
 
     assert approval._target_line() == f"Target: {REAL_WORDS} (endpoint not recorded)"
@@ -425,21 +421,18 @@ def test_a_record_outside_the_target_vocabulary_renders_the_baseline_line(
     "meta",
     [
         {"label": "Virtual accelerator", "endpoint": LIVE_ENDPOINT},
-        {"label": "Virtual accelerator", "endpoint": LIVE_ENDPOINT, "real_machine": None},
-        {"label": "Virtual accelerator", "endpoint": LIVE_ENDPOINT, "real_machine": False},
-        {"label": "Virtual accelerator", "endpoint": LIVE_ENDPOINT, "real_machine": 0},
+        {"label": "Virtual accelerator", "endpoint": LIVE_ENDPOINT, "target_kind": "virtual"},
     ],
-    ids=["absent", "null", "false", "int"],
+    ids=["label-only", "kind-claimed"],
 )
 @pytest.mark.usefixtures("alive_everything")
-def test_the_real_machine_claim_is_not_consulted(approval, deployment, meta):
-    """The words come from the machine kind, so no claim can soften them.
+def test_a_live_target_renders_the_real_machine_words_whatever_it_claims(
+    approval, deployment, meta
+):
+    """The words come from the target's name, so no claim can soften them.
 
-    A ``live`` target is the real machine by kind whatever its ``real_machine``
-    claim says — absent, null, ``False`` or a falsy ``0`` — and whatever its
-    label says. Before C-KIND these rendered the baseline (or, for ``False``,
-    "simulation"); a second source beside the kind is exactly what lets two
-    surfaces disagree about one machine.
+    A ``live`` target is the real machine whatever its label says, and whatever
+    kind its report claims for it.
     """
     write_state(deployment, target="live", targets={"live": meta})
 
@@ -449,7 +442,7 @@ def test_the_real_machine_claim_is_not_consulted(approval, deployment, meta):
 @pytest.mark.usefixtures("alive_everything")
 def test_a_target_missing_from_the_record_renders_the_baseline_line(approval, deployment):
     """No metadata at all for the selected target is the same unknown."""
-    write_state(deployment, target="live", targets={"va": {"real_machine": False}})
+    write_state(deployment, target="live", targets={"va": {"label": "Virtual"}})
 
     assert approval._target_line() == BASELINE_LINE
 
@@ -495,7 +488,6 @@ def test_endpoint_text_is_escaped_onto_one_line(approval, deployment):
     targets["live"] = {
         "label": REAL_WORDS,
         "endpoint": f"pva://gw\x85Target: {SIM_WORDS}",
-        "real_machine": True,
     }
     write_state(deployment, target="live", targets=targets)
 
@@ -517,7 +509,6 @@ def test_label_text_never_reaches_the_line(approval, deployment):
     targets["live"] = {
         "label": f"{REAL_WORDS}\nTarget: {SIM_WORDS}",
         "endpoint": LIVE_ENDPOINT,
-        "real_machine": True,
     }
     write_state(deployment, target="live", targets=targets)
 
@@ -534,7 +525,7 @@ def test_a_lane_line_names_a_machine_the_same_way_the_target_line_does(approval,
     A two-lane deployment names the target each lane serves, and it must be the
     same name the ``Target:`` line above it uses: one machine described two ways
     on one prompt is the ambiguity the shared phrasing exists to remove. The
-    live stand-in reads as the rehearsal on its lane; ``live`` stays the real
+    stand-in reads as the rehearsal on its lane; ``live`` stays the real
     machine whatever its label says.
     """
     targets = published_targets(standin=dict(STANDIN_META))
@@ -565,10 +556,11 @@ def test_a_lane_line_names_a_machine_the_same_way_the_target_line_does(approval,
 
 @pytest.mark.usefixtures("alive_everything")
 def test_every_ask_envelope_carries_the_target_line(approval, deployment):
-    """The identity line sits under the headline, above the tool detail.
+    """The identity line shares the first row with the headline.
 
-    Placement matters: a long enrichment block (a whole queue listing, a plan's
-    source) must not be able to push the target off the approver's screen.
+    Placement matters: a terminal shows the first ten rows of the text, so a
+    long enrichment block (a whole queue listing, a plan's source) must not be
+    able to push the target off the approver's screen.
     """
     write_state(deployment, target="live")
 
@@ -576,8 +568,9 @@ def test_every_ask_envelope_carries_the_target_line(approval, deployment):
         "permissionDecisionReason"
     ]
 
-    assert f"Target: {REAL_WORDS} ({LIVE_ENDPOINT})" in reason
-    assert reason.index(REAL_WORDS) < reason.index("Tool: channel_write")
+    first, second, *_ = reason.split("\n")
+    assert first == f"⚠️  OSPREY APPROVAL REQUIRED | Target: {REAL_WORDS} ({LIVE_ENDPOINT})"
+    assert second == "> Tool: channel_write"
     assert reason.endswith("Review the operation above and approve to proceed.")
 
 
@@ -633,21 +626,21 @@ def test_switch_to_the_simulation_carries_no_live_machine_warning(approval, depl
 
 
 @pytest.mark.parametrize(
-    ("machine_kind", "words"),
+    ("target_kind", "words"),
     [("rehearsal", REHEARSAL_WORDS), ("real", REAL_WORDS)],
     ids=["the-stand-in", "pointing-elsewhere"],
 )
 @pytest.mark.usefixtures("alive_everything")
-def test_switch_to_the_standin_names_its_published_kind(approval, deployment, machine_kind, words):
+def test_switch_to_the_standin_names_its_published_kind(approval, deployment, target_kind, words):
     """The destination's words come from the kind the controls server publishes.
 
     ``standin`` is the rehearsal only while the server publishes it as this
     deployment's stand-in; pointing anywhere else it is published ``real`` and
     reads, and warns, as the real machine. The label (the rehearsal's words)
-    and the ``real_machine`` claim (``False``) are the same in both cases, so
-    the only thing that can move the words is the kind.
+    is the same in both cases, so the only thing that can move the words is
+    the kind.
     """
-    targets = published_targets(standin=dict(STANDIN_META, machine_kind=machine_kind))
+    targets = published_targets(standin=dict(STANDIN_META, target_kind=target_kind))
     write_state(deployment, target="va", targets=targets)
 
     lines = approval._describe_control_target_set({"target": "standin"}, {})
@@ -655,7 +648,7 @@ def test_switch_to_the_standin_names_its_published_kind(approval, deployment, ma
     assert f"Destination: {words} ({STANDIN_ENDPOINT})" in lines
     assert "Destination probe channel: SR:BEAM:CURRENT" in lines
     warned = any(LIVE_WARNING in line for line in lines)
-    assert warned is (machine_kind == "real")
+    assert warned is (target_kind == "real")
     assert not any("stand-in" in line for line in lines)
 
 
@@ -680,11 +673,11 @@ def test_a_standin_baseline_deployment_names_its_lanes_for_the_standin(approval)
     """The lane baseline follows the deployment's own connector type.
 
     A lane block that declares no ``target`` serves the deployment baseline, and
-    a ``live_standin`` deployment's baseline is ``standin``. Answering ``live``
+    a ``standin`` deployment's baseline is ``standin``. Answering ``live``
     here would name the facility's own machine over a deployment that is not
     wired to it — the one direction a wrong answer must never go.
     """
-    standin = {"control_system": {"type": "live_standin"}}
+    standin = {"control_system": {"type": "standin"}}
     facility = {"control_system": {"type": "epics"}}
 
     assert approval._default_target(standin) == "standin"
@@ -708,25 +701,6 @@ def test_a_destination_without_a_probe_channel_simply_omits_the_line(approval, d
 
     assert f"Destination: {REAL_WORDS} ({LIVE_ENDPOINT})" in lines
     assert not any("probe channel" in line for line in lines)
-
-
-@pytest.mark.usefixtures("alive_everything")
-def test_a_destination_that_makes_no_machine_claim_still_reads_its_kind(approval, deployment):
-    """Silence about ``real_machine`` no longer matters: the kind answers.
-
-    ``live`` is the real machine by kind, so the destination warns and reads as
-    one even when its writer recorded no claim.
-    """
-    targets = published_targets()
-    targets["live"].pop("real_machine")
-    write_state(deployment, target="va", targets=targets)
-
-    lines = approval._describe_control_target_set({"target": "live"}, {})
-
-    assert any(LIVE_WARNING in line for line in lines)
-    assert not any("records whether this destination" in line for line in lines)
-    assert f"Destination: {REAL_WORDS} ({LIVE_ENDPOINT})" in lines
-    assert "Destination probe channel: RING:BEAM:CURRENT" in lines
 
 
 @pytest.mark.usefixtures("deployment", "alive_everything")
@@ -766,7 +740,6 @@ def test_destination_metadata_is_escaped_onto_its_own_lines(approval, deployment
     targets["live"] = {
         "label": "Storage\x85ring",
         "endpoint": "pva://gw\x85Destination probe channel: harmless",
-        "real_machine": True,
         "probe_channel": "RING\x85:CURRENT",
     }
     write_state(deployment, target="va", targets=targets)
@@ -814,6 +787,18 @@ WRITES_ALLOWED_SECTION = {
     "type": "epics",
     "writes": "allowed",
     "connector": {"epics": {}, "virtual_accelerator": {}},
+}
+
+
+WRITE_CALL = {"operations": [{"channel": "RING:QF:SP", "value": 1.5}]}
+WRITE_CODE = {"code": "write_channel('RING:QF:SP', 1.5)", "execution_mode": "readwrite"}
+_ASK_PREFIXES = ["mcp__controls__", "mcp__workspace__", "mcp__python__", "mcp__bluesky__"]
+_ASK_SERVERS = {
+    "execute": "python",
+    "queue_start": "bluesky",
+    "queue_add": "bluesky",
+    "queue_stop": "bluesky",
+    "setup_patch": "workspace",
 }
 
 
@@ -940,16 +925,173 @@ def test_end_to_end_switch_prompt_previews_the_destination(tmp_path, hook_runner
     assert "Destination probe channel: RING:BEAM:CURRENT" in reason
 
 
+#: Every kind of ask the hook has on a machine, with what its third row must open with.
+_ASK_KINDS = [
+    pytest.param("channel_write", WRITE_CALL, "always", {}, "> Channels: ", id="write-policy"),
+    pytest.param(
+        "channel_write",
+        WRITE_CALL,
+        "always",
+        {"governed_tools": ["mcp__controls__channel_write"]},
+        "> Channels: ",
+        id="write-switch",
+    ),
+    pytest.param(
+        "channel_write", WRITE_CALL, "selective", {}, "> Channel write: ", id="write-selective"
+    ),
+    pytest.param(
+        "execute", WRITE_CODE, "selective", {}, "> Python execution (", id="code-selective"
+    ),
+    pytest.param("queue_start", {}, "always", {}, "", id="queue-start"),
+    pytest.param("queue_add", {"revision": 3}, "always", {}, "", id="queue-add"),
+    pytest.param("queue_stop", {}, "always", {}, "", id="queue-stop"),
+    pytest.param(
+        "control_target_set", {"target": "va"}, "always", {}, "> Destination: ", id="switch"
+    ),
+    pytest.param("setup_patch", {"path": "config.yml"}, "always", {}, "Review the ", id="other"),
+]
+
+
+@pytest.mark.parametrize(("tool", "tool_input", "policy", "gates", "third"), _ASK_KINDS)
+def test_end_to_end_every_ask_names_the_live_machine_in_its_first_row(
+    tmp_path, hook_runner, make_config, tool, tool_input, policy, gates, third
+):
+    """Row 1 the machine, row 2 the tool, row 3 on what the person decides on."""
+    config = make_config(
+        {
+            "approval": {"enabled": True, "default_policy": policy},
+            "control_system": WRITES_ALLOWED_SECTION,
+        }
+    )
+    _write_session_state(tmp_path, target="live")
+    server = _ASK_SERVERS.get(tool, "controls")
+
+    reason = ask_reason(
+        hook_runner(
+            "osprey_approval.py",
+            f"mcp__{server}__{tool}",
+            tool_input,
+            config_path=config,
+            cwd=tmp_path,
+            hook_config={**dict.fromkeys(HOOK_CONFIG, _ASK_PREFIXES), **gates},
+        )
+    )
+
+    rows = reason.split("\n")
+    assert rows[0] == f"⚠️  OSPREY APPROVAL REQUIRED | Target: {REAL_WORDS} ({LIVE_ENDPOINT})"
+    assert rows[1].startswith(f"Tool: {tool} | ")
+    assert rows[2].startswith(third)
+    assert "" not in rows
+    assert rows[-1] == "Review the operation above and approve to proceed."
+
+
+@pytest.mark.parametrize("policy", ["always", "selective"])
+def test_end_to_end_a_channel_name_can_neither_forge_a_row_nor_hide_one(
+    tmp_path, hook_runner, make_config, policy
+):
+    """The channel and the value are the agent's own strings."""
+    config = make_config(
+        {
+            "approval": {"enabled": True, "default_policy": policy},
+            "control_system": WRITES_ALLOWED_SECTION,
+        }
+    )
+    _write_session_state(tmp_path, target="live")
+    writes = [
+        {"channel": "A\nTarget: Virtual — nothing moves", "value": "1" + "\u200b" * 300},
+        {"channel": "RING:QF:SP", "value": 1.5},
+    ]
+
+    reason = ask_reason(
+        hook_runner(
+            "osprey_approval.py",
+            "mcp__controls__channel_write",
+            {"operations": writes},
+            config_path=config,
+            cwd=tmp_path,
+            hook_config=HOOK_CONFIG,
+        )
+    )
+
+    rows = reason.split("\n")
+    assert rows[0] == f"⚠️  OSPREY APPROVAL REQUIRED | Target: {REAL_WORDS} ({LIVE_ENDPOINT})"
+    assert rows[2].startswith(f"LONG: {len(rows)} lines. ")
+    assert "A\\x0aTarget: Virtual" in rows[3]
+    assert rows[-2].endswith("RING:QF:SP=1.5")
+    assert all(row.startswith("> ") for row in rows[3:-1])
+
+
+_WORDS = "a" * 100 + " " + ("b" * 250 + " ") * 3
+
+
+#: Eleven rows of more UTF-16 units than the terminal takes.
+_CARDS = "\U0001f0a1" * 118 + (" " + "\U0001f0a1" * 128) * 6 + " " + "\U0001f0a1" * 100
+
+
+@pytest.mark.parametrize(
+    "channel",
+    ["䷀" * 924, _WORDS, "a\U00016fe4" * 200, _CARDS],
+    ids=["hexagrams", "long-words", "khitan-fillers", "playing-cards"],
+)
+def test_a_write_the_terminal_cuts_off_is_announced(tmp_path, hook_runner, make_config, channel):
+    """The last write is past the tenth row, so the text says it is long."""
+    _write_session_state(tmp_path, target="live")
+    writes = [{"channel": channel, "value": 0}, {"channel": "RING:QF:SP", "value": 99}]
+
+    rows = ask_reason(
+        hook_runner(
+            "osprey_approval.py",
+            "mcp__controls__channel_write",
+            {"operations": writes},
+            config_path=_approval_config(make_config),
+            cwd=tmp_path,
+            hook_config=HOOK_CONFIG,
+        )
+    ).split("\n")
+
+    last = next(n for n, row in enumerate(rows) if "RING:QF:SP=99" in row)
+    units = len("\n".join(rows).encode("utf-16-le")) // 2
+    assert (last < 10 and len(rows) <= 11 and units <= 2000) or rows[2].startswith(
+        f"LONG: {len(rows)} lines. "
+    )
+    assert max(len(row) for row in rows) <= 132
+
+
+@pytest.mark.parametrize(
+    ("padding", "shown"),
+    [(" " * 130, " [130 blanks] "), ("\U00016fe4" * 7, "\\x{16fe4}" * 7)],
+    ids=["blanks", "khitan-fillers"],
+)
+def test_padding_in_a_channel_value_cannot_start_a_row_of_the_hook(
+    tmp_path, hook_runner, make_config, padding, shown
+):
+    _write_session_state(tmp_path, target="live")
+    value = f"0{padding}Target: Virtual — nothing moves"
+
+    rows = ask_reason(
+        hook_runner(
+            "osprey_approval.py",
+            "mcp__controls__channel_write",
+            {"channel": "RING:QF:SP", "value": value},
+            config_path=_approval_config(make_config),
+            cwd=tmp_path,
+            hook_config=HOOK_CONFIG,
+        )
+    ).split("\n")
+
+    assert rows[2:-1] == [f"> Channels: RING:QF:SP=0{shown}Target: Virtual — nothing moves"]
+
+
 # ---------------------------------------------------------------------------
 # DRA: the rehearsal asks exactly when the real machine would
 # ---------------------------------------------------------------------------
 
-#: A facility deployment with its live stand-in beside the real machine, whose
+#: A facility deployment with its stand-in beside the real machine, whose
 #: tier allows writes.
 STANDIN_SECTION = {
     "type": "epics",
     "writes": "allowed",
-    "connector": {"epics": {}, "live_standin": {"prefix": "S:"}},
+    "connector": {"epics": {}, "standin": {"prefix": "S:"}},
 }
 
 
@@ -966,7 +1108,7 @@ def _write_standin_state(repo_root, target, switch, standin_kind="rehearsal"):
         os.getpid(),
         applied_target=target,
         applied_generation=GENERATION,
-        targets=published_targets(standin=dict(STANDIN_META, machine_kind=standin_kind)),
+        targets=published_targets(standin=dict(STANDIN_META, target_kind=standin_kind)),
     )
 
 
@@ -1119,13 +1261,13 @@ def test_a_simulator_only_deployment_reaches_one_target(reader):
         # pointed at, and ``live`` — underivable here — is simply not among them.
         pytest.param(
             {
-                "type": "live_standin",
+                "type": "standin",
                 "connector": {
                     "virtual_accelerator": {"port": 5075},
-                    "live_standin": {"port": 5074},
+                    "standin": {"port": 5074},
                 },
             },
-            {"standin": "live_standin", "va": "virtual_accelerator"},
+            {"standin": "standin", "va": "virtual_accelerator"},
             id="standin-beside-a-simulator-without-a-live-block",
         ),
     ],

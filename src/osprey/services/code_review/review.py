@@ -202,10 +202,8 @@ def agent_message(outcome: ReviewOutcome) -> str | None:
 
 
 def switched_off_phrase(off: ReviewSwitchedOff) -> str:
-    """Who switched code review off and when, in the words every surface uses."""
-    by = f" by {off.off_by}" if off.off_by else ""
-    at = f" at {time.strftime('%Y-%m-%d %H:%M', time.localtime(off.off_at))}" if off.off_at else ""
-    return f"switched off in this terminal{by}{at}"
+    """Who switched code review off, when, until when and why, in the words every surface uses."""
+    return off.phrase()
 
 
 def _result_name(outcome: ReviewOutcome) -> str:

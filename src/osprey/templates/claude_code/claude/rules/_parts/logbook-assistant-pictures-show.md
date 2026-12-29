@@ -1,0 +1,1 @@
+- To show the operator an entry, call `entry_open` with its entry id and an `attachment_id`: the id of that entry's picture whenever this conversation holds one (a picture you viewed, or one a subagent's reply listed next to the entry id), even when the operator only says "the entry"; null only when none came up.

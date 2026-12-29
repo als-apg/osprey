@@ -20,10 +20,11 @@ repo the same way.
 
 | Fingerprint | Generation | Loads |
 | --- | --- | --- |
-| `profile.yml` carrying `provenance:` or `requires_osprey_version:` | current | nothing extra |
+| `profile.yml` carrying `provenance:` | current | nothing extra |
 | The current fingerprint, plus a retired root entry: `data/`, or a top-level `rules/`, `skills/`, `agents/`, `commands/`, `output-styles/`, `hooks/`, `web-terminal-context/`, `watchdogs/`, `mcp_servers/`, `services/`, `project/`, `scripts/`, `osprey.service` or `ci-extra.yml` | current, retired layout | nothing extra; see § 3 |
 | `<name>-base.yml` plus `overlays/` plus `docker-compose.yml`, and no `profile.yml` | overlay era | § 4 of this file |
 | `config.yml` plus a `registry.py`, or any `langgraph` / `StateGraph` import | early | `references/migration-legacy.md` |
+| `identity.yaml` at the root or in `facility/`, and no `profile.yml` | machine repository | nothing extra; see § 3 |
 | none of the above | none | nothing |
 
 Fingerprint files match anywhere under the repo, not only at its root: an early-era project
@@ -52,8 +53,8 @@ One evidence order, no substitutes.
    rendered the build zone.
 2. No manifest, no version. The card's version reads `?`.
 
-`requires_osprey_version` in `profile.yml` is a schema floor written as `>=<value>`. Show
-it on the card as the floor it is, in its own field, never as the installed version.
+`osprey_release` in `.osprey/format` names the release CI installs. Show it on the card
+as that, in its own field, never as the installed version.
 Pins in `pyproject.toml`, lock files or compose image tags say what an environment may
 install, not what built this repo, so they are quoted only when the user asks where the
 `?` came from.
@@ -73,11 +74,15 @@ is the osprey pin in `pyproject.toml` or `requirements.txt`. Show it as `pinned 
 Run these from the repo. None writes anything. They run on a current-generation repo only:
 sections 4 and 5 run no verb at all.
 
-On a retired layout each command below that reads the repo refuses before reading anything: it prints a
-block of `#` comment lines and shell moves headed "still holds sources at retired paths;
-nothing was read", ending in `osprey init --revalidate <repo>` (or in "Place these, then
-run the command again." when something needs a person first). Show the block to the
-user and run nothing from it yourself; once they have made the move, fingerprint again.
+**A repo that needs upgrading belongs to `/osprey:upgrade`.** Each command below that reads
+the repo then refuses with "needs upgrading before this release reads it; nothing was
+read". Stop there: say so, hand the repo to `/osprey:upgrade`, and end this run. Do not run
+`osprey upgrade` yourself. If the user also wants something added or changed, they start
+`/osprey:setup` again after the upgrade.
+
+**A machine repository** has nothing to inventory here. To move it to a newer OSPREY, hand
+it to `/osprey:upgrade` too. For a new deployment that uses it, take it as a reference
+(section 6).
 
 | Command | What it yields |
 | --- | --- |

@@ -1,0 +1,13 @@
+name: beamline
+config:
+  modules.web_terminals:
+    users:
+      - {name: alice, index: 0}
+      - {name: bob, index: 1}
+env:
+  required: [LLM_API_KEY]
+  # Demo login passwords for the terminals above.
+  defaults:
+    OSPREY_AUTH_PW_ALICE: alice
+    OSPREY_AUTH_PW_BOB: bob
+    TZ: UTC

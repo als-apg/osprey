@@ -67,7 +67,7 @@ def test_artifacts_lists_every_kind_with_known_members(runner: CliRunner) -> Non
     """One section per profile list key, populated from the live catalog."""
     result = runner.invoke(profile, ["artifacts"])
     assert result.exit_code == 0, result.output
-    for kind in ("hooks", "rules", "skills", "agents", "output_styles", "web_panels"):
+    for kind in ("hooks", "skills", "agents", "output_styles", "web_panels"):
         assert kind in result.output
     assert "approval" in result.output  # a hook
     assert "okf" in result.output  # a web panel

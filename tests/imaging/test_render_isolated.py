@@ -335,6 +335,24 @@ async def test_unknown_reason_is_a_worker_failure_then_decoder_failed(monkeypatc
     assert len(pids) == 2
 
 
+async def test_a_failed_decode_is_logged_with_its_exception(monkeypatch, caplog):
+    monkeypatch.setattr(render, "RENDER_TASK_TIMEOUT_S", _TASK_TIMEOUT_S)
+    with caplog.at_level("WARNING", logger="osprey.imaging.render"):
+        outcome = await render.render_isolated(b"\x89PNG\r\n\x1a\n" + b"\0" * 40)
+    assert outcome == render.RenderOutcome(None, "decoder_failed")
+    assert "could not decode the picture: 'UnidentifiedImageError: " in caplog.text
+
+
+async def test_each_worker_failure_is_logged_with_its_cause(monkeypatch, tmp_path, caplog):
+    monkeypatch.setattr(render, "RENDER_TASK_TIMEOUT_S", _TASK_TIMEOUT_S)
+    monkeypatch.setattr(render, "WORKER_ARGV", _stub(tmp_path, 'refuse("boom")'))
+    with caplog.at_level("WARNING", logger="osprey.imaging.render"):
+        outcome = await render.render_isolated(b"x", task_id="x")
+    assert outcome.reason == "decoder_failed"
+    # Both attempts, the retried one included.
+    assert caplog.text.count("render worker failed on picture x: _WorkerFailure(") == 2
+
+
 async def test_a_registered_content_refusal_passes_through(monkeypatch, tmp_path):
     monkeypatch.setattr(render, "WORKER_ARGV", _stub(tmp_path, 'refuse("rendition_too_large")'))
     outcome = await render.render_isolated(b"x", task_id="x")

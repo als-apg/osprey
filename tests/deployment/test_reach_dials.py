@@ -179,10 +179,10 @@ class TestVirtualAccelerator:
         assert _dial("virtual_accelerator", {}) == ("localhost", DEFAULT_VA_PORT)
 
 
-class TestLiveStandin:
+class TestStandin:
     """The ``standin`` target's own block, dialed the EPICS connector's way.
 
-    ``control_system.connector.live_standin`` is what the ``live_standin`` type
+    ``control_system.connector.standin`` is what the ``standin`` type
     is configured from, and the facility's ``epics`` block — the ``live``
     target — is never read here: the stand-in is a third machine, not a mode of
     the first.
@@ -190,7 +190,7 @@ class TestLiveStandin:
 
     @staticmethod
     def _config(standin: dict, epics: dict | None = None) -> dict:
-        connector: dict = {"live_standin": standin}
+        connector: dict = {"standin": standin}
         if epics is not None:
             connector["epics"] = epics
         return {"control_system": {"connector": connector}}
@@ -200,7 +200,7 @@ class TestLiveStandin:
             {"gateways": {"read_only": {"address": "localhost", "port": 5074}}},
             epics={"gateways": {"read_only": {"address": "gateway.facility.org", "port": 5064}}},
         )
-        assert _dial("live_standin", config) == ("localhost", 5074)
+        assert _dial("standin", config) == ("localhost", 5074)
 
     def test_a_gateway_naming_no_port_falls_back_to_the_ca_default(self):
         """The connector's own fallback (``_configure_epics_env``), so the dial
@@ -208,11 +208,11 @@ class TestLiveStandin:
         from osprey.deployment.reach import _EPICS_DEFAULT_CA_PORT
 
         config = self._config({"gateways": {"read_only": {"address": "localhost"}}})
-        assert _dial("live_standin", config) == ("localhost", _EPICS_DEFAULT_CA_PORT)
+        assert _dial("standin", config) == ("localhost", _EPICS_DEFAULT_CA_PORT)
 
     def test_no_gateways_is_nothing_to_dial(self):
-        assert _dial("live_standin", self._config({"probe_channel": "X:Y"})) is None
-        assert _dial("live_standin", {}) is None
+        assert _dial("standin", self._config({"probe_channel": "X:Y"})) is None
+        assert _dial("standin", {}) is None
 
     def test_the_facility_block_is_not_the_standins(self):
         """An ``epics`` block alone is a deployment with a live machine and no
@@ -224,7 +224,7 @@ class TestLiveStandin:
                 }
             }
         }
-        assert _dial("live_standin", epics_only) is None
+        assert _dial("standin", epics_only) is None
 
 
 def test_every_consumer_declares_a_dial():

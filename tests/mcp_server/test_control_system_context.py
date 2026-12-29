@@ -621,10 +621,10 @@ def test_a_virtual_accelerator_with_invented_history_refuses_to_start(
 
 
 _STANDIN_MOCK_NESTED = {
-    "control_system": {"type": "live_standin", "writes_enabled": False},
+    "control_system": {"type": "standin", "writes_enabled": False},
     "archiver": {"type": "mock_archiver"},
 }
-_STANDIN_UNSET_ARCHIVER = {"control_system": {"type": "live_standin"}}
+_STANDIN_UNSET_ARCHIVER = {"control_system": {"type": "standin"}}
 
 
 @pytest.mark.parametrize(
@@ -647,7 +647,7 @@ def test_a_stand_in_with_invented_history_is_refused_under_its_own_name(
         initialize_server_context()
     message = str(excinfo.value)
 
-    assert "'live_standin'" in message
+    assert "'standin'" in message
     # The shared reason sentence names both machines in prose; the *type* named
     # back must be the one this config carries.
     assert "'virtual_accelerator'" not in message
@@ -666,7 +666,7 @@ def test_the_virtual_accelerator_is_still_named_when_it_is_the_invented_machine(
     message = str(excinfo.value)
 
     assert "'virtual_accelerator'" in message
-    assert "'live_standin'" not in message
+    assert "'standin'" not in message
 
 
 def test_the_refusal_explains_an_inert_flat_line_rather_than_calling_it_unset(

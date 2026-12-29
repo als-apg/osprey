@@ -33,7 +33,7 @@ ROUTES = [
     ("google", "gemini-2.5-flash", None, "max_tokens"),
     ("als-apg", "claude-haiku-4-5-20251001", GATEWAY_URL, "max_tokens"),
     ("cborg", "gpt-6-astra", GATEWAY_URL, "max_tokens"),
-    ("amsc-i2", "claude-sonnet", GATEWAY_URL, "max_tokens"),
+    ("amsc-mag", "claude-sonnet", GATEWAY_URL, "max_tokens"),
     ("stanford", "gpt-4o", GATEWAY_URL, "max_tokens"),
     ("vllm", "m", "http://localhost:8000/v1", "max_tokens"),
     ("ds4", "deepseek-v4-pro", "http://127.0.0.1:8000/v1", "max_tokens"),

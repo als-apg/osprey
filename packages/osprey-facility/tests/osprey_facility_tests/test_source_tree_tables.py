@@ -65,7 +65,7 @@ MML_DECKS_DIR = "imported/mml/decks"
 MML_SEED_FILES: tuple[tuple[str, str], ...] = (
     ("LIMITS_FILE", "limits.yaml"),
     ("READOUT_FILE", "simulation/scenarios/readout.yaml"),
-    ("SEEDS_FILE", "simulation/seeds.yaml"),
+    ("BEHAVIOURS_FILE", "simulation/behaviours.yaml"),
     ("CLASSES_FILE", "vocabulary/classes.yaml"),
     ("IDENTITY_FILE", "identity.yaml"),
     ("MEASUREMENT_DIR", "simulation/measurement"),

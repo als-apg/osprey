@@ -75,6 +75,11 @@ WATCHED: tuple[tuple[str, str, str], ...] = (
         "step 4 (backend); step 5 (tool server)",
     ),
     (
+        "apps/sdk/forge.py",
+        "the SDK's forge client: its environment, its requests and the text sanitizers",
+        "step 4 (backend)",
+    ),
+    (
         "cli/app_cmd.py",
         "osprey app new / check: options, the design-system and JS checks",
         "step 2; step 6 (panel); step 8 (verify)",
@@ -93,11 +98,6 @@ WATCHED: tuple[tuple[str, str, str], ...] = (
         "interfaces/design_system/panels/page_ready.py",
         "the page-ready rule osprey app check applies to a panel",
         "step 6 (panel); step 8 (verify)",
-    ),
-    (
-        "bluesky_tool_names.py",
-        "the queue tool names an application's tools may not take",
-        "Contract snapshot; Writes and approvals",
     ),
     (
         "interfaces/design_system/static/css/primitives.css",
@@ -569,8 +569,8 @@ def summarize_rules(package: Path) -> None:
             print(_wrap(f"{rule}: {message}" if message else rule, "    ")[:330])
     tree = _parse(package / "apps" / "rules.py")
     if tree is not None:
-        print("  names an application may not take (apps/rules.py):")
-        names = ("HOOK_DISPATCHED_TOOLS", "QUEUE_TOOL_PREFIX", "APPROVED_PREFIX", "APPROVED_TARGET")
+        print("  the bound-field names (apps/rules.py):")
+        names = ("APPROVED_PREFIX", "APPROVED_TARGET")
         for line in _constants(tree, names):
             print("  " + line)
 

@@ -241,6 +241,7 @@ class TestFacetDeclarationChecks:
             "source_system",
             "tags",
             "time",
+            "channel",
             "enhancement",
         }
 

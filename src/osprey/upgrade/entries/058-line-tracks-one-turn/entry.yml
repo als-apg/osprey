@@ -1,0 +1,15 @@
+row: deployment
+format: 58
+kind: notice
+title: A model of a line tracks one turn, from the first element
+refuse_from: "2026.12"
+note: >-
+  This is for a pyAT model whose settings state both `solve: single_pass` and
+  `turn_by_turn`. It now tracks one turn, no longer 250 by default, and the
+  build stops at a higher `turns` and at an `injection_element` that is not the
+  first element of the deck. Under `turn_by_turn`, delete `turns` and state
+  `samples`, the sum of `trigger_sample` (10 by default) and the former
+  `turns`: the turn arrays then keep their length, which the shape of their
+  channels states. Name the deck's first element as `injection_element`, or cut
+  the deck to start at the one you name. Without such a model there is nothing
+  to do.

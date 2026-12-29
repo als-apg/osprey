@@ -201,9 +201,8 @@ def test_search_endpoint_with_time_range(client, mock_ariel_service):
 
     assert response.status_code == 200
 
-    # Check that time_range was passed to service
-    call_kwargs = mock_ariel_service.search.call_args.kwargs
-    assert call_kwargs["time_range"] is not None
+    start, end = mock_ariel_service.search.call_args.kwargs["time_range"]
+    assert (start.date().isoformat(), end.date().isoformat()) == ("2024-01-01", "2024-12-31")
 
 
 @pytest.mark.parametrize("where", ["top_level", "advanced_params"])
@@ -1140,14 +1139,6 @@ def test_capabilities_names_the_facility_zone(client):
     assert response.json()["facility_timezone"] == "Asia/Tokyo"
 
 
-def test_capabilities_no_longer_reports_embedded_search(client):
-    """``ariel.embedded_search`` is retired: the panel always offers Search."""
-    response = client.get("/api/capabilities")
-
-    assert response.status_code == 200
-    assert "embedded_search" not in response.json()
-
-
 def _attachments_config(*, image_embedding=True, hybrid=True, view=None) -> ARIELConfig:
     """An ARIEL config for one attachments-capability scenario."""
     section: dict = {
@@ -1211,254 +1202,6 @@ def test_capabilities_reports_view_disabled(client, mock_ariel_service):
     assert {k: v for k, v in disabled.items() if k != "view"} == {
         k: v for k, v in enabled.items() if k != "view"
     }
-
-
-def test_put_config_backs_up_into_the_state_zone(client, tmp_path):
-    """ARIEL's config save copies the old file into the agent-data state zone.
-
-    Not beside ``config.yml``. That file lives in the render, which the container
-    split makes root-owned: creating a *new* file next to it needs write
-    permission on the render directory that the admin image will not have, and
-    the backup runs before a byte of the save is written -- so the old sibling
-    scheme would have turned every ARIEL config save in that image into a 500.
-    Anchored on the directory the route already resolves its config path in.
-    """
-    from osprey.utils.config_writer import config_backup_path
-
-    config_path = tmp_path / "config.yml"
-    original = "project_name: original\n"
-    config_path.write_text(original)
-    client.app.state.config_path = config_path
-
-    response = client.put("/api/config", json={"content": "project_name: updated\n"})
-
-    assert response.status_code == 200
-    assert config_path.read_text() == "project_name: updated\n"
-
-    backup = config_backup_path(config_path)
-    assert backup.read_text() == original
-    assert backup.parent.name == "config-backups"
-    # The point of the move: nothing new lands next to the config itself.
-    assert not (tmp_path / "config.yml.bak").exists()
-    assert [f.name for f in tmp_path.iterdir() if f.suffix == ".bak"] == []
-
-
-def test_put_config_backup_follows_a_relocated_agent_data_root(client, tmp_path):
-    """The zone is read from the config being written, never assumed.
-
-    Resolved from the *pre-write* file, which is the only reading that makes
-    sense: the backup is a copy of what is there now, so it belongs in the zone
-    that config names now.
-
-    The saved document carries ``agent_data`` through unchanged, because it has
-    to: ``agent_data.*`` is in the protected set, so a body that dropped it
-    would be refused before the backup ran and this would stop being a test of
-    where the backup lands.
-    """
-    from osprey.utils.config_writer import config_backup_path
-
-    relocated = tmp_path / "elsewhere" / "state"
-    config_path = tmp_path / "config.yml"
-    original = f"agent_data:\n  base_dir: {relocated}\nproject_name: original\n"
-    config_path.write_text(original)
-    expected = config_backup_path(config_path)
-    assert expected == relocated / "config-backups" / "config.yml.bak"
-    client.app.state.config_path = config_path
-
-    response = client.put(
-        "/api/config",
-        json={"content": original.replace("project_name: original", "project_name: updated")},
-    )
-
-    assert response.status_code == 200
-    assert expected.read_text() == original
-    assert not (tmp_path / "var").exists()
-
-
-# --------------------------------------------------------------------------
-# PUT /api/config and the protected set
-#
-# ARIEL's Raw YAML save replaces the whole document, so it is the widest write
-# surface onto the file that carries the write gate, the approval gate and the
-# paths the safety layers derive their zones from. It is gated exactly the way
-# the Web Terminal's ``PUT /api/config`` is -- same protected set, same 403,
-# same ``http_config`` audit record -- because the protected set is
-# consulted by *every* framework writer, not just the terminal's.
-# --------------------------------------------------------------------------
-
-_PROTECTED_DOC = (
-    "agent_data:\n"
-    "  base_dir: {state}\n"
-    "control_system:\n"
-    "  writes_enabled: false\n"
-    "project_name: original\n"
-)
-
-
-@pytest.fixture
-def audit_records(recorded_entries):
-    """``audit_records() -> list[dict]``: the ``http_config`` audit bodies recorded so far."""
-    from osprey.audit.protected import SURFACE_HTTP_CONFIG
-
-    def read() -> list[dict]:
-        entries = sorted(recorded_entries("audit"), key=lambda entry: entry.ts)
-        return [dict(e.body) for e in entries if e.body["surface"] == SURFACE_HTTP_CONFIG]
-
-    return read
-
-
-@pytest.fixture
-def gated_config(client, tmp_path):
-    """A config.yml carrying protected keys, wired into the ARIEL app state."""
-    config_path = tmp_path / "config.yml"
-    config_path.write_text(_PROTECTED_DOC.format(state=tmp_path / "state"))
-    client.app.state.config_path = config_path
-    return config_path
-
-
-def test_put_config_refuses_a_removed_protected_key(client, gated_config, audit_records):
-    """Dropping ``agent_data`` on the way past is a protected-key change, not a save."""
-    before = gated_config.read_bytes()
-
-    response = client.put(
-        "/api/config",
-        json={"content": "control_system:\n  writes_enabled: false\nproject_name: updated\n"},
-    )
-
-    assert response.status_code == 403
-    detail = response.json()["detail"]
-    assert "agent_data.base_dir" in detail
-    assert "config.yml is unchanged" in detail
-    # The operator is pointed at the channel that *can* carry the change.
-    assert "`config:` block" in detail
-    # Byte-identical: no write, and no backup either -- a backup is a copy of a
-    # file this request may turn out not to be allowed to replace.
-    assert gated_config.read_bytes() == before
-    assert not (gated_config.parent / "state").exists()
-
-    records = audit_records()
-    assert len(records) == 1
-    assert records[0]["surface"] == "http_config"
-    assert "target=config.yml" in records[0]["detail"]
-    assert records[0]["subject"] == "agent_data.base_dir"
-    assert records[0]["reason"] == "protected_key"
-
-
-def test_put_config_refuses_a_changed_protected_value(client, gated_config, audit_records):
-    """Flipping the write gate through the YAML editor is the write that must not land."""
-    before = gated_config.read_bytes()
-    flipped = _PROTECTED_DOC.format(state=gated_config.parent / "state").replace(
-        "writes_enabled: false", "writes_enabled: true"
-    )
-
-    response = client.put("/api/config", json={"content": flipped})
-
-    assert response.status_code == 403
-    assert "control_system.writes_enabled" in response.json()["detail"]
-    assert gated_config.read_bytes() == before
-
-    records = audit_records()
-    assert [r["subject"] for r in records] == ["control_system.writes_enabled"]
-
-
-@pytest.mark.usefixtures("gated_config")
-def test_put_config_refusal_leaks_no_value(client, audit_records):
-    """Config values are secrets; a refusal reports the key, never the value."""
-    import json as _j
-
-    sentinel = "qqzzSENTINELvalue77"
-    planted = _PROTECTED_DOC.format(state=sentinel)
-
-    response = client.put("/api/config", json={"content": planted})
-
-    assert response.status_code == 403
-    assert sentinel not in response.text
-    assert sentinel not in _j.dumps(audit_records())
-
-
-def test_put_config_allows_an_unprotected_edit(client, gated_config, audit_records):
-    """An edit that leaves every protected key alone still saves, and still backs up."""
-    from osprey.utils.config_writer import config_backup_path
-
-    before = gated_config.read_text()
-    updated = before.replace("project_name: original", "project_name: updated")
-
-    response = client.put("/api/config", json={"content": updated})
-
-    assert response.status_code == 200
-    assert gated_config.read_text() == updated
-    assert config_backup_path(gated_config).read_text() == before
-    assert audit_records() == []
-
-
-class TestConfigPanelTierGate:
-    """``web.config_panel.enabled: false`` closes the settings editor's server surface."""
-
-    @pytest.mark.usefixtures("gated_config")
-    def test_get_config_is_refused_when_the_panel_is_disabled(self, client):
-        """A read is gated too: the document carries the provider base_urls."""
-        client.app.state.config_panel_enabled = False
-
-        response = client.get("/api/config")
-
-        assert response.status_code == 403
-        assert "web.config_panel.enabled" in response.json()["detail"]
-
-    def test_put_config_is_refused_when_the_panel_is_disabled(self, client, gated_config):
-        """The write is refused before the file is read, so nothing changes."""
-        before = gated_config.read_bytes()
-        client.app.state.config_panel_enabled = False
-
-        response = client.put("/api/config", json={"content": "project_name: updated\n"})
-
-        assert response.status_code == 403
-        assert "web.config_panel.enabled" in response.json()["detail"]
-        assert gated_config.read_bytes() == before
-
-    @pytest.mark.usefixtures("gated_config")
-    def test_the_gate_runs_before_the_protected_set(self, client):
-        """A disabled panel never gets as far as having a key to judge."""
-        client.app.state.config_panel_enabled = False
-
-        response = client.put(
-            "/api/config",
-            json={"content": "control_system:\n  writes_enabled: false\nproject_name: x\n"},
-        )
-
-        assert response.status_code == 403
-        assert "agent_data.base_dir" not in response.json()["detail"]
-
-    @pytest.mark.usefixtures("gated_config")
-    def test_an_absent_flag_refuses_the_panel(self, client):
-        """An app that never resolved the flag has made no tier decision, so it refuses."""
-        del client.app.state.config_panel_enabled
-
-        response = client.get("/api/config")
-
-        assert response.status_code == 403
-        assert "web.config_panel.enabled" in response.json()["detail"]
-
-    def test_capabilities_reports_the_gate(self, client):
-        """The frontend gets the flag it needs to drop the Settings entry."""
-        client.app.state.config_panel_enabled = False
-
-        payload = client.get("/api/capabilities").json()
-
-        assert payload["config_panel_enabled"] is False
-
-    def test_capabilities_reports_an_open_panel(self, client):
-        """An enabled flag is reported as it stands."""
-        payload = client.get("/api/capabilities").json()
-
-        assert payload["config_panel_enabled"] is True
-
-    def test_capabilities_reports_an_absent_flag_as_closed(self, client):
-        """No flag on app.state reads as closed, matching the gate's own refusal."""
-        del client.app.state.config_panel_enabled
-
-        payload = client.get("/api/capabilities").json()
-
-        assert payload["config_panel_enabled"] is False
 
 
 # ---------------------------------------------------------------------------
@@ -2226,6 +1969,8 @@ def test_row_view_carries_the_c_row_fields(field_service):
         },
         "attachment_count": 1,
         "has_images": True,
+        "record_count": 0,
+        "channel_count": 0,
         "enhancements": {"image_caption": "stale", "text_embedding": "complete"},
         "entry_url": None,
         "score": None,
@@ -2823,6 +2568,7 @@ def test_search_route_filters_a_third_party_mode_that_ignores_the_filter():
 # ---------------------------------------------------------------------------
 
 _CREATE_ROUTES = ["json", "upload"]
+_EMPTY_FIELD_ERRORS = [("json", "string_too_short"), ("upload", "missing")]
 
 
 def _create_result(*, attachment_count=0, attachments_published=False):
@@ -3012,29 +2758,29 @@ def test_upload_refuses_an_unknown_field_beside_files(client, mock_ariel_service
     )
 
 
-@pytest.mark.parametrize("route", _CREATE_ROUTES)
-def test_create_refuses_an_empty_subject(client, mock_ariel_service, route):
-    """An empty subject is the same 422 on both creates."""
+@pytest.mark.parametrize(("route", "type_"), _EMPTY_FIELD_ERRORS, ids=_CREATE_ROUTES)
+def test_create_refuses_an_empty_subject(client, mock_ariel_service, route, type_):
+    """An empty subject is refused on both creates; in a form an empty field is a missing one."""
     _assert_create_refuses(
         client,
         mock_ariel_service,
         route,
         {"subject": "", "details": "d"},
         loc="subject",
-        type_="string_too_short",
+        type_=type_,
     )
 
 
-@pytest.mark.parametrize("route", _CREATE_ROUTES)
-def test_create_refuses_empty_details(client, mock_ariel_service, route):
-    """Empty details are the same 422 on both creates."""
+@pytest.mark.parametrize(("route", "type_"), _EMPTY_FIELD_ERRORS, ids=_CREATE_ROUTES)
+def test_create_refuses_empty_details(client, mock_ariel_service, route, type_):
+    """Empty details are refused on both creates; in a form an empty field is a missing one."""
     _assert_create_refuses(
         client,
         mock_ariel_service,
         route,
         {"subject": "s", "details": ""},
         loc="details",
-        type_="string_too_short",
+        type_=type_,
     )
 
 

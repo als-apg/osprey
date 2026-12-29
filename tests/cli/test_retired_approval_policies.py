@@ -2,9 +2,8 @@
 
 The write switch's slider (off / asked / allowed) decides whether a governed
 write asks, so ``approval.tools.<tool>`` for one of those tools is read for no
-answer. The parse point refuses it, naming the slider and
-``osprey init --revalidate``, which drops it; every other tool keeps its
-policy. The governed set is the framework's, plus the tools the same
+answer. The parse point refuses it, naming the slider; every other tool keeps
+its policy. The governed set is the framework's, plus the tools the same
 document's own ``mcp_servers`` hand to both write hooks.
 """
 
@@ -26,7 +25,7 @@ from osprey.cli.build_profile_resolve import resolve_build_document
 from osprey.registry.mcp import governed_write_tools, resolve_servers
 from osprey_connectors.errors import BuildProfileError
 
-_REMEDY = "Run `osprey init --revalidate` to drop it."
+_REMEDY = "so a per-tool policy for it is not read; delete it."
 
 
 def _parse(text: str, source: str = "profile.yml"):
@@ -44,14 +43,14 @@ def _refusal(text: str, source: str = "profile.yml") -> str:
 
 def test_the_framework_set_is_the_registry_producers() -> None:
     servers = resolve_servers(
-        {"servers": {name: {"enabled": True} for name in ("bluesky", "phoebus", "ariel")}},
-        {"event_dispatcher_wired": True, "phoebus_agent_access": "read_write"},
+        {"servers": {name: {"enabled": True} for name in ("bluesky", "ariel")}},
+        {"event_dispatcher_wired": True},
     )
     shorts = {tool.rsplit("__", 1)[-1] for tool in governed_write_tools(servers)}
     assert shorts == set(governed_policy_tools({}))
     assert {"channel_write", "execute", "execute_file", "pyaml_measure"} <= shorts
     assert {"queue_add", "queue_start"} <= shorts
-    for kept in ("entry_create", "setup_patch", "manual_fire", "phoebus_drive", "queue_stop"):
+    for kept in ("entry_create", "setup_patch", "manual_fire", "queue_stop"):
         assert kept not in shorts
 
 
@@ -110,7 +109,6 @@ def test_a_document_with_no_governed_policy_is_untouched() -> None:
           approval.tools.entry_create: always
           approval.tools.setup_patch: always
           approval.tools.manual_fire: always
-          approval.tools.phoebus_drive: always
         """
     raw = _parse(text)
     assert raw == yaml.safe_load(textwrap.dedent(text))

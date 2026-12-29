@@ -1,0 +1,1 @@
+- Whether a server is alive, and its engineer: open the server page from `server_record`'s `links.panel`; the page reads its health channels.

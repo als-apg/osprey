@@ -1,0 +1,4 @@
+- name: SR
+  engine: pyat
+  wiring:
+    - {inputs: [{address: QD:SP}, {address: QD:TRIM}], setpoint: QD:SP, element: QD}

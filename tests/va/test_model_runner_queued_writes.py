@@ -104,7 +104,8 @@ def _runner(module: Any, model: _Model) -> Any:
     runner._udf = frozenset()
     runner._tick_interval_s = None
     runner._tick_lock = threading.Lock()
-    runner._periodic_under_way = False
+    runner._passes = module.PassScheduler(None, 0.1, timed=False, now=0.0)
+    runner._rearm = threading.Event()
     runner._periodic_idle = threading.Event()
     runner._periodic_idle.set()
     runner._cycle_requested_names = ()
@@ -240,7 +241,7 @@ def test_merging_stops_at_an_item_that_is_not_a_plain_write_and_serves_it_next(
     assert len(posts) == len(model.calls("set")) + periodic
     if queue_other is _queue_job:
         assert ran == ["set", "job", "set"]
-    assert runner._periodic_under_way is False
+    assert runner._passes.periodic_running is False
 
 
 def test_a_write_that_carries_a_job_is_merged_into_no_pass(posts: list[Any]) -> None:

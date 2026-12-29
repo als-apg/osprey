@@ -8,13 +8,14 @@
  * touches the DOM, the chip, or any module state. The popover
  * (control-target-popover.js) owns the rows, the gestures and the confirms;
  * this module owns what the rows SAY, so the wording can be read (and tested)
- * without a popover on screen.
+ * without a popover on screen. The one thing it reads beside that state is the
+ * facility clock, for the time of a view the server no longer confirms.
  *
  * **One naming rule.** Every machine is named by what writing to it does and
  * what it is for — never by how it is wired. The deployment may override the
  * name per target (`control_system.target_display_names`, published by the
  * route as `display_name`); the defaults live in {@link KIND_WORDS}, keyed on
- * the `machine_kind` GET publishes (`real` | `rehearsal` | `virtual`). The
+ * the `target_kind` GET publishes (`real` | `rehearsal` | `virtual`). The
  * server's own label stays on tooltips, where the implementation vocabulary
  * belongs.
  *
@@ -24,6 +25,12 @@
  * it cannot see. Beyond that it states consequence: writes move hardware, or
  * nothing moves.
  */
+
+import {
+  facilityDayKey,
+  formatFacilityTime,
+  viewerSharesFacilityClock,
+} from '/design-system/js/facility-time.js';
 
 /** The refusal word for a row whose Switch is missing because the store is. */
 export const REASON_STORE_UNAVAILABLE = 'store_unavailable';
@@ -87,7 +94,7 @@ export function isPosition(value) {
 }
 
 /**
- * The machine kinds, as GET publishes them in each row's `machine_kind`
+ * The machine kinds, as GET publishes them in each row's `target_kind`
  * (C-KIND) and as the stylesheet keys `data-target-kind` on. One vocabulary
  * for the wire, the tables below and the CSS, so no surface translates.
  */
@@ -96,15 +103,15 @@ export const KIND_REHEARSAL = 'rehearsal';
 export const KIND_VIRTUAL = 'virtual';
 
 /**
- * A row's machine kind: its published `machine_kind` when it is one of the
+ * A row's machine kind: its published `target_kind` when it is one of the
  * three, the real machine otherwise — never derived from the target name or
  * the label, and failing toward the loud answer. The one normalisation;
  * {@link module:control-target-chip.kindAttr} is this, said for the CSS.
  * @param {any} row
  * @returns {string}
  */
-export function machineKind(row) {
-  const published = String(row?.machine_kind || '')
+export function targetKind(row) {
+  const published = String(row?.target_kind || '')
     .trim()
     .toLowerCase();
   return published === KIND_REHEARSAL || published === KIND_VIRTUAL ? published : KIND_REAL;
@@ -292,6 +299,23 @@ export function programHolders(row) {
   return `${PROGRAM_HOLD_SENTENCE} Held by ${each.join('; ')}.`;
 }
 
+/** What the chip names in place of a machine while this login has no control target. */
+export const NO_TARGET_NAME = 'No control target';
+
+/**
+ * What the chip says for a login that has no control target: its record sits
+ * outside the targets its login file lists, because the start was refused or
+ * is still unanswered. No machine is named — the one the record holds is not
+ * one this login may use — and the state says which of the two it is.
+ * @param {{start?: string|null, start_refused?: string|null}} none
+ * @returns {{name: string, state: string, kind: string, word: 'locked'}}
+ */
+export function noTargetReading(none) {
+  let state = 'no start';
+  if (none.start) state = none.start_refused ? 'start refused' : 'starting…';
+  return { name: NO_TARGET_NAME, state, kind: 'none', word: 'locked' };
+}
+
 /**
  * Refusal code → the short phrase the operator reads.
  *
@@ -323,6 +347,8 @@ export const REASON_PHRASES = {
   standin_not_deployed: 'stand-in not deployed',
   reaches_live_machine: 'points at the live machine',
   selected_role_missing: 'no endpoint for role',
+  not_login_target: "not this login's",
+  no_control_target: 'no control target',
   [REASON_STORE_UNAVAILABLE]: 'store unavailable',
   [REASON_CONTEXT_OWNED_ELSEWHERE]: 'held elsewhere',
   [REASON_SWITCH_FAILED]: 'not applied',
@@ -341,6 +367,61 @@ export const REASON_PHRASES = {
 export function reasonPhrase(code) {
   const word = String(code ?? '');
   return REASON_PHRASES[word] || word;
+}
+
+/**
+ * When a view the server no longer confirms was last read, on the facility
+ * clock, with the day when that is not today. `''` for a confirmed view.
+ * @param {any} state
+ * @returns {string}
+ */
+function unconfirmedSince(state) {
+  const since = state?.unconfirmed_since;
+  if (typeof since !== 'number') return '';
+  const today = facilityDayKey(since) === facilityDayKey(Date.now());
+  return formatFacilityTime(since, {
+    ...(today ? {} : { month: 'short', day: 'numeric' }),
+    hour: 'numeric',
+    minute: '2-digit',
+    ...(viewerSharesFacilityClock(since) ? {} : { timeZoneName: 'short' }),
+  });
+}
+
+/**
+ * The words that mark an unconfirmed view, `''` for a confirmed one.
+ * @param {any} state
+ * @returns {string}
+ */
+export function unconfirmedWords(state) {
+  const since = unconfirmedSince(state);
+  return since && `not confirmed since ${since}`;
+}
+
+/**
+ * Why nothing that gives more reach is offered from a view the server no
+ * longer confirms, or `null`: the machine may have moved, and a stop made
+ * since would not show. It holds no stop.
+ * @param {any} state
+ * @returns {string|null}
+ */
+export function unconfirmedHold(state) {
+  const words = unconfirmedWords(state);
+  return words ? `${words}: this waits for the next good read` : null;
+}
+
+/**
+ * The banner over an unconfirmed view, or `null`. It stands beside
+ * {@link bannerNote}'s, which is part of the last view.
+ * @param {any} state
+ * @returns {string|null}
+ */
+export function unconfirmedBanner(state) {
+  const since = unconfirmedSince(state);
+  if (!since) return null;
+  return (
+    `Not confirmed since ${since}: the last read from the server failed, and this is the view before it. ` +
+    'Every stop is still sent. Turning writes on and Switch to wait for the next good read.'
+  );
 }
 
 /**
@@ -456,17 +537,20 @@ export const LIFTED_BY_TURN_ON = new Set(['switch_off', 'stopped_since']);
  * the holder does; only target switching stays the holder's
  * ({@link contextWritable}).
  *
- * Ordered widest first: no record to write, then a record nobody can read,
- * then the verdict's own phrase for a lock no click here lifts, then the two
- * published locks (a readonly run, a login whose tier never writes) for a row
- * whose verdict named the switch first, and last the tier's ceiling, which
- * locks `allowed` alone: a capped login still arms at `asked`.
+ * Ordered widest first: a view the server no longer confirms, then no record
+ * to write, then a record nobody can read, then the verdict's own phrase for a
+ * lock no click here lifts, then the two published locks (a readonly run, a
+ * login whose tier never writes) for a row whose verdict named the switch
+ * first, and last the tier's ceiling, which locks `allowed` alone: a capped
+ * login still arms at `asked`.
  * @param {any} row
  * @param {any} state
  * @param {'asked'|'allowed'} [position]  the armed position asked about
  * @returns {string|null}
  */
 export function lockReason(row, state, position = 'asked') {
+  const unconfirmed = unconfirmedHold(state);
+  if (unconfirmed) return unconfirmed;
   if (state?.store_available === false) return 'changes cannot be recorded right now';
   const reason = typeof row?.write_reason === 'string' ? row.write_reason : '';
   const phrase = typeof row?.write_phrase === 'string' ? row.write_phrase : '';
@@ -489,6 +573,11 @@ export function lockReason(row, state, position = 'asked') {
  * @returns {{text: string, tone: string}|null}
  */
 export function bannerNote(state) {
+  // No control target is the widest fact there is: nothing this login asks
+  // reaches a machine until its start lands.
+  if (state?.no_target) {
+    return { text: String(state.no_target.detail || NO_TARGET_NAME), tone: 'error' };
+  }
   if (state?.owner?.self === false) {
     return { text: contextHolderWords(state.owner).long, tone: 'warn' };
   }

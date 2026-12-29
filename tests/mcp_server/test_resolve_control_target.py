@@ -9,8 +9,8 @@ What this file pins is the whole of that contract — the reader's one success
 case and its two ways of declining to answer. Every decline returns the
 *baseline the caller passed in*, never a guess and never an exception: a
 holder that cannot read the record must produce no refusal and no label rather
-than a wrong one, and the callers (the Phoebus guard, the Bluesky lanes, the
-health row, ``mcp_server.http.resolve_activity_target``) all rest on that.
+than a wrong one, and the callers (the Bluesky lanes, the health row,
+``mcp_server.http.resolve_activity_target``) all rest on that.
 
 ``resolve_activity_target`` is the reason the baseline is a parameter rather
 than something resolved here: it passes a sentinel no target can equal, which

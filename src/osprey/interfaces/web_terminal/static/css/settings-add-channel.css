@@ -1,0 +1,58 @@
+/* OSPREY Web Terminal — Settings panel: adding a channel the limits table does not list. */
+
+/* The action sits under the table; once chosen, the name field takes its
+ * place and the channel it names opens the one-entry editor below it. */
+.settings-page .limits-add {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+
+.settings-page .limits-add:empty {
+  display: none;
+}
+
+.settings-page .limits-add > .add-channel {
+  align-self: flex-start;
+}
+
+.settings-page .limits-add > .field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-page .limits-add > .field input {
+  max-width: none;
+}
+
+.settings-page .limits-add .found {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.settings-page .limits-add .found:empty {
+  display: none;
+}
+
+/* The database channels that hold the typed name, one button each. */
+.settings-page .limits-add .pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.settings-page .limits-add .pick button {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A name neither the table nor the channel database has: its served flag,
+ * beside the name in the editor. */
+.settings-page .limit-editor .top .flag {
+  margin-left: var(--space-2);
+}

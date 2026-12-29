@@ -1,0 +1,3 @@
+name: Logbook
+config:
+  control_system.writes: never

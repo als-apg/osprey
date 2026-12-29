@@ -10,23 +10,29 @@ at its own root. The sidecar finds the payload from every rendered config.
 
 from __future__ import annotations
 
+import io
+import logging
 import shutil
 import tomllib
-from collections.abc import Iterator
 from pathlib import Path
+from typing import Any, NamedTuple
 
 import pytest
 import yaml
 from click.testing import CliRunner
 
+from osprey.cli import build_cmd
 from osprey.cli.build_cmd import _stage_canopy_into_image, build
-from osprey.cli.init_cmd import init
+from osprey.cli.build_profile_merge import _load_preset_raw
 from osprey.integrations.canopy import PAYLOAD_DIRNAME
 from osprey.integrations.canopy.sidecar import CanopySidecar
 from osprey.integrations.canopy.stage import CHECK_ENV, PAYLOAD_ENV, STAGED_FILENAME
+from tests._builds import init_project
+from tests.fixtures.lifecycle_repo import EXEMPLAR_DIRNAME, build_exemplar_repo
 from tests.integrations.canopy.test_stage import CANOPY_WHEEL, PYDM_WHEEL, make_payload
 
 STALE_WHEEL = "canopy-0.1.0-py3-none-any.whl"
+STALE_TEXT = "an older build's copy\n"
 
 
 def _is_canopy(name: str) -> bool:
@@ -45,38 +51,61 @@ def _canopy_enabled(config: Path) -> bool:
     return bool(panels.get("canopy", {}).get("enabled"))
 
 
+def _record_installs(patch: pytest.MonkeyPatch) -> list[tuple[list[str], list[str]]]:
+    """Replace the project venv with a record of what it was asked to install.
+
+    Each entry is the CANOPY wheels installed and the CANOPY entries of the
+    dependencies the build records.
+    """
+    seen: list[tuple[list[str], list[str]]] = []
+
+    def fake_venv(_project_path: Path, plan: Any) -> None:
+        installed = [
+            dep for dep in plan.install_deps or plan.extra_deps if _is_canopy(Path(dep).name)
+        ]
+        assert all(Path(dep).is_file() for dep in installed), "installed while still staged"
+        recorded = [dep for dep in plan.extra_deps if _is_canopy(dep.split("/")[-1])]
+        seen.append(([Path(dep).name for dep in installed], recorded))
+
+    patch.setattr("osprey.cli.build_environment.source_lock_constraints", lambda spec: None)
+    patch.setattr(build_cmd, "_create_project_venv", fake_venv)
+    return seen
+
+
+class _Built(NamedTuple):
+    """The staged build, the payload it was given, what it said and what it installed."""
+
+    repo: Path
+    payload: Path
+    output: str
+    installs: list[tuple[list[str], list[str]]]
+
+
 @pytest.fixture(scope="module")
-def materialized(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    root = tmp_path_factory.mktemp("canopy-staging") / "demo"
-    result = CliRunner().invoke(init, [str(root), "--preset", "demo", "--no-git"])
-    assert result.exit_code == 0, result.output
-    return root
+def built(tmp_path_factory: pytest.TempPathFactory) -> _Built:
+    """The exemplar built with a payload staged; read only.
 
-
-def _staged_build(
-    materialized: Path, base: Path, *, plant_stale: bool = False
-) -> tuple[Path, Path, str]:
-    repo = base / "demo"
-    shutil.copytree(materialized, repo, symlinks=True)
-    if plant_stale:
-        (repo / PAYLOAD_DIRNAME).mkdir()
-        (repo / PAYLOAD_DIRNAME / "stale.txt").write_text("an older build's copy\n")
-        (repo / STALE_WHEEL).write_bytes(b"stale wheel")
+    Its repo root holds the payload and the wheel an older build left there.
+    """
+    base = tmp_path_factory.mktemp("built")
+    repo = build_exemplar_repo(base / EXEMPLAR_DIRNAME)
+    (repo / PAYLOAD_DIRNAME).mkdir()
+    (repo / PAYLOAD_DIRNAME / "stale.txt").write_text(STALE_TEXT)
+    (repo / STALE_WHEEL).write_bytes(b"stale wheel")
     payload = make_payload(base / "payload")
-    with pytest.MonkeyPatch.context() as patch:
-        patch.delenv(CHECK_ENV, raising=False)
-        patch.setenv(PAYLOAD_ENV, str(payload))
-        result = CliRunner().invoke(build, ["--repo", str(repo), "--skip-deps"])
+    logged = io.StringIO()
+    handler = logging.StreamHandler(logged)
+    logging.getLogger().addHandler(handler)
+    try:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.delenv(CHECK_ENV, raising=False)
+            patch.setenv(PAYLOAD_ENV, str(payload))
+            installs = _record_installs(patch)
+            result = CliRunner().invoke(build, ["--repo", str(repo)])
+    finally:
+        logging.getLogger().removeHandler(handler)
     assert result.exit_code == 0, result.output
-    return repo, payload, result.output
-
-
-@pytest.fixture(scope="module")
-def built(
-    materialized: Path, tmp_path_factory: pytest.TempPathFactory
-) -> Iterator[tuple[Path, Path]]:
-    repo, payload, _ = _staged_build(materialized, tmp_path_factory.mktemp("built"))
-    yield repo, payload
+    return _Built(repo, payload, result.output + logged.getvalue(), installs)
 
 
 def _image_contexts(repo: Path) -> list[Path]:
@@ -91,13 +120,16 @@ def _image_contexts(repo: Path) -> list[Path]:
 
 
 def test_the_staging_step_puts_nothing_at_the_deployment_root(built) -> None:
-    repo, _ = built
-    assert _canopy_entries(repo) == []
+    repo = built.repo
+    assert _canopy_entries(repo) == sorted([PAYLOAD_DIRNAME, STALE_WHEEL])
+    left = repo / PAYLOAD_DIRNAME
+    assert [(p.name, p.read_text()) for p in left.iterdir()] == [("stale.txt", STALE_TEXT)]
+    assert (repo / STALE_WHEEL).read_bytes() == b"stale wheel"
     assert not (repo / ".canopy_payload.staging").exists()
 
 
 def test_the_render_holds_the_payload_and_the_wheels(built) -> None:
-    repo, payload = built
+    repo, payload = built.repo, built.payload
     rendered = repo / "build"
     assert _canopy_entries(rendered) == sorted([CANOPY_WHEEL, PAYLOAD_DIRNAME, PYDM_WHEEL])
     assert (rendered / PAYLOAD_DIRNAME / STAGED_FILENAME).read_bytes() == (
@@ -107,7 +139,7 @@ def test_the_render_holds_the_payload_and_the_wheels(built) -> None:
 
 
 def test_every_image_context_holds_the_wheels_and_the_payload(built) -> None:
-    repo, payload = built
+    repo, payload = built.repo, built.payload
     for context in _image_contexts(repo):
         assert _canopy_entries(context) == sorted([CANOPY_WHEEL, PAYLOAD_DIRNAME, PYDM_WHEEL])
         assert (context / CANOPY_WHEEL).read_bytes() == (payload / CANOPY_WHEEL).read_bytes()
@@ -117,7 +149,7 @@ def test_every_image_context_holds_the_wheels_and_the_payload(built) -> None:
 
 def test_only_the_deployment_image_installs_the_wheels_from_its_context_root(built) -> None:
     """A login's image is built FROM the deployment's, which installs every package (#3322)."""
-    repo, _ = built
+    repo = built.repo
     project = yaml.safe_load((repo / "build" / "config.yml").read_text())["project_name"]
     for context in _image_contexts(repo):
         installs = "*.wh[l]" in (context / "build" / "Dockerfile").read_text()
@@ -138,7 +170,7 @@ def _sidecar_payload(config: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 def test_the_host_sidecar_finds_the_payload_from_the_deployment_render(
     built, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    repo, _ = built
+    repo = built.repo
     found = _sidecar_payload(repo / "build" / "config.yml", monkeypatch)
     assert found == repo / "build" / PAYLOAD_DIRNAME
 
@@ -146,8 +178,8 @@ def test_the_host_sidecar_finds_the_payload_from_the_deployment_render(
 def test_the_host_sidecar_finds_the_payload_from_a_tier_render(
     built, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    repo, _ = built
-    tier_configs = sorted((repo / "build").glob("demo-*/config.yml"))
+    repo = built.repo
+    tier_configs = sorted((repo / "build").glob(f"{EXEMPLAR_DIRNAME}-*/config.yml"))
     assert tier_configs
     for config in tier_configs:
         assert _sidecar_payload(config, monkeypatch) == repo / "build" / PAYLOAD_DIRNAME
@@ -156,7 +188,7 @@ def test_the_host_sidecar_finds_the_payload_from_a_tier_render(
 def test_the_image_sidecar_finds_the_payload_at_its_context_root(
     built, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    repo, _ = built
+    repo = built.repo
     for context in _image_contexts(repo):
         found = _sidecar_payload(context / "build" / "config.yml", monkeypatch)
         assert found == context / PAYLOAD_DIRNAME
@@ -167,14 +199,11 @@ def test_the_image_sidecar_finds_the_payload_at_its_context_root(
 # --------------------------------------------------------------------------- #
 
 
-def test_stale_root_copies_never_reach_an_image(
-    materialized: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    repo, _, output = _staged_build(materialized, tmp_path, plant_stale=True)
-    for context in _image_contexts(repo):
+def test_stale_root_copies_never_reach_an_image(built) -> None:
+    for context in _image_contexts(built.repo):
         assert _canopy_entries(context) == sorted([CANOPY_WHEEL, PAYLOAD_DIRNAME, PYDM_WHEEL])
         assert not (context / PAYLOAD_DIRNAME / "stale.txt").exists()
-    assert STALE_WHEEL in output + caplog.text, "the root warning names the leftover"
+    assert STALE_WHEEL in built.output, "the root warning names the leftover"
 
 
 # --------------------------------------------------------------------------- #
@@ -182,19 +211,23 @@ def test_stale_root_copies_never_reach_an_image(
 # --------------------------------------------------------------------------- #
 
 
-def test_a_build_whose_pre_build_stages_nothing_for_a_kept_panel_fails(
-    materialized: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    repo = tmp_path / "demo"
-    shutil.copytree(materialized, repo, symlinks=True)
+def _small_repo(root: Path, pre_build: list[dict[str, Any]]) -> Path:
+    """A hello-world repo that shows the panel and runs *pre_build*."""
+    repo = init_project(root.parent, "hello-world", root.name)
     profile = repo / "profile.yml"
     body = profile.read_text()
-    step = "    - name: canopy-payload\n      timeout: 30\n      run: '\"{python}\" -m osprey.integrations.canopy.stage'\n"
-    assert body.count(step) == 1
-    profile.write_text(body.replace(step, "    - name: nothing\n      run: 'true'\n"))
+    assert body.count("\nweb_panels: []") == 1 and "\nlifecycle:" not in body
+    profile.write_text(
+        body.replace("\nweb_panels: []", "\nweb_panels: [canopy]")
+        + yaml.safe_dump({"lifecycle": {"pre_build": pre_build}})
+    )
+    return repo
+
+
+def test_a_build_whose_pre_build_stages_nothing_for_a_kept_panel_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    repo = _small_repo(tmp_path / "small", [{"name": "nothing", "run": "true"}])
     monkeypatch.delenv(CHECK_ENV, raising=False)
     monkeypatch.setenv(PAYLOAD_ENV, str(make_payload(tmp_path / "payload")))
 
@@ -250,59 +283,29 @@ def test_the_image_copy_with_nothing_staged_adds_no_canopy(tmp_path: Path) -> No
 # --------------------------------------------------------------------------- #
 
 
-def test_a_staged_build_installs_the_wheels_into_the_project_venv(
-    materialized: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_staged_build_installs_the_wheels_into_the_project_venv(built) -> None:
     """The host venv installs the staged pair in its one resolve.
 
     The record and the image's install line do not name them: the image
     installs the same pair from its context root.
     """
-    from osprey.cli import build_cmd
-
-    repo = tmp_path / "demo"
-    shutil.copytree(materialized, repo, symlinks=True)
-    monkeypatch.delenv(CHECK_ENV, raising=False)
-    monkeypatch.setenv(PAYLOAD_ENV, str(make_payload(tmp_path / "payload")))
-    monkeypatch.setattr("osprey.cli.build_environment.source_lock_constraints", lambda spec: None)
-    seen: list[tuple[list[str], list[str]]] = []
-
-    def fake_venv(_project_path: Path, plan) -> None:
-        installed = [dep for dep in plan.install_deps or [] if _is_canopy(Path(dep).name)]
-        assert all(Path(dep).is_file() for dep in installed), "installed while still staged"
-        seen.append(([Path(dep).name for dep in installed], plan.extra_deps))
-
-    monkeypatch.setattr(build_cmd, "_create_project_venv", fake_venv)
-
-    result = CliRunner().invoke(build, ["--repo", str(repo)])
-
-    assert result.exit_code == 0, result.output
-    ((installed, recorded),) = seen
+    ((installed, recorded),) = built.installs
     assert installed == sorted([CANOPY_WHEEL, PYDM_WHEEL])
-    assert not [dep for dep in recorded if _is_canopy(dep.split("/")[-1])]
+    assert recorded == []
 
 
 def test_a_build_with_nothing_staged_installs_no_canopy_wheel(
-    materialized: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from osprey.cli import build_cmd
-
-    repo = tmp_path / "demo"
-    shutil.copytree(materialized, repo, symlinks=True)
+    demo, _path = _load_preset_raw("demo")
+    repo = _small_repo(tmp_path / "small", demo["lifecycle"]["pre_build"])
     monkeypatch.delenv(PAYLOAD_ENV, raising=False)
-    monkeypatch.setattr("osprey.cli.build_environment.source_lock_constraints", lambda spec: None)
-    seen: list[list[str]] = []
-    monkeypatch.setattr(
-        build_cmd,
-        "_create_project_venv",
-        lambda project_path, plan: seen.append(list(plan.install_deps or plan.extra_deps)),
-    )
+    installs = _record_installs(monkeypatch)
 
     result = CliRunner().invoke(build, ["--repo", str(repo)])
 
     assert result.exit_code == 0, result.output
-    (installed,) = seen
-    assert not [dep for dep in installed if _is_canopy(Path(dep).name)]
+    assert installs == [([], [])]
 
 
 def test_the_staged_wheels_join_the_one_install_command(

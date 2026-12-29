@@ -8,6 +8,7 @@ without a container runtime.
 
 from __future__ import annotations
 
+import json
 import logging
 import subprocess
 import time
@@ -17,7 +18,6 @@ from pathlib import Path
 import pytest
 
 from osprey.agent_record.config import HISTORY_SERVICE
-from osprey.bluesky_bridge_connection import LANE_KEYS
 from osprey.deployment import compose_generator, container_lifecycle
 from osprey.deployment.errors import (
     ArchiverClientMissingError,
@@ -732,7 +732,6 @@ def _web_terminals_config(image_source: str, **web_terminals_overrides) -> dict:
         "web": {
             "terminal": True,
             "config_panel": {"enabled": True},
-            "scaffold_gallery": {"write_enabled": True},
         },
         "modules": {"web_terminals": web_terminals},
     }
@@ -3633,10 +3632,12 @@ def test_the_seed_is_requested_of_the_archive_job_with_what_the_start_resolved(
         **ARCHIVER_CONFIG["va_archiver"],
         "waveform_max_elements": 500_000,
         "waveform_oversize": "omit",
-        "waveform_cadence_sec": None,
+        "waveform_reduced_elements": None,
+        "waveform_reduced_cadence_sec": None,
+        "waveform_reduce_images": False,
     }
     assert request["compression"] == "zstd"
-    assert (request["names"], request["anchor_s"]) == ([], None)
+    assert (request["names"], request["applied_at_s"]) == ([], None)
     assert before <= request["t0_s"] <= datetime.now(UTC).timestamp()
 
 
@@ -3906,7 +3907,7 @@ def test_reapply_anchors_on_the_persisted_t0_not_a_fresh_one(monkeypatch, tmp_pa
     Minting a fresh T0 would slide the live VA's events, the seeded logbook and
     the archive's event windows to an instant nobody asked for, as a side effect
     of a deploy that was only supposed to rebuild the store. Reading the anchor
-    is `osprey.simulation.apply.persisted_scenario_anchor`'s job (and is tested
+    is `osprey.simulation.apply.persisted_apply_time`'s job (and is tested
     there); what this pins is that the deploy passes what it read straight
     through to `apply_scenarios` as `now`.
     """
@@ -3925,7 +3926,7 @@ def test_reapply_anchors_on_the_persisted_t0_not_a_fresh_one(monkeypatch, tmp_pa
         forwarded.update(names=names, **kwargs)
         return apply_mod.ApplyResult(active=tuple(names), logbook_seeded=0, purged=False)
 
-    monkeypatch.setattr(apply_mod, "persisted_scenario_anchor", lambda config, project_dir: anchor)
+    monkeypatch.setattr(apply_mod, "persisted_apply_time", lambda config, project_dir: anchor)
     monkeypatch.setattr(apply_mod, "apply_scenarios", _record)
     _active_in_the_view(monkeypatch, ["rf-thermal"])
 
@@ -3939,6 +3940,10 @@ def test_reapply_anchors_on_the_persisted_t0_not_a_fresh_one(monkeypatch, tmp_pa
     # The logbook is a knob change's business only if the narrative changed, and
     # it did not — purging ARIEL here would destroy history nobody asked to touch.
     assert forwarded["seed_logbook"] is False
+    # The base was just rebuilt by this deploy: only the set's event windows go
+    # onto it, and the past sessions are not this deploy's to replace.
+    assert forwarded["rebuild"] is False
+    assert forwarded["seed_sessions"] is False
     # The deploy states its own time for a store open and hands it down here too.
     assert forwarded["store_deadline_s"] == container_lifecycle._ARIEL_STORE_DEADLINE_S
 
@@ -3960,15 +3965,43 @@ def test_the_seed_state_is_the_channel_set_of_the_render_s_simulator_view(tmp_pa
     from osprey.simulation import archive_job
     from tests._simulator_view import write_texture_view
 
-    write_texture_view(tmp_path / "build", {"SR:BPM1:X": {"nominal": 0.5}})
+    write_texture_view(tmp_path / "build", {"SR:BPM1:X": {"start": 0.5}})
     (tmp_path / "build" / "config.yml").write_text("{}\n")
 
-    addresses, names, anchor_s = container_lifecycle._archive_seed_state({}, tmp_path)
+    addresses, names, applied_at_s = container_lifecycle._archive_seed_state({}, tmp_path)
 
     assert addresses == ["SR:BPM1:X"]
-    with archive_job.open_archive(tmp_path, names, anchor_s) as archive:
+    with archive_job.open_archive(tmp_path, names, applied_at_s) as archive:
         assert archive.addresses == addresses
         assert archive.series("SR:BPM1:X", [1_760_000_000.0]) == [0.5]
+
+
+def test_the_seed_state_leaves_out_the_channel_that_counts_a_stream(tmp_path):
+    """A channel whose behaviour states ``counts`` is no part of the seeded history,
+    and the start fingerprints the set the archive job's composite archives."""
+    from osprey.simulation import archive_job
+    from tests._simulator_view import write_texture_view
+
+    view = write_texture_view(
+        tmp_path / "build",
+        {"CAM1:image": {}, "CAM1:count": {"value_type": "int"}, "SR:BPM1:X": {"start": 0.5}},
+    )
+    variables = json.loads((view / "variables.json").read_text(encoding="utf-8"))
+    for channel in variables["channels"]:
+        if channel["address"] == "CAM1:image":
+            channel.update(value_type="waveform", shape=[4])
+    (view / "variables.json").write_text(json.dumps(variables), encoding="utf-8")
+    seeds = json.loads((view / "behaviours.json").read_text(encoding="utf-8"))
+    seeds["behaviours"]["CAM1:image"] = {"start": [1.0, 2.0, 3.0, 4.0], "stream": {"rate_hz": 1.0}}
+    seeds["behaviours"]["CAM1:count"] = {"counts": "CAM1:image"}
+    (view / "behaviours.json").write_text(json.dumps(seeds), encoding="utf-8")
+    (tmp_path / "build" / "config.yml").write_text("{}\n")
+
+    addresses, names, applied_at_s = container_lifecycle._archive_seed_state({}, tmp_path)
+
+    assert addresses == ["CAM1:image", "SR:BPM1:X"]
+    with archive_job.open_archive(tmp_path, names, applied_at_s) as archive:
+        assert archive.addresses == addresses
 
 
 def test_the_seed_state_refuses_a_render_without_a_simulator_view(tmp_path):
@@ -3984,7 +4017,7 @@ def test_the_start_solves_no_model_to_decide_the_seed(tmp_path, monkeypatch):
     from osprey_connectors.simulation import archive
     from tests._simulator_view import write_texture_view
 
-    write_texture_view(tmp_path / "build", {"SR:BPM1:X": {"nominal": 0.5}})
+    write_texture_view(tmp_path / "build", {"SR:BPM1:X": {"start": 0.5}})
     (tmp_path / "build" / "config.yml").write_text("{}\n")
 
     def _no_model(*args, **kwargs):
@@ -5190,52 +5223,3 @@ def test_a_refused_port_preflight_keeps_the_previous_host_network_ports(monkeypa
         container_lifecycle._preflight_host_ports(config, [])
 
     assert host_ports.read_host_network_ports(tmp_path) == {"event-dispatcher": {19191}}
-
-
-#: A lane's certificate set as the oldest deployments minted it, under ``data/``.
-_DATA_TREE_CERTS = (
-    "bridge/proxy.key_secret",
-    "bridge/clients/publisher.key",
-    "queueserver/publisher.key_secret",
-    "queueserver/proxy.key",
-)
-
-
-@pytest.mark.parametrize("lane_key", LANE_KEYS)
-@pytest.mark.parametrize("args", [["up", "-d"], ["restart", "-d"]], ids=" ".join)
-def test_a_start_on_certificates_under_the_data_tree_is_refused_and_mints_nothing(
-    tmp_path: Path, lane_key: str, args: list[str]
-) -> None:
-    """``data/<lane>_curve/`` stops a start at verb entry; the old keys stay where they are."""
-    from click.testing import CliRunner
-
-    from osprey.cli.main import cli
-    from osprey.repo_retired import RetiredRootRefused, refuse_retired_layout
-    from osprey.utils.workspace import RUNTIME_DIR_RELPATH
-
-    repo = tmp_path / "demo"
-    repo.mkdir()
-    (repo / "profile.yml").write_text("name: demo\n", encoding="utf-8")
-    old = repo / "data" / f"{lane_key}_curve"
-    for rel in _DATA_TREE_CERTS:
-        (old / rel).parent.mkdir(parents=True, exist_ok=True)
-        (old / rel).write_bytes(f"minted {rel}\n".encode())
-    before = {
-        path.relative_to(repo).as_posix(): path.read_bytes() if path.is_file() else None
-        for path in sorted(repo.rglob("*"))
-    }
-    with pytest.raises(RetiredRootRefused) as refusal:
-        refuse_retired_layout(repo)
-    assert [(move.old, move.new) for move in refusal.value.layout.moves] == [
-        (f"data/{lane_key}_curve", f"{RUNTIME_DIR_RELPATH}/{lane_key}_curve")
-    ]
-
-    result = CliRunner().invoke(cli, [*args, "--repo", str(repo)])
-
-    assert result.exit_code == 1, result.output
-    assert result.output.count(refusal.value.format_message()) == 1, result.output
-    assert {
-        path.relative_to(repo).as_posix(): path.read_bytes() if path.is_file() else None
-        for path in sorted(repo.rglob("*"))
-    } == before
-    assert not (repo / RUNTIME_DIR_RELPATH).exists()

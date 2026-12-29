@@ -76,7 +76,7 @@ async def test_search_applies_limit_after_sorting(adapter) -> None:
 
 async def test_search_excludes_bookkeeping_fields(adapter) -> None:
     found = await adapter.search(".*", limit=1000)
-    assert not {"_id", "date", "expireAt", "fingerprint", "seeded_at"} & set(found)
+    assert not {"_id", "date", "expireAt", "fingerprint", "generated_until"} & set(found)
 
 
 @pytest.mark.parametrize(

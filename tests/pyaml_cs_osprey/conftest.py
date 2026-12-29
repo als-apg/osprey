@@ -142,7 +142,7 @@ class FakeRuntime:
             return exc
 
         _run.write(
-            [address],
+            {address: value},
             lambda **kwargs: self.write_channel(address, value, **kwargs),
             reraise,
             map_read=reraise,

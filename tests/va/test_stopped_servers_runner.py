@@ -4,7 +4,7 @@ A stop's Channel Access record swap runs on the CA server's thread, and the
 pass that asked for it waits: a swap that raises or does not run in time fails
 the pass, never runs late, and leaves the stopped set for the next pass to
 change again. The live half, held clients across a stop, is
-``tests/va/test_stopped_servers_live.py``; it does not import the runner, whose CA
+``tests/va/test_unreachable_channels_live.py``; it does not import the runner, whose CA
 server library must stay out of a process holding CA clients.
 """
 

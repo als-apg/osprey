@@ -35,7 +35,7 @@ from tests.cli.test_bluesky_lane_config import STANDIN_PORT, _read_config, _writ
 BASELINES = [
     ("virtual_accelerator", ("bluesky", "va"), ("bluesky_live", "live")),
     ("epics", ("bluesky", "live"), ("bluesky_va", "va")),
-    ("live_standin", ("bluesky", "standin"), ("bluesky_va", "va")),
+    ("standin", ("bluesky", "standin"), ("bluesky_va", "va")),
 ]
 
 
@@ -45,9 +45,7 @@ def _host_render(
     """The deploying project's config after the bluesky injector ran on it."""
     project = tmp_path / "host"
     _write_config(project, cs_type=cs_type)
-    _inject_bluesky(
-        BlueskyConfig(second_lane=second_lane), project, VAConfig(live_standin=STANDIN_PORT)
-    )
+    _inject_bluesky(BlueskyConfig(second_lane=second_lane), project, VAConfig(standin=STANDIN_PORT))
     return _read_config(project)
 
 
@@ -152,11 +150,11 @@ def test_a_lane_told_without_its_port_is_refused_by_name(tmp_path):
 
 
 def test_a_single_lane_host_leaves_the_render_single_lane(tmp_path):
-    """No second lane on the host means no second lane here — and no
-    ``target`` on lane 1 either, which is the pre-lane render exactly."""
+    """No second lane on the host means no second lane here; lane 1 carries
+    the target the host's wiring gives it, the co-deployed simulator."""
     render = _render(_host_render(tmp_path, second_lane=False))
     assert discover_lane_keys(render) == ("bluesky",)
     assert set(render["services"]) == {"bluesky"}
-    assert "target" not in render["services"]["bluesky"]
+    assert render["services"]["bluesky"]["target"] == "va"
     lanes = [c.service for c, _, _ in reach_dials(render) if c.service.startswith("bluesky")]
     assert lanes == ["bluesky"]

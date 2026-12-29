@@ -18,6 +18,7 @@ import yaml
 from click.testing import Result
 
 from osprey.profiles.providers import PROVIDERS_FILENAME, load_provider_catalog
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from tests.cli._lifecycle_build import invoke_build
 
 #: The refusal the build and the agent resolver both give for ``llama-cpp``.
@@ -99,3 +100,19 @@ def test_the_packaged_names_leave_llama_cpp_out(tmp_path: Path) -> None:
     flat = _flat(result)
     assert "anthropic" in flat
     assert "llama-cpp" not in flat
+
+
+def test_amsc_i2_is_refused_like_any_name_the_catalog_does_not_declare(tmp_path: Path) -> None:
+    said = []
+    for name in ("amsc-i2", "nope"):
+        (tmp_path / name).mkdir()
+        repo = _repo(tmp_path / name, name, _catalog())
+        # An unstamped repository is asked to upgrade first.
+        write_deployment_stamp(repo, current_deployment_format())
+        result = invoke_build(repo)
+        assert result.exit_code != 0
+        _before, names, refusal = _flat(result).partition(f"names provider `{name}`")
+        assert names
+        said.append(refusal.replace(name, "<name>"))
+    assert said[0] == said[1]
+    assert said[0].startswith(", which providers.yml does not declare. Name one of house,")

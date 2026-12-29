@@ -1,7 +1,10 @@
 """Unit tests for the ds4 (DwarfStar local DeepSeek V4) provider."""
 
+from types import SimpleNamespace
 from unittest.mock import patch
 
+import httpx
+import pytest
 from pydantic import BaseModel
 
 from osprey.models.providers.ds4 import DS4ProviderAdapter
@@ -58,90 +61,50 @@ class TestDS4Provider:
         # check_health must return check_litellm_health's result verbatim.
         assert result == (True, "ok")
 
-    def test_check_health_no_models_loaded(self, monkeypatch):
-        """200 with empty data short-circuits before the litellm health call."""
-
-        class _Resp:
-            status_code = 200
-
-            def json(self):
-                return {"data": []}
+    @pytest.mark.parametrize(
+        "response, message",
+        [
+            # 200 with empty data short-circuits before the litellm health call.
+            pytest.param(
+                (200, {"data": []}),
+                "ds4 server running but no models loaded",
+                id="no_models_loaded",
+            ),
+            # A non-200 response reports the status code and stops.
+            pytest.param((503, {}), "ds4 server returned 503", id="non_200"),
+            # A refused connection yields the connect-specific diagnostic (the most
+            # likely real failure for a local inference server) and never reaches the
+            # litellm health call.
+            pytest.param(
+                httpx.ConnectError("connection refused"),
+                "Cannot connect to ds4 server at http://host:8001/v1",
+                id="connect_error",
+            ),
+            # A non-connect error querying the server is wrapped in the generic
+            # 'Error querying ds4' message rather than propagating.
+            pytest.param(ValueError("boom"), "Error querying ds4: boom", id="query_error"),
+            # A model entry lacking an 'id' leaves model_id unset, so the post-query
+            # guard reports no usable model instead of forwarding None to litellm.
+            pytest.param(
+                (200, {"data": [{"object": "model"}]}),
+                "No model available for health check",
+                id="model_without_id",
+            ),
+        ],
+    )
+    def test_check_health_failure(self, monkeypatch, response, message):
+        """httpx.get answers with (status, json payload) or raises; health is (False, message)."""
 
         def fake_get(url, timeout=None):  # noqa: ARG001 - stands in for httpx.get, whose caller names timeout
-            return _Resp()
-
-        import httpx
+            if isinstance(response, Exception):
+                raise response
+            status_code, payload = response
+            return SimpleNamespace(status_code=status_code, json=lambda: payload)
 
         monkeypatch.setattr(httpx, "get", fake_get)
 
         result = DS4ProviderAdapter().check_health(api_key="EMPTY", base_url="http://host:8001/v1")
-        assert result == (False, "ds4 server running but no models loaded")
-
-    def test_check_health_non_200(self, monkeypatch):
-        """A non-200 response reports the status code and stops."""
-
-        class _Resp:
-            status_code = 503
-
-            def json(self):
-                return {}
-
-        def fake_get(url, timeout=None):  # noqa: ARG001 - stands in for httpx.get, whose caller names timeout
-            return _Resp()
-
-        import httpx
-
-        monkeypatch.setattr(httpx, "get", fake_get)
-
-        result = DS4ProviderAdapter().check_health(api_key="EMPTY", base_url="http://host:8001/v1")
-        assert result == (False, "ds4 server returned 503")
-
-    def test_check_health_connect_error(self, monkeypatch):
-        """A refused connection yields the connect-specific diagnostic (the most
-        likely real failure for a local inference server) and never reaches the
-        litellm health call."""
-        import httpx
-
-        def fake_get(url, timeout=None):  # noqa: ARG001 - stands in for httpx.get, whose caller names timeout
-            raise httpx.ConnectError("connection refused")
-
-        monkeypatch.setattr(httpx, "get", fake_get)
-
-        result = DS4ProviderAdapter().check_health(api_key="EMPTY", base_url="http://host:8001/v1")
-        assert result == (False, "Cannot connect to ds4 server at http://host:8001/v1")
-
-    def test_check_health_query_error(self, monkeypatch):
-        """A non-connect error querying the server is wrapped in the generic
-        'Error querying ds4' message rather than propagating."""
-        import httpx
-
-        def fake_get(url, timeout=None):  # noqa: ARG001 - stands in for httpx.get, whose caller names timeout
-            raise ValueError("boom")
-
-        monkeypatch.setattr(httpx, "get", fake_get)
-
-        result = DS4ProviderAdapter().check_health(api_key="EMPTY", base_url="http://host:8001/v1")
-        assert result == (False, "Error querying ds4: boom")
-
-    def test_check_health_model_without_id(self, monkeypatch):
-        """A model entry lacking an 'id' leaves model_id unset, so the post-query
-        guard reports no usable model instead of forwarding None to litellm."""
-
-        class _Resp:
-            status_code = 200
-
-            def json(self):
-                return {"data": [{"object": "model"}]}  # no "id" key
-
-        def fake_get(url, timeout=None):  # noqa: ARG001 - stands in for httpx.get, whose caller names timeout
-            return _Resp()
-
-        import httpx
-
-        monkeypatch.setattr(httpx, "get", fake_get)
-
-        result = DS4ProviderAdapter().check_health(api_key="EMPTY", base_url="http://host:8001/v1")
-        assert result == (False, "No model available for health check")
+        assert result == (False, message)
 
     def test_check_health_explicit_model_id_skips_discovery(self, monkeypatch):
         """When model_id is supplied, the server-discovery httpx.get must be

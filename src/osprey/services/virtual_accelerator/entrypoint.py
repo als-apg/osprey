@@ -29,11 +29,11 @@ Environment:
     The directory holding the ``active_scenarios`` file ``osprey sim apply``
     writes; the composite re-reads it when it changes. Unset serves
     ``nominal`` alone.
-``VA_POLL_INTERVAL_S``
+``VA_TICK_S``
     The pause between the runner's periodic passes, in seconds, greater than
     zero;
     :data:`~osprey_connectors.simulation.DEFAULT_TICK_S` when unset.
-``VA_FAST_INTERVAL_S``
+``VA_FAST_TICK_S``
     The fast period of the runner's timed passes between ticks, in seconds,
     greater than zero;
     :data:`~osprey_connectors.simulation.DEFAULT_FAST_TICK_S` when unset.
@@ -69,17 +69,19 @@ both are imported by :func:`main`.
 from __future__ import annotations
 
 import contextlib
+import inspect
 import json
 import logging
 import os
 import signal
 import sys
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 from osprey_connectors.simulation.view import (
     ADDRESSES_FILE,
-    SERVED_MODELS_FILE,
+    SIMULATED_MODELS_FILE,
     VARIABLES_FILE,
     VIEW_RELPATH,
     NoSimulatorView,
@@ -92,11 +94,11 @@ DEFAULT_DATA_DIR = "/data"
 
 #: The instances a process may serve as; the composite's own list names one
 #: more, ``in_process``, which is never a served instance.
-VA_INSTANCES = ("virtual_accelerator", "live_standin")
+VA_INSTANCES = ("virtual_accelerator", "standin")
 
 #: The directory the model logs are appended in: the mount target of every
 #: virtual accelerator compose block, whose host side is ``var/simulator/`` for
-#: the virtual accelerator and ``var/simulator/standin/`` for the live stand-in.
+#: the virtual accelerator and ``var/simulator/standin/`` for the stand-in.
 LOG_DIR = Path("/var/simulator")
 
 #: The health record the runner rewrites after every publishing pass: the one
@@ -131,6 +133,11 @@ def _resolve_instance() -> str:
         SystemExit: The variable is unset, empty or names no served instance.
     """
     raw = os.environ.get("VA_INSTANCE", "").strip()
+    if raw == "live_standin":
+        raise SystemExit(
+            "FATAL: VA_INSTANCE=live_standin is now VA_INSTANCE=standin. The compose "
+            "file was rendered before the rename; rebuild it with `osprey build`."
+        )
     if raw not in VA_INSTANCES:
         raise SystemExit(
             f"FATAL: VA_INSTANCE={raw!r} names no instance. Set it to one of "
@@ -140,7 +147,7 @@ def _resolve_instance() -> str:
 
 
 def _resolve_tick_interval() -> float:
-    """Read ``VA_POLL_INTERVAL_S`` as seconds greater than zero.
+    """Read ``VA_TICK_S`` as seconds greater than zero.
 
     Returns:
         The stated period, or
@@ -148,15 +155,17 @@ def _resolve_tick_interval() -> float:
         is unset or empty.
 
     Raises:
-        SystemExit: The value is not a number, or is zero or below.
+        SystemExit: The value is not a number, or is zero or below, or the
+            retired ``VA_POLL_INTERVAL_S`` is set.
     """
     from osprey_connectors.simulation import DEFAULT_TICK_S
 
-    return _resolve_seconds("VA_POLL_INTERVAL_S", DEFAULT_TICK_S)
+    _refuse_retired("VA_POLL_INTERVAL_S", "VA_TICK_S")
+    return _resolve_seconds("VA_TICK_S", DEFAULT_TICK_S)
 
 
 def _resolve_fast_interval() -> float:
-    """Read ``VA_FAST_INTERVAL_S`` as seconds greater than zero.
+    """Read ``VA_FAST_TICK_S`` as seconds greater than zero.
 
     Returns:
         The stated fast period, or
@@ -164,11 +173,22 @@ def _resolve_fast_interval() -> float:
         variable is unset or empty.
 
     Raises:
-        SystemExit: The value is not a number, or is zero or below.
+        SystemExit: The value is not a number, or is zero or below, or the
+            retired ``VA_FAST_INTERVAL_S`` is set.
     """
     from osprey_connectors.simulation import DEFAULT_FAST_TICK_S
 
-    return _resolve_seconds("VA_FAST_INTERVAL_S", DEFAULT_FAST_TICK_S)
+    _refuse_retired("VA_FAST_INTERVAL_S", "VA_FAST_TICK_S")
+    return _resolve_seconds("VA_FAST_TICK_S", DEFAULT_FAST_TICK_S)
+
+
+def _refuse_retired(retired: str, current: str) -> None:
+    """Refuse the boot when the environment sets ``retired``, the old name of ``current``."""
+    if retired in os.environ:
+        raise SystemExit(
+            f"FATAL: {retired} is now {current}. The compose file was rendered "
+            "before the rename; rebuild it with `osprey build`."
+        )
 
 
 def _resolve_seconds(variable: str, default: float) -> float:
@@ -271,7 +291,7 @@ def _open_view(path: Path) -> SimulatorView:
     current = path / ADDRESSES_FILE
     try:
         view = SimulatorView.open(path)
-        for name in (SERVED_MODELS_FILE, VARIABLES_FILE):
+        for name in (SIMULATED_MODELS_FILE, VARIABLES_FILE):
             current = path / name
             view.document(name)
         view.models()
@@ -338,7 +358,7 @@ def main() -> None:
     model_write_token = _resolve_model_write_token()
     pvaccess = _resolve_pvaccess()
     view = _open_view(view_dir())
-    served_models = view.served()
+    served_models = view.simulated()
     put_record = _open_put_record()
 
     print(f"Instance: {instance}", flush=True)
@@ -366,8 +386,11 @@ def main() -> None:
     step_clock = StepClock(step_s=tick_interval_s)
 
     # The served machine evolves: the runner's timed passes advance it between
-    # ticks at the fast period.
-    composite = Composite(
+    # ticks at the fast period, and post each waveform whose behaviour states a
+    # stream at its rate. An osprey-connectors whose composite takes no
+    # ``streams`` posts none.
+    build = partial(
+        Composite,
         view,
         state_dir=state_dir,
         instance=instance,
@@ -375,6 +398,8 @@ def main() -> None:
         evolve=True,
         read_clock=step_clock,
     )
+    posts_streams = "streams" in inspect.signature(Composite).parameters
+    composite = build(streams=True) if posts_streams else build()
     step_clock.follow(composite, view.scenarios(), state_dir=state_dir)
 
     # The runner module reaches the Channel Access server extension at import.

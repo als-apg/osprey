@@ -287,17 +287,25 @@ def test_exempt_commands_are_repo_free(command: str) -> None:
 
 @pytest.mark.parametrize(
     "command",
-    ["build", "up", "down", "restart", "status", "logs", "reset", "set", "validate", "chat"],
+    [
+        "build",
+        "up",
+        "down",
+        "restart",
+        "status",
+        "logs",
+        "reset",
+        "set",
+        "validate",
+        "chat",
+        "users seed",
+        "users env",
+        "scaffold ci",
+        "web stop",
+        "config",
+    ],
 )
-def test_lifecycle_verbs_need_a_repo(command: str) -> None:
-    assert not is_repo_free(command)
-
-
-@pytest.mark.parametrize(
-    "command",
-    ["users seed", "users env", "scaffold ci", "web stop", "config"],
-)
-def test_repo_scoped_subcommands_need_a_repo(command: str) -> None:
+def test_repo_scoped_commands_need_a_repo(command: str) -> None:
     assert not is_repo_free(command)
 
 

@@ -54,7 +54,7 @@ def test_epics_names_pvs_and_iocs() -> None:
     assert (words.directory, words.servers_view) == ("All PVs", "IOCs")
 
 
-@pytest.mark.parametrize("connector_type", ["virtual_accelerator", "live_standin"])
+@pytest.mark.parametrize("connector_type", ["virtual_accelerator", "standin"])
 def test_the_simulator_and_the_stand_in_are_epics_shaped(connector_type: str) -> None:
     assert connector_vocabulary(connector_type) == EPICS_WORDS
 

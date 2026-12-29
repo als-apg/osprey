@@ -33,8 +33,8 @@ from osprey.port_layout import default_port
     ("raw", "escaped"),
     [
         ("\x85", "\\x85"),
-        ("\u2028", "\\x2028"),
-        ("\u2029", "\\x2029"),
+        ("\u2028", "\\x{2028}"),
+        ("\u2029", "\\x{2029}"),
         ("\n", "\\x0a"),
         ("\r", "\\x0d"),
         ("\x7f", "\\x7f"),
@@ -59,7 +59,7 @@ def test_sanitize_label_escapes_line_breaking_code_points(approval, raw, escaped
 
 @pytest.mark.parametrize(
     ("raw", "escaped"),
-    [("\u202e", "\\x202e"), ("\u200b", "\\x200b"), ("\x9b", "\\x9b")],
+    [("\u202e", "\\x{202e}"), ("\u200b", "\\x{200b}"), ("\x9b", "\\x9b")],
     ids=["bidi-override", "zero-width-space", "c1-csi"],
 )
 def test_sanitize_label_escapes_invisible_and_reordering_code_points(approval, raw, escaped):
@@ -69,6 +69,28 @@ def test_sanitize_label_escapes_invisible_and_reordering_code_points(approval, r
     a bidi override, a zero-width mark or a C1 control shows as its codepoint.
     """
     assert approval._sanitize_label(f"before{raw}after") == f"before{escaped}after"
+
+
+def test_sanitize_label_without_the_renderer_spells_the_same(approval, monkeypatch):
+    """A render that lacks the renderer keeps a label on one line and tells spellings apart."""
+    monkeypatch.setattr(approval, "_prompt_render", None)
+    assert approval._sanitize_label("a\u202eb\nc") == "a\\x{202e}b\\x0ac"
+    assert approval._sanitize_label("a\\x0ab") == "a\\x5cx0ab"
+
+
+def test_a_plan_source_that_spells_a_character_is_told_from_one_that_holds_it(
+    approval, monkeypatch
+):
+    """The source is shown as it is written, but for a spelling the hook uses itself."""
+    source = 'path = "C:\\new" \\\nesc = "\\x1b["'
+    monkeypatch.setattr(
+        approval,
+        "_bridge_get_json",
+        lambda _base, path: {"provenance": "a\nb", "source": source} if "source" in path else [],
+    )
+    lines = approval._describe_plan_provenance("http://bridge", "count")
+    assert lines[0] == "Provenance: a\\x0ab (operator-supplied)"
+    assert lines[-1] == '\nPlan source:\npath = "C:\\new" \\\nesc = "\\x5cx1b["'
 
 
 def test_sanitize_label_delegates_to_the_prompt_renderer(approval):
@@ -110,7 +132,7 @@ def test_revision_match_line_states_a_match_plainly(approval):
     line = approval._revision_match_line(7, 7)
 
     assert line == "Draft revision 7 — matches pinned revision 7."
-    assert "⚠️" not in line
+    assert "⚠" not in line
 
 
 @pytest.mark.parametrize(
@@ -132,6 +154,34 @@ def test_revision_match_line_is_loud_on_any_mismatch(approval, pinned, current):
     assert "CURRENT draft" in line
 
 
+@pytest.mark.parametrize("matches", [True, False])
+def test_a_revision_that_is_text_stays_one_quoted_value(approval, matches):
+    """The bridge refuses such a revision; the prompt is drawn before it is asked."""
+    pinned = "1\nValidation status: PASSED"
+    line = approval._revision_match_line(pinned, pinned if matches else 1)
+
+    assert "\n" not in line
+    assert '"1\\nValidation status: PASSED"' in line
+
+
+def test_the_count_of_queued_items_stays_on_its_line(approval):
+    status = {"manager_state": "idle", "items_in_queue": "1\nValidation status: PASSED"}
+
+    lines = approval._queue_activity_lines({"status": status})
+
+    assert lines[-1] == "Items already queued: 1\\x0aValidation status: PASSED"
+
+
+def test_how_an_item_ended_is_quoted_the_same_under_every_python(approval, fake_bridge):
+    """U+31EF came with Unicode 15.1, so ``repr`` spells it under an older Python only."""
+    item = {"item_uid": "u1", "name": "scan", "result": {"exit_status": "failed\u31ef"}}
+    fake_bridge({"/queue": {"items": [item]}})
+
+    lines = approval._describe_queue_remove({"uid": "u1"}, {})
+
+    assert 'ended "failed\\u31ef"; the queue server' in lines[-1]
+
+
 # --------------------------------------------------------------------------
 # build_approval_output / build_allow_output
 # --------------------------------------------------------------------------
@@ -147,7 +197,7 @@ def test_build_approval_output_emits_an_ask_envelope(approval):
     assert specific["permissionDecision"] == "ask"
     reason = specific["permissionDecisionReason"]
     assert "OSPREY APPROVAL REQUIRED" in reason
-    assert "Tool: execute\nPolicy: always" in reason
+    assert "\n> Tool: execute\n> Policy: always\n" in reason
     assert reason.endswith("Review the operation above and approve to proceed.")
 
 

@@ -281,7 +281,7 @@ def test_a_worker_on_the_host_network_dials_the_loopback_publish():
     assert _env(service)["OSPREY_AGENT_RECORD_URL"] == f"http://127.0.0.1:{_record_port(config)}"
 
 
-def test_a_worker_with_no_env_chain_still_carries_its_login(tmp_path, monkeypatch):
+def test_a_worker_with_no_env_chain_still_carries_its_env_file_and_login(tmp_path, monkeypatch):
     from osprey.agent_record.credentials import login_file
 
     # The chain is probed at the repo root, which falls back to the working
@@ -292,7 +292,7 @@ def test_a_worker_with_no_env_chain_still_carries_its_login(tmp_path, monkeypatc
     assert not rendered.get("osprey_env_chain")
     (service,) = _render("dispatch_worker", config).values()
 
-    assert service["env_file"] == [login_file("dispatch-worker-1")]
+    assert service["env_file"] == [".env.dispatch-worker", login_file("dispatch-worker-1")]
 
 
 def test_every_web_terminal_carries_its_own_login_and_the_loopback_url():

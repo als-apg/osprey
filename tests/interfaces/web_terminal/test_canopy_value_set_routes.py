@@ -179,6 +179,12 @@ def test_the_viewers_config_names_the_route(client) -> None:
 
 
 def test_the_config_is_asked_for_whole_and_never_from_a_cache(client) -> None:
+    client.upstream.reply = httpx.Response(
+        status_code=200,
+        json=VIEWER_CONFIG,
+        headers={"etag": '"abc"', "last-modified": "Tue, 01 Dec 2026 00:00:00 GMT"},
+    )
+
     config = client.get(
         "/panel/canopy/config.json",
         headers={"if-none-match": '"abc"', "if-modified-since": "Tue, 01 Dec 2026 00:00:00 GMT"},
@@ -187,7 +193,7 @@ def test_the_config_is_asked_for_whole_and_never_from_a_cache(client) -> None:
     sent = {key.lower() for key in client.upstream.await_args.kwargs["headers"]}
     assert not sent & {"if-none-match", "if-modified-since"}
     assert config.status_code == 200
-    assert "etag" not in config.headers
+    assert not {"etag", "last-modified"} & set(config.headers)
     assert config.headers["cache-control"] == "no-store"
 
 

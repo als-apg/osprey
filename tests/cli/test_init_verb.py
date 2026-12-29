@@ -658,6 +658,12 @@ def test_refuses_an_existing_deployment_without_force(
 
     assert result.exit_code == 2
     assert "--force" in result.output
+    # The wall an operator hits is where they must learn the way through it.
+    # Without ``--reset`` named here, the only advertised way past a used name
+    # is ``--force``, which leaves the previous deployment's containers and
+    # volumes in place — and the stale-store refusal that follows sends them to
+    # ``osprey reset``, a verb that wants the repo they were told to re-create.
+    assert "--reset" in result.output
 
 
 #: Content written into each survivor before the re-materialization, and looked
@@ -698,7 +704,7 @@ def _seed_survivor(repo: Path, entry: str) -> Path:
 def test_every_file_a_rendered_repo_ships_is_in_a_named_category(
     runner: CliRunner, tmp_path: Path
 ) -> None:
-    """No file `init` writes may sit outside the three categories.
+    """No file `init` writes may sit outside the named categories.
 
     This is the structural guard behind the ``--force`` promise, and it is the
     test that would have caught the defect that produced it: the CI pair was in
@@ -715,7 +721,19 @@ def test_every_file_a_rendered_repo_ships_is_in_a_named_category(
         run_init(runner, str(target), "--preset", "hello-world", *DEPLOY_COORDINATES).exit_code == 0
     )
 
-    top_level = {*MATERIALIZED_SOURCE_ENTRIES, *WRITE_ONCE_FILES, *WRITE_ONCE_DIRS, ".env"}
+    from osprey.cli.build_persistence import FACILITY_RULE_RELPATH
+
+    # The facility description is a category of its own (FACILITY_RULE_DIR):
+    # rendered from the framework template, never replaced. Only that one file;
+    # anything else init put in the rules directory would be uncategorised.
+    assert FACILITY_RULE_RELPATH.parent.as_posix() == display_path(FACILITY_RULE_DIR)
+    top_level = {
+        *MATERIALIZED_SOURCE_ENTRIES,
+        *WRITE_ONCE_FILES,
+        *WRITE_ONCE_DIRS,
+        FACILITY_RULE_RELPATH.as_posix(),
+        ".env",
+    }
     uncategorised = []
     for path in sorted(target.rglob("*")):
         if not path.is_file():
@@ -790,6 +808,35 @@ def test_force_replaces_the_source_zone_and_nothing_else(
     # by the command having done nothing at all.
     assert not (exemplar_repo / "facility" / "stale.json").exists()
     assert replaced_marker not in (exemplar_repo / "profile.yml").read_text(encoding="utf-8")
+
+
+def test_force_keeps_operator_content_beside_the_entries_it_replaces(
+    exemplar_repo: Path, runner: CliRunner
+) -> None:
+    """Under ``agent/`` and ``ops/`` only the preset's own entries are replaced."""
+    from osprey.cli.profile_cmd import MATERIALIZED_SOURCE_ENTRIES
+
+    replaced = ("agent/context", "agent/watchdogs", "agent/code_review")
+    assert set(replaced) <= set(MATERIALIZED_SOURCE_ENTRIES)
+    kept = (
+        "agent/rules/operator.md",
+        "agent/skills/operator-skill/SKILL.md",
+        "ops/osprey.service",
+        "ops/services/worker/Dockerfile",
+        "ops/project/notes.md",
+    )
+    for rel in (*kept, *(f"{entry}/operator-note.md" for entry in replaced)):
+        path = exemplar_repo / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(SENTINEL, encoding="utf-8")
+
+    result = init_exemplar(runner, exemplar_repo, "--force")
+
+    assert result.exit_code == 0, result.output
+    for rel in kept:
+        assert (exemplar_repo / rel).read_text(encoding="utf-8") == SENTINEL, rel
+    for entry in replaced:
+        assert not (exemplar_repo / entry / "operator-note.md").exists(), entry
 
 
 def test_the_preserve_promise_an_operator_reads_names_the_seeded_directory(
@@ -893,7 +940,8 @@ def test_the_already_a_repo_message_lists_the_replaced_entries_in_table_order() 
         "which replaces profile.yml, facility/, web/, tiers/, apps/, triggers.yml, "
         "agent/context/, .env.example, agent/watchdogs/ and agent/code_review/, losing any "
         "edit to them, "
-        "and rewrites .osprey/. In providers.yml the entries OSPREY ships are reset"
+        "and rewrites .osprey/ except .osprey/format, which it keeps byte for byte. "
+        "In providers.yml the entries OSPREY ships are reset"
     ) in _ALREADY_A_REPO
 
 
@@ -904,7 +952,8 @@ def test_the_force_help_lists_the_replaced_entries_in_table_order() -> None:
     assert option_help["force"].startswith(
         "Re-materialize the source zone of an existing deployment repo, discarding edits to "
         "profile.yml, facility/, web/, tiers/, apps/, triggers.yml, agent/context/, "
-        ".env.example, agent/watchdogs/, and agent/code_review/, and rewriting .osprey/. In providers.yml the entries "
+        ".env.example, agent/watchdogs/, and agent/code_review/, and rewriting .osprey/ except "
+        ".osprey/format, which it keeps byte for byte. In providers.yml the entries "
         "OSPREY ships are reset"
     )
 
@@ -1674,20 +1723,6 @@ class TestResetFlag:
             f"label=com.docker.compose.project={record.compose_project}"
         ) in printed
 
-    def test_the_refusal_on_a_used_name_offers_the_flag(self, exemplar_repo, runner):
-        """The wall an operator hits is where they must learn the way through it.
-
-        Without ``--reset`` named here, the only advertised way past a used name
-        is ``--force``, which leaves the previous deployment's containers and
-        volumes in place — and the stale-store refusal that follows sends them
-        to ``osprey reset``, a verb that wants the repo they were told to
-        re-create.
-        """
-        result = init_exemplar(runner, exemplar_repo)
-
-        assert result.exit_code == 2
-        assert "--reset" in result.output
-
     def test_without_the_flag_nothing_is_reset(self, runner, tmp_path, monkeypatch):
         """The default must never destroy a volume — that is what the flag is for."""
         calls: list = []
@@ -1762,19 +1797,12 @@ class TestContainerRuntimePreflight:
             cli, ["init", str(tmp_path / "demo"), "--preset", "hello-world", "--no-git", "--reset"]
         )
 
-        assert "--reset" in result.output
-        assert "Nothing was created" in result.output
-
-    def test_it_escapes_as_a_refusal_not_a_traceback(self, runner, tmp_path, monkeypatch):
-        self._runtime_down(monkeypatch)
-
-        result = runner.invoke(
-            cli, ["init", str(tmp_path / "demo"), "--preset", "hello-world", "--no-git", "--reset"]
-        )
-
-        assert result.exception is None or isinstance(result.exception, SystemExit), (
+        assert result.exit_code != 0
+        assert isinstance(result.exception, SystemExit), (
             f"the refusal escaped as an exception: {result.exception!r}"
         )
+        assert "--reset" in result.output
+        assert "Nothing was created" in result.output
 
     def test_a_plain_init_never_asks_about_the_runtime(self, runner, tmp_path, monkeypatch):
         """An init that neither resets nor starts anything writes files and

@@ -249,7 +249,7 @@ def _guarded_run_name(target: str | None) -> str | None:
     """The guarded-run name *target* resolves to, ``None`` when it names none."""
     if target is None:
         return None
-    from osprey.runtime.guarded_run import guarded_run_target
+    from osprey_connectors.run_lock import guarded_run_target
 
     try:
         return guarded_run_target(target)

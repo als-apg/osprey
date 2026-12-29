@@ -19,20 +19,21 @@ def norm(text, names=NAMES, bot=BOT):
 # --- the bot's own mention -------------------------------------------------
 
 
-def test_bot_mention_removed_and_ends_stripped():
-    assert norm("<@UBOT123> what is the beam current?") == "what is the beam current?"
-
-
-def test_bot_mention_with_label_removed():
-    assert norm("<@UBOT123|osprey> status?") == "status?"
-
-
-def test_bot_mention_trailing_removed():
-    assert norm("status? <@UBOT123>") == "status?"
-
-
-def test_only_bot_mention_yields_empty():
-    assert norm("  <@UBOT123>  ") == ""
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        pytest.param(
+            "<@UBOT123> what is the beam current?",
+            "what is the beam current?",
+            id="bot_mention_removed_and_ends_stripped",
+        ),
+        pytest.param("<@UBOT123|osprey> status?", "status?", id="bot_mention_with_label_removed"),
+        pytest.param("status? <@UBOT123>", "status?", id="bot_mention_trailing_removed"),
+        pytest.param("  <@UBOT123>  ", "", id="only_bot_mention_yields_empty"),
+    ],
+)
+def test_bot_mention(raw, expected):
+    assert norm(raw) == expected
 
 
 def test_empty_bot_id_removes_nothing():
@@ -42,24 +43,30 @@ def test_empty_bot_id_removes_nothing():
 # --- other users' mentions -------------------------------------------------
 
 
-def test_other_user_known_name():
-    assert norm("<@UBOT123> ask <@UALICE1> about it") == "ask Alice about it"
-
-
-def test_other_user_w_prefix_known_name():
-    assert norm("ping <@WBOB22>") == "ping Bob"
-
-
-def test_other_user_unknown_falls_back_to_id():
-    assert norm("ask <@UCAROL9> now") == "ask @UCAROL9 now"
-
-
-def test_other_user_with_label_uses_known_name():
-    assert norm("ask <@UALICE1|alice.s> now") == "ask Alice now"
-
-
-def test_other_user_unknown_with_label_falls_back_to_id():
-    assert norm("ask <@UCAROL9|carol> now") == "ask @UCAROL9 now"
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        pytest.param(
+            "<@UBOT123> ask <@UALICE1> about it", "ask Alice about it", id="other_user_known_name"
+        ),
+        pytest.param("ping <@WBOB22>", "ping Bob", id="other_user_w_prefix_known_name"),
+        pytest.param(
+            "ask <@UCAROL9> now", "ask @UCAROL9 now", id="other_user_unknown_falls_back_to_id"
+        ),
+        pytest.param(
+            "ask <@UALICE1|alice.s> now",
+            "ask Alice now",
+            id="other_user_with_label_uses_known_name",
+        ),
+        pytest.param(
+            "ask <@UCAROL9|carol> now",
+            "ask @UCAROL9 now",
+            id="other_user_unknown_with_label_falls_back_to_id",
+        ),
+    ],
+)
+def test_other_user_mention(raw, expected):
+    assert norm(raw) == expected
 
 
 def test_blank_name_falls_back_to_id():
@@ -75,31 +82,41 @@ def test_names_none_or_garbage_is_tolerated():
 # --- links -----------------------------------------------------------------
 
 
-def test_labelled_link():
-    assert norm("see <https://example.org/x|the docs>") == "see the docs (https://example.org/x)"
-
-
-def test_bare_link():
-    assert norm("see <https://example.org/x>") == "see https://example.org/x"
-
-
-def test_link_with_escaped_query_is_unescaped():
-    assert norm("<https://a.b/?x=1&amp;y=2>") == "https://a.b/?x=1&y=2"
-
-
-def test_mailto_link():
-    assert norm("<mailto:a@b.org|a@b.org>") == "a@b.org (mailto:a@b.org)"
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        pytest.param(
+            "see <https://example.org/x|the docs>",
+            "see the docs (https://example.org/x)",
+            id="labelled_link",
+        ),
+        pytest.param("see <https://example.org/x>", "see https://example.org/x", id="bare_link"),
+        pytest.param(
+            "<https://a.b/?x=1&amp;y=2>",
+            "https://a.b/?x=1&y=2",
+            id="link_with_escaped_query_is_unescaped",
+        ),
+        pytest.param("<mailto:a@b.org|a@b.org>", "a@b.org (mailto:a@b.org)", id="mailto_link"),
+    ],
+)
+def test_link(raw, expected):
+    assert norm(raw) == expected
 
 
 # --- channels and broadcasts ----------------------------------------------
 
 
-def test_channel_reference():
-    assert norm("post in <#C0123ABC|ops-room>") == "post in #ops-room"
-
-
-def test_channel_reference_without_name():
-    assert norm("post in <#C0123ABC>") == "post in #C0123ABC"
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        pytest.param("post in <#C0123ABC|ops-room>", "post in #ops-room", id="channel_reference"),
+        pytest.param(
+            "post in <#C0123ABC>", "post in #C0123ABC", id="channel_reference_without_name"
+        ),
+    ],
+)
+def test_channel_reference(raw, expected):
+    assert norm(raw) == expected
 
 
 @pytest.mark.parametrize(
@@ -120,29 +137,28 @@ def test_broadcast_tokens(raw, expected):
 # --- escaping and whitespace ----------------------------------------------
 
 
-def test_entities_unescaped():
-    assert norm("a &lt; b &amp;&amp; c &gt; d") == "a < b && c > d"
-
-
-def test_double_escaped_entity_unescapes_once():
-    assert norm("literal &amp;lt; here") == "literal &lt; here"
-
-
-def test_label_entities_unescaped():
-    assert norm("<https://x.y|R&amp;D>") == "R&D (https://x.y)"
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        pytest.param("a &lt; b &amp;&amp; c &gt; d", "a < b && c > d", id="entities_unescaped"),
+        pytest.param(
+            "literal &amp;lt; here", "literal &lt; here", id="double_escaped_entity_unescapes_once"
+        ),
+        pytest.param("<https://x.y|R&amp;D>", "R&D (https://x.y)", id="label_entities_unescaped"),
+        pytest.param(
+            "<@UBOT123>\n```\nfor i in x:\n    print(i)\n```\n  done",
+            "```\nfor i in x:\n    print(i)\n```\n  done",
+            id="inner_whitespace_and_code_survive",
+        ),
+        pytest.param("  just text  ", "just text", id="plain_text_untouched"),
+    ],
+)
+def test_escaping_and_whitespace(raw, expected):
+    assert norm(raw) == expected
 
 
 def test_display_name_not_unescaped():
     assert norm("hi <@UALICE1>", names={"UALICE1": "A&amp;B"}) == "hi A&amp;B"
-
-
-def test_inner_whitespace_and_code_survive():
-    text = "<@UBOT123>\n```\nfor i in x:\n    print(i)\n```\n  done"
-    assert norm(text) == "```\nfor i in x:\n    print(i)\n```\n  done"
-
-
-def test_plain_text_untouched():
-    assert norm("  just text  ") == "just text"
 
 
 # --- never raises ----------------------------------------------------------

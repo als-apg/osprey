@@ -22,7 +22,9 @@ also appears on the main thread of ``--agent`` sessions.
 
 The hook is deny-only: an allowed call returns ``{}`` (no decision) so the
 facility's own PreToolUse safety hooks and the normal permission flow still
-apply. It never emits ``permissionDecision: "allow"``, which would bypass
+apply: the approval hook's deny of an action whose policy is ``refuse`` holds
+in a dispatch run exactly as in the interactive session, read from the same
+``approval.tools`` key. It never emits ``permissionDecision: "allow"``, which would bypass
 the permission system (and with it the facility write-approval ask-gate).
 """
 

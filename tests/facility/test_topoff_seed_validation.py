@@ -1,7 +1,7 @@
 """The ``topoff`` and ``topoff_lifetime`` seed kinds: their schema, their rules, and reseed.
 
 A ``topoff`` seed states ``ceiling``, ``lifetime_h`` and ``period_s`` on a float
-channel and carries no ``nominal``; a ``topoff_lifetime`` seed names, in ``of``,
+channel and carries no ``start``; a ``topoff_lifetime`` seed names, in ``of``,
 the channel whose ``topoff`` seed's lifetime it reads. The demo seed generator
 carries both through as data, stamping rule motion on a ``topoff`` readback and
 none on a ``topoff_lifetime`` one.
@@ -25,7 +25,6 @@ from tests._builds import FRAMEWORK_CHECKS
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RESEED = REPO_ROOT / "scripts/demo_seeds/reseed.py"
-EXAMPLE_TREE = REPO_ROOT / "src/osprey/templates/facilities/example"
 
 DCCT = {"id": "SR/DCCT1", "class": "BeamCurrentMonitor"}
 CURRENT = {"id": "DCCT:CURRENT", "on": {"device": "SR/DCCT1"}, "unit": "mA"}
@@ -49,7 +48,7 @@ def _files(seeds: dict[str, Any]) -> dict[str, Any]:
     return {
         "records/devices.yaml": [DCCT],
         "records/channels.yaml": [CURRENT, LIFETIME, OTHER, STATE],
-        "simulation/seeds.yaml": seeds,
+        "simulation/behaviours.yaml": seeds,
     }
 
 
@@ -76,14 +75,14 @@ def _one(tmp_path: Path, seeds: dict[str, Any], stage: str) -> Any:
 
 
 def test_the_model_carries_both_kinds() -> None:
-    seed = core.Seed.model_validate({**TOPOFF})
+    seed = core.Behaviour.model_validate({**TOPOFF})
     assert seed.topoff is not None
     assert (seed.topoff.ceiling, seed.topoff.lifetime_h, seed.topoff.period_s) == (
         500.0,
         10.0,
         30.0,
     )
-    assert core.Seed.model_validate(READS_LIFETIME).topoff_lifetime.of == "DCCT:CURRENT"
+    assert core.Behaviour.model_validate(READS_LIFETIME).topoff_lifetime.of == "DCCT:CURRENT"
 
 
 @pytest.mark.parametrize("missing", ["ceiling", "lifetime_h", "period_s"])
@@ -94,13 +93,17 @@ def test_a_topoff_states_all_three_fields(missing: str) -> None:
 
 
 def test_a_topoff_lifetime_states_of() -> None:
-    with pytest.raises(pydantic.ValidationError, match="of"):
+    with pytest.raises(pydantic.ValidationError) as caught:
         core.TopoffLifetime.model_validate({})
+    assert [(e["type"], e["loc"]) for e in caught.value.errors()] == [("missing", ("of",))]
 
 
 def test_a_topoff_takes_no_other_field() -> None:
-    with pytest.raises(pydantic.ValidationError):
+    with pytest.raises(pydantic.ValidationError) as caught:
         core.Topoff.model_validate({**TOPOFF["topoff"], "depth": 1.0})
+    assert [(e["type"], e["loc"]) for e in caught.value.errors()] == [
+        ("extra_forbidden", ("depth",))
+    ]
 
 
 def test_a_missing_field_stops_the_schema_stage(tmp_path: Path) -> None:
@@ -126,14 +129,14 @@ def test_lifetime_and_period_are_above_zero(tmp_path: Path, slot: str, value: fl
     error = _one(tmp_path, seeds, "records")
     assert error.kind == "value-invalid"
     assert f"`topoff.{slot}` is {value}, not above 0" in error.detail
-    assert error.sources == ("simulation/seeds.yaml",)
+    assert error.sources == ("simulation/behaviours.yaml",)
 
 
-def test_a_topoff_carries_no_nominal(tmp_path: Path) -> None:
-    seeds = {"DCCT:CURRENT": {"nominal": 400.0, **TOPOFF}}
+def test_a_topoff_carries_no_start(tmp_path: Path) -> None:
+    seeds = {"DCCT:CURRENT": {"start": 400.0, **TOPOFF}}
     error = _one(tmp_path, seeds, "records")
-    assert error.kind == "seed-invalid"
-    assert error.detail == "carries `nominal` beside `topoff`"
+    assert error.kind == "behaviour-invalid"
+    assert error.detail == "carries `start` beside `topoff`"
 
 
 def test_a_topoff_on_a_non_float_channel(tmp_path: Path) -> None:
@@ -145,8 +148,8 @@ def test_a_topoff_on_a_non_float_channel(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("of", "seeds", "why"),
     [
-        ("DCCT:OTHER", {}, "DCCT:OTHER has no `topoff` seed"),
-        ("DCCT:OTHER", {"DCCT:OTHER": {"nominal": 1.0}}, "DCCT:OTHER has no `topoff` seed"),
+        ("DCCT:OTHER", {}, "DCCT:OTHER has no `topoff` behaviour"),
+        ("DCCT:OTHER", {"DCCT:OTHER": {"start": 1.0}}, "DCCT:OTHER has no `topoff` behaviour"),
         ("DCCT:NOWHERE", {}, "DCCT:NOWHERE is no channel"),
     ],
     ids=["unseeded", "no-topoff", "unknown"],
@@ -157,11 +160,6 @@ def test_of_names_a_topoff_seed(tmp_path: Path, of: str, seeds: dict[str, Any], 
     assert report.failed == "records", _lines(report)
     details = [error.detail for error in report.errors if error.record_id == "DCCT:LIFETIME"]
     assert details == [f"`topoff_lifetime.of` {why}"], _lines(report)
-
-
-def test_the_example_facility_still_validates() -> None:
-    report = run_stages(EXAMPLE_TREE, project_name="example", extra_checks=FRAMEWORK_CHECKS)
-    assert report.ok, _lines(report)
 
 
 # --- reseed ----------------------------------------------------------------------------
@@ -202,7 +200,7 @@ def reseed_tree(tmp_path: Path) -> Path:
         {
             "records/devices.yaml": [DCCT],
             "records/channels.yaml": [current, lifetime],
-            "simulation/seeds.yaml": seeds,
+            "simulation/behaviours.yaml": seeds,
         },
     )
 
@@ -231,6 +229,8 @@ def test_reseed_keeps_rule_motion_on_a_topoff_and_none_on_its_lifetime(
 def test_a_moving_topoff_lifetime_is_refused(reseed_tree: Path) -> None:
     module = reseed_module()
     seeds = {"DCCT:CURRENT": TOPOFF, "DCCT:LIFETIME": {**READS_LIFETIME, "noise": {"absolute": 1}}}
-    (reseed_tree / "simulation" / "seeds.yaml").write_text(yaml.safe_dump(seeds), encoding="utf-8")
+    (reseed_tree / "simulation" / "behaviours.yaml").write_text(
+        yaml.safe_dump(seeds), encoding="utf-8"
+    )
     with pytest.raises(module.ReseedError, match="DCCT:LIFETIME"):
         module.reseed(reseed_tree, rules=RULES)

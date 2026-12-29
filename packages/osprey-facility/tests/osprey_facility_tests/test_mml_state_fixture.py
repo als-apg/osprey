@@ -36,7 +36,6 @@ These tests hold that fixture without MATLAB:
 from __future__ import annotations
 
 import base64
-import hashlib
 import json
 import math
 import re
@@ -63,14 +62,18 @@ from osprey_facility.layers.mml.record import (
     numeric,
     scalar_struct,
 )
+from osprey_facility_tests._harness._paths import PACKAGE_ROOT
+from osprey_facility_tests._mml_selftest import (
+    host_paths,
+    listed_sources,
+    report,
+    stale_sources,
+)
 from osprey_facility_tests.test_mml_record import VALUE_SET
 from osprey_facility_tests.test_mml_record_fixture import MATLAB_FORM
 
 #: The fixture folder.
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "mml_state"
-
-#: The package root, which the paths in ``sources.sha256`` are relative to.
-PACKAGE = Path(__file__).resolve().parents[2]
 
 #: The record folder.
 RECORD_DIR = "src/osprey_facility/layers/mml/matlab/record"
@@ -473,32 +476,12 @@ def _secrets() -> dict[str, str]:
 
 @pytest.fixture(scope="module")
 def sources() -> dict[str, str]:
-    """The listed sources: path in the package -> SHA-256."""
-    listed: dict[str, str] = {}
-    for line in (FIXTURE / "sources.sha256").read_text(encoding="ascii").splitlines():
-        match = re.fullmatch(r"([0-9a-f]{64})  (\S+)", line)
-        assert match, f"sources.sha256 has a line that is not '<sha256>  <path>': {line!r}"
-        listed[match.group(2)] = match.group(1)
-    return listed
+    return listed_sources(FIXTURE)
 
 
 @pytest.fixture(scope="module")
 def checks() -> tuple[list[str], list[str], dict[str, str]]:
-    """The self-test report: passed checks, failed checks, and its key lines."""
-    passed: list[str] = []
-    failed: list[str] = []
-    keys: dict[str, str] = {}
-    for line in (FIXTURE / "selftest.txt").read_text(encoding="ascii").splitlines():
-        if line.startswith("#"):
-            continue
-        if line.startswith("pass "):
-            passed.append(line[len("pass ") :])
-        elif line.startswith("FAIL "):
-            failed.append(line[len("FAIL ") :])
-        else:
-            key, _, value = line.partition(": ")
-            keys[key] = value
-    return passed, failed, keys
+    return report(FIXTURE)
 
 
 def _held(name: str, expected: record.Value) -> None:
@@ -532,7 +515,7 @@ class TestTheBytes:
             (FIXTURE / name).read_text(encoding="ascii")
             for name in (*RECORDS, "selftest.txt", "sources.sha256")
         )
-        assert not re.search(r"(^|[\s\"])/(home|Users|tmp|remote)/", text, re.M)
+        assert host_paths(text) == []
 
 
 class TestTheChain:
@@ -610,14 +593,10 @@ class TestStaleness:
 
     def test_every_helper_of_the_record_folder_is_listed(self, sources):
         """A helper added to the record folder's private/ changes what the recorders do."""
-        private = PACKAGE / RECORD_DIR / "private"
+        private = PACKAGE_ROOT / RECORD_DIR / "private"
         on_disk = {f"{RECORD_DIR}/private/{p.name}" for p in private.glob("*.m")}
         assert on_disk <= set(sources), STALE
 
     def test_each_listed_source_is_unchanged(self, sources):
-        stale = []
-        for path, digest in sources.items():
-            file = PACKAGE / path
-            if not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest() != digest:
-                stale.append(path)
+        stale = stale_sources(sources)
         assert not stale, f"{STALE}: {', '.join(stale)}"

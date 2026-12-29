@@ -70,7 +70,6 @@ def test_every_version_form_is_replaced(line: str) -> None:
 @pytest.mark.parametrize(
     "line",
     [
-        "requires_osprey_version: '>=2026.10.0'\n",
         '    "canopy_version": "0.0.2.dev291+g166989aad"\n',
         "certifi==2026.1.1\n",
         "image: neo4j:2026.1.1\n",

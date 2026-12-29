@@ -79,6 +79,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import IO, Any
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.layers.mml.mapping import (
     LAYER_DIR,
     MAPPING_FILE,
@@ -687,7 +688,7 @@ def _family_records(
     records = FacilityRecords(document)
     words = engine.words()
     found: dict[tuple[int, ...], list[Mapping[str, Any]]] = {}
-    for record in model.get("wiring", []):
+    for record in wired_channels(model.get("wiring", [])):
         channel = records.record("channel", str(record.get("address"))) or {}
         device = (channel.get("on") or {}).get("device")
         if device not in rows or record.get("direction") != direction:
@@ -821,7 +822,7 @@ def _responses(
             rounds.append(free)
         free.append((address, width, span))
 
-    monitors = {str(record["address"]): record for record in wiring}
+    monitors = {str(record["address"]): record for record in wired_channels(wiring)}
     found: dict[tuple[str, float], dict[str, float] | None] = {}
     for sweeps in rounds:
         result = engine.response_matrix(

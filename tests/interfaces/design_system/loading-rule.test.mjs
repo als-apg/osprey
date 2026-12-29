@@ -113,7 +113,8 @@ describe('a loading state written in a page is the helper’s markup', () => {
 
   test('the pages that write one are found', () => {
     const pages = sources(/\.html$/).filter(({ text }) => text.includes('osprey-loading--compact'));
-    expect(written.length).toBeGreaterThanOrEqual(4);
+    // The health and OKF panels each write one, so the scan is never vacuous.
+    expect(written.length).toBeGreaterThanOrEqual(2);
     expect(new Set(written.map(({ path }) => path)).size).toBe(pages.length);
   });
 

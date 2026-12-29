@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from osprey_connectors.simulation.state import (
-    Overlap,
+    Conflict,
     composed_set,
     parse_active_state,
     scenario_targets,
@@ -36,7 +36,7 @@ def test_a_composing_set_is_served_as_it_is() -> None:
 def test_a_set_writing_one_target_twice_is_served_as_nominal_alone() -> None:
     assert composed_set(VIEW, ["nominal", "burst", "leak"]) == (
         ["nominal"],
-        [Overlap(target="SR:VAC:PRESSURE", first="burst", second="leak")],
+        [Conflict(target="SR:VAC:PRESSURE", first="burst", second="leak")],
     )
 
 
@@ -52,37 +52,37 @@ def _targets(**scenarios: dict) -> dict[str, set[str]]:
     return {name: scenario_targets(scenario) for name, scenario in scenarios.items()}
 
 
-def test_still_composes_with_overrides_and_faults_on_the_same_address() -> None:
+def test_still_composes_with_overrides_and_errors_on_the_same_address() -> None:
     view = _targets(
         quiet={"still": ["SR:BPM1:X"]},
         pinned={"overrides": {"SR:BPM1:X": 1.0}},
-        faulted={"faults": {"optics": {"writes": {"SR:BPM1:X": {"offset": 1e-4}}}}},
+        offset={"errors": {"optics": {"targets": {"SR:BPM1:X": {"offset": 1e-4}}}}},
         logged={"archiver": [{"channel": "SR:BPM1:X", "events": []}]},
     )
 
     assert validate_composition(view, ["quiet", "pinned"]) == []
-    assert validate_composition(view, ["quiet", "faulted"]) == []
+    assert validate_composition(view, ["quiet", "offset"]) == []
     assert validate_composition(view, ["quiet", "logged"]) == []
 
 
-def test_a_still_overlaps_a_noise_scenario_on_each_reading_they_share() -> None:
+def test_a_still_conflicts_with_a_noise_scenario_on_each_reading_they_share() -> None:
     view = _targets(
         quiet={"still": ["SR:BPM1:X", "SR:BPM2:X", "SR:BPM3:X"]},
         loud={"noise": {"SR:BPM1:X": {"absolute": 0.1}, "SR:BPM2:X": {"absolute": 0.1}}},
     )
 
-    overlaps = validate_composition(view, ["nominal", "quiet", "loud"])
+    conflicts = validate_composition(view, ["nominal", "quiet", "loud"])
 
-    assert overlaps == [
-        Overlap(target="SR:BPM1:X", first="quiet", second="loud", motion=True),
-        Overlap(target="SR:BPM2:X", first="quiet", second="loud", motion=True),
+    assert conflicts == [
+        Conflict(target="SR:BPM1:X", first="quiet", second="loud", motion=True),
+        Conflict(target="SR:BPM2:X", first="quiet", second="loud", motion=True),
     ]
-    assert str(overlaps[0]) == (
-        "Scenarios 'quiet' and 'loud' both set the motion of 'SR:BPM1:X'; active scenarios must not"
+    assert str(conflicts[0]) == (
+        "Scenarios 'quiet' and 'loud' conflict: both set the motion of 'SR:BPM1:X'"
     )
 
 
-def test_a_listed_still_overlaps_a_couple_on_that_address_only() -> None:
+def test_a_listed_still_conflicts_with_a_couple_on_that_address_only() -> None:
     view = _targets(
         quiet={"still": ["SR:BPM1:X"]},
         thermal={
@@ -94,11 +94,11 @@ def test_a_listed_still_overlaps_a_couple_on_that_address_only() -> None:
     )
 
     assert validate_composition(view, ["thermal", "quiet"]) == [
-        Overlap(target="SR:BPM1:X", first="thermal", second="quiet", motion=True)
+        Conflict(target="SR:BPM1:X", first="thermal", second="quiet", motion=True)
     ]
 
 
-def test_a_channel_fault_and_an_override_on_one_address_overlap() -> None:
+def test_a_channel_fault_and_an_override_on_one_address_conflict() -> None:
     view = _targets(
         frozen={"channel_faults": {"SR:BPM1:X": "frozen"}},
         pinned={"overrides": {"SR:BPM1:X": 1.0}},
@@ -107,25 +107,40 @@ def test_a_channel_fault_and_an_override_on_one_address_overlap() -> None:
     )
 
     assert validate_composition(view, ["frozen", "pinned"]) == [
-        Overlap(target="SR:BPM1:X", first="frozen", second="pinned")
+        Conflict(target="SR:BPM1:X", first="frozen", second="pinned")
     ]
     assert validate_composition(view, ["frozen", "disconnected"]) == [
-        Overlap(target="SR:BPM1:X", first="frozen", second="disconnected")
+        Conflict(target="SR:BPM1:X", first="frozen", second="disconnected")
     ]
     assert validate_composition(view, ["frozen", "quiet"]) == []
 
 
-# -- fault writes belong to their model ------------------------------------------------
-
-
-def _writes(model: str, **variables: object) -> dict:
-    return {"faults": {model: {"writes": dict(variables)}}}
-
-
-def test_two_models_with_a_variable_of_one_name_compose() -> None:
+def test_two_scenarios_that_define_one_driver_conflict() -> None:
+    wander = {"kind": "wander", "amplitude": 1.0, "period_s": 300}
     view = _targets(
-        first=_writes("ring_a", **{"QD_1/dB1": 1e-3}),
-        second=_writes("ring_b", **{"QD_1/dB1": -2e-3}),
+        rf={"drivers": {"hall": wander}, "couple": {"SR:RF:T": [{"driver": "hall", "gain": 1.0}]}},
+        water={"drivers": {"hall": {**wander, "amplitude": 2.0}}},
+        follower={"couple": {"SR:BPM1:X": [{"driver": "hall", "gain": 1.0}]}},
+        named={"overrides": {"hall": 1.0}},
+    )
+
+    (conflict,) = validate_composition(view, ["rf", "water"])
+    assert str(conflict) == "Scenarios 'rf' and 'water' conflict: both change 'driver hall'"
+    # Following another scenario's driver is no conflict, nor is a channel of its name.
+    assert validate_composition(view, ["rf", "follower", "named"]) == []
+
+
+# -- error targets belong to their model -----------------------------------------------
+
+
+def _errors(model: str, **targets: dict[str, float]) -> dict:
+    return {"errors": {model: {"targets": dict(targets)}}}
+
+
+def test_two_models_with_an_element_of_one_name_compose() -> None:
+    view = _targets(
+        first=_errors("ring_a", QD_1={"dB1": 1e-3}),
+        second=_errors("ring_b", QD_1={"dB1": -2e-3}),
     )
 
     assert validate_composition(view, ["first", "second"]) == []
@@ -135,38 +150,59 @@ def test_two_models_with_a_variable_of_one_name_compose() -> None:
     )
 
 
-def test_one_variable_of_one_model_written_twice_overlaps() -> None:
+def test_one_field_of_one_target_of_one_model_stated_twice_conflicts() -> None:
     view = _targets(
-        first=_writes("ring_a", **{"QD_1/dB1": 1e-3, "QF_1/dB1": 1e-3}),
-        other=_writes("ring_b", **{"QD_1/dB1": 1e-3}),
-        second=_writes("ring_a", **{"QD_1/dB1": -2e-3}),
+        first=_errors("ring_a", QD_1={"dB1": 1e-3}, QF_1={"dB1": 1e-3}),
+        other=_errors("ring_b", QD_1={"dB1": 1e-3}),
+        second=_errors("ring_a", QD_1={"dB1": -2e-3}),
+        skewed=_errors("ring_a", QD_1={"dA1": 1e-3}),
     )
 
     assert validate_composition(view, ["first", "other", "second"]) == [
-        Overlap(target="QD_1/dB1", first="first", second="second")
+        Conflict(target="QD_1/dB1", first="first", second="second")
     ]
+    assert validate_composition(view, ["first", "skewed"]) == []
 
 
-def test_a_scenario_writing_one_name_in_two_models_composes_with_itself() -> None:
-    both = {"faults": {"ring_a": {"writes": {"X": 1}}, "ring_b": {"writes": {"X": 2}}}}
-    view = _targets(both=both, third=_writes("ring_b", X=3))
+def test_a_scenario_stating_one_name_in_two_models_composes_with_itself() -> None:
+    both = {
+        "errors": {
+            "ring_a": {"targets": {"X": {"dx": 1.0}}},
+            "ring_b": {"targets": {"X": {"dx": 2.0}}},
+        }
+    }
+    view = _targets(both=both, third=_errors("ring_b", X={"dx": 3.0}))
 
     assert validate_composition(view, ["both"]) == []
     assert validate_composition(view, ["both", "third"]) == [
-        Overlap(target="X", first="both", second="third")
+        Conflict(target="X/dx", first="both", second="third")
     ]
 
 
-@pytest.mark.parametrize("order", [("faulted", "pinned"), ("pinned", "faulted")])
-def test_a_fault_write_and_an_address_of_one_name_still_overlap(order: tuple[str, str]) -> None:
+@pytest.mark.parametrize("order", [("offset", "pinned"), ("pinned", "offset")])
+def test_an_error_and_a_channel_fault_on_an_address_of_one_name_still_conflict(
+    order: tuple[str, str],
+) -> None:
     view = _targets(
-        faulted=_writes("ring_a", **{"SR:BPM1:X": {"offset": 1e-4}}),
-        pinned={"overrides": {"SR:BPM1:X": 1.0}},
+        offset=_errors("ring_a", **{"SR:BPM1:X": {"offset": 1e-4}}),
+        pinned={"channel_faults": {"SR:BPM1:X": "frozen"}},
     )
 
     assert validate_composition(view, list(order)) == [
-        Overlap(target="SR:BPM1:X", first=order[0], second=order[1])
+        Conflict(target="SR:BPM1:X", first=order[0], second=order[1])
     ]
+
+
+@pytest.mark.parametrize("order", [("offset", "pinned"), ("pinned", "offset")])
+def test_an_error_and_an_override_on_an_address_of_one_name_compose(
+    order: tuple[str, str],
+) -> None:
+    view = _targets(
+        offset=_errors("ring_a", **{"SR:BPM1:X": {"offset": 1e-4}}),
+        pinned={"overrides": {"SR:BPM1:X": 1.0}},
+    )
+
+    assert validate_composition(view, list(order)) == []
 
 
 def test_two_stills_on_one_reading_compose() -> None:
@@ -258,7 +294,7 @@ def test_an_override_on_a_channel_another_scenario_archives_composes() -> None:
     assert validate_composition(view, ["logged", "pinned"]) == []
     assert validate_composition(view, ["pinned", "logged"]) == []
     assert validate_composition(view, ["logged", "pinned", "repinned"]) == [
-        Overlap(target="SR:RF:TEMP", first="pinned", second="repinned")
+        Conflict(target="SR:RF:TEMP", first="pinned", second="repinned")
     ]
 
 
@@ -270,7 +306,7 @@ ANCHOR = datetime(2026, 3, 14, 9, 26, 53, 120000, tzinfo=UTC)
 def test_a_written_set_and_anchor_read_back_through_the_parser(tmp_path: Path) -> None:
     path = tmp_path / "state" / "active_scenarios"
 
-    resolved = write_active_state(path, VIEW, ["thermal", "burst"], anchor=ANCHOR)
+    resolved = write_active_state(path, VIEW, ["thermal", "burst"], applied_at=ANCHOR)
 
     assert resolved == ["nominal", "thermal", "burst"]
     assert parse_active_state(path.read_text(encoding="utf-8")) == (
@@ -310,7 +346,7 @@ def test_a_set_that_cannot_be_activated_is_refused_before_the_file_is_written(
     path.write_text("thermal\n", encoding="utf-8")
 
     with pytest.raises(ValueError, match=message):
-        write_active_state(path, VIEW, names, anchor=ANCHOR)
+        write_active_state(path, VIEW, names, applied_at=ANCHOR)
 
     assert path.read_text(encoding="utf-8") == "thermal\n"
     assert [entry.name for entry in tmp_path.iterdir()] == ["active_scenarios"]

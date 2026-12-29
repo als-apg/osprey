@@ -36,6 +36,7 @@ from typing import Any
 import pytest
 import yaml
 
+from osprey.settings_sources import SETTINGS_SOURCES_FILENAME, WATCHDOGS_OFF_SECTION
 from tests._preset_data import bundle_source_root
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -216,7 +217,11 @@ def _render(source: Path, repo: Path, block: dict[str, Any] | None) -> dict[str,
         text=True,
     )
     assert done.returncode == 0, f"{done.stdout}\n{done.stderr}"
-    build = repo / "build"
+    return _snapshot(repo / "build")
+
+
+def _snapshot(build: Path) -> dict[str, str]:
+    """The render under *build*: path to content hash, no volatiles."""
     snapshot = {}
     for path in sorted(build.rglob("*")):
         relative = path.relative_to(build).as_posix()
@@ -262,9 +267,48 @@ def baseline(repo: Path) -> Iterator[tuple[dict[str, str], Path]]:
         )
 
 
+def _strip_the_section(build: Path) -> set[str]:
+    """Rewrite every sources file without its section, as the build wrote it before.
+
+    Each manifest that checksums a rewritten file is given the new checksum, so a
+    manifest's digest moves only by what the section moved. Returns the
+    ``build/``-relative paths of the sources files that held a section.
+    """
+    renamed: dict[str, str] = {}
+    held = set()
+    for path in sorted(build.rglob(SETTINGS_SOURCES_FILENAME)):
+        before = path.read_bytes()
+        document = json.loads(before)
+        if WATCHDOGS_OFF_SECTION not in document:
+            continue
+        del document[WATCHDOGS_OFF_SECTION]
+        after = (json.dumps(document, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        path.write_bytes(after)
+        renamed[f"sha256:{hashlib.sha256(before).hexdigest()}"] = (
+            f"sha256:{hashlib.sha256(after).hexdigest()}"
+        )
+        held.add(path.relative_to(build).as_posix())
+    for manifest in build.rglob(MANIFEST_NAME):
+        document = json.loads(manifest.read_text(encoding="utf-8"))
+        checksums = document.get("file_checksums")
+        if not isinstance(checksums, dict):
+            continue
+        moved = {name: renamed[value] for name, value in checksums.items() if value in renamed}
+        if moved:
+            checksums.update(moved)
+            manifest.write_text(json.dumps(document, indent=2), encoding="utf-8")
+    return held
+
+
 def test_a_disabled_block_renders_what_no_block_renders(
     repo: Path, no_block: dict[str, str]
 ) -> None:
+    """Apart from naming the switched-off watchdogs, a disabled block renders nothing.
+
+    The one stated difference is each render's ``watchdogs_off`` section of its
+    sources file and the manifest that checksums that file; with the section
+    taken out, every byte is the no-block render's.
+    """
     disabled = _render(
         ROOT,
         repo,
@@ -273,7 +317,16 @@ def test_a_disabled_block_renders_what_no_block_renders(
             "idle-agent": {**AGENT, "enabled": False},
         },
     )
-    assert _differing(no_block, disabled) == []
+    build = repo / "build"
+    for sources in build.rglob(SETTINGS_SOURCES_FILENAME):
+        section = json.loads(sources.read_text(encoding="utf-8"))[WATCHDOGS_OFF_SECTION]
+        assert sorted(section) == ["idle-agent", "idle-decision"], sources
+    held = _strip_the_section(build)
+    assert held
+    assert _differing(no_block, disabled) == sorted(
+        held | {(Path(path).parent / MANIFEST_NAME).as_posix().removeprefix("./") for path in held}
+    )
+    assert _differing(no_block, _snapshot(build)) == []
 
 
 def test_the_comparison_sees_an_enabled_watchdog(repo: Path, no_block: dict[str, str]) -> None:

@@ -129,7 +129,7 @@ Tell the contributor what you observed and which phase you're entering.
 
 ## Phase 2: Work
 
-The contributor edits code; the skill is mostly absent. Two reminders:
+The contributor edits code; the skill is mostly absent. Reminders:
 
 - **Add a changelog fragment as you go**, not at the end. One file per change
   under a directory the changelog gate covers
@@ -147,18 +147,37 @@ The contributor edits code; the skill is mostly absent. Two reminders:
   bullet's text: one or two user-facing sentences, without the leading `- `.
   Never add entries to `CHANGELOG.md` by hand — the release fold owns that
   file. `changelog.d/README.md` has the full rules.
-- **osprey-connectors V1 is frozen.** From osprey-connectors 2026.12.2, the
-  V1 contract release, the public API of `osprey_connectors` stays exactly as
+- **Ask whether the change is breaking.** What a deployment of the last release
+  did and no longer does, or does differently, is a breaking change. A changed
+  default or meaning counts, and no check finds it. For example:
+  - The raw terminal is off unless a login states `web.terminal: true`; it was
+    on.
+  - `osprey sim apply` without `--target` changes one simulator; it changed
+    both.
+  - A plan that writes without `"writes": True` is refused; it ran.
+
+  The fragment starts with `**Breaking change:**` and names the upgrade entry,
+  or one of the accepted reasons for having none. "Shipping a format change" in
+  `docs/source/reference/contracts/versioned-things.rst` says how to write an
+  entry and test it.
+- **osprey-connectors V1 is frozen.** From osprey-connectors 2026.12.4, the
+  V1 contract release, the public API of `osprey_connectors` stays as
   released: every public module, name and class member, their signatures and
-  what they do. Do not remove, rename or change any of them, and do not add
-  public API: it waits for the package's `v2/`. A module or name with a
-  `_`-prefixed part in its path is private and free to change. A failing test
-  under `packages/osprey-connectors/tests/osprey_connectors_tests/contract_v1/`
+  what they do. A module or name with a `_`-prefixed part in its path is
+  private and free to change. A change to the public API is a stated
+  exception, accepted by the connectors owner: list it in
+  `scripts/check_connectors_v1_freeze.py` (`ACCEPTED_NAMES`,
+  `ACCEPTED_REMOVALS`, `ACCEPTED_CHANGES` or `ACCEPTED_UNSEEN_CHANGES`) with a
+  one-line reason. The `connectors-v1-freeze` check compares the public API
+  with the `osprey-connectors-v2026.12.4` tag and fails on any departure not
+  listed there. A failing test under
+  `packages/osprey-connectors/tests/osprey_connectors_tests/contract_v1/`
   means the change breaks V1: fix the change, never the test. The
   `connectors-v1-contract` CI lane runs those tests as the tag has them, so an
-  edit to them here does not pass it. The `connectors-v1-freeze` check compares
-  the public API with the `osprey-connectors-v2026.12.2` tag and fails on any
-  departure.
+  edit to them here does not pass it. When an accepted exception retires what
+  a contract test pins, list that test under
+  `[tool.osprey-connectors.compat.retired-contract-tests]` in the package's
+  `pyproject.toml` with its reason.
 - Keep the change focused. If the working tree starts to span unrelated
   concerns (e.g., "fix bug X" plus an unrelated refactor), suggest invoking
   the external `commit-organize` skill, if installed, to split it before
@@ -244,7 +263,8 @@ The contributor edits code; the skill is mostly absent. Two reminders:
    - **Body** — pull from the commit messages and the fragments in
      `changelog.d/`. Sections:
      - `## Summary` — 1-3 bullets, *why* this change.
-     - `## Changes` — what landed.
+     - `## Changes` — what landed, breaking changes first with their upgrade
+       entries.
      - `## Test plan` — bulleted checklist of how this was validated.
      - `## Related issues` — if any.
 

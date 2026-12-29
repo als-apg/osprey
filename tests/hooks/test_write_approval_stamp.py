@@ -44,8 +44,8 @@ VA_ENDPOINT = "pva://127.0.0.1:5074"
 #: `Target:` line is rendered from this and from nothing else, so a test that
 #: wants a named machine has to put a LIVE report on disk beside the record.
 TARGET_METADATA = {
-    "live": {"label": "LIVE MACHINE", "endpoint": LIVE_ENDPOINT, "real_machine": True},
-    "va": {"label": "Virtual accelerator", "endpoint": VA_ENDPOINT, "real_machine": False},
+    "live": {"label": "LIVE MACHINE", "endpoint": LIVE_ENDPOINT},
+    "va": {"label": "Virtual accelerator", "endpoint": VA_ENDPOINT},
 }
 
 #: The tool name Claude Code passes for the controls server's write tool.
@@ -58,6 +58,10 @@ SESSION_B = "kernel:9f3c1a2b"
 # ---------------------------------------------------------------------------
 # fixtures / helpers
 # ---------------------------------------------------------------------------
+
+
+#: Every hook here renders against the framework's servers, as a build writes them.
+pytestmark = pytest.mark.usefixtures("framework_render")
 
 
 @pytest.fixture

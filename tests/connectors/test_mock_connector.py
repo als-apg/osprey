@@ -374,8 +374,8 @@ class TestVAInProcessConnector:
             tmp_path,
             readings=["BEAM:CUT", "BEAM:LIVE"],
             channels={
-                "BEAM:CUT": {"simulation": {"nominal": 1.0}},
-                "BEAM:LIVE": {"simulation": {"nominal": 2.0}},
+                "BEAM:CUT": {"simulation": {"start": 1.0}},
+                "BEAM:LIVE": {"simulation": {"start": 2.0}},
             },
         )
         self._fault(view, {"BEAM:CUT": "disconnected"})
@@ -416,8 +416,8 @@ class TestVAInProcessConnector:
             tmp_path,
             readings=["BEAM:NOISY", "BEAM:QUIET"],
             channels={
-                "BEAM:NOISY": {"simulation": {"nominal": 1.0, "noise": {"absolute": 0.1}}},
-                "BEAM:QUIET": {"simulation": {"nominal": 2.0}},
+                "BEAM:NOISY": {"simulation": {"start": 1.0, "noise": {"absolute": 0.1}}},
+                "BEAM:QUIET": {"simulation": {"start": 2.0}},
             },
         )
         if tick_s is not None:
@@ -646,7 +646,7 @@ class TestVAInProcessConnector:
 
 
 #: Readbacks whose seeds move, so a window of their history varies.
-_MOVING = {"simulation": {"nominal": 500.0, "noise": {"absolute": 1.0}}}
+_MOVING = {"simulation": {"start": 500.0, "noise": {"absolute": 1.0}}}
 
 
 def _archived_tree(tmp_path, *readings):

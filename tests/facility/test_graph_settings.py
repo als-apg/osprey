@@ -44,7 +44,7 @@ def _records() -> FacilityRecords:
 
 
 def _inputs(config: dict[str, Any], root: Path) -> ViewInputs:
-    return ViewInputs(records=_records(), rendered_config=config, facility_dir=root, served=[])
+    return ViewInputs(records=_records(), rendered_config=config, facility_dir=root, simulated=[])
 
 
 def test_the_defaults_are_all_and_all() -> None:

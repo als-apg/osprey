@@ -40,8 +40,8 @@ function resizePanel(width) {
   for (const cb of observers) cb([{ contentRect: { width } }]);
 }
 
-/** Fixture mirroring index.html's pane roots and drawers. */
-function mountFixture({ settings = true } = {}) {
+/** Fixture mirroring index.html's pane roots and drawer. */
+function mountFixture() {
   document.body.innerHTML = `
     <div class="app-container" id="ariel-app">
       <div class="ariel-shell">
@@ -60,13 +60,9 @@ function mountFixture({ settings = true } = {}) {
         </section>
       </div>
     </div>
-    ${settings ? '<div id="settings-drawer"></div>' : ''}
     <div id="status-drawer"><button id="refresh-status"></button><div id="status-content"></div></div>
   `;
-  for (const id of ['settings-drawer', 'status-drawer']) {
-    const el = document.getElementById(id);
-    if (el) fakeDrawer(el);
-  }
+  fakeDrawer(byId('status-drawer'));
 }
 
 /**
@@ -110,9 +106,9 @@ function press(el, key) {
 }
 
 /** @param {string} url */
-async function boot(url = '/', fixture = {}) {
+async function boot(url = '/') {
   history.replaceState(null, '', url);
-  mountFixture(fixture);
+  mountFixture();
   vi.resetModules();
   store = await import('../../../src/osprey/interfaces/ariel/static/js/store.js');
   layout = await import('../../../src/osprey/interfaces/ariel/static/js/layout.js');
@@ -294,41 +290,35 @@ describe('stacked and Back', () => {
   });
 });
 
-describe('drawers', () => {
-  test('store -> DOM opens and closes each drawer', async () => {
+describe('drawer', () => {
+  test('store -> DOM opens and closes the status drawer', async () => {
     await boot('/');
     store.setState({ drawer: 'status' });
     expect(byId('status-drawer').hasAttribute('open')).toBe(true);
-    store.setState({ drawer: 'settings' });
-    expect(byId('settings-drawer').hasAttribute('open')).toBe(true);
-    expect(byId('status-drawer').hasAttribute('open')).toBe(false);
     store.setState({ drawer: null });
-    expect(byId('settings-drawer').hasAttribute('open')).toBe(false);
+    expect(byId('status-drawer').hasAttribute('open')).toBe(false);
   });
 
-  test('a drawer opening or closing itself is written back', async () => {
+  test('the drawer opening or closing itself is written back', async () => {
     await boot('/');
-    /** @type {any} */ (byId('settings-drawer')).open(); // e.g. the display menu's Settings
-    expect(store.getState().drawer).toBe('settings');
-    /** @type {any} */ (byId('settings-drawer')).close(); // e.g. Esc or the backdrop
+    /** @type {any} */ (byId('status-drawer')).open();
+    expect(store.getState().drawer).toBe('status');
+    /** @type {any} */ (byId('status-drawer')).close(); // e.g. Esc or the backdrop
     expect(store.getState().drawer).toBe(null);
   });
 
   test('a vetoed close leaves the store on the drawer actually open', async () => {
     await boot('/');
-    store.setState({ drawer: 'settings' });
-    /** @type {any} */ (byId('settings-drawer')).veto = true;
     store.setState({ drawer: 'status' });
-    expect(byId('settings-drawer').hasAttribute('open')).toBe(true);
-    expect(byId('status-drawer').hasAttribute('open')).toBe(false);
-    expect(store.getState().drawer).toBe('settings');
+    /** @type {any} */ (byId('status-drawer')).veto = true;
     store.setState({ drawer: null });
-    expect(store.getState().drawer).toBe('settings');
+    expect(byId('status-drawer').hasAttribute('open')).toBe(true);
+    expect(store.getState().drawer).toBe('status');
   });
 
-  test("drawer:'settings' is a no-op when the settings drawer was removed", async () => {
-    await boot('/', { settings: false });
-    store.setState({ drawer: 'settings' });
+  test('a drawer name the page does not have is a no-op', async () => {
+    await boot('/');
+    store.setState({ drawer: /** @type {any} */ ('settings') });
     expect(byId('status-drawer').hasAttribute('open')).toBe(false);
   });
 });

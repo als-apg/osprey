@@ -1,0 +1,1 @@
+  - `by`: `magnet` steps one magnet per column, `group` steps the whole group as one column; {pyaml_grouping_kinds} only; omit for magnet.

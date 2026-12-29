@@ -284,7 +284,7 @@ def _one_setpoint_view(root: Path) -> Path:
     reach it.
     """
     documents = {
-        "served_models.json": {"models": ["texture"]},
+        "simulated_models.json": {"models": ["texture"]},
         "addresses.json": {"channels": [SETPOINT], "status": []},
         "variables.json": {
             "code": "T",
@@ -292,7 +292,7 @@ def _one_setpoint_view(root: Path) -> Path:
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],
@@ -313,7 +313,7 @@ def _one_setpoint_view(root: Path) -> Path:
                 }
             ],
         },
-        "seeds.json": {"seeds": {SETPOINT: {"nominal": NOMINAL}}},
+        "behaviours.json": {"behaviours": {SETPOINT: {"start": NOMINAL}}},
         "scenarios.json": {"scenarios": [{"name": "nominal"}]},
     }
     view = root / "data" / "simulator"
@@ -338,7 +338,7 @@ class TestCurrentValueFirst:
         )
 
         assert events == [True, pytest.approx(NOMINAL)]
-        await connector._notify()
+        await connector._periodic_pass()
         assert events == [True, pytest.approx(NOMINAL)], "an unchanged value is sent once"
         await connector.disconnect()
 

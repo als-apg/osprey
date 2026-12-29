@@ -207,18 +207,16 @@ def test_an_unoffered_name_refused_then_corrected_passes(records):
         assert _judge(_run([erring, *_clean()], _answer(expected)), records) == []
 
 
-def test_a_refusal_the_agent_never_corrects_fails(records):
-    """A refused request after the last successful one of that tool is left standing."""
+def test_a_refusal_the_agent_never_corrects_does_not_fail(records):
+    """A refused request after the last successful one of that tool decides nothing."""
     expected = expected_horizontal_bpms(records)
     probe = _options("device", {**MACHINE, "sector": "S1", "class": "Dipole"})
     assert probe.is_error
 
-    failures = _judge(_run([*_clean(), probe], _answer(expected)), records)
-
-    assert any(GET_OPTIONS in failure for failure in failures), failures
+    assert _judge(_run([*_clean(), probe], _answer(expected)), records) == []
 
 
-def test_an_error_that_is_no_input_refusal_fails(records):
+def test_a_fault_of_the_stack_fails(records):
     expected = expected_horizontal_bpms(records)
     crashed = _trace(
         GET_OPTIONS,

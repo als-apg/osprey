@@ -1,11 +1,11 @@
-"""What ``virtual_accelerator.live_standin:`` makes the rendered config say.
+"""What ``virtual_accelerator.standin:`` makes the rendered config say.
 
-A stand-in is a *second* virtual accelerator, stood up beside the sandbox one
+A stand-in is a *second* simulator, stood up beside the virtual accelerator's
 and dressed as the facility's machine, so an operator can rehearse the warnings,
 the acknowledgments and the write refusals against something that cannot move a
 magnet. It is a **third control target**, ``standin``, and not a mode of the
 first: it gets a connector block of its own,
-``control_system.connector.live_standin``, which
+``control_system.connector.standin``, which
 :func:`osprey_connectors.types.resolve_target` hands to the EPICS connector when
 a session asks for ``standin``.
 
@@ -40,7 +40,7 @@ describe how the *deployment* is run, not where one of its targets lives, and a
 build that derived them would be answering a question the profile had already
 answered. The one thing the build does own is the stand-in's own block, which is
 why a profile spelling any of those leaves itself is refused
-(:func:`live_standin_duplicate_key_errors`) rather than overridden.
+(:func:`standin_duplicate_key_errors`) rather than overridden.
 """
 
 from __future__ import annotations
@@ -55,15 +55,15 @@ from .build_profile_schema import VAConfig
 
 #: Rendered subtree the ``standin`` target is configured from — the stand-in's
 #: own connector block, keyed by the connector type
-#: :data:`osprey_connectors.types.LIVE_STANDIN` that
+#: :data:`osprey_connectors.types.STANDIN` that
 #: :func:`osprey_connectors.types.resolve_target` answers ``standin`` with.
-_STANDIN_PREFIX = "control_system.connector.live_standin"
+_STANDIN_PREFIX = "control_system.connector.standin"
 
-#: Rendered subtree of the sandbox virtual accelerator — read, never written:
+#: Rendered subtree of the virtual accelerator — read, never written:
 #: it is where the probe channel below is copied *from*.
 _VA_PREFIX = "control_system.connector.virtual_accelerator"
 
-#: Where the sandbox VA states the channel that proves it reachable.
+#: Where the virtual accelerator states the channel that proves it reachable.
 VA_PROBE_CHANNEL_KEY = f"{_VA_PREFIX}.probe_channel"
 
 #: Where the stand-in restates it, so ``standin`` is switchable at all.
@@ -78,7 +78,7 @@ PROBE_CHANNEL_KEY = f"{_STANDIN_PREFIX}.probe_channel"
 #: and *what proves it reachable* are these keys; whether a given login may
 #: write to it is the render's tier (``control_system.writes``), exactly as it
 #: is for the ``epics`` block beside it.
-LIVE_STANDIN_DERIVED_KEYS: tuple[str, ...] = (
+STANDIN_DERIVED_KEYS: tuple[str, ...] = (
     f"{_STANDIN_PREFIX}.gateways.read_only.address",
     f"{_STANDIN_PREFIX}.gateways.read_only.port",
     f"{_STANDIN_PREFIX}.gateways.read_only.use_name_server",
@@ -89,7 +89,7 @@ LIVE_STANDIN_DERIVED_KEYS: tuple[str, ...] = (
 )
 
 
-def live_standin_config_overrides(
+def standin_config_overrides(
     virtual_accelerator: VAConfig | None,
     config: Any,
     rendered_config: Any,
@@ -116,12 +116,12 @@ def live_standin_config_overrides(
     Returns:
         Dotted config keys to apply after the profile's own, empty when the
         profile asks for no stand-in. Every key is under
-        ``control_system.connector.live_standin``: the facility's own ``epics``
+        ``control_system.connector.standin``: the facility's own ``epics``
         block is never among them.
     """
-    if virtual_accelerator is None or virtual_accelerator.live_standin is None:
+    if virtual_accelerator is None or virtual_accelerator.standin is None:
         return {}
-    port = virtual_accelerator.live_standin
+    port = virtual_accelerator.standin
     overrides: dict[str, Any] = {}
     for lane in ("read_only", "write_access"):
         overrides[f"{_STANDIN_PREFIX}.gateways.{lane}.address"] = LOOPBACK_HOSTNAME
@@ -133,12 +133,10 @@ def live_standin_config_overrides(
     return overrides
 
 
-def live_standin_duplicate_key_errors(
-    virtual_accelerator: VAConfig | None, config: Any
-) -> list[str]:
+def standin_duplicate_key_errors(virtual_accelerator: VAConfig | None, config: Any) -> list[str]:
     """Refuse a profile that states the stand-in's address in both homes.
 
-    The build derives these keys from ``live_standin``, so a ``config:`` entry
+    The build derives these keys from ``virtual_accelerator.standin``, so a ``config:`` entry
     saying the same thing is not an override — it is a second home for one
     fact, free to disagree with the first, and the derived value is the one that
     wins. Disagreement is the dangerous shape here: an address left in
@@ -153,7 +151,7 @@ def live_standin_duplicate_key_errors(
     Checked spelling-independently (the dotted key, a mapping under any dotted
     prefix, a fully nested ``control_system:`` subtree all reach the same
     rendered leaf), and leaf by leaf rather than by prefix — see
-    :data:`LIVE_STANDIN_DERIVED_KEYS`.
+    :data:`STANDIN_DERIVED_KEYS`.
 
     Args:
         virtual_accelerator: The parsed ``virtual_accelerator:`` block, or
@@ -164,21 +162,21 @@ def live_standin_duplicate_key_errors(
         One error per derived key the profile also reaches, in the order the
         keys are derived; empty when there is no stand-in or no overlap.
     """
-    if virtual_accelerator is None or virtual_accelerator.live_standin is None:
+    if virtual_accelerator is None or virtual_accelerator.standin is None:
         return []
     addressed = _expand_dotted(config)
-    port = virtual_accelerator.live_standin
+    port = virtual_accelerator.standin
     return [
         f"the profile's `config:` block reaches `{key}` while "
-        f"`virtual_accelerator.live_standin: {port}` is set — one fact, two "
+        f"`virtual_accelerator.standin: {port}` is set — one fact, two "
         f"homes, free to disagree. The stand-in owns that key: the build points "
-        f"`{_STANDIN_PREFIX}` at the second virtual accelerator on "
+        f"`{_STANDIN_PREFIX}` at the stand-in's simulator on "
         f"{LOOPBACK_HOSTNAME}:{port}, so the derived value wins and yours would "
         f"sit in the profile looking like it was in force. To address a machine "
         f"yourself, address the one your facility runs: "
         f"`control_system.connector.epics` is the `live` target and this build "
         f"never touches it."
-        for key in LIVE_STANDIN_DERIVED_KEYS
+        for key in STANDIN_DERIVED_KEYS
         if _addresses(addressed, key)
     ]
 

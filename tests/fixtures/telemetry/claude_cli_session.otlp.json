@@ -1,7 +1,7 @@
 {
  "authorization": "Basic <identity>:<password>",
- "captured_at": "2026-11-14T01:07:30.008376Z",
- "cli_version": "2.1.322",
+ "captured_at": "2026-12-22T11:53:19.290579Z",
+ "cli_version": "2.1.355",
  "protocol": "http/protobuf",
  "requests": [
   {
@@ -13,7 +13,7 @@
         {
          "key": "terminal.session",
          "value": {
-          "stringValue": "contract-86d56b416243"
+          "stringValue": "contract-fc640beac9af"
          }
         },
         {
@@ -43,7 +43,7 @@
         {
          "key": "service.version",
          "value": {
-          "stringValue": "2.1.322"
+          "stringValue": "2.1.355"
          }
         }
        ]
@@ -56,7 +56,7 @@
            {
             "key": "terminal.session",
             "value": {
-             "stringValue": "contract-86d56b416243"
+             "stringValue": "contract-fc640beac9af"
             }
            },
            {
@@ -68,7 +68,7 @@
            {
             "key": "session.id",
             "value": {
-             "stringValue": "15bd2b63-f698-4794-9cfe-224b569d67b3"
+             "stringValue": "b53477b1-208a-490e-8897-329926d21cfc"
             }
            },
            {
@@ -86,7 +86,7 @@
            {
             "key": "terminal.type",
             "value": {
-             "stringValue": "ghostty"
+             "stringValue": "iTerm.app"
             }
            },
            {
@@ -98,7 +98,7 @@
            {
             "key": "event.timestamp",
             "value": {
-             "stringValue": "2026-11-14T01:07:26.012Z"
+             "stringValue": "2026-12-22T11:53:15.492Z"
             }
            },
            {
@@ -141,15 +141,15 @@
           "body": {
            "stringValue": "claude_code.managed_settings_resolved"
           },
-          "observedTimeUnixNano": "1794618446012000000",
-          "timeUnixNano": "1794618446012000000"
+          "observedTimeUnixNano": "1797940395492000000",
+          "timeUnixNano": "1797940395492000000"
          },
          {
           "attributes": [
            {
             "key": "terminal.session",
             "value": {
-             "stringValue": "contract-86d56b416243"
+             "stringValue": "contract-fc640beac9af"
             }
            },
            {
@@ -161,7 +161,7 @@
            {
             "key": "session.id",
             "value": {
-             "stringValue": "15bd2b63-f698-4794-9cfe-224b569d67b3"
+             "stringValue": "b53477b1-208a-490e-8897-329926d21cfc"
             }
            },
            {
@@ -179,7 +179,7 @@
            {
             "key": "terminal.type",
             "value": {
-             "stringValue": "ghostty"
+             "stringValue": "iTerm.app"
             }
            },
            {
@@ -191,7 +191,7 @@
            {
             "key": "event.timestamp",
             "value": {
-             "stringValue": "2026-11-14T01:07:26.033Z"
+             "stringValue": "2026-12-22T11:53:15.497Z"
             }
            },
            {
@@ -276,15 +276,15 @@
           "body": {
            "stringValue": "claude_code.plugin_loaded"
           },
-          "observedTimeUnixNano": "1794618446033000000",
-          "timeUnixNano": "1794618446033000000"
+          "observedTimeUnixNano": "1797940395497000000",
+          "timeUnixNano": "1797940395497000000"
          },
          {
           "attributes": [
            {
             "key": "terminal.session",
             "value": {
-             "stringValue": "contract-86d56b416243"
+             "stringValue": "contract-fc640beac9af"
             }
            },
            {
@@ -296,7 +296,7 @@
            {
             "key": "session.id",
             "value": {
-             "stringValue": "15bd2b63-f698-4794-9cfe-224b569d67b3"
+             "stringValue": "b53477b1-208a-490e-8897-329926d21cfc"
             }
            },
            {
@@ -314,7 +314,7 @@
            {
             "key": "terminal.type",
             "value": {
-             "stringValue": "ghostty"
+             "stringValue": "iTerm.app"
             }
            },
            {
@@ -326,7 +326,7 @@
            {
             "key": "event.timestamp",
             "value": {
-             "stringValue": "2026-11-14T01:07:26.033Z"
+             "stringValue": "2026-12-22T11:53:15.497Z"
             }
            },
            {
@@ -411,15 +411,15 @@
           "body": {
            "stringValue": "claude_code.plugin_loaded"
           },
-          "observedTimeUnixNano": "1794618446033000000",
-          "timeUnixNano": "1794618446033000000"
+          "observedTimeUnixNano": "1797940395497000000",
+          "timeUnixNano": "1797940395497000000"
          },
          {
           "attributes": [
            {
             "key": "terminal.session",
             "value": {
-             "stringValue": "contract-86d56b416243"
+             "stringValue": "contract-fc640beac9af"
             }
            },
            {
@@ -431,7 +431,7 @@
            {
             "key": "session.id",
             "value": {
-             "stringValue": "15bd2b63-f698-4794-9cfe-224b569d67b3"
+             "stringValue": "b53477b1-208a-490e-8897-329926d21cfc"
             }
            },
            {
@@ -449,7 +449,7 @@
            {
             "key": "terminal.type",
             "value": {
-             "stringValue": "ghostty"
+             "stringValue": "iTerm.app"
             }
            },
            {
@@ -461,7 +461,7 @@
            {
             "key": "event.timestamp",
             "value": {
-             "stringValue": "2026-11-14T01:07:26.034Z"
+             "stringValue": "2026-12-22T11:53:15.497Z"
             }
            },
            {
@@ -546,15 +546,15 @@
           "body": {
            "stringValue": "claude_code.plugin_loaded"
           },
-          "observedTimeUnixNano": "1794618446034000000",
-          "timeUnixNano": "1794618446034000000"
+          "observedTimeUnixNano": "1797940395497000000",
+          "timeUnixNano": "1797940395497000000"
          },
          {
           "attributes": [
            {
             "key": "terminal.session",
             "value": {
-             "stringValue": "contract-86d56b416243"
+             "stringValue": "contract-fc640beac9af"
             }
            },
            {
@@ -566,7 +566,7 @@
            {
             "key": "session.id",
             "value": {
-             "stringValue": "15bd2b63-f698-4794-9cfe-224b569d67b3"
+             "stringValue": "b53477b1-208a-490e-8897-329926d21cfc"
             }
            },
            {
@@ -584,7 +584,7 @@
            {
             "key": "terminal.type",
             "value": {
-             "stringValue": "ghostty"
+             "stringValue": "iTerm.app"
             }
            },
            {
@@ -596,7 +596,7 @@
            {
             "key": "event.timestamp",
             "value": {
-             "stringValue": "2026-11-14T01:07:26.034Z"
+             "stringValue": "2026-12-22T11:53:15.497Z"
             }
            },
            {
@@ -681,15 +681,15 @@
           "body": {
            "stringValue": "claude_code.plugin_loaded"
           },
-          "observedTimeUnixNano": "1794618446034000000",
-          "timeUnixNano": "1794618446034000000"
+          "observedTimeUnixNano": "1797940395497000000",
+          "timeUnixNano": "1797940395497000000"
          },
          {
           "attributes": [
            {
             "key": "terminal.session",
             "value": {
-             "stringValue": "contract-86d56b416243"
+             "stringValue": "contract-fc640beac9af"
             }
            },
            {
@@ -701,7 +701,7 @@
            {
             "key": "session.id",
             "value": {
-             "stringValue": "15bd2b63-f698-4794-9cfe-224b569d67b3"
+             "stringValue": "b53477b1-208a-490e-8897-329926d21cfc"
             }
            },
            {
@@ -719,7 +719,412 @@
            {
             "key": "terminal.type",
             "value": {
-             "stringValue": "ghostty"
+             "stringValue": "iTerm.app"
+            }
+           },
+           {
+            "key": "event.name",
+            "value": {
+             "stringValue": "plugin_loaded"
+            }
+           },
+           {
+            "key": "event.timestamp",
+            "value": {
+             "stringValue": "2026-12-22T11:53:15.497Z"
+            }
+           },
+           {
+            "key": "event.sequence",
+            "value": {
+             "intValue": "5"
+            }
+           },
+           {
+            "key": "plugin.name",
+            "value": {
+             "stringValue": "cc-plugin-flag-gate"
+            }
+           },
+           {
+            "key": "marketplace.name",
+            "value": {
+             "stringValue": "builtin"
+            }
+           },
+           {
+            "key": "plugin.scope",
+            "value": {
+             "stringValue": "default-bundle"
+            }
+           },
+           {
+            "key": "enabled_via",
+            "value": {
+             "stringValue": "default-enable"
+            }
+           },
+           {
+            "key": "plugin_id_hash",
+            "value": {
+             "stringValue": "817970fc338926ee"
+            }
+           },
+           {
+            "key": "has_hooks",
+            "value": {
+             "boolValue": true
+            }
+           },
+           {
+            "key": "has_mcp",
+            "value": {
+             "boolValue": false
+            }
+           },
+           {
+            "key": "host_owned_mcp",
+            "value": {
+             "boolValue": false
+            }
+           },
+           {
+            "key": "skill_path_count",
+            "value": {
+             "intValue": "0"
+            }
+           },
+           {
+            "key": "command_path_count",
+            "value": {
+             "intValue": "0"
+            }
+           },
+           {
+            "key": "agent_path_count",
+            "value": {
+             "intValue": "0"
+            }
+           },
+           {
+            "key": "safe_mode",
+            "value": {
+             "stringValue": "false"
+            }
+           }
+          ],
+          "body": {
+           "stringValue": "claude_code.plugin_loaded"
+          },
+          "observedTimeUnixNano": "1797940395497000000",
+          "timeUnixNano": "1797940395497000000"
+         },
+         {
+          "attributes": [
+           {
+            "key": "terminal.session",
+            "value": {
+             "stringValue": "contract-fc640beac9af"
+            }
+           },
+           {
+            "key": "user.id",
+            "value": {
+             "stringValue": "<redacted>"
+            }
+           },
+           {
+            "key": "session.id",
+            "value": {
+             "stringValue": "b53477b1-208a-490e-8897-329926d21cfc"
+            }
+           },
+           {
+            "key": "anthropic.provider",
+            "value": {
+             "stringValue": "firstParty"
+            }
+           },
+           {
+            "key": "anthropic.custom_base_url",
+            "value": {
+             "boolValue": true
+            }
+           },
+           {
+            "key": "terminal.type",
+            "value": {
+             "stringValue": "iTerm.app"
+            }
+           },
+           {
+            "key": "event.name",
+            "value": {
+             "stringValue": "plugin_loaded"
+            }
+           },
+           {
+            "key": "event.timestamp",
+            "value": {
+             "stringValue": "2026-12-22T11:53:15.497Z"
+            }
+           },
+           {
+            "key": "event.sequence",
+            "value": {
+             "intValue": "6"
+            }
+           },
+           {
+            "key": "plugin.name",
+            "value": {
+             "stringValue": "cc-plugin-flag"
+            }
+           },
+           {
+            "key": "marketplace.name",
+            "value": {
+             "stringValue": "builtin"
+            }
+           },
+           {
+            "key": "plugin.scope",
+            "value": {
+             "stringValue": "default-bundle"
+            }
+           },
+           {
+            "key": "enabled_via",
+            "value": {
+             "stringValue": "default-enable"
+            }
+           },
+           {
+            "key": "plugin_id_hash",
+            "value": {
+             "stringValue": "9f853d0fb88238ac"
+            }
+           },
+           {
+            "key": "has_hooks",
+            "value": {
+             "boolValue": true
+            }
+           },
+           {
+            "key": "has_mcp",
+            "value": {
+             "boolValue": false
+            }
+           },
+           {
+            "key": "host_owned_mcp",
+            "value": {
+             "boolValue": false
+            }
+           },
+           {
+            "key": "skill_path_count",
+            "value": {
+             "intValue": "0"
+            }
+           },
+           {
+            "key": "command_path_count",
+            "value": {
+             "intValue": "0"
+            }
+           },
+           {
+            "key": "agent_path_count",
+            "value": {
+             "intValue": "0"
+            }
+           },
+           {
+            "key": "safe_mode",
+            "value": {
+             "stringValue": "false"
+            }
+           }
+          ],
+          "body": {
+           "stringValue": "claude_code.plugin_loaded"
+          },
+          "observedTimeUnixNano": "1797940395497000000",
+          "timeUnixNano": "1797940395497000000"
+         },
+         {
+          "attributes": [
+           {
+            "key": "terminal.session",
+            "value": {
+             "stringValue": "contract-fc640beac9af"
+            }
+           },
+           {
+            "key": "user.id",
+            "value": {
+             "stringValue": "<redacted>"
+            }
+           },
+           {
+            "key": "session.id",
+            "value": {
+             "stringValue": "b53477b1-208a-490e-8897-329926d21cfc"
+            }
+           },
+           {
+            "key": "anthropic.provider",
+            "value": {
+             "stringValue": "firstParty"
+            }
+           },
+           {
+            "key": "anthropic.custom_base_url",
+            "value": {
+             "boolValue": true
+            }
+           },
+           {
+            "key": "terminal.type",
+            "value": {
+             "stringValue": "iTerm.app"
+            }
+           },
+           {
+            "key": "event.name",
+            "value": {
+             "stringValue": "plugin_loaded"
+            }
+           },
+           {
+            "key": "event.timestamp",
+            "value": {
+             "stringValue": "2026-12-22T11:53:15.498Z"
+            }
+           },
+           {
+            "key": "event.sequence",
+            "value": {
+             "intValue": "7"
+            }
+           },
+           {
+            "key": "plugin.name",
+            "value": {
+             "stringValue": "cc-plugin-verbs"
+            }
+           },
+           {
+            "key": "marketplace.name",
+            "value": {
+             "stringValue": "builtin"
+            }
+           },
+           {
+            "key": "plugin.scope",
+            "value": {
+             "stringValue": "default-bundle"
+            }
+           },
+           {
+            "key": "enabled_via",
+            "value": {
+             "stringValue": "default-enable"
+            }
+           },
+           {
+            "key": "plugin_id_hash",
+            "value": {
+             "stringValue": "ada461765e64225c"
+            }
+           },
+           {
+            "key": "has_hooks",
+            "value": {
+             "boolValue": true
+            }
+           },
+           {
+            "key": "has_mcp",
+            "value": {
+             "boolValue": false
+            }
+           },
+           {
+            "key": "host_owned_mcp",
+            "value": {
+             "boolValue": false
+            }
+           },
+           {
+            "key": "skill_path_count",
+            "value": {
+             "intValue": "0"
+            }
+           },
+           {
+            "key": "command_path_count",
+            "value": {
+             "intValue": "0"
+            }
+           },
+           {
+            "key": "agent_path_count",
+            "value": {
+             "intValue": "0"
+            }
+           },
+           {
+            "key": "safe_mode",
+            "value": {
+             "stringValue": "false"
+            }
+           }
+          ],
+          "body": {
+           "stringValue": "claude_code.plugin_loaded"
+          },
+          "observedTimeUnixNano": "1797940395498000000",
+          "timeUnixNano": "1797940395498000000"
+         },
+         {
+          "attributes": [
+           {
+            "key": "terminal.session",
+            "value": {
+             "stringValue": "contract-fc640beac9af"
+            }
+           },
+           {
+            "key": "user.id",
+            "value": {
+             "stringValue": "<redacted>"
+            }
+           },
+           {
+            "key": "session.id",
+            "value": {
+             "stringValue": "b53477b1-208a-490e-8897-329926d21cfc"
+            }
+           },
+           {
+            "key": "anthropic.provider",
+            "value": {
+             "stringValue": "firstParty"
+            }
+           },
+           {
+            "key": "anthropic.custom_base_url",
+            "value": {
+             "boolValue": true
+            }
+           },
+           {
+            "key": "terminal.type",
+            "value": {
+             "stringValue": "iTerm.app"
             }
            },
            {
@@ -731,19 +1136,19 @@
            {
             "key": "event.timestamp",
             "value": {
-             "stringValue": "2026-11-14T01:07:26.140Z"
+             "stringValue": "2026-12-22T11:53:15.521Z"
             }
            },
            {
             "key": "event.sequence",
             "value": {
-             "intValue": "5"
+             "intValue": "8"
             }
            },
            {
             "key": "prompt.id",
             "value": {
-             "stringValue": "ff39efce-14e2-4869-ad8d-d966ee859059"
+             "stringValue": "7f9d3e85-8b16-4dbf-8684-7ecab7b35c07"
             }
            },
            {
@@ -767,20 +1172,20 @@
            {
             "key": "message.uuid",
             "value": {
-             "stringValue": "92559296-7669-45a8-8841-1faec020e223"
+             "stringValue": "da8c7d56-ec8e-4ea8-8bbb-83333229e9ef"
             }
            }
           ],
           "body": {
            "stringValue": "claude_code.user_prompt"
           },
-          "observedTimeUnixNano": "1794618446140000000",
-          "timeUnixNano": "1794618446140000000"
+          "observedTimeUnixNano": "1797940395521000000",
+          "timeUnixNano": "1797940395521000000"
          }
         ],
         "scope": {
          "name": "com.anthropic.claude_code.events",
-         "version": "2.1.322"
+         "version": "2.1.355"
         }
        }
       ]
@@ -798,7 +1203,7 @@
         {
          "key": "terminal.session",
          "value": {
-          "stringValue": "contract-86d56b416243"
+          "stringValue": "contract-fc640beac9af"
          }
         },
         {
@@ -828,7 +1233,7 @@
         {
          "key": "service.version",
          "value": {
-          "stringValue": "2.1.322"
+          "stringValue": "2.1.355"
          }
         }
        ]
@@ -841,7 +1246,7 @@
            {
             "key": "terminal.session",
             "value": {
-             "stringValue": "contract-86d56b416243"
+             "stringValue": "contract-fc640beac9af"
             }
            },
            {
@@ -853,7 +1258,7 @@
            {
             "key": "session.id",
             "value": {
-             "stringValue": "15bd2b63-f698-4794-9cfe-224b569d67b3"
+             "stringValue": "b53477b1-208a-490e-8897-329926d21cfc"
             }
            },
            {
@@ -871,7 +1276,7 @@
            {
             "key": "terminal.type",
             "value": {
-             "stringValue": "ghostty"
+             "stringValue": "iTerm.app"
             }
            },
            {
@@ -883,19 +1288,19 @@
            {
             "key": "event.timestamp",
             "value": {
-             "stringValue": "2026-11-14T01:07:28.129Z"
+             "stringValue": "2026-12-22T11:53:17.554Z"
             }
            },
            {
             "key": "event.sequence",
             "value": {
-             "intValue": "6"
+             "intValue": "9"
             }
            },
            {
             "key": "prompt.id",
             "value": {
-             "stringValue": "ff39efce-14e2-4869-ad8d-d966ee859059"
+             "stringValue": "7f9d3e85-8b16-4dbf-8684-7ecab7b35c07"
             }
            },
            {
@@ -919,7 +1324,7 @@
            {
             "key": "tool_use_id",
             "value": {
-             "stringValue": "toolu_bdrk_01NpfyLte8aLBskHUSbTbFn9"
+             "stringValue": "toolu_bdrk_01BE6VLaJK1XxG6rbAJT8fTi"
             }
            },
            {
@@ -933,20 +1338,32 @@
             "value": {
              "stringValue": "default"
             }
+           },
+           {
+            "key": "model",
+            "value": {
+             "stringValue": "claude-haiku-5-5"
+            }
+           },
+           {
+            "key": "canonical_model",
+            "value": {
+             "stringValue": "claude-haiku-5-5"
+            }
            }
           ],
           "body": {
            "stringValue": "claude_code.tool_decision"
           },
-          "observedTimeUnixNano": "1794618448129000000",
-          "timeUnixNano": "1794618448129000000"
+          "observedTimeUnixNano": "1797940397554000000",
+          "timeUnixNano": "1797940397554000000"
          },
          {
           "attributes": [
            {
             "key": "terminal.session",
             "value": {
-             "stringValue": "contract-86d56b416243"
+             "stringValue": "contract-fc640beac9af"
             }
            },
            {
@@ -958,7 +1375,7 @@
            {
             "key": "session.id",
             "value": {
-             "stringValue": "15bd2b63-f698-4794-9cfe-224b569d67b3"
+             "stringValue": "b53477b1-208a-490e-8897-329926d21cfc"
             }
            },
            {
@@ -976,7 +1393,7 @@
            {
             "key": "terminal.type",
             "value": {
-             "stringValue": "ghostty"
+             "stringValue": "iTerm.app"
             }
            },
            {
@@ -988,19 +1405,19 @@
            {
             "key": "event.timestamp",
             "value": {
-             "stringValue": "2026-11-14T01:07:28.135Z"
+             "stringValue": "2026-12-22T11:53:17.557Z"
             }
            },
            {
             "key": "event.sequence",
             "value": {
-             "intValue": "7"
+             "intValue": "10"
             }
            },
            {
             "key": "prompt.id",
             "value": {
-             "stringValue": "ff39efce-14e2-4869-ad8d-d966ee859059"
+             "stringValue": "7f9d3e85-8b16-4dbf-8684-7ecab7b35c07"
             }
            },
            {
@@ -1030,13 +1447,13 @@
            {
             "key": "cache_creation_tokens",
             "value": {
-             "intValue": "31256"
+             "intValue": "28623"
             }
            },
            {
             "key": "cache_creation_5m_tokens",
             "value": {
-             "intValue": "31256"
+             "intValue": "28623"
             }
            },
            {
@@ -1048,25 +1465,31 @@
            {
             "key": "cost_usd",
             "value": {
-             "doubleValue": 0.0039492
+             "doubleValue": 0.003620075
             }
            },
            {
             "key": "cost_usd_micros",
             "value": {
-             "intValue": "3949"
+             "intValue": "3620"
             }
            },
            {
             "key": "duration_ms",
             "value": {
-             "intValue": "1971"
+             "intValue": "2024"
             }
            },
            {
             "key": "ttft_ms",
             "value": {
-             "intValue": "1709"
+             "intValue": "1756"
+            }
+           },
+           {
+            "key": "context_window_size",
+            "value": {
+             "intValue": "1000000"
             }
            },
            {
@@ -1086,20 +1509,38 @@
             "value": {
              "stringValue": "medium"
             }
+           },
+           {
+            "key": "cache_outcome",
+            "value": {
+             "stringValue": "cold"
+            }
+           },
+           {
+            "key": "cache_ttl",
+            "value": {
+             "stringValue": "5m"
+            }
+           },
+           {
+            "key": "canonical_model",
+            "value": {
+             "stringValue": "claude-haiku-5-5"
+            }
            }
           ],
           "body": {
            "stringValue": "claude_code.api_request"
           },
-          "observedTimeUnixNano": "1794618448135000000",
-          "timeUnixNano": "1794618448135000000"
+          "observedTimeUnixNano": "1797940397557000000",
+          "timeUnixNano": "1797940397557000000"
          },
          {
           "attributes": [
            {
             "key": "terminal.session",
             "value": {
-             "stringValue": "contract-86d56b416243"
+             "stringValue": "contract-fc640beac9af"
             }
            },
            {
@@ -1111,7 +1552,7 @@
            {
             "key": "session.id",
             "value": {
-             "stringValue": "15bd2b63-f698-4794-9cfe-224b569d67b3"
+             "stringValue": "b53477b1-208a-490e-8897-329926d21cfc"
             }
            },
            {
@@ -1129,7 +1570,7 @@
            {
             "key": "terminal.type",
             "value": {
-             "stringValue": "ghostty"
+             "stringValue": "iTerm.app"
             }
            },
            {
@@ -1141,19 +1582,19 @@
            {
             "key": "event.timestamp",
             "value": {
-             "stringValue": "2026-11-14T01:07:28.573Z"
+             "stringValue": "2026-12-22T11:53:18.003Z"
             }
            },
            {
             "key": "event.sequence",
             "value": {
-             "intValue": "8"
+             "intValue": "11"
             }
            },
            {
             "key": "prompt.id",
             "value": {
-             "stringValue": "ff39efce-14e2-4869-ad8d-d966ee859059"
+             "stringValue": "7f9d3e85-8b16-4dbf-8684-7ecab7b35c07"
             }
            },
            {
@@ -1165,7 +1606,7 @@
            {
             "key": "tool_use_id",
             "value": {
-             "stringValue": "toolu_bdrk_01NpfyLte8aLBskHUSbTbFn9"
+             "stringValue": "toolu_bdrk_01BE6VLaJK1XxG6rbAJT8fTi"
             }
            },
            {
@@ -1177,7 +1618,7 @@
            {
             "key": "duration_ms",
             "value": {
-             "stringValue": "442"
+             "stringValue": "449"
             }
            },
            {
@@ -1196,13 +1637,13 @@
           "body": {
            "stringValue": "claude_code.tool_result"
           },
-          "observedTimeUnixNano": "1794618448573000000",
-          "timeUnixNano": "1794618448573000000"
+          "observedTimeUnixNano": "1797940398003000000",
+          "timeUnixNano": "1797940398003000000"
          }
         ],
         "scope": {
          "name": "com.anthropic.claude_code.events",
-         "version": "2.1.322"
+         "version": "2.1.355"
         }
        }
       ]
@@ -1220,7 +1661,7 @@
         {
          "key": "terminal.session",
          "value": {
-          "stringValue": "contract-86d56b416243"
+          "stringValue": "contract-fc640beac9af"
          }
         },
         {
@@ -1250,7 +1691,7 @@
         {
          "key": "service.version",
          "value": {
-          "stringValue": "2.1.322"
+          "stringValue": "2.1.355"
          }
         }
        ]
@@ -1263,7 +1704,7 @@
            {
             "key": "terminal.session",
             "value": {
-             "stringValue": "contract-86d56b416243"
+             "stringValue": "contract-fc640beac9af"
             }
            },
            {
@@ -1275,7 +1716,7 @@
            {
             "key": "session.id",
             "value": {
-             "stringValue": "15bd2b63-f698-4794-9cfe-224b569d67b3"
+             "stringValue": "b53477b1-208a-490e-8897-329926d21cfc"
             }
            },
            {
@@ -1293,7 +1734,7 @@
            {
             "key": "terminal.type",
             "value": {
-             "stringValue": "ghostty"
+             "stringValue": "iTerm.app"
             }
            },
            {
@@ -1305,19 +1746,19 @@
            {
             "key": "event.timestamp",
             "value": {
-             "stringValue": "2026-11-14T01:07:29.856Z"
+             "stringValue": "2026-12-22T11:53:19.087Z"
             }
            },
            {
             "key": "event.sequence",
             "value": {
-             "intValue": "9"
+             "intValue": "12"
             }
            },
            {
             "key": "prompt.id",
             "value": {
-             "stringValue": "ff39efce-14e2-4869-ad8d-d966ee859059"
+             "stringValue": "7f9d3e85-8b16-4dbf-8684-7ecab7b35c07"
             }
            },
            {
@@ -1341,7 +1782,7 @@
            {
             "key": "cache_read_tokens",
             "value": {
-             "intValue": "31256"
+             "intValue": "28623"
             }
            },
            {
@@ -1365,25 +1806,31 @@
            {
             "key": "cost_usd",
             "value": {
-             "doubleValue": 0.000331635
+             "doubleValue": 0.000305305
             }
            },
            {
             "key": "cost_usd_micros",
             "value": {
-             "intValue": "332"
+             "intValue": "305"
             }
            },
            {
             "key": "duration_ms",
             "value": {
-             "intValue": "1272"
+             "intValue": "1081"
             }
            },
            {
             "key": "ttft_ms",
             "value": {
-             "intValue": "1258"
+             "intValue": "1055"
+            }
+           },
+           {
+            "key": "context_window_size",
+            "value": {
+             "intValue": "1000000"
             }
            },
            {
@@ -1403,20 +1850,38 @@
             "value": {
              "stringValue": "medium"
             }
+           },
+           {
+            "key": "cache_outcome",
+            "value": {
+             "stringValue": "hit"
+            }
+           },
+           {
+            "key": "cache_ttl",
+            "value": {
+             "stringValue": "5m"
+            }
+           },
+           {
+            "key": "canonical_model",
+            "value": {
+             "stringValue": "claude-haiku-5-5"
+            }
            }
           ],
           "body": {
            "stringValue": "claude_code.api_request"
           },
-          "observedTimeUnixNano": "1794618449856000000",
-          "timeUnixNano": "1794618449856000000"
+          "observedTimeUnixNano": "1797940399087000000",
+          "timeUnixNano": "1797940399087000000"
          },
          {
           "attributes": [
            {
             "key": "terminal.session",
             "value": {
-             "stringValue": "contract-86d56b416243"
+             "stringValue": "contract-fc640beac9af"
             }
            },
            {
@@ -1428,7 +1893,7 @@
            {
             "key": "session.id",
             "value": {
-             "stringValue": "15bd2b63-f698-4794-9cfe-224b569d67b3"
+             "stringValue": "b53477b1-208a-490e-8897-329926d21cfc"
             }
            },
            {
@@ -1446,7 +1911,7 @@
            {
             "key": "terminal.type",
             "value": {
-             "stringValue": "ghostty"
+             "stringValue": "iTerm.app"
             }
            },
            {
@@ -1458,19 +1923,19 @@
            {
             "key": "event.timestamp",
             "value": {
-             "stringValue": "2026-11-14T01:07:29.856Z"
+             "stringValue": "2026-12-22T11:53:19.088Z"
             }
            },
            {
             "key": "event.sequence",
             "value": {
-             "intValue": "10"
+             "intValue": "13"
             }
            },
            {
             "key": "prompt.id",
             "value": {
-             "stringValue": "ff39efce-14e2-4869-ad8d-d966ee859059"
+             "stringValue": "7f9d3e85-8b16-4dbf-8684-7ecab7b35c07"
             }
            },
            {
@@ -1488,7 +1953,7 @@
            {
             "key": "message.uuid",
             "value": {
-             "stringValue": "e8f57b1d-e41d-435b-b549-0f4f3b58c606"
+             "stringValue": "ee6c5535-ccb6-4440-a788-296fc614536d"
             }
            },
            {
@@ -1502,18 +1967,24 @@
             "value": {
              "stringValue": "sdk"
             }
+           },
+           {
+            "key": "canonical_model",
+            "value": {
+             "stringValue": "claude-haiku-5-5"
+            }
            }
           ],
           "body": {
            "stringValue": "claude_code.assistant_response"
           },
-          "observedTimeUnixNano": "1794618449856000000",
-          "timeUnixNano": "1794618449856000000"
+          "observedTimeUnixNano": "1797940399088000000",
+          "timeUnixNano": "1797940399088000000"
          }
         ],
         "scope": {
          "name": "com.anthropic.claude_code.events",
-         "version": "2.1.322"
+         "version": "2.1.355"
         }
        }
       ]

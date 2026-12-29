@@ -629,16 +629,6 @@
       "file": "tests/cli/test_facility_validate.py",
       "pin": "text:assert len(listed) == {value}",
       "value": 464
-    },
-    {
-      "file": "tests/cli/test_facility_error_output.py",
-      "pin": "text:limits: {value} setpoints have no limits record",
-      "value": 464
-    },
-    {
-      "file": "tests/cli/test_facility_error_output.py",
-      "pin": "text:and {value} more; --all-limits",
-      "value": 454
     }
   ]
 }

@@ -20,6 +20,218 @@ and folded into the `[Unreleased]` section below when a release is cut:
 
 ## [Unreleased]
 
+## [2026.12.5] - 2026-12-24
+
+### Added
+
+- A control-context record can name no target, the state of a login that has no control target. A login opts in by stating `control_system.target_switch.targets`; for such a login whose targets leave it on none, `ControlContext.target` is `None` and `ControlContext.no_target` (a `NoTarget`) names its own targets and its start. A login without the key always has a target and writes its record exactly as before, at schema 1. A record on no target is written at schema 2, and `parse_record` accepts schema 1 on a target and schema 2 on no target only. `write_target` resolves a record on no target as unresolved, so its writes are refused. `ControlContext.no_target`, `ControlContext.__post_init__`, `NoTarget` and `opened` are additive exceptions to the V1 freeze. (#3451)
+- A behaviour's `frame` in the simulator view makes the texture compute the array of
+  a streamed waveform of two dimensions and an integer element type at each
+  post: a background under `arrays/`, a spot read from channels and keyed
+  noise. The view reader refuses a `frame` whose background names no array file
+  of the view. No public name is added.
+- An engine plug-in may state `deck_format = "pyat"` when its deck is a lattice
+  file `at.load_lattice` reads; the engine host carries it across a route.
+- `envelope.motion_envelope` takes `start` and `envelope.active_envelopes` takes `starts`, the engine's start values a relative noise on a wired reading is taken of. `SimulatorView.motion_envelope` takes it of the record's start value under each `also` address too.
+- `simulation.view.INACTIVE_NOT_SIMULATED` names the reason the simulator view gives
+  for scenario content on a model the deployment does not simulate.
+- The `no_archiver` archiver type (`types.NO_ARCHIVER`) is the archive of a
+  deployment that keeps no history: its connector dials nothing, every read is
+  the empty frame, no channel is archived, and `archive_targets` gives it no
+  control target, so `archive_withheld` is true for every target.
+- `osprey_connectors.simulation.passes` holds the pass rules both simulator
+  venues follow, and the in-process connector now fires a subscription at the
+  pass of its channel's `refresh`, posting streams when it evolves.
+- `simulation.state.signal_reset` asks every simulator reading an
+  `active_scenarios` file to rebuild at its set without writing into the file.
+
+### Changed
+
+- **Breaking change:** the active-scenario file records its apply time as
+  `applied_at=` and an `anchor=` line is refused, `write_active_state` and
+  `archive.build` take `applied_at` and `applied_at_s`, and
+  `series.anchored_instant` is `series.placed_instant`.
+- **Breaking change:** The archive manifest field `seeded_at` is now
+  `generated_until`, and `FingerprintComparison.seeded_at` is
+  `FingerprintComparison.generated_until`; a manifest that states only
+  `seeded_at` compares as a mismatch.
+- **Breaking change:** The simulator view's `SeedRecord`, `SeedsDocument` and `SimulatorView.seed` are now `BehaviourRecord`, `BehavioursDocument` and `SimulatorView.behaviour`.
+- **Breaking change:** The simulator view's `seeds.json` is now `behaviours.json`
+  (`BEHAVIOURS_FILE`, `BEHAVIOURS_SCHEMA`, document key `behaviours`), and a
+  record's `nominal` and `nominal_array` are `start` and `start_array`; a view that
+  still holds `seeds.json`, and a behaviours document that still states `seeds` or
+  `nominal`, are refused with a message naming the new key.
+- **Breaking change:** the simulator view's `scenarios.json` is schema
+  `osprey.facility.scenarios/5`. Each scenario carries its resolved `errors`
+  (`{<model>: {targets, stated}}`) in place of `faults`, and the engine hook
+  `scenario_stops(wiring, errors)` receives errors by target. A scenario's
+  channels that give no answer are `unreachable` under `channel_faults`,
+  `ScenarioRecord.stopped_servers` and `simulation.servers.server_addresses` are
+  gone, and `ChannelFault.answers` says whether a fault still answers. An older
+  view is not read; rebuild it with `osprey build`.
+- **Breaking change:** `simulation.status.STATUS_NO_DECK` is `"no_deck"` (was `"no deck"`), the spelling the framework already sorts the status by.
+- **Breaking change:** `simulation.state.Overlap`, `overlap_record`,
+  `format_overlap_record` and `OVERLAP_EVENT` are `Conflict`, `conflict_record`,
+  `format_conflict_record` and `CONFLICT_EVENT`, and the simulator log's event is
+  `scenario-conflict` (was `scenario-overlap`).
+- **Breaking change:** `IOC_HEALTH_SIGNALS`, `PERIODIC_IOC_HEALTH` and `SimulatorView.ioc_health_by_model` are removed; use `SERVER_HEALTH_SIGNALS`, `PERIODIC_SERVER_HEALTH` and `server_health_by_model`. A view whose `addresses.json` lists `ioc_health` is refused naming `server_health`, and `AddressesDocument` no longer has the `ioc_health` field.
+- **Breaking change:** `simulation.view.SIMULATED_MODELS_FILE`, `SIMULATED_MODELS_SCHEMA`, `records.SimulatedModelsDocument`, `Model.simulated`, `ModelEntry.simulated` and `SimulatorView.simulated()` replace the `served` names; a view holding `served_models.json` or a model stating `served` is refused with a message naming the new spelling.
+- **Breaking change:** The stand-in's connector type is `types.STANDIN`, `"standin"` (was `LIVE_STANDIN`, `"live_standin"`), and `osprey_connectors.standin` names `STANDIN_PORT_KEY`, `standin_active` and `standin_port` (were `LIVE_STANDIN_PORT_KEY`, `live_standin_active`, `live_standin_port`); the old type and a `control_system.connector.live_standin` block are refused with a message naming `standin`.
+- **Breaking change:** `SimulatorView.seed_array` is `SimulatorView.start_array_file`: it answers the array file a channel's behaviour names under `start_array`.
+- **Breaking change:** `types.machine_kind` and `types.published_machine_kind` are `types.target_kind_by_name` and `types.published_target_kind`, and the write-approval frame's target names its kind `target_kind` (was `machine_kind`).
+- **Breaking change:** The simulator view's `variables.json` is schema `osprey.facility.simulator/5`: a model's wiring records are one per quantity, with their channels under `inputs` and `reads`, `Model.wiring` holds them, a `Binding` is one channel of a record, and `simulation.engines.wired_channels` lists the channels for an engine that serves one variable per channel; a `/3` or `/4` view is refused with a message to rebuild it.
+- `load_project_config` no longer loads the working directory's env chain into
+  `os.environ`; it reads the config against the environment as it stands. A
+  process entry point loads the chain first with `load_project_dotenv`, which now
+  takes the directory to read it from (the working directory when none is named). (#3463)
+- A client write outside a channel's `value_range`, or a waveform with an element
+  outside it, is refused with `WriteRefusedError` and leaves the channel as it
+  was; a restore still puts any value back.
+- `Composite.reset` rebuilds every model at the active scenarios, as an apply
+  does, and the in-process connector drops its journalled writes when the active
+  set is written again, of the same set too. A reset of one in-process connector
+  rebuilds every simulator that reads the same active scenarios file.
+- Refusal texts and docstrings say control target where they said machine, and
+  the README calls the simulator a simulated facility rather than a simulated
+  machine.
+- osprey-connectors now depends on pydantic (`>=2.11.2,<3`). It is used only by `osprey_connectors.v2`, the V2 API that is being built beside V1 one module at a time; V2 is not supported until a release announces it, and nothing in V1 changes.
+
+### Fixed
+
+- Two scenarios of one active set that each define a driver of one name conflict,
+  where the later definition replaced the earlier one without a word.
+- Two scenarios of one active set conflict only when they write the same
+  quantity: the same error field on the same target of one model, or the same
+  address. Scenarios that state different fields on one target compose again,
+  such as a `polarity` and an `offset` on one reading, and the composite applies
+  both fields. An override, a `noise` or a `couple` beside an error on one
+  channel composes as well. A conflict between two errors names
+  `<target>/<field>`. A channel fault still conflicts with an error on its
+  channel.
+
+## [2026.12.4] - 2026-12-18
+
+### Added
+
+- The archive seed takes a cadence for the waveforms it stores as block means.
+  `SeedKnobs.waveform_reduced_cadence_sec` (default `None`, the tail cadence) is
+  the seconds between the stored traces of such a waveform, a whole multiple of
+  `tail_cadence_sec`, read from the config's `va_archiver` block like the other
+  knobs; `SeedKnobs.waveform_grid_s` is that cadence in force. `seed_base` stores
+  a reduced waveform's traces on that grid and a whole waveform's on the tail
+  grid, each kept for the retention span. `SeedKnobs.waveform_cost_notes` states
+  each cadence, the documents it makes of a channel, the size of each reduced
+  channel's documents, of the waveforms stored whole and of all archived
+  waveforms before the store compresses them, and warns above 100 GB;
+  `seed_base` logs those lines. `seed_fingerprint` counts the cadence only where
+  it is not the tail cadence, so a store seeded before the knob still matches.
+  `SeedKnobs.from_config` refuses a config that states `waveform_cadence_sec`,
+  the unreleased spelling under which the key slowed every waveform. The seed
+  also encodes an unchanging waveform's stored trace once, with the store
+  driver's encoder where it is installed, and writes that encoding into each of
+  the trace's documents.
+- The archive's size rule can store an image by its dimensions.
+  `SeedKnobs.waveform_reduce_images` (default `False`, read from the config's
+  `va_archiver` block; it needs `waveform_reduced_elements`) makes
+  `SeedKnobs.stored_waveform` reduce a waveform of two or more axes longer than
+  one to `waveform_reduced_elements`, or keep it whole where it has no more,
+  whatever the limit and the mode say. `SeedKnobs.waveform_on_reduced_grid`
+  says whether a stored waveform has the cadence of the reduced ones
+  (`waveform_grid_s`): one stored as block means, and every image under the
+  knob. `seed_base` writes on that grid, `SeedKnobs.waveform_cost_notes` counts
+  the waveforms on it, and `seed_fingerprint` counts the knob only where it is
+  on, so a store seeded before it still matches.
+- The archive's size rule takes the size of a reduced waveform apart from the
+  limit. `SeedKnobs.waveform_reduced_elements` (default `None`, which is
+  `waveform_max_elements`; never above it) is the most elements the block means
+  of a waveform above the limit have, read from the config's `va_archiver` block
+  like the other knobs. `SeedKnobs.stored_waveform` reduces to it,
+  `SeedKnobs.waveform_note` names it where it is stated, and `seed_fingerprint`
+  counts it only where it is not the limit, so a store seeded before the knob
+  still matches.
+- The archive seed applies a size rule to waveforms. `SeedKnobs` takes
+  `waveform_max_elements` (default 500,000) and `waveform_oversize` (`omit`, the
+  default, or `downsample`), read from the config's `va_archiver` block like the
+  other knobs, and `seed_base` leaves a waveform above the limit out or stores it
+  as block means, with one log line naming each such channel. The seed reduces an
+  unchanging waveform once, lists it once per chunk and writes its documents in
+  inserts of bounded size, so thousands of instants of a large frame cost a few
+  frames of memory. A reduced document states its reduction under `reduction`,
+  and `MongoDBArchiverConnector.get_data` reports it per channel in the frame's
+  `attrs["waveform_reductions"]`; it refuses a window that holds one channel
+  under more than one reduction. `seed_fingerprint` counts the two knobs only
+  away from their defaults, so a store seeded before them still matches. The
+  additions to the public API are a stated exception to the V1 freeze: each is
+  optional and additive, and no existing call, document or view changes. They
+  are the fields `SeedKnobs.waveform_max_elements` and
+  `SeedKnobs.waveform_oversize`, the methods `SeedKnobs.stored_waveform` and
+  `SeedKnobs.waveform_note`, the class `StoredWaveform` (`shape`, `factors`,
+  `stored_shape`, `reduced`, `reduce`, `metadata`), the constant
+  `REDUCTION_FIELD`, and one optional keyword argument: `waveform_document` takes
+  `stored`, how the rule stores the channel.
+- A deployment with no rendered write list places `pyaml_apply` as a write, and the run lock names a run it holds as a pyAML correction.
+- The run lock: `osprey_connectors.run_lock` holds one read-write run per
+  control target, a non-blocking `flock` on `<lock directory>/<target>/run.lock`
+  with a holder record that names the run, so a second run on the target is
+  refused with `OspreyRunBusy`. It is the framework's run lock, moved so that
+  every driver of a run can take it without the framework. The lock directory is
+  `root` when given, else `OSPREY_GUARDED_RUN_DIR`, else a deployment repo's
+  `var/guarded_run`; with none of them the lock is refused. The module is a
+  stated exception to the V1 freeze: it is new and additive, and no existing
+  call changes. Its public names are `lock`, `held_context`, `guarded_run_dir`,
+  `guarded_run_target`, `target_limits_off`, `ActionContext`, `OspreyRunBusy`,
+  `OspreyWriteRefused`, `GuardedRunDirError` and the constants
+  `LOCK_DIR_ENV_VAR`, `GUARDED_RUN_DIR`, `LOCK_FILE_NAME`, `GUARDED_RUN_DIR_MODE`,
+  `ENV_CONTROL_IDENTITY` and `BLUESKY_PLAN_TOOL`. The holder record is a stored
+  format: a reader ignores a key it does not know, and a missing key is unknown.
+- The simulator reports an alarm for a channel whose seed states `alarm_limits`:
+  each read carries the status and severity that follow from its value
+  (`LOLO`/`HIHI` major, `LOW`/`HIGH` minor, else `NO_ALARM`), and the in-process
+  connector reports the limits as the channel's warning and alarm limits.
+- `types.target_kind(config, target)` answers `real`, `rehearsal` or `virtual` from the full config, and `types.serving_value_error(value)` says what is wrong with a venue value and what to write instead.
+- The texture model builds a waveform channel's variable in the channel's
+  `element_type` and reads it in that type; a seed's `nominal_array` names an
+  array file under the view, loaded without unpickling. The view reader takes
+  `seeds.json` of schema `osprey.facility.seeds/3` beside `/2`. The additions to
+  the public API are a stated exception to the V1 freeze: each is optional and
+  additive, and no existing call, record or view changes. They are the keys
+  `ChannelRecord.element_type` and `SeedRecord.nominal_array`, the field
+  `Channel.element_type` (`None` unless the view states it), the method
+  `SimulatorView.seed_array`, the constants `ARRAYS_DIR` and
+  `SEEDS_ARRAYS_SCHEMA`, and two optional arguments: `TextureModel` takes
+  `view_dir`, keyword-only, the directory a seed's array is read from, and
+  `values.coerce` takes `element_type`, which refuses a waveform element that is
+  no whole number for an integer type or lies outside the type's range.
+- A `Composite` built with `streams=True` posts each waveform whose seed states
+  `stream` at its rate: the post is a deadline, is emitted, and is counted, and
+  `Composite.stream_posts` returns the count. The seeded archive
+  history leaves out a channel whose seed states `counts`.
+
+### Changed
+
+- **Breaking change:** the `short_name` keyword of `write_target_for_tool` is
+  removed. The function now recognises a framework tool only under the render's
+  `framework_prefixes`, so an application or facility tool named `execute` or
+  like a queue tool is placed as its own server's write.
+- **Breaking change:** `types.baseline_target` is renamed `default_target`, `types.SERVED` is replaced by `types.CONTAINER` (`"container"`), and the kind `simulator` is `virtual` in `KIND_BANNERS`, `KIND_WORDS` and every kind a function returns; the old names and values are gone, not aliased. The in-process venue's journal folder and log records are named `in_process`.
+
+### Fixed
+
+- **Scenarios of two models that each hold a variable of one name compose.** The composition rule compared fault writes by variable name alone, so `osprey sim apply` refused, and a simulator served as `nominal`, a set in which one scenario wrote a variable in one model and another wrote the variable of that name in another model, although the engine applies each write to its own model. A fault write is now a target of its model. Two scenarios that write one variable of one model are refused as before.
+- A simulator model holds a waveform that states its `element_type` as a flat,
+  read-only NumPy array of that type, from the seed's array file to every read,
+  and no longer as a list of Python floats: a facility with many camera frames
+  of a million pixels each cost some twenty times the frames' bytes and could
+  not be served. Channels whose seeds name the same array file hold one array
+  until one of them is written; a write holds another array and changes none in
+  place. A read of such a channel is a read-only view of the held array, and
+  `TextureModel.held` and `Composite.held` answer with the array. A written
+  array is checked whole and refused in the same words as before. A waveform
+  that states no `element_type` is held as the list it was; it states
+  `element_type: float64` to be held as an array. One change to the public API
+  is a stated exception to the V1 freeze: the type `values.StoredValue` is
+  widened by the array, and every value it took before it still takes.
+
 ## [2026.12.3] - 2026-12-12
 
 ### Added

@@ -15,10 +15,10 @@ from typing import Any
 
 from osprey_connectors.simulation.view import (
     ADDRESSES_FILE,
+    BEHAVIOURS_FILE,
     SCENARIOS_FILE,
     SCHEMAS,
-    SEEDS_FILE,
-    SERVED_MODELS_FILE,
+    SIMULATED_MODELS_FILE,
     VARIABLES_FILE,
     VIEW_RELPATH,
 )
@@ -87,12 +87,12 @@ def write_view(
         *channels,
     ]
     seeded: dict[str, Mapping[str, Any]] = {
-        **{address: {"nominal": value} for address, value in SETPOINTS.items()},
-        READBACK: {"nominal": READBACK_VALUE},
+        **{address: {"start": value} for address, value in SETPOINTS.items()},
+        READBACK: {"start": READBACK_VALUE},
         **(seeds or {}),
     }
     documents: dict[str, dict[str, Any]] = {
-        SERVED_MODELS_FILE: {"models": ["texture"]},
+        SIMULATED_MODELS_FILE: {"models": ["texture"]},
         ADDRESSES_FILE: {"channels": sorted(c["address"] for c in records), "status": []},
         VARIABLES_FILE: {
             "code": CODE,
@@ -100,7 +100,7 @@ def write_view(
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],
@@ -108,7 +108,7 @@ def write_view(
             ],
             "channels": records,
         },
-        SEEDS_FILE: {"seeds": seeded},
+        BEHAVIOURS_FILE: {"behaviours": seeded},
         SCENARIOS_FILE: {"scenarios": [{"name": "nominal"}]},
     }
     view = render_root / Path(*VIEW_RELPATH.parts)

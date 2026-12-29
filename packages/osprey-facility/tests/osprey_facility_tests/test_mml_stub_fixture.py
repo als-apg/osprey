@@ -23,13 +23,11 @@ These tests hold that fixture without MATLAB:
   in the caller's shape and is counted per channel and source site, after the
   read-back, partner and reading rules; without it the read stays a fault;
 - readings replaced for a step are the only readings in force until the armed
-  ones are put back, and the stand-ins' records are numbered on through it
-  (held once the self-test has recorded that session);
+  ones are put back, and the stand-ins' records are numbered on through it;
 - the answer kinds of the second stage (the second button, an item, a
   sequence over the calls of a site, a panel set by a wait, a stop pressed by
   a pass at its Nth call) answer as the configuration says, and an answer of
-  no known kind is a fault (held once the self-test has recorded the kinds
-  session; until then on the stand-ins' code and configuration);
+  no known kind is a fault;
 - no stubbed name, entry or rule is written into the stand-ins' code;
 - the sources the fixture was made from are the sources in this tree, or the
   fixture is stale and the self-test must be run again.
@@ -39,7 +37,6 @@ from __future__ import annotations
 
 import base64
 import fnmatch
-import hashlib
 import importlib.util
 import json
 import re
@@ -49,12 +46,15 @@ from typing import Any
 import pytest
 
 from osprey_facility.layers.mml import record
+from osprey_facility_tests._harness._paths import PACKAGE_ROOT
+from osprey_facility_tests._mml_selftest import (
+    host_paths,
+    listed_sources,
+    stale_sources,
+)
 
 #: The fixture folder.
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "mml_stubs"
-
-#: The package root, which the paths in ``sources.sha256`` are relative to.
-PACKAGE = Path(__file__).resolve().parents[2]
 
 #: The stand-ins and the observer.
 STUBS_DIR = "src/osprey_facility/layers/mml/matlab/stubs"
@@ -454,13 +454,7 @@ R = f"{M}/stb_readings.m"
 
 
 class TestReplacedReadings:
-    """The session that replaces the readings and puts them back. The fixture holds
-    it from the self-test run that first recorded it on."""
-
-    @pytest.fixture(autouse=True)
-    def recorded(self):
-        if not (FIXTURE / "readings").is_dir():
-            pytest.skip("the readings session is not recorded yet: re-run the self-test")
+    """The session that replaces the readings and puts them back."""
 
     def test_a_read_returns_the_reading_in_force(self):
         writes = {w["channel"]: w["value"] for w in numbered(FIXTURE / "readings/stubs/writes")}
@@ -555,7 +549,7 @@ class TestTheSelfTest:
 
     def test_the_fixture_names_no_host_path(self):
         text = "".join(p.read_text(encoding="utf-8") for p in outputs())
-        assert not re.search(r"(^|[\s\"])/(home|Users|tmp|remote)/", text, re.M)
+        assert host_paths(text) == []
 
 
 class TestTheConfiguration:
@@ -586,8 +580,8 @@ class TestTheConfiguration:
         statement = module.roots_statement(Path("/h"))
         assert "mml_observe_arm" not in statement and "dbstop" not in statement
         assert statement.endswith(f"stb_roots('/h', '{FIXTURE / 'copy'}');")
-        assert f"addpath('{PACKAGE / OBSERVE_DIR}');" in statement
-        assert f"addpath('{PACKAGE / STUBS_DIR}');" in statement
+        assert f"addpath('{PACKAGE_ROOT / OBSERVE_DIR}');" in statement
+        assert f"addpath('{PACKAGE_ROOT / STUBS_DIR}');" in statement
 
     def test_the_session_with_no_observer_states_its_roots_to_the_stand_ins(self):
         entry = (FIXTURE / "copy/machine/stb_roots.m").read_text(encoding="utf-8")
@@ -597,7 +591,7 @@ class TestTheConfiguration:
     def test_the_arm_refuses_roots_before_it_sets_any(self):
         """Held on the source text alone: no session of the self-test hands
         roots with the observer armed, so the refusal itself has not run."""
-        arm = (PACKAGE / STUBS_DIR / "mml_stub_arm.m").read_text(encoding="utf-8")
+        arm = (PACKAGE_ROOT / STUBS_DIR / "mml_stub_arm.m").read_text(encoding="utf-8")
         code = arm[arm.index("given = option(config, 'roots');") :]
         asked = code.index("[~, armed] = mml_observe_roots();")
         refused = code.index("'roots is for a session that does not arm the observer")
@@ -608,7 +602,7 @@ class TestTheConfiguration:
     def test_the_roots_are_made_by_one_piece_of_code(self):
         """The observer's arm and the stand-ins' arm hand their roots to one
         function, so a site has one form with and without the observer."""
-        matlab = (PACKAGE / STUBS_DIR).parent
+        matlab = (PACKAGE_ROOT / STUBS_DIR).parent
         makers = [
             f.name
             for f in sorted(matlab.rglob("*.m"))
@@ -634,7 +628,7 @@ class TestTheConfiguration:
         names += [e.rsplit("/", 1)[-1].removesuffix(".m")
                   for e in selftest_module().names(FIXTURE / "inputs/generic_entries.txt")]  # fmt: skip
         code = []
-        for file in sorted((PACKAGE / STUBS_DIR).rglob("*.m")):
+        for file in sorted((PACKAGE_ROOT / STUBS_DIR).rglob("*.m")):
             for line in file.read_text(encoding="utf-8").splitlines():
                 code.append(line.split("%", 1)[0])
         found = [n for n in names if re.search(rf"\b{re.escape(n)}\b", "\n".join(code))]
@@ -677,14 +671,14 @@ NEW_KINDS = ("second", "item", "sequence", "panel", "stop")
 
 def prompt_code() -> str:
     """The code of the prompt stand-in, without its comments."""
-    text = (PACKAGE / STUBS_DIR / "mml_stub_prompt.m").read_text(encoding="utf-8")
+    text = (PACKAGE_ROOT / STUBS_DIR / "mml_stub_prompt.m").read_text(encoding="utf-8")
     return "\n".join(line.split("%", 1)[0] for line in text.splitlines())
 
 
 class TestTheAnswerKinds:
     """The answer kinds of the second stage, on the stand-ins' code and the
     self-test's configuration. What each kind does in MATLAB is held by the
-    kinds session below, once the self-test has recorded it."""
+    kinds session below."""
 
     def test_the_kinds_session_is_configured_with_every_new_kind(self):
         config = selftest_module().stub_config("kinds")
@@ -712,7 +706,7 @@ class TestTheAnswerKinds:
         assert "'stop'" in code and "after_passes" in code
 
     def test_an_answer_of_no_known_kind_is_a_fault(self):
-        text = (PACKAGE / STUBS_DIR / "mml_stub_prompt.m").read_text(encoding="utf-8")
+        text = (PACKAGE_ROOT / STUBS_DIR / "mml_stub_prompt.m").read_text(encoding="utf-8")
         code = "\n".join(s for s in text.splitlines() if not s.lstrip().startswith("%"))
         assert code.count("which is no answer kind") == 4
         assert "'has an answer of no known kind'" in code
@@ -724,32 +718,26 @@ class TestTheAnswerKinds:
 
     def test_the_stand_in_raises_its_fault_where_the_fixture_says(self):
         line = int(PROMPT_RAISE.rsplit(":", 1)[1])
-        text = (PACKAGE / STUBS_DIR / "mml_stub_prompt.m").read_text(encoding="utf-8")
+        text = (PACKAGE_ROOT / STUBS_DIR / "mml_stub_prompt.m").read_text(encoding="utf-8")
         assert text.splitlines()[line - 1].strip().startswith("error(fault.identifier")
 
     def test_the_arm_refuses_a_prompt_of_no_known_kind(self):
-        arm = (PACKAGE / STUBS_DIR / "mml_stub_arm.m").read_text(encoding="utf-8")
+        arm = (PACKAGE_ROOT / STUBS_DIR / "mml_stub_arm.m").read_text(encoding="utf-8")
         assert "prompt_kinds(S.prompt);" in arm
         known = "{'buttons', 'fields', 'list', 'choice', 'text', 'wait', 'pass'}"
         assert known in arm
         assert "exist(names{k}, 'builtin') ~= 5" in arm
 
     def test_the_calls_of_a_site_are_counted_from_the_arm_on(self):
-        arm = (PACKAGE / STUBS_DIR / "mml_stub_arm.m").read_text(encoding="utf-8")
-        state = (PACKAGE / STUBS_DIR / "private/stubs_state.m").read_text(encoding="utf-8")
+        arm = (PACKAGE_ROOT / STUBS_DIR / "mml_stub_arm.m").read_text(encoding="utf-8")
+        state = (PACKAGE_ROOT / STUBS_DIR / "private/stubs_state.m").read_text(encoding="utf-8")
         made = "containers.Map('KeyType', 'char', 'ValueType', 'double')"
         assert f"S.visits = {made};" in arm
         assert f"'visits', {made}" in state
 
 
 class TestTheKindsSession:
-    """The session that gives the answer kinds of the second stage. The fixture
-    holds it from the self-test run that first recorded it on."""
-
-    @pytest.fixture(autouse=True)
-    def recorded(self):
-        if not (FIXTURE / "kinds").is_dir():
-            pytest.skip("the kinds session is not recorded yet: re-run the self-test")
+    """The session that gives the answer kinds of the second stage."""
 
     def test_the_answered_prompts_equal_the_expected_list(self):
         assert numbered(FIXTURE / "kinds/stubs/prompts") == KINDS_PROMPTS
@@ -781,26 +769,17 @@ class TestTheKindsSession:
 class TestStaleness:
     @pytest.fixture(scope="class")
     def sources(self) -> dict[str, str]:
-        listed: dict[str, str] = {}
-        for line in (FIXTURE / "sources.sha256").read_text(encoding="ascii").splitlines():
-            match = re.fullmatch(r"([0-9a-f]{64})  (\S+)", line)
-            assert match, f"sources.sha256 has a line that is not '<sha256>  <path>': {line!r}"
-            listed[match.group(2)] = match.group(1)
-        return listed
+        return listed_sources(FIXTURE)
 
     def test_every_source_of_the_stand_ins_and_the_fixture_is_listed(self, sources):
         on_disk = {
-            str(p.relative_to(PACKAGE))
-            for root in (PACKAGE / STUBS_DIR, FIXTURE)
+            str(p.relative_to(PACKAGE_ROOT))
+            for root in (PACKAGE_ROOT / STUBS_DIR, FIXTURE)
             for p in root.rglob("*")
             if p.suffix in {".m", ".py"} or p.name == "mask.json" or p.parent.name == "inputs"
         }
         assert on_disk <= set(sources), STALE
 
     def test_each_listed_source_is_unchanged(self, sources):
-        stale = []
-        for path, digest in sources.items():
-            file = PACKAGE / path
-            if not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest() != digest:
-                stale.append(path)
+        stale = stale_sources(sources)
         assert not stale, f"{STALE}: {', '.join(stale)}"

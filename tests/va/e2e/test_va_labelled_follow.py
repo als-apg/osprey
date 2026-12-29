@@ -112,7 +112,7 @@ PAIR_CHANNELS: list[dict[str, Any]] = [
 #: The seeds: each status follows its command by index, from the first state.
 PAIR_SEEDS: dict[str, Any] = {
     LATCH_STATUS: {"follows": LATCH_COMMAND},
-    MODE_COMMAND: {"nominal": 0.0},
+    MODE_COMMAND: {"start": 0.0},
     MODE_STATUS: {"follows": MODE_COMMAND},
 }
 
@@ -135,7 +135,7 @@ def _stage_data_root() -> Path:
         shutil.copytree(e2e_conftest.PRESET_FACILITY_DIR, facility)
         with (facility / "records" / "channels.yaml").open("a", encoding="utf-8") as records:
             records.write(yaml.safe_dump(PAIR_CHANNELS, sort_keys=False))
-        with (facility / "simulation" / "seeds.yaml").open("a", encoding="utf-8") as seeds:
+        with (facility / "simulation" / "behaviours.yaml").open("a", encoding="utf-8") as seeds:
             seeds.write(yaml.safe_dump(PAIR_SEEDS))
         _doc, view = e2e_conftest._render_view(facility, root)
     # each command carries its status as its pair, as the served simulation reads it;

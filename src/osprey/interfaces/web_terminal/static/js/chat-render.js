@@ -14,8 +14,8 @@
  * results from outside the trust boundary — so every markdown-to-HTML path
  * runs through {@link renderMarkdownInto} (chat-markdown.js), which sanitises
  * with DOMPurify before anything reaches the DOM and degrades to inert
- * `textContent` when the vendored libraries are absent. The scaffold Preview
- * renders agent-writable `.claude/` files through the same function.
+ * `textContent` when the vendored libraries are absent. The Settings text
+ * view and the activity log render through the same function.
  *
  * The libraries (`marked`, `DOMPurify`, `hljs`) are vendored classic-script
  * globals loaded before this module; `DOMPurify` has no ambient declaration,

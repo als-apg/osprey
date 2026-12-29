@@ -1,0 +1,4 @@
+- {id: QD:SP, role: setpoint, on: {device: SR/QD}}
+- {id: QD:TRIM, role: setpoint, on: {device: SR/QD}}
+- {id: PS1:SP, role: setpoint, on: {device: SR/QF}}
+- {id: PS2:SP, role: setpoint, on: {device: SR/QF}}

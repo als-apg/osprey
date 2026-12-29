@@ -434,6 +434,7 @@ def test_a_right_click_in_the_composer_or_a_rename_field_opens_no_osprey_menu(hu
     page.locator(_COMPOSER).click(button="right")
     page.wait_for_timeout(200)
     expect(page.locator(_MENU)).to_have_count(0)
+    assert page.evaluate("() => window.__prevented") == [False]
 
     # The heading's menu is wired by panel-rail.js's render, which also adds
     # the System group; index.html alone serves an unwired heading.
@@ -585,7 +586,7 @@ def test_the_menu_key_opens_a_run_rows_menu(hub, page):
     _open_group(page, sid, "runs")
     run = _run_row(page, call)
     expect(run).to_be_visible(timeout=_TIMEOUT_MS)
-    assert _menu_key(page, run), "the run row's menu has rows"
+    assert _menu_key(page, run, aria="Run actions"), "the run row's menu has rows"
 
 
 def _empty_sidebar(page: Page) -> tuple[Locator, dict]:

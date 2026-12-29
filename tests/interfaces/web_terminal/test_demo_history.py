@@ -20,8 +20,9 @@ Pinned, all through the hub's and the gallery's HTTP APIs:
 - session 3's key resumes its post-``/clear`` transcript;
 - the seed file is gone once the hub is up;
 - an operator's own session, artifact and turn on a seeded session come
-  through a hub restart and later ``apply_scenarios`` calls unchanged, with one
-  copy of everything;
+  through a hub restart unchanged, with one copy of everything;
+- an apply on ``va`` replaces the seeded sessions with the applied set's, on
+  the running hub, and keeps the operator's own session and artifact;
 - the record ingests the transcripts plainly: fed twice, it does not grow.
 """
 
@@ -381,7 +382,7 @@ def _assert_one_copy(dep: Deployment, client: TestClient, expected: dict[str, An
     assert sorted(ids) == sorted(a[0] for a in expected["artifacts"])
 
 
-def test_demo_history_operator_work_survives_restart_and_reapply(deployment):
+def test_demo_history_operator_work_survives_a_restart(deployment):
     dep = deployment
     with dep.hub():
         pass
@@ -398,18 +399,48 @@ def test_demo_history_operator_work_survives_restart_and_reapply(deployment):
         turns = _chat(client, s1)
         assert _prompts(turns)[-1] == OPERATOR_TURN
 
-    for names in (["vacuum-burst"], DEFAULTS):
-        apply_scenarios(dep.project, names, seed_logbook=False, seed_archive=False)
-        assert not dep.seed_path.exists(), f"apply_scenarios({names}) wrote a seed"
-        with dep.hub() as client:
-            _assert_one_copy(dep, client, expected)
-
     # The record ingests plainly: five transcripts, fed twice, no growth.
     dep.record.ingest()
     first = sorted(s["session_id"] for s in dep.record.list_sessions().data)
     dep.record.ingest()
     second = sorted(s["session_id"] for s in dep.record.list_sessions().data)
     assert first == second == sorted(expected["transcripts"])
+
+
+def _seeded_transcripts(seed: dict[str, Any]) -> set[str]:
+    return {part["transcript_id"] for s in seed["sessions"] for part in s["parts"]}
+
+
+def test_demo_history_apply_replaces_the_seeded_sessions_and_keeps_the_operators(deployment):
+    """An apply on ``va`` is picked up by the running hub at its next listing."""
+    dep = deployment
+    earlier = _seeded_transcripts(dep.seed)
+    with dep.hub() as client:
+        key, entry_id = _add_operator_work(dep)
+        assert earlier | {key} == {r["transcript_id"] for r in _rows(client)}
+
+        apply_scenarios(
+            dep.project,
+            ["vacuum-burst"],
+            seed_logbook=False,
+            seed_archive=False,
+            seed_sessions=True,
+        )
+        assert json.loads(dep.seed_path.read_text())["sessions"] == []
+
+        assert [r["transcript_id"] for r in _rows(client)] == [key]
+        assert not dep.seed_path.exists()
+        assert set(dep.transcripts()) == {key}
+        assert [e.id for e in dep.store().list_entries()] == [entry_id]
+
+        apply_scenarios(
+            dep.project, DEFAULTS, seed_logbook=False, seed_archive=False, seed_sessions=True
+        )
+        later = _seeded_transcripts(json.loads(dep.seed_path.read_text()))
+
+        assert later and not later & earlier
+        assert later | {key} == {r["transcript_id"] for r in _rows(client)}
+        assert set(dep.transcripts()) == later | {key}
 
 
 def test_demo_history_ledger_names_every_seeded_key_once(deployment):

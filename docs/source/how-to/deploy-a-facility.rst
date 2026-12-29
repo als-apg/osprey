@@ -1,10 +1,10 @@
 .. _how-to-deploy-a-facility:
 
-=================
-Deploy a Facility
-=================
+==================
+Build a Deployment
+==================
 
-This page builds one facility deployment from an empty directory to running
+This page builds one deployment of a facility from an empty directory to running
 containers, using only ``osprey`` commands. Follow it in order and you end up
 with a git repository you can commit, review, and hand to a colleague.
 
@@ -253,7 +253,7 @@ code) and add the name:
 
 .. code-block:: yaml
 
-   code: ca
+   code: erf
    name: Demo Facility
 
 This name is what the agent prompts, the web landing page and the dispatcher
@@ -606,7 +606,10 @@ Two files appear:
    ``deploy:`` block) and ``OSPREY_DEPLOY_SSH_KEY``, a *File*-type variable
    holding the private key for the deploy-host account. The SSH key is CI-only —
    it authenticates the deploy job and is never part of the deployment's own
-   environment, which is why it is not in ``env.required``.
+   environment, which is why it is not in ``env.required``. The pipeline
+   installs the OSPREY release recorded in ``.osprey/format``, so commit that
+   file; a released ``osprey init`` or ``osprey upgrade`` records it
+   (:ref:`upgrading-osprey`).
 
 ``ops/scripts/verify.sh``
    The post-deploy health check, under ``ops/``: every container of the

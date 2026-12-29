@@ -4,17 +4,22 @@ Written to ``<render>/data/pyaml/<model>/`` for every model the render serves
 that names a deck and has a ``simulation/measurement/<model>.yaml``::
 
     configuration.yaml   the pyAML accelerator: its design simulator, the
-                         ``live`` OSPREY control system, one device per magnet,
-                         BPM and instrument the measurement file's groups and
-                         instruments name, one array per group role, named
+                         ``live`` OSPREY control system, one device per magnet
+                         and BPM the model wires and per instrument the
+                         measurement file names, each magnet and BPM named
+                         after its device and typed by the device's class,
+                         one ``cfm_magnet`` per combined-function magnet whose
+                         strength devices it can hold (:func:`_combined`), in
+                         place of their magnets, one array per group role, named
                          after its group, or after the role when the role
                          names several (one group named as both ``hcor`` and
                          ``vcor`` is two arrays, one per plane; a group role
-                         only a registered kind declares has no array), and each
-                         measurement kind's tool section, written by the kind's
-                         declaration (:mod:`osprey_facility.kinds`)
+                         only a registered kind declares has no array), one
+                         array per other group the view holds an element of,
+                         and each measurement kind's tool section, written by
+                         the kind's declaration (:mod:`osprey_facility.kinds`)
     lattice.json         the design simulator's lattice, referenced as
-                         ``${path:lattice.json}``: the model's deck with each
+                         ``$path(lattice.json)``: the model's deck with each
                          corrector the view drives carrying its kick as the
                          dipole polynomials pyAML reads, as the model's engine
                          writes it
@@ -25,12 +30,13 @@ that names a deck and has a ``simulation/measurement/<model>.yaml``::
                          for a periodic model whose group has a finite column
                          for every member; the correction tool that loads one
                          is added only when the matrix can drive a two-plane
-                         correction (rank two)
+                         correction (rank two); without it the build notes why
 
 A model whose path does not close (the built ``periodic`` is false) has no
 design simulator (``simulators: []``): pyAML's design simulator solves a
 periodic orbit. A measured model whose deck pyAT cannot load stops the render
-before it writes anything (:func:`check_measured_decks`). Every other model the
+before it writes anything (:func:`check_measured_decks`), and so does one the
+view cannot name the elements of (:func:`check_view_elements`). Every other model the
 render serves names a note on stderr saying why it has no view. A setpoint pyAML cannot
 convert is left out of the view and named in a note.
 
@@ -44,13 +50,14 @@ from __future__ import annotations
 
 import copy
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from osprey.facility.views import ViewInputs, report_note
 from osprey.facility.views.facts import CONFIGURATION_FILE, PYAML_DIR
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility import TEXTURE, source_tree
 from osprey_facility.measurement_groups import (
     GROUP_ROLES,
@@ -60,6 +67,7 @@ from osprey_facility.measurement_groups import (
     wiring,
 )
 from osprey_facility.records import FacilityRecords
+from osprey_facility.sources import group_families
 
 if TYPE_CHECKING:
     from osprey_facility.kinds import ViewContext
@@ -70,6 +78,7 @@ __all__ = [
     "LATTICE_FILE",
     "PYAML_DIR",
     "check_measured_decks",
+    "check_view_elements",
     "kind_records",
     "measured_models",
     "pyaml_view_wanted",
@@ -83,21 +92,57 @@ _MODELS_FILE = source_tree.path("models")
 #: The deck's copy beside the configuration.
 LATTICE_FILE = "lattice.json"
 
-#: Each magnet role and the pyAML magnet its setpoints are.
+#: Each device class the view renders as a magnet and the pyAML magnet it is.
 MAGNET_TYPES: dict[str, str] = {
-    "hcor": "pyaml.magnet.hcorrector",
-    "vcor": "pyaml.magnet.vcorrector",
-    "quad": "pyaml.magnet.quadrupole",
-    "sext": "pyaml.magnet.sextupole",
+    "HCorrector": "pyaml.magnet.hcorrector",
+    "VCorrector": "pyaml.magnet.vcorrector",
+    "Quadrupole": "pyaml.magnet.quadrupole",
+    "Sextupole": "pyaml.magnet.sextupole",
+    "Octupole": "pyaml.magnet.octupole",
+    "SkewQuadrupole": "pyaml.magnet.skewquad",
+    "SkewSextupole": "pyaml.magnet.skewsext",
+    "SkewOctupole": "pyaml.magnet.skewoctu",
 }
 
-#: Each magnet role and the unit of the integrated strength pyAML steps it in.
+#: Each of those classes and the unit of the integrated strength pyAML steps it in.
 STRENGTH_UNITS: dict[str, str] = {
-    "hcor": "rad",
-    "vcor": "rad",
-    "quad": "1/m",
-    "sext": "1/m**2",
+    "HCorrector": "rad",
+    "VCorrector": "rad",
+    "Quadrupole": "1/m",
+    "Sextupole": "1/m**2",
+    "Octupole": "1/m**3",
+    "SkewQuadrupole": "1/m",
+    "SkewSextupole": "1/m**2",
+    "SkewOctupole": "1/m**3",
 }
+
+#: Each of those classes and the multipole pyAML names its strength by in a
+#: combined-function magnet, in the order the view lists them.
+MULTIPOLES: dict[str, str] = {
+    "HCorrector": "B0",
+    "VCorrector": "A0",
+    "Quadrupole": "B1",
+    "SkewQuadrupole": "A1",
+    "Sextupole": "B2",
+    "SkewSextupole": "A2",
+    "Octupole": "B3",
+    "SkewOctupole": "A3",
+}
+
+#: The device class of a combined-function magnet, and the relation each of its
+#: strength devices states to it.
+_CFM_CLASS = "CombinedFunctionMagnet"
+_PART_OF = "part_of"
+
+#: The corrector class of each plane a setpoint steers.
+_STEERING: dict[str, str] = {"x": "HCorrector", "y": "VCorrector"}
+
+#: The plane each corrector class steers.
+_PLANES: dict[str, str] = {kind: plane for plane, kind in _STEERING.items()}
+
+#: The device class every corrector descends from, and the one every BPM does.
+_CORRECTOR_CLASS = "Corrector"
+_BPM_CLASS = "BeamPositionMonitor"
 
 ACCELERATOR_TYPE = "pyaml.accelerator"
 SIMULATOR_TYPE = "pyaml.lattice.simulator"
@@ -105,6 +150,11 @@ CONTROL_SYSTEM_TYPE = "pyaml_cs_osprey.controlsystem"
 BPM_TYPE = "pyaml.diagnostics.bpm"
 BPM_ARRAY_TYPE = "pyaml.arrays.bpm"
 MAGNET_ARRAY_TYPE = "pyaml.arrays.magnet"
+ELEMENT_ARRAY_TYPE = "pyaml.arrays.element"
+CFM_TYPE = "pyaml.magnet.cfm_magnet"
+IDENTITY_CFM_MODEL_TYPE = "pyaml.magnet.identity_cfm_model"
+LINEAR_CFM_MODEL_TYPE = "pyaml.magnet.linear_cfm_model"
+INLINE_MATRIX_TYPE = "pyaml.magnet.inline_matrix"
 LINEAR_MODEL_TYPE = "pyaml.magnet.linear_model"
 INLINE_CURVE_TYPE = "pyaml.magnet.inline_curve"
 RF_PLANT_TYPE = "pyaml.rf.rf_plant"
@@ -124,11 +174,34 @@ _YAML_WIDTH = 4096
 
 @dataclass(frozen=True)
 class _Magnet:
-    """One magnet: its setpoint address, role and wiring entry."""
+    """One magnet: a device, the setpoint of its strength and what it takes of it.
 
+    Attributes:
+        device: The device's id.
+        address: The setpoint address; for a strength set from the supplies of
+            its combined-function magnet the id of its wiring record.
+        kind: The device class it is rendered as, a key of :data:`MAGNET_TYPES`.
+        entry: The setpoint's wiring entry, with its ``readback``.
+        pieces: ``(element, weight)`` of each slice of the entry on this device.
+        supplied: Whether the strength is set from the supplies of its
+            combined-function magnet: channels on the magnet, none on the
+            strength's own device.
+    """
+
+    device: str
     address: str
-    role: str
+    kind: str
     entry: Mapping[str, Any]
+    pieces: tuple[tuple[str, float], ...]
+    supplied: bool = False
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return self.device, self.address
+
+    @property
+    def steers(self) -> bool:
+        return self.kind in _STEERING.values()
 
 
 @dataclass(frozen=True)
@@ -150,7 +223,7 @@ def measured_models(inputs: ViewInputs) -> tuple[list[str], dict[str, str]]:
         inputs: The render's view inputs.
 
     Returns:
-        ``(written, omitted)``: the model names, sorted, and each served model
+        ``(written, omitted)``: the model names, sorted, and each simulated model
         that has no view with the reason, sorted by name. ``texture`` is never
         named.
     """
@@ -160,7 +233,7 @@ def measured_models(inputs: ViewInputs) -> tuple[list[str], dict[str, str]]:
         name = str(model["name"])
         if name == TEXTURE:
             continue
-        if name not in inputs.served:
+        if name not in inputs.simulated:
             continue
         if not model.get("deck"):
             omitted[name] = "the model names no deck"
@@ -178,7 +251,7 @@ def pyaml_view_wanted(inputs: ViewInputs) -> tuple[bool, str]:
         inputs: The render's view inputs.
 
     Returns:
-        ``(True, ...)`` when one served model names a deck and has a
+        ``(True, ...)`` when one simulated model names a deck and has a
         measurement file; otherwise ``False`` with the reason, which names each
         served deck model as its note would.
     """
@@ -186,7 +259,7 @@ def pyaml_view_wanted(inputs: ViewInputs) -> tuple[bool, str]:
     if written:
         return True, "a served deck model has a measurement file"
     if not omitted:
-        return False, "no served model names a deck"
+        return False, "no simulated model names a deck"
     return False, "; ".join(_omitted_note(name, reason) for name, reason in omitted.items())
 
 
@@ -211,7 +284,7 @@ def _yaml_text(body: Mapping[str, Any]) -> str:
 
 
 def _path_reference(target: str) -> str:
-    return f"${{path:{target}}}"
+    return f"$path({target})"
 
 
 def _reference(address: str, unit: str | None, *, readback: str | None = None) -> str:
@@ -226,13 +299,27 @@ def _slice_elements(entry: Mapping[str, Any]) -> list[tuple[str, float]]:
     The weight is what the element takes of the record's value: the slice's
     ``weight`` times its ``factor``.
     """
+    return [(element, weight) for _, element, weight in _device_slices(entry, None)]
+
+
+def _device_slices(
+    entry: Mapping[str, Any], owner: str | None
+) -> list[tuple[str | None, str, float]]:
+    """``(device, element, weight)`` of every slice of a wiring entry.
+
+    A slice that names no device is on ``owner``, the device the entry's
+    channel is on, and so is a bare element.
+    """
     if entry.get("element") is not None:
-        return [(str(entry["element"]), 1.0)]
+        return [(owner, str(entry["element"]), 1.0)]
     pieces = []
     for piece in entry.get("slices") or []:
         weight = 1.0 if piece.get("weight") is None else float(piece["weight"])
         factor = 1.0 if piece.get("factor") is None else float(piece["factor"])
-        pieces.append((str(piece["element"]), weight * factor))
+        device = piece.get("device")
+        pieces.append(
+            (str(device) if device is not None else owner, str(piece["element"]), weight * factor)
+        )
     return pieces
 
 
@@ -303,7 +390,7 @@ def check_measured_decks(inputs: ViewInputs) -> None:
 
 def _mixes_thin_and_thick(magnet: _Magnet, deck: _Deck) -> bool:
     """Whether the magnet's slices mix zero-length and thick elements of the deck."""
-    lengths = [deck.lengths.get(element, 0.0) for element, _ in _slice_elements(magnet.entry)]
+    lengths = [deck.lengths.get(element, 0.0) for element, _ in magnet.pieces]
     # Stand-in until pyAML round-trips or refuses a magnet whose slices mix zero-length and thick elements; this refusal goes with it.
     return 0.0 in lengths and any(lengths)
 
@@ -311,7 +398,7 @@ def _mixes_thin_and_thick(magnet: _Magnet, deck: _Deck) -> bool:
 def _magnet_model(
     magnet: _Magnet, deck: _Deck, limits: Mapping[str, Mapping[str, Any]]
 ) -> dict[str, Any] | None:
-    """The pyAML model one setpoint is converted by, or ``None`` when pyAML has none.
+    """The pyAML model one magnet's setpoint is converted by, or ``None`` when pyAML has none.
 
     pyAML's strength is the integrated field over the rigidity. The deck holds
     ``curve(hardware) * weight`` on each slice, so the magnet's integrated
@@ -332,13 +419,13 @@ def _magnet_model(
 
     entry = magnet.entry
     calibration = entry.get("calibration") or {}
-    pieces = _slice_elements(entry)
+    pieces = magnet.pieces
     if any((piece.get("curve") is not None) for piece in entry.get("slices") or []):
         return None
     if _mixes_thin_and_thick(magnet, deck):
         return None
     lengths = [deck.lengths.get(element, 0.0) for element, _ in pieces]
-    unit = magnet.role in ("hcor", "vcor") or not any(lengths)
+    unit = magnet.steers or not any(lengths)
     scale = sum(
         weight * (1.0 if unit else length)
         for (_, weight), length in zip(pieces, lengths, strict=True)
@@ -348,7 +435,7 @@ def _magnet_model(
     brho = deck.energy_ev / _SPEED_OF_LIGHT
     model: dict[str, Any] = {
         "type": LINEAR_MODEL_TYPE,
-        "unit": STRENGTH_UNITS[magnet.role],
+        "unit": STRENGTH_UNITS[magnet.kind],
         "hardware_unit": str(entry.get("unit") or ""),
         "powerconverter": _reference(magnet.address, None, readback=_pair(entry)),
     }
@@ -414,33 +501,602 @@ def _bound(limit: Mapping[str, Any], key: str, default: float) -> float:
     return float(value)
 
 
-def _magnets(
-    records: FacilityRecords, model: str, groups: Mapping[str, list[str]]
+def _device_order(records: FacilityRecords, members: Iterable[str]) -> list[str]:
+    """``members`` once each in ``(s, id)`` order, a device with no ``s`` after every placed one."""
+
+    def key(device: str) -> tuple[float, str]:
+        s = (records.record("device", device) or {}).get("s")
+        return (float(s) if isinstance(s, int | float) else math.inf, device)
+
+    return sorted(dict.fromkeys(str(member) for member in members), key=key)
+
+
+def _lineages(records: FacilityRecords) -> Callable[[str | None], tuple[str, ...]]:
+    """Each device's class and every class above it, nearest first; empty with no class."""
+    from osprey_facility.validate import vocabulary
+
+    parents: dict[str, str | None] = {
+        str(row["name"]): row.get("parent") for row in vocabulary()["classes"]
+    }
+    for row in records.document.get("classes") or []:
+        parents[str(row["class"])] = row.get("parent")
+    known: dict[str | None, tuple[str, ...]] = {None: ()}
+
+    def lineage(device: str | None) -> tuple[str, ...]:
+        if device not in known:
+            chain: list[str] = []
+            current = (records.record("device", str(device)) or {}).get("class")
+            while current is not None and current not in chain:
+                chain.append(str(current))
+                current = parents.get(str(current))
+            known[device] = tuple(chain)
+        return known[device]
+
+    return lineage
+
+
+def _magnet_kind(lineage: Sequence[str], plane: Any) -> str | None:
+    """The magnet a setpoint on a device of this class is, or ``None``.
+
+    A quadrupole, sextupole or octupole is what its class says. A corrector,
+    and a device that states no class, is the corrector of the plane the
+    setpoint steers; a corrector whose setpoint states no plane is what its
+    class says.
+    """
+    for name in lineage:
+        if name in MAGNET_TYPES and name not in _STEERING.values():
+            return name
+    if lineage and _CORRECTOR_CLASS not in lineage:
+        return None
+    if plane in _STEERING:
+        return _STEERING[str(plane)]
+    return next((name for name in lineage if name in MAGNET_TYPES), None)
+
+
+@dataclass(frozen=True)
+class _Elements:
+    """The elements of one model's view and the arrays they make.
+
+    Attributes:
+        magnets: Every magnet, along the lattice.
+        bpms: Every BPM, along the lattice.
+        roles: Each group role the measurement file names to its members: a
+            magnet's ``(device, address)``, a BPM's device id.
+        groups: Each group holding an element of the view to its members, a
+            magnet's ``(device, address)`` or a BPM's device id.
+        bodies: Each combined-function magnet's device id to the magnets that
+            are its strengths, along the lattice.
+    """
+
+    magnets: tuple[_Magnet, ...]
+    bpms: tuple[_Bpm, ...]
+    roles: Mapping[str, tuple[Any, ...]]
+    groups: Mapping[str, tuple[Any, ...]]
+    bodies: Mapping[str, tuple[_Magnet, ...]]
+
+
+def _stop(records: FacilityRecords, model: str, detail: str, remedy: str) -> Exception:
+    from osprey_facility.errors import FacilityBuildError
+    from osprey_facility.validate import stating_files
+
+    record = records.require("model", model)
+    return FacilityBuildError(
+        "view-unsupported",
+        model,
+        stating_files(record, None, fallback=_MODELS_FILE),
+        remedy,
+        record_kind="model",
+        detail=detail,
+    )
+
+
+def _no_element(
+    records: FacilityRecords,
+    model: str,
+    role: str,
+    address: str,
+    lineage: Callable[[str | None], tuple[str, ...]],
+) -> Exception:
+    """The stop for a group role's member the view has no element for.
+
+    A magnet role's member is blamed on each device its setpoint supplies, the
+    device a slice names or else the one its channel is on, with the reason
+    the view has no magnet for it: its class is no magnet class, or it is a
+    corrector and the setpoint steers no plane.
+    """
+    named = ((records.record("channel", address) or {}).get("on") or {}).get("device")
+    start = f"group role {role} of model {model} names {address}"
+    remedy = f"take its device out of the group {role} names"
+    if role == "bpm":
+        stated = (records.record("device", str(named)) or {}).get("class")
+        return _stop(
+            records,
+            model,
+            f"{start} on device {named}, whose class ({stated or 'none stated'}) "
+            f"is no {_BPM_CLASS}",
+            f"state the class of {named}, or {remedy}",
+        )
+    entry = wiring(records, model).get(address) or {}
+    owner = None if named is None else str(named)
+    supplied = list(
+        dict.fromkeys(device for device, _, _ in _device_slices(entry, owner) if device is not None)
+    )
+    if not supplied:
+        return _stop(
+            records,
+            model,
+            f"{start}, which supplies no device: its channel is on none and no slice names one",
+            f"put {address} on the device it supplies or name the device in each slice, "
+            f"or {remedy}",
+        )
+    reasons = []
+    for device in supplied:
+        stated = (records.record("device", device) or {}).get("class")
+        if _CORRECTOR_CLASS in lineage(device):
+            reasons.append(
+                f"device {device}, a corrector (class {stated}) whose setpoint steers no plane"
+            )
+        else:
+            reasons.append(
+                f"device {device}, whose class ({stated or 'none stated'}) is no magnet class "
+                "the view renders"
+            )
+    where = "on" if supplied == [owner] else "which supplies"
+    return _stop(
+        records,
+        model,
+        f"{start}{' ' if where == 'on' else ', '}{where} {'; '.join(reasons)}",
+        f"state the class of {' and '.join(supplied)}, or {remedy}",
+    )
+
+
+def _wired_magnets(
+    records: FacilityRecords,
+    model: str,
+    lineage: Callable[[str | None], tuple[str, ...]],
+    parts: Mapping[str, str],
 ) -> list[_Magnet]:
-    wired = wiring(records, model)
+    """Every magnet the model wires a strength of, along the lattice.
+
+    One magnet per device a setpoint supplies: the device each slice names,
+    else the device the setpoint's channel is on. A device of a class pyAML
+    has no magnet for, such as a dipole, is none. A strength device of a
+    combined-function magnet (``parts``) whose record is set from the magnet's
+    supplies is a magnet too, named by its record: a sum of supplies, or the
+    one supply a row of the magnet's matrix weighs, at 1.
+    """
     magnets: list[_Magnet] = []
-    for role in MAGNET_TYPES:
-        for address in groups.get(role, ()):
-            if any(magnet.address == address for magnet in magnets):
+    supplies: set[str] = set()
+    for summed in wired_channels(records.require("model", model).get("wiring", ())):
+        device = (summed.get("on") or {}).get("device")
+        if device not in parts or summed.get("engine_role") != "setpoint":
+            continue
+        if not summed.get("mixed"):
+            channel = records.record("channel", str(summed["address"])) or {}
+            if (channel.get("on") or {}).get("device") == device:
                 continue
-            entry = dict(wired[address])
-            entry["readback"] = (records.record("channel", address) or {}).get("pair")
-            magnets.append(_Magnet(address, role, entry))
+            supplies.add(str(summed["address"]))
+        kind = _magnet_kind(lineage(str(device)), summed.get("plane"))
+        pieces = [(e, w) for d, e, w in _device_slices(summed, str(device)) if d == device]
+        if kind is not None and pieces:
+            magnets.append(
+                _Magnet(str(device), str(summed["id"]), kind, summed, tuple(pieces), supplied=True)
+            )
+    for address, raw in wiring(records, model).items():
+        if raw.get("engine_role") != "setpoint" or address in supplies:
+            continue
+        channel = records.record("channel", address) or {}
+        owner = (channel.get("on") or {}).get("device")
+        held: dict[str, list[tuple[str, float]]] = {}
+        for device, element, weight in _device_slices(raw, None if owner is None else str(owner)):
+            if device is not None:
+                held.setdefault(device, []).append((element, weight))
+        entry = dict(raw)
+        entry["readback"] = channel.get("pair")
+        for device, pieces in held.items():
+            kind = _magnet_kind(lineage(device), raw.get("plane"))
+            if kind is not None:
+                magnets.append(_Magnet(device, address, kind, entry, tuple(pieces)))
+    order = {
+        device: at for at, device in enumerate(_device_order(records, [m.device for m in magnets]))
+    }
+    magnets.sort(key=lambda magnet: (order[magnet.device], magnet.address))
     return magnets
 
 
-def _bpms(records: FacilityRecords, model: str, addresses: Sequence[str]) -> list[_Bpm]:
-    """The BPM devices the ``bpm`` readbacks are on, in the readbacks' order."""
-    wired = wiring(records, model)
+def _parts(
+    records: FacilityRecords,
+    model: str,
+    lineage: Callable[[str | None], tuple[str, ...]],
+) -> dict[str, str]:
+    """Each strength device of the model to the combined-function magnet it is part of.
+
+    A device is a strength of the combined-function magnet it is ``part_of``,
+    by the accepted claim.
+
+    Raises:
+        FacilityBuildError: ``view-unsupported``: the claim naming a device
+            the model wires part of a combined-function magnet is contested,
+            so the facility does not say which magnet the strength belongs to.
+    """
+    from osprey_facility.relations import ACCEPTED, CONTESTED
+
+    wired: set[str] = set()
+    for entry in wired_channels(records.require("model", model).get("wiring", ())):
+        channel = records.record("channel", str(entry.get("address"))) or {}
+        owner = (entry.get("on") or channel.get("on") or {}).get("device")
+        wired.update(
+            str(device)
+            for device, _, _ in _device_slices(entry, None if owner is None else str(owner))
+            if device is not None
+        )
+    whole: dict[str, str] = {}
+    for claim in records.document.get("relations") or []:
+        if not isinstance(claim, Mapping) or claim.get("type") != _PART_OF:
+            continue
+        part = (claim.get("subject") or {}).get("device")
+        body = (claim.get("object") or {}).get("device")
+        if part not in wired or body is None or _CFM_CLASS not in lineage(str(body)):
+            continue
+        if claim.get("standing") == CONTESTED:
+            raise _stop(
+                records,
+                model,
+                f"the claim {claim.get('id')} that device {part} is part of the "
+                f"combined-function magnet {body} is contested",
+                f"settle which device {part} is part of",
+            )
+        if claim.get("standing") == ACCEPTED:
+            whole[str(part)] = str(body)
+    return whole
+
+
+def _bodies(magnets: Sequence[_Magnet], parts: Mapping[str, str]) -> dict[str, tuple[_Magnet, ...]]:
+    """Each combined-function magnet of the view and the magnets that are its strengths."""
+    bodies: dict[str, list[_Magnet]] = {}
+    for magnet in magnets:
+        if magnet.device in parts:
+            bodies.setdefault(parts[magnet.device], []).append(magnet)
+    return {body: tuple(strengths) for body, strengths in bodies.items()}
+
+
+def _combined(
+    body: str,
+    strengths: Sequence[_Magnet],
+    models: Mapping[tuple[str, str], Mapping[str, Any] | None],
+    names: ViewNames,
+    deck: _Deck,
+    records: FacilityRecords,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """A combined-function magnet's ``cfm_magnet`` section, or why the view writes none.
+
+    pyAML's combined-function magnet is one lattice element, found by the
+    magnet's name. The model of it that keeps one channel per strength is the
+    identity: each channel holds the integrated strength itself. A magnet
+    that is not all of that keeps its strengths as magnets of their own, which
+    drive the same element. The model of a magnet whose strengths are set from
+    shared supplies is the matrix one (:func:`_supplied_model`); such a
+    strength has no channel, so a magnet pyAML cannot hold that way is left
+    out.
+
+    Returns:
+        ``(section, None)``, or ``(None, reason)``.
+    """
+    from pyaml_cs_osprey.names import pyaml_name
+
+    name = pyaml_name(body)
+    brho = deck.energy_ev / _SPEED_OF_LIGHT
+    elements = {element for magnet in strengths for element, _ in magnet.pieces}
+    kinds = [magnet.kind for magnet in strengths]
+    held = [models.get(magnet.key) for magnet in strengths]
+    if any(
+        model is None and not magnet.supplied for magnet, model in zip(strengths, held, strict=True)
+    ):
+        return None, "a strength pyAML has no magnet model for"
+    if len(elements) != 1 or any(len(magnet.pieces) != 1 for magnet in strengths):
+        return None, "strengths on several lattice elements"
+    if elements != {name}:
+        return None, f"its lattice element named {next(iter(elements))}, not {name}"
+    if len(set(kinds)) != len(kinds):
+        return None, "two strengths of one kind"
+    if any(magnet.supplied for magnet in strengths):
+        ordered = sorted(strengths, key=lambda magnet: list(MULTIPOLES).index(magnet.kind))
+        supplied, reason = _supplied_model(ordered, deck, records)
+        if supplied is None:
+            return None, reason
+        return {
+            "type": CFM_TYPE,
+            "name": name,
+            "mapping": [
+                [MULTIPOLES[magnet.kind], names.magnet_name(*magnet.key)] for magnet in ordered
+            ],
+            "model": supplied,
+        }, None
+    for model in held:
+        assert model is not None
+        factor = model.get("calibration_factor")
+        if (
+            "curve" in model
+            or "calibration_offset" in model
+            or factor is None
+            or not math.isclose(float(factor), brho, rel_tol=1e-9)
+        ):
+            return None, "a strength channel that does not hold the strength itself"
+    listed = sorted(
+        zip(strengths, held, strict=True), key=lambda pair: list(MULTIPOLES).index(pair[0].kind)
+    )
+    section = {
+        "type": CFM_TYPE,
+        "name": name,
+        "mapping": [
+            [MULTIPOLES[magnet.kind], names.magnet_name(*magnet.key)] for magnet, _ in listed
+        ],
+        "model": {
+            "type": IDENTITY_CFM_MODEL_TYPE,
+            "multipoles": [MULTIPOLES[magnet.kind] for magnet, _ in listed],
+            "units": [
+                str(magnet.entry.get("unit") or STRENGTH_UNITS[magnet.kind]) for magnet, _ in listed
+            ],
+            "physics": [str(model["powerconverter"]) for _, model in listed if model is not None],
+        },
+    }
+    return section, None
+
+
+def _fed_twice(bodies: Mapping[str, Sequence[_Magnet]]) -> dict[str, str]:
+    """Each magnet set from a supply another magnet is set from too, with that reason.
+
+    pyAML writes every supply of a magnet when it sets one of its strengths,
+    at the split of that magnet's strengths alone, so a supply two magnets
+    share has no value both agree on. Such magnets are left out of the view.
+    """
+    feeds: dict[str, list[str]] = {}
+    for body, strengths in bodies.items():
+        addresses = {
+            str(entry["address"])
+            for magnet in strengths
+            if magnet.supplied
+            for entry in magnet.entry.get("inputs") or []
+        }
+        for address in sorted(addresses):
+            feeds.setdefault(address, []).append(body)
+    reasons: dict[str, str] = {}
+    for address, fed in sorted(feeds.items()):
+        for body in fed:
+            others = [other for other in fed if other != body]
+            if others:
+                reasons.setdefault(
+                    body, f"the supply {address}, which {' and '.join(others)} is set from too"
+                )
+    return reasons
+
+
+def _supplied_model(
+    strengths: Sequence[_Magnet], deck: _Deck, records: FacilityRecords
+) -> tuple[dict[str, Any] | None, str | None]:
+    """The ``linear_cfm_model`` of strengths set from shared supplies, or why there is none.
+
+    pyAML's pseudo current of a strength is its row of the matrix times the
+    supply currents, and the strength its curve of that. So the matrix holds
+    each record's input weights, one column per supply in the order the
+    records first name them, and each curve the record's table as
+    ``(sum, value * scale * brho)`` rows, ``scale`` the element's length for a
+    multipole of a thick element and 1 otherwise, extended one knot span past
+    each end and past the sum its supplies reach inside their limits bands, so
+    pyAML converts every sum the supplies can hold as the simulator does,
+    never clamped at the table's end.
+    """
+    from osprey_connectors.simulation.engines import Table, curve_from_record
+    from osprey_facility.validate import limit_records
+
+    limits = limit_records(records.document)
+
+    if not all(magnet.supplied for magnet in strengths):
+        return None, "strengths with a setpoint of their own beside strengths set from supplies"
+    supplies: dict[str, None] = {}
+    for magnet in strengths:
+        for entry in magnet.entry.get("inputs") or []:
+            if isinstance(entry.get("weight"), str):
+                return None, "an input weighted by a channel"
+            supplies.setdefault(str(entry["address"]), None)
+    brho = deck.energy_ev / _SPEED_OF_LIGHT
+    rows: list[list[float]] = []
+    curves: list[dict[str, Any]] = []
+    for magnet in strengths:
+        weights = {str(e["address"]): float(e.get("weight", 1.0)) for e in magnet.entry["inputs"]}
+        rows.append([weights.get(address, 0.0) for address in supplies])
+        curve = curve_from_record((magnet.entry.get("calibration") or {}).get("curve"))
+        knots = (
+            _table_knots(curve, _sum_band(weights, limits)) if isinstance(curve, Table) else None
+        )
+        if knots is None:
+            return None, "a strength whose curve is no strictly monotone table"
+        ((element, weight),) = magnet.pieces
+        length = deck.lengths.get(element, 0.0)
+        scale = weight * (1.0 if magnet.steers or not length else length)
+        curves.append(
+            {"type": INLINE_CURVE_TYPE, "mat": [[x, value * scale * brho] for x, value in knots]}
+        )
+    references = []
+    units = []
+    for address in supplies:
+        channel = records.record("channel", address) or {}
+        references.append(_reference(address, None, readback=channel.get("pair")))
+        units.append(str(channel.get("unit") or ""))
+    if not all(_is_referable({"powerconverter": reference}) for reference in references):
+        return None, "a supply whose address pyAML's reference cannot carry"
+    return {
+        "type": LINEAR_CFM_MODEL_TYPE,
+        "multipoles": [MULTIPOLES[magnet.kind] for magnet in strengths],
+        "units": [STRENGTH_UNITS[magnet.kind] for magnet in strengths],
+        "hardware_units": units,
+        "curves": curves,
+        "matrix": {"type": INLINE_MATRIX_TYPE, "mat": rows},
+        "powerconverters": references,
+    }, None
+
+
+def _sum_band(
+    weights: Mapping[str, float], limits: Mapping[str, Mapping[str, Any]]
+) -> dict[str, float]:
+    """The band a weighted sum of supplies reaches while each stays inside its limits band.
+
+    A side is absent where a supply that reaches towards it states no bound there.
+    """
+    ends: dict[str, float | None] = {"min_value": 0.0, "max_value": 0.0}
+    for address, weight in weights.items():
+        if weight == 0.0:
+            continue
+        limit = limits.get(address) or {}
+        reach = {"min_value": "min_value", "max_value": "max_value"}
+        if weight < 0.0:
+            reach = {"min_value": "max_value", "max_value": "min_value"}
+        for side, key in reach.items():
+            bound = _bound(limit, key, math.nan)
+            held = ends[side]
+            ends[side] = None if held is None or math.isnan(bound) else held + weight * bound
+    return {side: value for side, value in ends.items() if value is not None}
+
+
+def _wired_bpms(
+    records: FacilityRecords, model: str, lineage: Callable[[str | None], tuple[str, ...]]
+) -> list[_Bpm]:
+    """Every BPM device the model wires a position monitor of, along the lattice."""
     bpms: dict[str, dict[str, Any]] = {}
-    for address in addresses:
-        entry = wired[address]
-        device = str((records.require("channel", address).get("on") or {}).get("device"))
-        held = bpms.setdefault(device, {"element": _slice_elements(entry)[0][0], "planes": {}})
-        held["planes"].setdefault(str(entry.get("plane")), address)
+    for address, entry in sorted(wiring(records, model).items()):
+        if entry.get("engine_role") != "monitor" or entry.get("plane") not in ("x", "y"):
+            continue
+        owner = (records.record("channel", address) or {}).get("on") or {}
+        device = owner.get("device")
+        pieces = _slice_elements(entry)
+        if device is None or not pieces or _BPM_CLASS not in lineage(str(device)):
+            continue
+        held = bpms.setdefault(str(device), {"element": pieces[0][0], "planes": {}})
+        held["planes"].setdefault(str(entry["plane"]), address)
     return [
-        _Bpm(device, str(held["element"]), dict(held["planes"])) for device, held in bpms.items()
+        _Bpm(device, str(bpms[device]["element"]), dict(bpms[device]["planes"]))
+        for device in _device_order(records, bpms)
     ]
+
+
+def _elements(records: FacilityRecords, model: str) -> _Elements:
+    """The magnets, BPMs and arrays of one model's view.
+
+    Raises:
+        FacilityBuildError: ``view-unsupported``: one device has several
+            strength setpoints that are not one per corrector plane, or a group
+            role names a device the view has no element for.
+    """
+    lineage = _lineages(records)
+    parts = _parts(records, model, lineage)
+    magnets = _wired_magnets(records, model, lineage, parts)
+    bpms = _wired_bpms(records, model, lineage)
+    strengths: dict[str, list[_Magnet]] = {}
+    for magnet in magnets:
+        strengths.setdefault(magnet.device, []).append(magnet)
+    for device, held in strengths.items():
+        kinds = sorted(magnet.kind for magnet in held)
+        if len(held) > 1 and kinds != sorted(_STEERING.values()):
+            setpoints = ", ".join(magnet.address for magnet in held)
+            raise _stop(
+                records,
+                model,
+                f"device {device} has {len(held)} strength setpoints in model {model} "
+                f"({setpoints}) that are not one per corrector plane, and a pyAML magnet is "
+                "named after its device",
+                f"put each strength of {device} on a device of its own",
+            )
+    by_address: dict[str, list[_Magnet]] = {}
+    for magnet in magnets:
+        by_address.setdefault(magnet.address, []).append(magnet)
+    along = {magnet.key: at for at, magnet in enumerate(magnets)}
+    by_bpm = {bpm.device: bpm for bpm in bpms}
+    readbacks = {address: bpm.device for bpm in bpms for address in bpm.planes.values()}
+
+    roles: dict[str, tuple[Any, ...]] = {}
+    for role, addresses in measurement_groups(records, model).items():
+        if role not in GROUP_ROLES:
+            continue
+        members: dict[Any, None] = {}
+        for address in addresses:
+            if role == "bpm":
+                found: list[Any] = [readbacks[address]] if address in readbacks else []
+                owner = (records.record("channel", address) or {}).get("on") or {}
+                if not found and owner.get("device") in by_bpm:
+                    found = [owner["device"]]
+            else:
+                found = [magnet.key for magnet in by_address.get(address, ())]
+            if not found:
+                raise _no_element(records, model, role, address, lineage)
+            members.update(dict.fromkeys(found))
+        # A setpoint several devices share brings each of them in, wherever it stands.
+        roles[role] = tuple(members if role == "bpm" else sorted(members, key=along.__getitem__))
+
+    by_device: dict[str, list[_Magnet]] = {}
+    for magnet in magnets:
+        by_device.setdefault(magnet.device, []).append(magnet)
+    # A strength set from supplies has no address a role could name: it is in
+    # the role of each group its device is a member of, in its own plane.
+    groups_named = (records.require("model", model).get("measurement") or {}).get("groups") or {}
+    for role in roles:
+        if role == "bpm":
+            continue
+        plane = ROLE_PLANES.get(role)
+        supplied = [
+            magnet.key
+            for group_id in group_families(groups_named.get(role))
+            for device in (records.record("group", group_id) or {}).get("members") or []
+            for magnet in by_device.get(str(device), ())
+            if magnet.supplied and (plane is None or magnet.entry.get("plane") == plane)
+        ]
+        if supplied:
+            members = dict.fromkeys([*roles[role], *supplied])
+            roles[role] = tuple(sorted(members, key=along.__getitem__))
+    groups: dict[str, tuple[Any, ...]] = {}
+    for group in records.of_kind("group"):
+        members = {}
+        for device in _device_order(records, group.get("members") or []):
+            if device in by_bpm:
+                members.setdefault(device, None)
+            own = by_device.get(device)
+            if own is None:
+                own = [
+                    magnet
+                    for address in sorted({str(c["id"]) for c in records.channels_on(device)})
+                    for magnet in by_address.get(address, ())
+                ]
+            members.update(dict.fromkeys(magnet.key for magnet in own))
+        if members:
+            groups[str(group["id"])] = tuple(members)
+    bodies = _bodies(magnets, parts)
+    return _Elements(tuple(magnets), tuple(bpms), roles, groups, bodies)
+
+
+def check_view_elements(inputs: ViewInputs) -> None:
+    """Stop when the view cannot name the elements of a model it is written for.
+
+    Called before a render writes anything, so a stop leaves no file behind.
+
+    Args:
+        inputs: The render's view inputs.
+
+    Raises:
+        FacilityBuildError: ``view-unsupported``: one device has several
+            strength setpoints that are not one per corrector plane, a group
+            role names a device the view has no element for, or two devices or
+            arrays would share a pyAML name.
+    """
+    written, _ = measured_models(inputs)
+    for model in written:
+        try:
+            view_names(inputs.records, model)
+        except ValueError as failure:
+            raise _stop(
+                inputs.records,
+                model,
+                f"the pyAML view of model {model} cannot be named: {failure}",
+                "rename one of the two, or take one out of the model",
+            ) from failure
 
 
 def _unit(records: FacilityRecords, address: str) -> str | None:
@@ -465,6 +1121,9 @@ def _design_optics(deck: _Deck) -> _Optics | None:
 
     A deck with no stable closed solution has no optics. A deck that bends
     nothing has no momentum compaction, and its ``alphac`` is ``None``.
+    ``alphac`` is kept to 12 significant digits: the last digits of the pyAT
+    result differ between CPU architectures, and a deployment builds to the
+    same bytes on every host.
     """
     import at
     import numpy as np
@@ -475,7 +1134,7 @@ def _design_optics(deck: _Deck) -> _Optics | None:
     except at.AtError:
         return None
     try:
-        alphac: float | None = float(at.get_mcf(lattice))
+        alphac: float | None = float(f"{float(at.get_mcf(lattice)):.12g}")
     except (at.AtError, IndexError):
         alphac = None
     try:
@@ -504,7 +1163,7 @@ def _slice_average(magnet: _Magnet, deck: _Deck, optics: _Optics, quantity: Any)
     A magnet whose every slice is zero-length weighs each slice at unit length,
     as its pyAML magnet model scales it.
     """
-    pieces = _slice_elements(magnet.entry)
+    pieces = magnet.pieces
     lengths = [deck.lengths.get(element, 0.0) for element, _ in pieces]
     unit = not any(lengths)
     weighted = total = 0.0
@@ -540,16 +1199,15 @@ def _response_matrix(
     }
 
 
-def _drives_a_correction(matrix: Mapping[str, Any]) -> bool:
-    """Whether the matrix can drive a two-plane correction: rank two."""
+def _matrix_rank(matrix: Mapping[str, Any]) -> int:
+    """The rank of a response matrix; a two-plane correction needs rank two."""
     import numpy as np
 
-    return int(np.linalg.matrix_rank(np.asarray(matrix["matrix"], dtype=float))) >= 2
+    return int(np.linalg.matrix_rank(np.asarray(matrix["matrix"], dtype=float)))
 
 
 def _tuning_matrix(
     role: str,
-    addresses: Sequence[str],
     magnets: Sequence[_Magnet],
     names: ViewNames,
     deck: _Deck,
@@ -565,10 +1223,8 @@ def _tuning_matrix(
     """
     beta = optics.beta
     eta = optics.dispersion[:, 0]
-    by_address = {magnet.address: magnet for magnet in magnets}
     columns: list[tuple[str, float, float]] = []
-    for address in addresses:
-        magnet = by_address[address]
+    for magnet in magnets:
         if role == "quad":
             scale = 1.0 / (4.0 * math.pi)
             x = _slice_average(magnet, deck, optics, lambda p: beta[p, 0])
@@ -579,22 +1235,22 @@ def _tuning_matrix(
             y = _slice_average(magnet, deck, optics, lambda p: beta[p, 1] * eta[p])
         if x is None or y is None:
             return None
-        columns.append((names.magnet_name(magnet.address), scale * x, -scale * y))
+        columns.append((names.magnet_name(*magnet.key), scale * x, -scale * y))
     return _response_matrix(columns, monitor)
 
 
-def _names(
-    magnets: Sequence[_Magnet], bpms: Sequence[_Bpm], groups_named: Mapping[str, Any], rf: Any
-) -> ViewNames:
-    from osprey_facility.sources import group_families
+def _names(elements: _Elements, groups_named: Mapping[str, Any], rf: Any) -> ViewNames:
     from pyaml_cs_osprey.names import ViewNames
 
     return ViewNames.build(
-        magnets=[magnet.address for magnet in magnets],
-        bpms=[bpm.device for bpm in bpms],
+        magnets=[
+            (magnet.device, magnet.address, _PLANES.get(magnet.kind)) for magnet in elements.magnets
+        ],
+        bpms=[bpm.device for bpm in elements.bpms],
         groups={
             role: group_families(groups_named[role]) for role in GROUP_ROLES if role in groups_named
         },
+        arrays=list(elements.groups),
         rf=str(rf) if rf is not None else None,
     )
 
@@ -612,14 +1268,14 @@ def view_names(records: FacilityRecords, model: str) -> ViewNames:
 
     Raises:
         KeyError: The facility file has no model ``model``.
-        ValueError: Two addresses or ids of the view would share a name.
+        ValueError: Two devices or arrays of the view would share a name.
+        FacilityBuildError: ``view-unsupported``, as :func:`check_view_elements`
+            raises it.
     """
     record = records.require("model", model)
     measurement = record.get("measurement") or {}
-    groups = measurement_groups(records, model)
     return _names(
-        _magnets(records, model, groups),
-        _bpms(records, model, groups.get("bpm", ())),
+        _elements(records, model),
         measurement.get("groups") or {},
         (measurement.get("instruments") or {}).get("rf"),
     )
@@ -632,17 +1288,19 @@ def _measurement_value(measurement: Mapping[str, Any], key: str) -> float | int:
 
 def _configuration(
     inputs: ViewInputs, model: str
-) -> tuple[dict[str, Any], dict[str, str], list[str], list[str]]:
+) -> tuple[dict[str, Any], dict[str, str], list[str], list[str], list[str]]:
     """One model's pyAML configuration, the extra files it references and what it leaves out.
 
     A setpoint whose calibration pyAML cannot represent has no magnet and is in
     no array.
 
     Returns:
-        ``(configuration, files, unmodelled, mixed)``: the configuration as a
-        mapping, each file beside it by name with its text, the setpoints left
-        out for want of a pyAML magnet model and those left out because their
-        slices mix zero-length and thick elements, each in group order.
+        ``(configuration, files, unmodelled, mixed, notes)``: the configuration
+        as a mapping, each file beside it by name with its text, the setpoints
+        left out for want of a pyAML magnet model and those left out because
+        their slices mix zero-length and thick elements, each along the
+        lattice, and why a device was left out: a kind's writer's notes, and
+        the magnet devices pyAML has no magnet for.
     """
     from osprey_facility.validate import limit_records
     from pyaml_cs_osprey.names import (
@@ -655,34 +1313,64 @@ def _configuration(
     measurement = record.get("measurement") or {}
     periodic = bool(record["periodic"])
     deck = _load_deck(inputs.facility_dir / str(record["deck"]))
-    groups = measurement_groups(records, model)
     groups_named = measurement.get("groups") or {}
     instruments = measurement.get("instruments") or {}
     kinds = list(measurement.get("kinds") or [])
     limits = limit_records(records.document)
 
-    magnets = _magnets(records, model, groups)
-    bpms = _bpms(records, model, groups.get("bpm", ()))
+    elements = _elements(records, model)
+    bpms = elements.bpms
     rf = instruments.get("rf")
-    names = _names(magnets, bpms, groups_named, rf)
-    models = {magnet.address: _magnet_model(magnet, deck, limits) for magnet in magnets}
-    mixed = [
-        magnet.address
-        for magnet in magnets
-        if models[magnet.address] is None and _mixes_thin_and_thick(magnet, deck)
-    ]
-    unmodelled = [
-        address for address, found in models.items() if found is None and address not in mixed
-    ]
+    names = _names(elements, groups_named, rf)
+    models = {magnet.key: _magnet_model(magnet, deck, limits) for magnet in elements.magnets}
+    mixed = list(
+        dict.fromkeys(
+            magnet.address
+            for magnet in elements.magnets
+            if models[magnet.key] is None and _mixes_thin_and_thick(magnet, deck)
+        )
+    )
+    unmodelled = list(
+        dict.fromkeys(
+            magnet.address
+            for magnet in elements.magnets
+            if models[magnet.key] is None and magnet.address not in mixed
+        )
+    )
+    unheld: list[str] = []
+    for magnet in elements.magnets:
+        if models[magnet.key] is not None and not _is_referable(models[magnet.key]):
+            models[magnet.key] = None
+            unheld.append(magnet.address)
     files: dict[str, str] = {}
     if periodic:
-        files[LATTICE_FILE] = _design_lattice(inputs, record, magnets)
-    left_out = {*unmodelled, *mixed}
-    magnets = [magnet for magnet in magnets if magnet.address not in left_out]
-    groups = {
-        role: [address for address in addresses if address not in left_out]
-        for role, addresses in groups.items()
-    }
+        files[LATTICE_FILE] = _design_lattice(inputs, record, elements.magnets)
+    whole: dict[tuple[str, str], dict[str, Any]] = {}
+    split: list[str] = []
+    left: list[str] = []
+    fed = _fed_twice(elements.bodies)
+    for body, strengths in elements.bodies.items():
+        combined: dict[str, Any] | None
+        reason: str | None
+        if body in fed:
+            combined, reason = None, fed[body]
+        else:
+            combined, reason = _combined(body, strengths, models, names, deck, records)
+        if combined is not None:
+            whole.update(dict.fromkeys((magnet.key for magnet in strengths), combined))
+        elif any(magnet.supplied for magnet in strengths):
+            left.append(f"{body} ({reason})")
+        else:
+            split.append(f"{body} ({reason})")
+    # A strength set from supplies is no setpoint: its magnet is written whole or named above.
+    supplied = {magnet.address for magnet in elements.magnets if magnet.supplied}
+    unmodelled = [address for address in unmodelled if address not in supplied]
+    magnets = [
+        magnet
+        for magnet in elements.magnets
+        if magnet.key in whole or (models[magnet.key] is not None and not magnet.supplied)
+    ]
+    kept = {magnet.key: magnet for magnet in magnets}
 
     configuration: dict[str, Any] = {
         "type": ACCELERATOR_TYPE,
@@ -709,33 +1397,67 @@ def _configuration(
     )
     configuration["controls"] = [{"type": CONTROL_SYSTEM_TYPE, "name": CONTROL_SYSTEM_NAME}]
 
+    def member_names(members: Sequence[Any]) -> tuple[list[str], str]:
+        """The names of an array's members the view keeps, and the array's type."""
+        found: list[str] = []
+        sorts: set[str] = set()
+        for member in members:
+            if isinstance(member, tuple):
+                if member in kept:
+                    found.append(names.magnet_name(*member))
+                    sorts.add(MAGNET_ARRAY_TYPE)
+            else:
+                found.append(names.bpm_name(member))
+                sorts.add(BPM_ARRAY_TYPE)
+        return found, sorts.pop() if len(sorts) == 1 else ELEMENT_ARRAY_TYPE
+
     arrays: list[dict[str, Any]] = []
     for role in GROUP_ROLES:
         if role not in groups_named:
             continue
-        if role == "bpm":
-            members = [names.bpm_name(bpm.device) for bpm in bpms]
-            array_type = BPM_ARRAY_TYPE
-        else:
-            members = [names.magnet_name(address) for address in groups.get(role, ())]
-            array_type = MAGNET_ARRAY_TYPE
+        members, _ = member_names(elements.roles.get(role, ()))
         arrays.append(
             {
-                "type": array_type,
+                "type": BPM_ARRAY_TYPE if role == "bpm" else MAGNET_ARRAY_TYPE,
                 "name": names.array_name(role),
                 "elements": members,
             }
         )
+    for group, array in names.group_arrays.items():
+        members, array_type = member_names(elements.groups[group])
+        if members:
+            arrays.append({"type": array_type, "name": array, "elements": members})
     configuration["arrays"] = arrays
 
     devices: list[dict[str, Any]] = []
+    taken = {names.magnet_name(*magnet.key) for magnet in magnets}
+    taken |= {names.bpm_name(bpm.device) for bpm in bpms}
+    for body, strengths in elements.bodies.items():
+        combined = whole.get(strengths[0].key)
+        if combined is None:
+            continue
+        if combined["name"] in taken:
+            raise _stop(
+                records,
+                model,
+                f"the combined-function magnet {body} and another element of the view "
+                f"would both be named {combined['name']} in pyAML",
+                "rename one of the two",
+            )
+        taken.add(combined["name"])
+    written: set[str] = set()
     for magnet in magnets:
+        if magnet.key in whole:
+            if whole[magnet.key]["name"] not in written:
+                written.add(whole[magnet.key]["name"])
+                devices.append(whole[magnet.key])
+            continue
         section: dict[str, Any] = {
-            "type": MAGNET_TYPES[magnet.role],
-            "name": names.magnet_name(magnet.address),
-            "lattice_names": _lattice_names([e for e, _ in _slice_elements(magnet.entry)]),
+            "type": MAGNET_TYPES[magnet.kind],
+            "name": names.magnet_name(*magnet.key),
+            "lattice_names": _lattice_names([element for element, _ in magnet.pieces]),
         }
-        section["model"] = models[magnet.address]
+        section["model"] = models[magnet.key]
         devices.append(section)
     for bpm in bpms:
         section = {
@@ -781,17 +1503,41 @@ def _configuration(
         frozenset(present),
         optics,
         lambda role, monitor: (
-            _tuning_matrix(role, groups.get(role, ()), magnets, names, deck, optics, monitor)
+            _tuning_matrix(
+                role,
+                [kept[key] for key in elements.roles.get(role, ()) if key in kept],
+                names,
+                deck,
+                optics,
+                monitor,
+            )
             if optics is not None
             else None
         ),
     )
-    tools, extras, kind_files = _kind_sections(kinds, context, measurement)
+    tools, extras, kind_files, notes = _kind_sections(kinds, context, measurement)
+    if left:
+        notes.append(
+            f"{len(left)} combined-function magnet{'' if len(left) == 1 else 's'} pyAML "
+            f"cannot hold as one and left out, a strength set from supplies being no magnet "
+            f"of its own: {_shown(left)}"
+        )
+    if split:
+        notes.append(
+            f"{len(split)} combined-function magnet{'' if len(split) == 1 else 's'} pyAML "
+            f"cannot hold as one, each strength written as a magnet of its own: {_shown(split)}"
+        )
+    if unheld:
+        unheld = list(dict.fromkeys(unheld))
+        notes.append(
+            f"{len(unheld)} setpoint{'' if len(unheld) == 1 else 's'} whose address a pyAML "
+            f"channel reference cannot hold, left out: {_shown(unheld)}"
+        )
     devices.extend(tools)
     devices.extend(extras)
     files.update(kind_files)
     configuration["devices"] = devices
-    return configuration, files, unmodelled, mixed
+    return configuration, files, unmodelled, mixed, notes
 
 
 def _view_context(
@@ -834,14 +1580,16 @@ def _view_context(
         present=present,
         alphac=optics.alphac if optics is not None else None,
         tuning_matrix=tuning_matrix,
-        matrix_drives_a_correction=_drives_a_correction,
+        matrix_rank=_matrix_rank,
     )
 
 
 def _kind_sections(
     kinds: Sequence[str], context: ViewContext, measurement: Mapping[str, Any]
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, str]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, str], list[str]]:
     """Each listed kind's tool section, the devices its writer adds after every tool, its files.
+
+    The fourth item is every note a writer left on a device it left out.
 
     A kind with no tool writes no tool section. Each tool section is ``type``
     and ``name``, the writer's keys, then the kind's ``tool_keys`` the
@@ -854,6 +1602,7 @@ def _kind_sections(
     tools: list[dict[str, Any]] = []
     extras: list[dict[str, Any]] = []
     files: dict[str, str] = {}
+    notes: list[str] = []
     for kind in kinds:
         if kind not in declared:
             continue
@@ -870,11 +1619,12 @@ def _kind_sections(
                     section[key] = _measurement_value(measurement, key)
             tools.append(section)
             extras.extend(dict(device) for device in written.devices)
+            notes.extend(str(note) for note in written.notes)
         for name, writer in declaration.view_files.items():
             text = writer(context)
             if text is not None:
                 files[name] = text
-    return tools, extras, files
+    return tools, extras, files, notes
 
 
 def kind_records(
@@ -896,14 +1646,18 @@ def kind_records(
 
     Returns:
         ``{kinds, names, instruments, rf}``. Each kind is ``{members: {role:
-        {requirement, addresses}}, stepped_roles, tool_keys, tool, single_pass,
+        {requirement, addresses, devices}}, stepped_roles, tool_keys, tool, single_pass,
         matrix, takes_by, corrector_roles, view_files, measure_plan,
         description}``, with ``block``, the sub-block as the file states it
         (absent: empty), for a kind that declares a measurement schema. A group
         role's addresses are those its array's members stand for, a magnet's
         setpoint and both planes of a BPM, or, for a role
         the view writes no array for, those :func:`measurement_groups` resolves;
-        an instrument's its one channel.
+        an instrument's its one channel. A group role with an array has
+        ``devices`` too, the device each member of the array is, in the
+        array's order, with the addresses a step of that member writes: a
+        strength of a combined-function magnet stands for every channel of
+        the magnet's model, which pyAML writes whole on each set.
     """
     from osprey_facility.kinds import member_sorts, registered
 
@@ -921,12 +1675,25 @@ def kind_records(
         for role in measurement.get("groups") or {}
         if role in GROUP_ROLES and names.array_name(str(role)) in arrays
     }
+    stood_for = _member_addresses(configuration.get("devices") or [])
     group_addresses = {
-        role: [
-            address for member in arrays[array] for address in _member_addresses(devices[member])
-        ]
+        role: list(
+            dict.fromkeys(address for member in arrays[array] for address in stood_for[member])
+        )
         for role, array in array_of.items()
     }
+    owners = {
+        **{name: device for (device, _), name in names.magnets.items()},
+        **{name: device for device, name in names.bpms.items()},
+    }
+    group_devices: dict[str, dict[str, list[str]]] = {}
+    for role, array in array_of.items():
+        held: dict[str, list[str]] = {}
+        for member in arrays[array]:
+            if member in owners:
+                written = held.setdefault(owners[member], [])
+                written.extend(a for a in stood_for[member] if a not in written)
+        group_devices[role] = held
     declared = registered()
     # A deferred kind, registered by no installed package, has no record here.
     names_listed = [str(kind) for kind in measurement.get("kinds") or [] if str(kind) in declared]
@@ -954,6 +1721,7 @@ def kind_records(
                 "addresses": list(group_addresses[role])
                 if role in group_addresses
                 else ([instruments[role]] if role in instruments else []),
+                **({"devices": group_devices[role]} if role in group_devices else {}),
             }
             for role, requirement in declaration.members.items()
         }
@@ -976,7 +1744,29 @@ def kind_records(
         }
         if declaration.measurement_schema is not None:
             kinds[str(kind)]["block"] = copy.deepcopy(blocks.get(str(kind)) or {})
-    return {"kinds": kinds, "names": role_names, "instruments": instruments, "rf": rf}
+    record = {"kinds": kinds, "names": role_names, "instruments": instruments, "rf": rf}
+    shared = _shared_supplies(configuration.get("devices") or [])
+    if shared:
+        # Stated only by a view that holds a matrix magnet.
+        record["shared_supplies"] = shared
+    return record
+
+
+def _shared_supplies(devices: Iterable[Mapping[str, Any]]) -> list[str]:
+    """The supplies of the view's matrix magnets, sorted.
+
+    pyAML sets one strength of such a magnet by writing every supply at the
+    smallest currents that give the magnet's strengths, whatever split of
+    them the supplies held.
+    """
+    return sorted(
+        {
+            _parse_reference(reference)
+            for device in devices
+            if device.get("type") == CFM_TYPE and isinstance(device.get("model"), Mapping)
+            for reference in device["model"].get("powerconverters") or []
+        }
+    )
 
 
 def _parse_reference(reference: str) -> str:
@@ -985,11 +1775,42 @@ def _parse_reference(reference: str) -> str:
     return str(parse_reference(reference).address)
 
 
-def _member_addresses(device: Mapping[str, Any]) -> list[str]:
-    """The addresses an array member stands for: a magnet's setpoint, a BPM's readbacks."""
-    if "model" in device:
-        return [_parse_reference(device["model"]["powerconverter"])]
-    return sorted(_parse_reference(device[key]) for key in ("x_pos", "y_pos") if key in device)
+def _is_referable(model: Mapping[str, Any] | None) -> bool:
+    """Whether the channel reference a magnet model is driven by reads back as written."""
+    from pyaml.common.exception import PyAMLException
+
+    reference = (model or {}).get("powerconverter") or (model or {}).get("physics")
+    try:
+        _parse_reference(str(reference))
+    except PyAMLException:
+        return False
+    return True
+
+
+def _member_addresses(devices: Iterable[Mapping[str, Any]]) -> dict[str, list[str]]:
+    """Each array member's name to the addresses it stands for.
+
+    A magnet stands for its setpoint and a BPM for its readbacks. An element a
+    combined-function magnet's ``mapping`` names stands for every channel of
+    the magnet's model: pyAML sets one strength by writing them all, the
+    channels of the other strengths at the values they hold, or every shared
+    supply, one the strength's row weighs at zero included.
+    """
+    found: dict[str, list[str]] = {}
+    for device in devices:
+        model = device.get("model")
+        if device.get("type") == CFM_TYPE and isinstance(model, Mapping):
+            references = model["physics"] if "physics" in model else model["powerconverters"]
+            written = [_parse_reference(reference) for reference in references]
+            for _multipole, name in device["mapping"]:
+                found[str(name)] = list(written)
+        elif isinstance(model, Mapping):
+            found[str(device["name"])] = [_parse_reference(model["powerconverter"])]
+        else:
+            found[str(device["name"])] = sorted(
+                _parse_reference(device[key]) for key in ("x_pos", "y_pos") if key in device
+            )
+    return found
 
 
 def _design_lattice(
@@ -1012,12 +1833,7 @@ def _design_lattice(
 
     deck = inputs.facility_dir / str(record["deck"])
     elements = sorted(
-        {
-            element
-            for magnet in magnets
-            if magnet.role in ROLE_PLANES
-            for element, _ in _slice_elements(magnet.entry)
-        }
+        {element for magnet in magnets if magnet.steers for element, _ in magnet.pieces}
     )
     engine = str(record["engine"])
     model = str(record["name"])
@@ -1048,7 +1864,7 @@ def _shown(addresses: Sequence[str]) -> str:
 def write_pyaml_view(root: Path, inputs: ViewInputs) -> list[Path]:
     """Write every measured model's pyAML view into ``root``.
 
-    Each served model without a view is named in a note on stderr, once per build.
+    Each simulated model without a view is named in a note on stderr, once per build.
 
     Args:
         root: The render's ``data/pyaml`` directory.
@@ -1062,7 +1878,9 @@ def write_pyaml_view(root: Path, inputs: ViewInputs) -> list[Path]:
         report_note(inputs, _omitted_note(model, reason))
     written: list[Path] = []
     for model in written_models:
-        configuration, files, unmodelled, mixed = _configuration(inputs, model)
+        configuration, files, unmodelled, mixed, notes = _configuration(inputs, model)
+        for note in notes:
+            report_note(inputs, f"view pyaml: {model} has {note}")
         if unmodelled:
             report_note(
                 inputs,

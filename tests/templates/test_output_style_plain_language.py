@@ -1,4 +1,4 @@
-"""Guards for the ``Plain Language`` block in ``control-operator.md.j2``.
+"""Guards for the ``Plain Language`` block in the control-operator output style.
 
 The block exists so the demo's prose stays readable to operators
 working under time pressure, many of whom read English as a second language.

@@ -13,7 +13,7 @@ are genuinely different files:
   ``data/simulator/`` that every command reads;
 - the repo root anchors ``var/agent_data/simulation/``, where the mutable
   active-scenario state lives, because a scenario switch has to survive
-  ``osprey build`` wiping the render; each simulator instance holds a set of
+  ``osprey build`` wiping the render; each simulator target holds a set of
   its own there, and ``--target`` names whose (see
   :mod:`osprey.simulation.targets`);
 - the repo root also holds the ``.env`` the stored archive's password is read
@@ -39,7 +39,10 @@ from osprey_connectors.types import CONTROL_TARGETS
 from .repo_resolver import find_repo_root, repo_option
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from collections.abc import Sequence
+
     from osprey.services.ariel_search.cli_operations import PurgeInfo
+    from osprey.simulation.no_effect import NoEffect
     from osprey_connectors.simulation.view import SimulatorView
 
 logger = get_logger("sim")
@@ -49,7 +52,7 @@ _STORE_DEADLINE_S = 30.0
 
 
 def _parse_now(now_iso: str) -> datetime:
-    """Parse an ISO-8601 ``--now`` anchor into an aware datetime.
+    """Parse an ISO-8601 ``--now`` apply time into an aware datetime.
 
     A naive value takes the facility timezone — the same zone
     :func:`osprey.simulation.apply.apply_scenarios` resolves seeded logbook
@@ -57,18 +60,18 @@ def _parse_now(now_iso: str) -> datetime:
     on the facility clock rather than silently landing in UTC.
     """
     try:
-        anchor = datetime.fromisoformat(now_iso)
+        applied_at = datetime.fromisoformat(now_iso)
     except ValueError:
         output.fail(
             f"The --now value {now_iso!r} is not valid ISO-8601",
             "An instant looks like 2024-03-18T12:00:00.",
         )
         raise SystemExit(1) from None
-    if anchor.tzinfo is None:
+    if applied_at.tzinfo is None:
         from osprey_connectors.config import get_facility_timezone
 
-        anchor = anchor.replace(tzinfo=get_facility_timezone())
-    return anchor
+        applied_at = applied_at.replace(tzinfo=get_facility_timezone())
+    return applied_at
 
 
 # ---------------------------------------------------------------------------
@@ -124,9 +127,9 @@ _target_option = click.option(
     type=click.Choice(SIMULATOR_TARGETS),
     default=None,
     help=(
-        "The simulator instance whose scenario set is meant: va, or standin for the "
-        "live stand-in. Defaults to the deployment's own target when that is one of "
-        "the two, else va."
+        "The simulator target whose scenario set is meant: va, or standin for the "
+        "stand-in. Defaults to the default target when that is one of the two, "
+        "else va; refused when that default is the stand-in and none is deployed."
     ),
 )
 
@@ -136,20 +139,22 @@ def _resolve_sim_target(
 ) -> tuple[str, bool, bool]:
     """The simulator target a command acts on, whether its lines name it, and whether it is shared.
 
-    A command that names none acts on the deployment's own target when this
-    deployment runs that instance, else on ``va``. The lines name the target
-    when the caller did, or when the deployment runs more than one simulator
-    instance; a deployment with one prints what it always did.
+    A command that names none acts on the default target when that is a
+    simulator target, else on ``va``. The lines name the target
+    when the caller did, or when the deployment runs both simulator
+    targets; a deployment with one prints what it always did.
 
     The set is shared when the render on disk still mounts one scenario state
-    into both instances (see
+    into both targets (see
     :func:`~osprey.deployment.compose_generator.render_shares_scenario_state`):
     both follow the ``va`` set until the deployment is built again, so a command
     that names no target acts on that set and its lines say so.
 
     Exits with the fix when the target is ``standin`` on a deployment that runs
     no stand-in, or whose render gives the stand-in no set of its own: a set
-    written there would be read by nothing.
+    written there would be read by nothing. That holds as well when the target
+    is ``standin`` only because it is the default target: the command is
+    refused rather than moved to ``va`` without saying so.
     """
     from osprey.deployment.compose_generator import render_shares_scenario_state
     from osprey.simulation.targets import (
@@ -162,10 +167,10 @@ def _resolve_sim_target(
     deployed = deployed_simulator_targets(config)
     if target == TARGET_STANDIN and TARGET_STANDIN not in deployed:
         output.fail(
-            "This deployment runs no live stand-in",
+            "This deployment runs no stand-in",
             f"`{SIMULATOR_SERVICES[TARGET_STANDIN]}` is not one of its deployed services, "
-            "so no simulator instance reads that scenario set.",
-            f"use --target {TARGET_VA}, or state `virtual_accelerator.live_standin: true` in "
+            "so no simulator target reads that scenario set.",
+            f"use --target {TARGET_VA}, or state `virtual_accelerator.standin: true` in "
             "the profile and run 'osprey build'",
         )
         raise SystemExit(1)
@@ -173,7 +178,7 @@ def _resolve_sim_target(
     if shared and target == TARGET_STANDIN:
         output.fail(
             "The stand-in has no scenario set of its own yet",
-            "This render mounts one scenario state into both simulator instances, so the "
+            "This render mounts one scenario state into both simulator targets, so the "
             f"stand-in follows the {TARGET_VA} set.",
             f"run 'osprey build', then 'osprey up'; or use --target {TARGET_VA} to change "
             "the set both follow",
@@ -182,16 +187,32 @@ def _resolve_sim_target(
     if shared:
         return TARGET_VA, False, True
     resolved = default_simulator_target(config) if target is None else target
-    if resolved not in deployed:
-        resolved = TARGET_VA
+    if resolved == TARGET_STANDIN and TARGET_STANDIN not in deployed:
+        output.fail(
+            "The default target is the stand-in, which this deployment does not run",
+            "With no --target the command would act on the stand-in's scenario set, "
+            "which no simulator target here reads.",
+            f"name the set with --target {TARGET_VA}",
+        )
+        raise SystemExit(1)
     return resolved, target is not None or len(deployed) > 1, False
 
 
-#: Said by a command that acted on a set both simulator instances still follow.
+#: Said by a command that acted on a set both simulator targets still follow.
 _SHARED_SET_NOTE = (
-    "(both simulator instances follow this set: run 'osprey build', then 'osprey up', "
+    "(both simulator targets follow this set: run 'osprey build', then 'osprey up', "
     "to give each a set of its own)"
 )
+
+
+def _require_readable_state(config: dict, repo_root: Path) -> None:
+    """Exit with the fix when an active-scenario file is one an older OSPREY wrote."""
+    from osprey.simulation.targets import scenario_state_refusal
+
+    refusal = scenario_state_refusal(config, repo_root)
+    if refusal is not None:
+        output.fail("The active scenarios cannot be read", refusal)
+        raise SystemExit(1)
 
 
 def _require_simulator_view(repo_root: Path) -> SimulatorView:
@@ -222,20 +243,35 @@ def _require_simulator_view(repo_root: Path) -> SimulatorView:
 
 
 def format_model_status(status: str) -> str:
-    """A model's status as one line reads it: ``ok``, ``no deck …`` or ``FAILED: <error>``."""
+    """A model's status as one line reads it: ``ok``, ``no_deck …`` or ``FAILED: <error>``."""
     from osprey.simulation.status import MODEL_NO_DECK, MODEL_OK, model_state
 
     state = model_state(status)
     if state == MODEL_OK:
         return status
     if state == MODEL_NO_DECK:
-        return f"{status} (not built by design; its channels are the texture's)"
+        return f"{status} (not built by design; its channels are the behaviour model's)"
     return f"FAILED: {status}"
 
 
-def _overlap_records(log: Path) -> list[dict[str, Any]]:
-    """The overlap records a model log holds, in file order; none when it is absent."""
-    from osprey_connectors.simulation.state import OVERLAP_EVENT
+def _report_no_effect(items: Sequence[NoEffect], indent: str = "") -> None:
+    """Print what the active set states that has no effect here, one line each.
+
+    ``sim apply``, ``sim status`` and ``sim list`` print the same lines, read off
+    the simulator view by :func:`~osprey.simulation.no_effect.without_effect`.
+    """
+    for item in items:
+        output.note(f"{indent}({item.line()})")
+
+
+def _view_scenarios(view: SimulatorView) -> dict[str, Any]:
+    """The view's scenarios by name."""
+    return {str(scenario["name"]): scenario for scenario in view.scenarios()}
+
+
+def _conflict_records(log: Path) -> list[dict[str, Any]]:
+    """The conflict records a model log holds, in file order; none when it is absent."""
+    from osprey_connectors.simulation.state import CONFLICT_EVENT
 
     try:
         text = log.read_text(encoding="utf-8")
@@ -247,20 +283,19 @@ def _overlap_records(log: Path) -> list[dict[str, Any]]:
             record = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if isinstance(record, dict) and record.get("event") == OVERLAP_EVENT:
+        if isinstance(record, dict) and record.get("event") == CONFLICT_EVENT:
             records.append(record)
     return records
 
 
 def _confirm_archive_rewrite(store: dict) -> None:
-    """Warn before overwriting stored history, and let the user back out.
+    """Warn before replacing stored history, and let the user back out.
 
-    The archive is *stored data*, and the rewrite is not additive: windows a
-    previous scenario marked go back to base, and on a virtual-accelerator
-    deployment the affected windows may hold samples a recorder took from the
-    running machine. That is the documented behaviour — one timeline, and the
-    active scenario owns its event windows — but it is not something to do to
-    someone's data without saying so first.
+    The archive is *stored data*, and the rebuild is not additive: the whole
+    generated history is recomputed under the applied set, and every sample a
+    recorder took from the running machine before the apply is deleted. That is
+    the documented behaviour (one timeline, told by the active set) but it is not
+    something to do to someone's data without saying so first.
 
     The caller passes the store the preflight already resolved, and skips this
     entirely when the project has none: there is nothing to lose and nothing to
@@ -268,9 +303,9 @@ def _confirm_archive_rewrite(store: dict) -> None:
     enter.
     """
     output.report(
-        f"This will REWRITE the scenario's event windows in the stored archive "
-        f"({store['host']}:{store['port']}/{store['database']}.{store['collection']}), "
-        f"restoring any windows a previous scenario touched."
+        f"This will REBUILD the stored archive "
+        f"({store['host']}:{store['port']}/{store['database']}.{store['collection']}) "
+        f"for the applied set, deleting the recorded history it holds."
     )
     click.confirm("Continue?", abort=True)
 
@@ -301,20 +336,23 @@ def sim_group() -> None:
 def list_command(repo: Path | None, target: str | None) -> None:
     """List available scenarios (the active set is marked with *).
 
-    Each simulator instance has an active set of its own; --target names whose
+    Each simulator target has an active set of its own; --target names whose
     is marked.
     """
+    from osprey.simulation.no_effect import without_effect
     from osprey.simulation.targets import active_scenarios
     from osprey_connectors.simulation.state import resolve_active_scenarios
 
     repo_root, config = _resolve_deployment(repo)
     view = _require_simulator_view(repo_root)
+    _require_readable_state(config, repo_root)
     target, named, shared = _resolve_sim_target(config, repo_root, target)
-    active = set(resolve_active_scenarios(active_scenarios(config, repo_root, target)))
+    active = resolve_active_scenarios(active_scenarios(config, repo_root, target))
+    scenarios = _view_scenarios(view)
     if named:
         output.report(f"active set of {target}:")
     elif shared:
-        output.report("active set of both simulator instances:")
+        output.report("active set of both simulator targets:")
     for scenario in view.scenarios():
         name = str(scenario["name"])
         marker = "*" if name in active else " "
@@ -325,6 +363,8 @@ def list_command(repo: Path | None, target: str | None) -> None:
             # so a description one step in would line up under the marker
             # rather than under the name it describes.
             output.note(f"  {description}")
+        if name in active:
+            _report_no_effect(without_effect(scenarios, [name]), indent="  ")
 
 
 @sim_group.command("status")
@@ -336,11 +376,13 @@ def list_command(repo: Path | None, target: str | None) -> None:
     help="The control target to report on. Defaults to the deployment's own.",
 )
 def status_command(repo: Path | None, target: str | None) -> None:
-    """Show each served physics model's status and the log it writes.
+    """Show each simulated model's status and the log it writes.
 
-    A model prints ``ok`` while it serves, ``no deck`` when it names no deck
+    A model prints ``ok`` while it serves, ``no_deck`` when it names no deck
     and wires nothing (it is not built, by design), and ``FAILED`` with its
-    error otherwise. The command exits 1 when any model failed.
+    error otherwise. The models the facility declares and this deployment
+    does not run are listed on one line. The command exits 1 when any model
+    failed.
     """
     from osprey.simulation.status import MODEL_FAILED, model_state, target_model_statuses
     from osprey_connectors.types import (
@@ -362,6 +404,7 @@ def status_command(repo: Path | None, target: str | None) -> None:
             output.fail(f"The {target} target is not configured", str(exc))
             raise SystemExit(1) from None
     view = _require_simulator_view(repo_root)
+    _require_readable_state(config, repo_root)
     models = [model.name for model in view.physics_models()]
     addresses = (
         None
@@ -369,12 +412,23 @@ def status_command(repo: Path | None, target: str | None) -> None:
         else dict(view.status_addresses())
     )
     statuses = asyncio.run(target_model_statuses(section, target, models, addresses))
-    _report_active_set(config, repo_root, connector_type)
+    active = _report_active_set(config, repo_root, connector_type)
+    if active is not None:
+        from osprey.simulation.no_effect import without_effect
+
+        _report_no_effect(without_effect(_view_scenarios(view), active))
     failed: list[str] = []
     for model in models:
         output.report(f"{model}: {format_model_status(statuses[model])}")
         if model_state(statuses[model]) == MODEL_FAILED:
             failed.append(model)
+    # The behaviour model is always run, so every model left out is a model the
+    # facility declares and this deployment does not simulate.
+    not_run = sorted(model.name for model in view.models() if not model.simulated)
+    if not_run:
+        output.report(
+            f"not run here: {', '.join(not_run)} (the behaviour model answers their channels)"
+        )
 
     from osprey_connectors.simulation.composite import log_dir
 
@@ -385,16 +439,17 @@ def status_command(repo: Path | None, target: str | None) -> None:
         raise SystemExit(1)
 
 
-def _report_active_set(config: dict, repo_root: Path, connector_type: str) -> None:
-    """Print the active scenario set of the simulator instance a connector type reaches.
+def _report_active_set(config: dict, repo_root: Path, connector_type: str) -> list[str] | None:
+    """The active scenario set of the simulator target a connector type reaches.
 
-    Nothing is printed for a target that is no simulator instance, or on a
-    deployment that runs one instance and so has one set to speak of. On a
-    render that still mounts one scenario state into both instances, the set
-    printed is the one both follow.
+    ``None`` for a target that is no simulator target. The set is printed only
+    on a deployment that runs both; with one there is one set to speak
+    of. On a render that still mounts one scenario state into both targets,
+    the set is the one both follow.
     """
     from osprey.deployment.compose_generator import render_shares_scenario_state
     from osprey.simulation.targets import (
+        HISTORY_TARGET,
         SIMULATOR_SERVICES,
         active_scenarios,
         deployed_simulator_targets,
@@ -402,22 +457,23 @@ def _report_active_set(config: dict, repo_root: Path, connector_type: str) -> No
     from osprey_connectors.simulation.state import resolve_active_scenarios
 
     target = next((t for t, service in SIMULATOR_SERVICES.items() if service == connector_type), "")
-    if not target or len(deployed_simulator_targets(config)) < 2:
-        return
-    if render_shares_scenario_state(config, repo_root):
-        from osprey.simulation.targets import HISTORY_TARGET
-
+    if not target:
+        return None
+    named = len(deployed_simulator_targets(config)) > 1
+    if named and render_shares_scenario_state(config, repo_root):
         active = resolve_active_scenarios(active_scenarios(config, repo_root, HISTORY_TARGET))
-        output.report(f"active scenarios on both simulator instances: {', '.join(active)}")
-        return
+        output.report(f"active scenarios on both simulator targets: {', '.join(active)}")
+        return active
     active = resolve_active_scenarios(active_scenarios(config, repo_root, target))
-    output.report(f"active scenarios on {target}: {', '.join(active)}")
+    if named:
+        output.report(f"active scenarios on {target}: {', '.join(active)}")
+    return active
 
 
 def _report_logs(logs: Path, models: list[str], standin: bool) -> None:
-    """Print each model's log path and the overlap records it holds."""
+    """Print each model's log path and the conflict records it holds."""
     from osprey.utils.workspace import SIMULATOR_STANDIN_LOG_SUBDIR
-    from osprey_connectors.simulation.state import format_overlap_record
+    from osprey_connectors.simulation.state import format_conflict_record
 
     # The stand-in appends its model logs in its own subdirectory of the simulator
     # log directory, so the line and the records name the file its server writes.
@@ -426,14 +482,53 @@ def _report_logs(logs: Path, models: list[str], standin: bool) -> None:
     for model in models:
         log = logs / f"{model}.log"
         output.report(f"log: {log}")
-        for record in _overlap_records(log):
-            output.report(format_overlap_record(model, record))
+        for record in _conflict_records(log):
+            output.report(format_conflict_record(model, record))
+
+
+@sim_group.command("reset")
+@repo_option
+@_target_option
+def reset_command(repo: Path | None, target: str | None) -> None:
+    """Put a simulator target into its start state.
+
+    Every model is rebuilt at the active scenarios and every client write is
+    dropped, as after 'osprey sim apply' of the same set; the in-process
+    simulator drops the writes it journalled too. The set and its apply time stay,
+    and nothing stored is touched. --target names it.
+    """
+    from osprey.simulation.apply import NoActiveSetError, reset_target
+
+    repo_root, config = _resolve_deployment(repo)
+    _require_simulator_view(repo_root)
+    _require_readable_state(config, repo_root)
+    target, named, shared = _resolve_sim_target(config, repo_root, target)
+    try:
+        active = reset_target(config, repo_root, target)
+    except NoActiveSetError:
+        output.fail(
+            f"No scenario set was ever applied to {target}",
+            "A reset returns a simulator to the start state of its active set.",
+            f"run 'osprey sim apply nominal --no-seed --target {target}' to apply one",
+        )
+        raise SystemExit(1) from None
+
+    on = f" on {target}" if named else ""
+    output.report(f"✓ Reset{on}: " + ", ".join(active))
+    output.note(
+        "(every model rebuilt at the active scenarios and every client write dropped; "
+        "nothing stored was touched)"
+    )
+    if shared:
+        output.note(_SHARED_SET_NOTE)
 
 
 @sim_group.command("apply")
 @repo_option
 @click.argument("names", nargs=-1, required=True)
-@click.option("--no-seed", is_flag=True, help="Change telemetry only; touch no stored data.")
+@click.option(
+    "--no-seed", is_flag=True, help="Change telemetry only; touch no stored data or past sessions."
+)
 @click.option("--no-seed-logbook", is_flag=True, help="Leave the logbook database untouched.")
 @click.option("--no-seed-archiver", is_flag=True, help="Leave the stored archive untouched.")
 @click.option("--yes", "-y", is_flag=True, help="Skip the confirmation prompts.")
@@ -445,7 +540,7 @@ def _report_logs(logs: Path, models: list[str], standin: bool) -> None:
     envvar="OSPREY_SIM_NOW",
     metavar="ISO8601",
     help=(
-        "Freeze the apply-time anchor T0 to an ISO-8601 instant "
+        "Set the apply time to an ISO-8601 instant "
         "(e.g. 2024-03-18T12:00:00) so seeded logbook dates are reproducible. "
         "A naive value takes the facility timezone. Defaults to wall-clock now. "
         "Falls back to the OSPREY_SIM_NOW environment variable."
@@ -464,18 +559,23 @@ def apply_command(
     """Activate scenarios NAMES and seed their stored data.
 
     Active scenarios must touch disjoint channel sets. Seeding purges and
-    reseeds the ARIEL logbook, and rewrites the affected windows of the stored
-    archive, so the narrative and the history both match the active telemetry.
-    A logbook that holds entries ingested from a facility logbook is left as it is.
-    Use --no-seed-logbook or --no-seed-archiver to leave one of them alone, or
-    --no-seed for both.
+    reseeds the ARIEL logbook, and rebuilds the stored archive: its generated
+    history is recomputed under the set up to now, and its recorded history is
+    deleted. The narrative and the history then both match the active
+    telemetry. A logbook that holds entries ingested from a facility logbook is
+    left as it is. The past sessions of the web terminal are replaced with the
+    ones the set states; sessions the operators started are kept. Use
+    --no-seed-logbook or --no-seed-archiver to leave one store alone, or
+    --no-seed to touch no stored data and no past sessions.
 
-    Each simulator instance has an active set of its own, and --target names
-    whose is replaced. The stored data follows the va instance: a set applied
+    Each simulator target has an active set of its own, and --target names
+    whose is replaced. The stored data follows va: a set applied
     to the stand-in changes its telemetry and nothing stored.
     """
     from osprey.simulation.apply import (
+        ApplyIncompleteError,
         apply_scenarios,
+        archive_seeded,
         preflight_archive_rewrite,
         require_view_scenarios,
     )
@@ -489,11 +589,12 @@ def apply_command(
     repo_root, config = _resolve_deployment(repo)
     _require_simulator_view(repo_root)
     target, named, shared = _resolve_sim_target(config, repo_root, target)
-    # The stored data follows one instance's set, so a set applied to the
+    # The stored data follows one target's set, so a set applied to the
     # other is never seeded, whatever the flags say.
     telemetry_only = target != HISTORY_TARGET
     seed_logbook = not (no_seed or no_seed_logbook or telemetry_only)
     seed_archive = not (no_seed or no_seed_archiver or telemetry_only)
+    seed_sessions = not (no_seed or telemetry_only)
     # After the deployment resolves, never before: a naive --now is stamped with
     # the facility timezone, and that zone is only knowable once this repo's
     # render is the config being read.
@@ -508,15 +609,15 @@ def apply_command(
     # would refuse to serve.
     try:
         scenarios = require_view_scenarios(repo_root)
-        overlaps = validate_composition(
+        conflicts = validate_composition(
             {name: scenario_targets(scenario) for name, scenario in scenarios.items()},
             resolve_active_scenarios(names),
         )
     except ValueError as exc:
         output.fail("Cannot activate these scenarios", str(exc))
         raise SystemExit(1) from None
-    if overlaps:
-        output.fail("Cannot activate these scenarios", "; ".join(map(str, overlaps)))
+    if conflicts:
+        output.fail("Cannot activate these scenarios", "; ".join(map(str, conflicts)))
         raise SystemExit(1)
 
     # The archive rewrite's own refusals belong here too, not inside it: a
@@ -529,7 +630,7 @@ def apply_command(
         try:
             store = preflight_archive_rewrite(repo_root, config, list(names))
         except (ValueError, RuntimeError) as exc:
-            output.fail("The stored archive cannot be rewritten", str(exc))
+            output.fail("The stored archive cannot be rebuilt", str(exc))
             raise SystemExit(1) from None
 
     if seed_logbook and not yes and ariel_config:
@@ -554,7 +655,9 @@ def apply_command(
             )
             click.confirm("Continue?", abort=True)
 
-    if seed_archive and not yes and store is not None:
+    # A store no deploy has seeded holds nothing the rebuild would replace (it
+    # is skipped), so there is nothing to confirm; one that cannot be read is asked about.
+    if seed_archive and not yes and store is not None and archive_seeded(store) is not False:
         _confirm_archive_rewrite(store)
 
     try:
@@ -564,9 +667,20 @@ def apply_command(
             target=target,
             seed_logbook=seed_logbook,
             seed_archive=seed_archive,
+            seed_sessions=seed_sessions,
+            rebuild=True,
             now=now,
             store_deadline_s=_STORE_DEADLINE_S,
         )
+    except ApplyIncompleteError as exc:
+        from osprey.services.ariel_search.exceptions import StoreSilentError
+
+        cause = exc.__cause__
+        remedy = None
+        if isinstance(cause, StoreSilentError) or "connect" in str(cause).lower():
+            remedy = "check that the store is running ('osprey up'), or pass --no-seed"
+        output.fail("The scenarios were applied in part", str(exc), remedy)
+        raise SystemExit(1) from None
     except (ValueError, RuntimeError) as exc:
         output.fail("The scenarios could not be applied", str(exc))
         raise SystemExit(1) from None
@@ -590,12 +704,14 @@ def apply_command(
 
     on = f" on {target}" if named else ""
     output.report(f"✓ Active scenarios{on}: " + ", ".join(result.active))
+    _report_no_effect(result.no_effect)
     if shared:
         output.note(_SHARED_SET_NOTE)
     if telemetry_only:
         output.note(
-            f"(telemetry only: the logbook and the stored archive follow {HISTORY_TARGET} "
-            f"and were not touched; --target {HISTORY_TARGET} changes the set they follow)"
+            f"(telemetry only: the logbook, the stored archive and the past sessions follow "
+            f"{HISTORY_TARGET} and were not touched; --target {HISTORY_TARGET} changes the set "
+            f"they follow)"
         )
         return
     if not seed_logbook:
@@ -613,6 +729,16 @@ def apply_command(
     if not seed_archive:
         output.note("(stored archive unchanged)")
     elif result.archiver is not None and not result.archiver.skipped:
-        output.report(f"✓ Archive rewritten: {result.archiver.describe()}")
+        output.report(f"✓ Archive rebuilt: {result.archiver.describe()}")
     elif result.archiver is not None:
         output.note(f"({result.archiver.skipped})")
+
+    if not seed_sessions:
+        output.note("(past sessions unchanged)")
+    elif result.session_seeds:
+        output.report(
+            "✓ Past sessions: the web terminal replaces them with the set's at its next "
+            "session listing; a session still open goes once nothing holds it"
+        )
+    else:
+        output.note("(past sessions unchanged: no session seed could be written; see the log)")

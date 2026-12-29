@@ -106,19 +106,6 @@ def _mapping_values(value: Any) -> list[str]:
     return [item for item in value.values() if isinstance(item, str) and item]
 
 
-def _panel_files(value: Any) -> list[str]:
-    """``phoebus.panels``: a name maps to a file, or to a mapping with ``file``."""
-    if not isinstance(value, Mapping):
-        return []
-    found: list[str] = []
-    for item in value.values():
-        if isinstance(item, Mapping):
-            found.extend(_single(item.get("file")))
-        else:
-            found.extend(_single(item))
-    return found
-
-
 def _member_strings(*members: str) -> Callable[[Any], list[str]]:
     """A list whose items are strings or mappings carrying the named members."""
 
@@ -204,7 +191,6 @@ INPUT_ENUMERATION_KEYS: Final[frozenset[str]] = frozenset(
         "dispatch.triggers",
         "dependencies",
         "hooks",
-        "rules",
         "skills",
         "agents",
         "output_styles",
@@ -260,7 +246,6 @@ CONFIG_PATH_KEYS: Final[tuple[PathRow, ...]] = (
         "channel_directory.alarm_state.replay_file", "file (unless demo:<name>)", _ROOT, _not_demo
     ),
     PathRow("ariel.ingestion.source_url", "file (unless a URL)", _ROOT, _not_url),
-    PathRow("phoebus.panels", "mapping of files (or .file)", _ROOT, _panel_files),
     PathRow("web.panels.canopy.theme_file", "file", _ROOT, _single),
     PathRow("web.voice.model_dir", "dir", _ROOT, _single),
     PathRow("images.site_ca", "file", _ROOT, _single),
@@ -305,8 +290,6 @@ EXEMPT_CONFIG_KEYS: Final[Mapping[str, str]] = {
     "artifact_server.extension_types.<name>.viewer": "already-confined",
     "code_review.prompt": "already-confined",
     "screen_capture.output_dir": "runtime-output",
-    "phoebus.snapshot_dir": "runtime-output",
-    "phoebus.plot_dir": "runtime-output",
     "simulation.state_dir": "runtime-output",
     "modules.web_terminals.tls.cert": "other-container-filesystem",
     "modules.web_terminals.tls.key": "other-container-filesystem",
@@ -541,7 +524,9 @@ def _emit_one(loaded: LoadedProfile, collector: _Collector) -> None:
     in_deployment = document.root_dir.resolve() == collector.root
     if in_deployment:
         for item in profile_inputs(document):
-            if item.role is ProfileInputRole.INSTALLED:
+            # A person file is no shared path: ``users/`` is a protected
+            # source root of its own and reaches only its person's image.
+            if item.role in (ProfileInputRole.INSTALLED, ProfileInputRole.PERSON):
                 continue
             label = item.label or "extends"
             entry = item.key.rstrip("/") or "."

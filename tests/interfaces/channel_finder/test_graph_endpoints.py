@@ -25,6 +25,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -284,15 +285,6 @@ class TestOntologyPayload:
         assert data["relationship_types"] == []
         assert data["truncated"] is False
 
-    def test_the_read_never_touches_the_store(self, client):
-        ctx = demo_context()
-        install_graph_paradigm(client, ctx)
-
-        assert client.get("/api/graph/ontology").status_code == 200
-
-        assert ctx.calls == []
-        assert ctx.empty_checks == 0
-
 
 class TestAwkwardOntologies:
     """Corpus shapes the build can legitimately produce that must not derail the endpoint."""
@@ -551,6 +543,7 @@ class TestIndexUnavailable:
 
         assert resp.status_code == 200
         assert ctx.calls == []
+        assert ctx.empty_checks == 0
 
     @pytest.mark.parametrize("path", ROUTES)
     def test_an_app_without_a_store_context_still_answers(self, client, path):
@@ -839,15 +832,6 @@ class TestSearch:
 
         assert set(get_args(GraphSortKey)) == set(SEARCH_SORT_KEYS)
 
-    def test_the_read_never_touches_the_store(self, client):
-        ctx = demo_context()
-        install_graph_paradigm(client, ctx)
-
-        assert client.get("/api/graph/search").status_code == 200
-
-        assert ctx.calls == []
-        assert ctx.empty_checks == 0
-
     def test_file_backed_paradigm_gets_404(self, client):
         # The fixture app serves in_context; the finder is not its route.
         resp = client.get("/api/graph/search")
@@ -1070,14 +1054,19 @@ class TestIndexAnswersAreReadOnce:
 
         assert len(calls) == 2
 
-    def test_another_index_is_read_for_itself(self, client, monkeypatch, tmp_path):
+    def test_another_index_is_read_for_itself(self, client, tmp_path):
         install_graph_paradigm(client, demo_context())
         demo = client.get("/api/graph/ontology").json()
 
-        with _index_over(corpora.DEEP_CHAIN, tmp_path) as other:
-            monkeypatch.setattr(client.app.state, "graph_index", other)
-            small = client.get("/api/graph/ontology").json()
+        with (
+            _index_over(corpora.DEEP_CHAIN, tmp_path) as other,
+            patch.object(client.app.state, "graph_index", other),
+        ):
+            resp = client.get("/api/graph/ontology")
 
+        assert resp.status_code == 200
+        small = resp.json()
+        assert "Deep_00" in {entry["name"] for entry in small["classes"]}
         assert small != demo
 
     def test_a_failed_read_is_not_kept(self, client, monkeypatch):

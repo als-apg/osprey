@@ -1,0 +1,6 @@
+name: Login file
+apps:
+  viewer:
+    services:
+      viewer:
+        network: host

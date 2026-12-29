@@ -75,10 +75,9 @@ READ = "mcp__controls__channel_read"
 EXECUTE = "mcp__python__execute"
 QUEUE_ADD = "mcp__bluesky__queue_add"
 QUEUE_START = "mcp__bluesky__queue_start"
-DRIVE = "mcp__phoebus__phoebus_drive"
 
 #: Every tool a session can start a write with.
-WRITES = (WRITE, EXECUTE, QUEUE_ADD, QUEUE_START, DRIVE)
+WRITES = (WRITE, EXECUTE, QUEUE_ADD, QUEUE_START)
 
 SETPOINT = BOUNDED_SETPOINT
 EXECUTE_DESCRIPTION = "Scripted proof: a write from an executed script"
@@ -128,7 +127,6 @@ def every_write() -> list[list[ScriptedCall]]:
         [execute(write_channel_script(62.0))],
         [ScriptedCall(QUEUE_ADD, {"draft_revision": 1})],
         [ScriptedCall(QUEUE_START, {})],
-        [ScriptedCall(DRIVE, {"widget": "SetButton", "verb": "click"})],
     ]
 
 
@@ -455,8 +453,6 @@ def deployment(tmp_path_factory: pytest.TempPathFactory) -> Path:
     profile["config"] = {
         **(profile.get("config") or {}),
         "claude_code.servers.bluesky.enabled": True,
-        "claude_code.servers.phoebus.enabled": True,
-        "phoebus.agent_access": "read_write",
     }
     profile_path.write_text(yaml.safe_dump(profile, sort_keys=False), encoding="utf-8")
     enable_writes_in_project(repo)
@@ -500,7 +496,6 @@ def serve_stack(
         monkeypatch.setenv(TYPESAFE_KEY_ENV, "fake-jev-key")
         monkeypatch.setenv(DISPATCHER_TOKEN_ENV, "fake-dispatcher-token")
         monkeypatch.setenv("BLUESKY_LAUNCH_TOKEN", "fake-launch-token")
-        monkeypatch.setenv("PHOEBUS_REQUIRE_HANDLE", "0")
         monkeypatch.setenv("OSPREY_HOOK_DEBUG", "1")
         for name, value in cli_mcp_ready_env().items():
             monkeypatch.setenv(name, value)

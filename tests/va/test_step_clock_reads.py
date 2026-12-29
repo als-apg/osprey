@@ -18,7 +18,7 @@ import pytest
 from osprey.services.virtual_accelerator.serving.step_clock import PASSES, PASSES_EPOCH_S, WALL
 from osprey_connectors.simulation.composite import Composite
 from osprey_connectors.simulation.texture import TextureModel
-from osprey_connectors.simulation.view import SEEDS_FILE, VARIABLES_FILE, SimulatorView
+from osprey_connectors.simulation.view import BEHAVIOURS_FILE, VARIABLES_FILE, SimulatorView
 from tests.connectors._view_records import activate
 from tests.connectors.test_composite import _stub_engine, _view
 from tests.va.test_step_clock import COUNTED, MOVING, QUIET, T0, _noise, _serving, _Wall
@@ -180,7 +180,9 @@ def test_a_texture_without_a_motion_clock_reads_its_one_clock_once_per_read(
 ) -> None:
     view = SimulatorView.open(_view(tmp_path))
     clock = _Counted(0.25)
-    texture = TextureModel(view.document(VARIABLES_FILE), view.document(SEEDS_FILE), clock=clock)
+    texture = TextureModel(
+        view.document(VARIABLES_FILE), view.document(BEHAVIOURS_FILE), clock=clock
+    )
     texture.get(["T:NOISY"])
     settled = clock.readings
 

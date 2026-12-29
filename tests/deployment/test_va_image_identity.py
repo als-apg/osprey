@@ -86,7 +86,7 @@ def _render_config(profile: _Profile, tmp_path: Path) -> dict[str, Any]:
     from osprey.cli.build_profile_archiver import _expand_dotted
     from osprey.cli.build_profile_deploy import build_lint_view
 
-    config = _expand_dotted(build_lint_view(profile.deploy, profile.config, PROJECT))
+    config = _expand_dotted(build_lint_view(profile.deploy, profile.config, PROJECT, groups=()))
     va_block = {"path": "./services/virtual_accelerator", "port": 5064}
     va_block.update(config.get("services", {}).get("virtual_accelerator") or {})
     config.update(

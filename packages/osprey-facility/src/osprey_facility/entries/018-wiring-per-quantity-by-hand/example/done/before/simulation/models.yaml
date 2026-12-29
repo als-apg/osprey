@@ -1,0 +1,8 @@
+- name: SR
+  wiring:
+  - element: QD
+    engine: {attribute: PolynomB, index: 1}
+    on: {device: SR/QD}
+    inputs:
+      - {address: QD:SP}
+      - {address: TRIM:SP, weight: 0.5}

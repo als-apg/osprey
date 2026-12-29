@@ -201,7 +201,9 @@ def _queue_stop_posture(tmp_path, monkeypatch, *, writes: bool, token: str | Non
     )
 
     section = {"type": "epics", "writes": "allowed"}
-    (tmp_path / "config.yml").write_text(yaml.dump({"control_system": section}))
+    (tmp_path / "config.yml").write_text(
+        yaml.dump({"control_system": section, "services": {"bluesky": {"target": "live"}}})
+    )
     root = tmp_path / "agent_data"
     isolate_verdict_environment(monkeypatch, root)
     write_control_context(root, target="live", switch={"live": "on"} if writes else {})

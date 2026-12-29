@@ -48,7 +48,7 @@ _LIVE_CS = {
     "connector": {
         "epics": {"timeout_s": 4},
         "virtual_accelerator": {"port": 5064, "timeout_s": 2},
-        "live_standin": {"port": 5070},
+        "standin": {"port": 5070},
     },
 }
 

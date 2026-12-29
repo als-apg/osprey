@@ -11,6 +11,8 @@
  * answers nothing, whatever the card asks for.
  */
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, test, expect, vi } from 'vitest';
 
 import { createApprovalCard } from '../../../src/osprey/interfaces/web_terminal/static/js/chat-approval.js';
@@ -43,7 +45,7 @@ test.each([
   ['virtual', 'va', 'Virtual — nothing moves'],
 ])('a %s write names its machine and kind', (kind, key, words) => {
   const card = createApprovalCard(
-    ask({ target: { key, machine_kind: kind, kind_words: words } }),
+    ask({ target: { key, target_kind: kind, kind_words: words } }),
     hooks()
   );
   const line = targetLine(card.el);
@@ -66,7 +68,7 @@ test('a request without a target field carries no target line', () => {
 
 test('an unknown kind reads as the real machine, words and all', () => {
   const card = createApprovalCard(
-    ask({ target: { key: 'odd', machine_kind: 'bogus', kind_words: 'Rehearsal — nothing moves' } }),
+    ask({ target: { key: 'odd', target_kind: 'bogus', kind_words: 'Rehearsal — nothing moves' } }),
     hooks()
   );
   const line = targetLine(card.el);
@@ -75,13 +77,22 @@ test('an unknown kind reads as the real machine, words and all', () => {
   expect(line?.textContent).not.toContain('nothing moves');
 });
 
+test('markup in the approval text is shown as text, escaped or not', () => {
+  const reason = 'M1: 1.0 -> 2.0\n<img src=x onerror=alert(1)>\n&lt;b>bold&lt;/b>';
+  const card = createApprovalCard(ask({ reason }), hooks());
+  const text = card.el.querySelector('.op-card-reason');
+  expect(text?.textContent).toBe(reason);
+  expect(text?.childElementCount).toBe(0);
+  expect(card.el.querySelector('img, b')).toBeNull();
+});
+
 test('the target line sits after the reason, before the summary', () => {
   const card = createApprovalCard(
     ask({
       reason: 'Needs a write',
       target: {
         key: 'standin',
-        machine_kind: 'rehearsal',
+        target_kind: 'rehearsal',
         kind_words: 'Rehearsal — nothing moves',
       },
     }),
@@ -93,6 +104,21 @@ test('the target line sits after the reason, before the summary', () => {
   expect(order.indexOf('op-card-target')).toBeLessThan(order.indexOf('op-card-summary'));
 });
 
+test('the approval text keeps its lines, or a listed write reads as one paragraph', () => {
+  const reason = 'Put back:\ninput.values (2):\n  - name: M1\n  - name: M2';
+  const card = createApprovalCard(ask({ reason }), hooks());
+  expect(card.el.querySelector('.op-card-reason')?.textContent).toBe(reason);
+
+  const css = readFileSync(
+    join(
+      import.meta.dirname,
+      '../../../src/osprey/interfaces/web_terminal/static/css/operator.css'
+    ),
+    'utf8'
+  );
+  expect(css).toMatch(/\.op-card-reason \{[^}]*white-space: pre-wrap;/);
+});
+
 test('a plan card carries no target line', () => {
   const card = createApprovalCard(
     ask({
@@ -100,7 +126,7 @@ test('a plan card carries no target line', () => {
       input: { plan: 'do it' },
       target: {
         key: 'live',
-        machine_kind: 'real',
+        target_kind: 'real',
         kind_words: 'Live — writes move hardware',
       },
     }),
@@ -112,7 +138,7 @@ test('a plan card carries no target line', () => {
 test('the allow-for-session control is unchanged by a target', () => {
   const target = {
     key: 'standin',
-    machine_kind: 'rehearsal',
+    target_kind: 'rehearsal',
     kind_words: 'Rehearsal — nothing moves',
   };
   const labels = (/** @type {HTMLElement} */ el) =>
@@ -140,7 +166,7 @@ test('allowing a rehearsal write posts the plain answer', async () => {
     ask({
       target: {
         key: 'standin',
-        machine_kind: 'rehearsal',
+        target_kind: 'rehearsal',
         kind_words: 'Rehearsal — nothing moves',
       },
     }),

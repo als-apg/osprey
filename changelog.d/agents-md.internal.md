@@ -1,0 +1,1 @@
+The repository carries `AGENTS.md`, short instructions for coding agents that `CLAUDE.md` imports, and the `/osprey:design-philosophy` skill gains principle 9, few concepts enforced by the code. A personal `CLAUDE.md` or `AGENTS.md` at the root moves to `CLAUDE.local.md`, which git ignores.

@@ -7,8 +7,8 @@
  * CLASS/ATTRIBUTE state and never scroll position. document.activeElement is
  * asserted in one place only — the focus-on-open block, which checks WHEN
  * focus() is called relative to the reveal frame, not browser focus fidelity.
- * scrollIntoView is stubbed to a no-op and the one network call the palette
- * makes, GET /api/config, is answered by the fetch stub below.
+ * scrollIntoView is stubbed to a no-op, and the palette makes no network call
+ * of its own: the fetch stub below fails any request loudly.
  *
  * Imported by RELATIVE path — this module lives under web_terminal, so the
  * /design-system/js/* alias does not apply to it.
@@ -34,45 +34,12 @@ vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/feedback-modal.js
   isFeedbackModalOpen: () => feedbackModalState.open,
 }));
 
-/** A sections fixture: three leaf dot-keys under two sections. */
-const SECTIONS = {
-  control_system: { type: 'epics', writes_enabled: true },
-  ui: { theme: 'dark' },
-};
-
-/** @param {any} body */
-function configResponse(body) {
-  return { ok: true, status: 200, statusText: 'OK', json: async () => body };
-}
-
-/** The palette's own config read, answered with SECTIONS unless a test holds or fails it. */
-const defaultConfigAnswer = () => Promise.resolve(configResponse({ sections: SECTIONS }));
-/** @type {() => Promise<any>} */
-let answerConfig = defaultConfigAnswer;
-
-/**
- * Hold the next config reads until the test resolves them.
- * @returns {(body: any) => void} resolves every held read with `body`
- */
-function holdConfig() {
-  /** @type {(value: any) => void} */
-  let release = () => {};
-  const pending = new Promise((r) => {
-    release = r;
-  });
-  answerConfig = () => pending.then(configResponse);
-  return release;
-}
-
-// One request reaches this environment: the palette's GET /api/config. Any
-// other URL is a dependency this file has not declared, and fails loudly.
-vi.stubGlobal(
-  'fetch',
-  vi.fn(async (/** @type {string} */ url) => {
-    if (url === '/api/config') return answerConfig();
-    throw new Error(`unstubbed fetch: ${url}`);
-  })
-);
+// The palette makes no request of its own; any URL that reaches this stub is
+// a dependency this file has not declared, and fails loudly.
+const fetchStub = vi.fn(async (/** @type {string} */ url) => {
+  throw new Error(`unstubbed fetch: ${url}`);
+});
+vi.stubGlobal('fetch', fetchStub);
 
 const { initCommandPalette } =
   await import('../../../src/osprey/interfaces/web_terminal/static/js/palette-boot.js');
@@ -82,14 +49,13 @@ function flushRaf() {
   return new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
 }
 
-/** Flush pending microtasks (config-fetch resolution). */
+/** Flush pending microtasks. */
 function flushMicro() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 /**
- * Build a deps bundle with spied navigation callbacks. `revealSetting` is
- * present, so the palette reads /api/config (see `answerConfig`).
+ * Build a deps bundle with spied navigation callbacks.
  * @param {Record<string, any>} [over]
  */
 function makeDeps(over = {}) {
@@ -100,7 +66,6 @@ function makeDeps(over = {}) {
     showPanel: vi.fn(),
     focusPanel: vi.fn(),
     applyPreset: vi.fn(),
-    revealSetting: vi.fn(),
     actions: [{ label: 'Restart terminal', run: vi.fn() }],
     ...over,
   };
@@ -149,7 +114,6 @@ function rowLabels() {
 }
 
 beforeEach(() => {
-  answerConfig = defaultConfigAnswer;
   closePalette();
   document.body.innerHTML = '';
   localStorage.clear();
@@ -189,13 +153,13 @@ describe('filtering + highlight', () => {
   test("the highlight marks the query's characters inside the label", async () => {
     openPalette(makeDeps());
     await flushMicro();
-    typeQuery('control');
+    typeQuery('restart');
     const row = [...document.querySelectorAll('.command-palette-item')].find(
-      (r) => r.querySelector('.command-palette-item-label')?.textContent === 'control_system.type'
+      (r) => r.querySelector('.command-palette-item-label')?.textContent === 'Restart terminal'
     );
-    if (!row) throw new Error('no control_system.type row');
+    if (!row) throw new Error('no Restart terminal row');
     const marks = [...row.querySelectorAll('.command-palette-match')];
-    expect(marks.map((m) => m.textContent).join('')).toBe('control');
+    expect(marks.map((m) => m.textContent).join('')).toBe('Restart');
     expect(marks.every((m) => m.closest('.command-palette-item-label'))).toBe(true);
   });
 
@@ -219,70 +183,31 @@ describe('filtering + highlight', () => {
     expect(document.querySelectorAll('.command-palette-item').length).toBe(0);
   });
 
-  test('group order Settings -> Panels -> Layouts -> Actions is preserved', async () => {
+  test('group order Panels -> Layouts -> Actions is preserved, with no Settings group', async () => {
     openPalette(makeDeps());
     await flushMicro();
     typeQuery('');
     const headings = [...document.querySelectorAll('.command-palette-group-heading')].map(
       (h) => h.textContent
     );
-    expect(headings).toEqual(['Settings', 'Panels', 'Layouts', 'Actions']);
-  });
-});
-
-describe('a query that names a panel', () => {
-  /** Settings keys that all contain the panel id, as a deployment's ariel.* keys do. */
-  const ARIEL_SECTIONS = {
-    ariel: { database: { uri: 'x' }, web: { port: 1 }, search: { k: 2 } },
-    logbook: { name: 'ops' },
-    elog: { url: 'y' },
-  };
-
-  test('its old id lists the panel first, ahead of every setting that contains it', async () => {
-    answerConfig = () => Promise.resolve(configResponse({ sections: ARIEL_SECTIONS }));
-    openPalette(
-      makeDeps({
-        getHiddenPanels: () => [],
-        getVisiblePanels: () => [],
-        getPopoutPanels: () => [{ id: 'ariel', label: 'Logbook' }],
-        popoutPanel: vi.fn(),
-      })
-    );
-    await flushMicro();
-    typeQuery('ariel');
-
-    expect(headings()[0]).toBe('Panels');
-    expect(rowLabels()[0]).toBe('Open Logbook in new window');
-    const active = document.querySelector('.command-palette-item--active');
-    expect(active?.textContent).toContain('Open Logbook in new window');
+    expect(headings).toEqual(['Panels', 'Layouts', 'Actions']);
   });
 
-  test('its label and its domain words also lead with the panel', async () => {
-    answerConfig = () => Promise.resolve(configResponse({ sections: ARIEL_SECTIONS }));
-    openPalette(makeDeps({ getHiddenPanels: () => [{ id: 'ariel', label: 'Logbook' }] }));
+  test('opening and searching makes no request', async () => {
+    openPalette(makeDeps());
     await flushMicro();
-    for (const q of ['logbook', 'Logbook', 'elog']) {
-      typeQuery(q);
-      expect(headings()[0], q).toBe('Panels');
-    }
-  });
-
-  test('a partial word keeps the fixed group order', async () => {
-    answerConfig = () => Promise.resolve(configResponse({ sections: ARIEL_SECTIONS }));
-    openPalette(makeDeps({ getHiddenPanels: () => [{ id: 'ariel', label: 'Logbook' }] }));
+    typeQuery('control');
     await flushMicro();
-    typeQuery('ari');
-
-    expect(headings()[0]).toBe('Settings');
+    expect(fetchStub).not.toHaveBeenCalled();
   });
 });
 
 describe('keyboard navigation', () => {
   test('Arrow keys move the active row and skip status rows', async () => {
-    // Loading state: a status decoration coexists with panel/layout/action rows.
-    const resolveConfig = holdConfig();
-    openPalette(makeDeps());
-    typeQuery('');
+    // Loading state: a provider's status decoration coexists with panel,
+    // layout and action rows.
+    openPalette(makeDeps({ searchCanopy: () => null }));
+    typeQuery('a');
 
     const status = /** @type {HTMLElement} */ (document.querySelector('.command-palette-status'));
     expect(status).toBeTruthy();
@@ -305,8 +230,6 @@ describe('keyboard navigation', () => {
     const ad2 = input().getAttribute('aria-activedescendant');
     expect(options().some((o) => o.id === ad2)).toBe(true);
     expect(document.querySelectorAll('.command-palette-item--active').length).toBe(1);
-
-    resolveConfig({ sections: SECTIONS });
   });
 
   test('Enter runs the active item and closes', async () => {
@@ -332,39 +255,6 @@ describe('keyboard navigation', () => {
     } finally {
       document.removeEventListener('keydown', bubbleSpy);
     }
-  });
-});
-
-describe('concurrent config fetch', () => {
-  test('pending -> loading status; resolved -> settings items appear', async () => {
-    const resolveConfig = holdConfig();
-    openPalette(makeDeps());
-    typeQuery('control');
-
-    // While pending, the Settings group shows the loading decoration.
-    const status = /** @type {HTMLElement} */ (document.querySelector('.command-palette-status'));
-    expect(status).toBeTruthy();
-    expect(status.textContent).toMatch(/loading/i);
-
-    resolveConfig({ sections: SECTIONS });
-    await flushMicro();
-
-    // Status row gone; real settings items now match the query.
-    expect(document.querySelector('.command-palette-status')).toBeNull();
-    const labels = [...document.querySelectorAll('.command-palette-item-label')].map(
-      (l) => l.textContent
-    );
-    expect(labels.some((t) => t.includes('control_system'))).toBe(true);
-  });
-
-  test('a rejecting fetch yields the unavailable status row', async () => {
-    answerConfig = () => Promise.reject(new Error('boom'));
-    openPalette(makeDeps());
-    typeQuery('control');
-    await flushMicro();
-    const status = /** @type {HTMLElement} */ (document.querySelector('.command-palette-status'));
-    expect(status).toBeTruthy();
-    expect(status.textContent).toMatch(/unavailable/i);
   });
 });
 
@@ -457,7 +347,7 @@ describe('recent commands', () => {
     await flushMicro();
     typeQuery('');
 
-    expect(headings()).toEqual(['Recent', 'Settings', 'Panels', 'Layouts', 'Actions']);
+    expect(headings()).toEqual(['Recent', 'Panels', 'Layouts', 'Actions']);
     expect(rowLabels().slice(0, 2)).toEqual(['Restart terminal', 'Show ARIEL']);
   });
 
@@ -487,13 +377,21 @@ describe('recent commands', () => {
     openPalette(makeDeps());
     await flushMicro();
     typeQuery('');
-    expect(headings()).toEqual(['Settings', 'Panels', 'Layouts', 'Actions']);
+    expect(headings()).toEqual(['Panels', 'Layouts', 'Actions']);
   });
 
   test('selection stays on the home-group row when Recent duplicates it', async () => {
     seedRecent([RESTART]);
-    const resolveConfig = holdConfig();
-    openPalette(makeDeps());
+    /** @type {() => void} */
+    let repaint = () => {};
+    openPalette(
+      makeDeps({
+        searchCanopy: () => [],
+        startCanopy: (/** @type {() => void} */ onChange) => {
+          repaint = onChange;
+        },
+      })
+    );
     typeQuery('');
 
     const options = () => [...document.querySelectorAll('[role="option"]')];
@@ -505,7 +403,7 @@ describe('recent commands', () => {
     pressKey('ArrowUp');
     expect(activeIdx()).toBe(options().length - 1);
 
-    resolveConfig({ sections: SECTIONS });
+    repaint();
     await flushMicro();
 
     // The mid-open re-render must not snap the selection up to the Recent
@@ -543,7 +441,7 @@ describe('recent commands', () => {
       openPalette(makeDeps({ actions: [{ label: 'Restart terminal', run }] }));
       await flushMicro();
       typeQuery('');
-      expect(headings()).toEqual(['Settings', 'Panels', 'Layouts', 'Actions']);
+      expect(headings()).toEqual(['Panels', 'Layouts', 'Actions']);
 
       typeQuery('restart terminal');
       pressKey('Enter');
@@ -591,9 +489,7 @@ describe('CANOPY group', () => {
     const order = headings();
     expect(order[order.length - 1]).toBe('Screens');
     const registry = order.filter((h) => h !== 'Screens');
-    const expected = ['Settings', 'Panels', 'Layouts', 'Actions'].filter((g) =>
-      registry.includes(g)
-    );
+    const expected = ['Panels', 'Layouts', 'Actions'].filter((g) => registry.includes(g));
     expect(registry).toEqual(expected);
   });
 

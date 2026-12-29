@@ -20,7 +20,7 @@ from osprey_connectors.archiver._field_names import field_name
 from osprey_connectors.config import get_facility_timezone
 from osprey_connectors.simulation import topoff
 from osprey_connectors.simulation.archive import ArchiveComposite, _synthesize_documents, build
-from osprey_connectors.simulation.series import anchored_instant, step_end
+from osprey_connectors.simulation.series import placed_instant, step_end
 from osprey_facility.sources import read_yaml
 
 DCCT = "SR:DIAG:DCCT:01:CURRENT:RB"
@@ -37,7 +37,9 @@ NOISE_SIGMAS = 6.0
 def facility(built_demo) -> dict[str, Any]:
     root = built_demo.facility_dir
     return {
-        "seeds": read_yaml((root / "simulation" / "seeds.yaml").read_text(encoding="utf-8")),
+        "behaviours": read_yaml(
+            (root / "simulation" / "behaviours.yaml").read_text(encoding="utf-8")
+        ),
         "scenario": yaml.safe_load(
             (root / "simulation" / "scenarios" / "rf-thermal.yaml").read_text(encoding="utf-8")
         ),
@@ -47,7 +49,7 @@ def facility(built_demo) -> dict[str, Any]:
 @pytest.fixture(scope="module")
 def archive(built_demo) -> ArchiveComposite:
     view = built_demo.build_dir / "data" / "simulator"
-    return build(view, ["rf-thermal"], anchor_s=RF_ANCHOR_S)
+    return build(view, ["rf-thermal"], applied_at_s=RF_ANCHOR_S)
 
 
 @pytest.fixture(scope="module")
@@ -57,7 +59,7 @@ def dump(facility) -> dict[str, Any]:
         item["events"] for item in facility["scenario"]["archiver"] if item["channel"] == DCCT
     )
     tz = get_facility_timezone()
-    start = anchored_instant(event, RF_ANCHOR_S, tz)
+    start = placed_instant(event, RF_ANCHOR_S, tz)
     end = step_end(event, RF_ANCHOR_S, tz)
     assert end is not None, "the dump is a bounded step"
     return {"event": event, "start": start, "end": end}
@@ -77,14 +79,14 @@ def test_the_dump_is_one_bounded_step_to_zero(dump) -> None:
 def test_inside_the_window_the_dcct_reads_zero_within_its_noise(facility, archive, dump) -> None:
     times = np.arange(dump["start"] + CADENCE_S, dump["end"] - CADENCE_S, CADENCE_S)
     current = np.asarray(archive.series(DCCT, times))
-    band = NOISE_SIGMAS * _noise(facility["seeds"][DCCT])
+    band = NOISE_SIGMAS * _noise(facility["behaviours"][DCCT])
     assert np.all(np.abs(current) <= band), float(np.abs(current).max())
 
 
 def test_after_the_recovery_the_stored_current_carries_the_sawtooth(
     facility, archive, dump
 ) -> None:
-    seed = facility["seeds"][DCCT]
+    seed = facility["behaviours"][DCCT]
     record = seed["topoff"]
     held = topoff.held_value(seed)
     assert held is not None
@@ -103,7 +105,7 @@ def test_after_the_recovery_the_stored_current_carries_the_sawtooth(
 def test_inside_one_tooth_ln_current_decays_at_one_over_the_lifetime(
     facility, archive, dump
 ) -> None:
-    record = facility["seeds"][DCCT]["topoff"]
+    record = facility["behaviours"][DCCT]["topoff"]
     period = float(record["period_s"])
     # The first whole tooth an hour after the recovery: refill to next refill.
     refill = (np.floor((dump["end"] + 3600.0) / period) + 1.0) * period

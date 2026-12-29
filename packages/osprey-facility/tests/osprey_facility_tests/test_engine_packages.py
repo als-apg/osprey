@@ -225,9 +225,58 @@ def _assert_names(error: FacilityBuildError, entry: str, *words: str) -> None:
         assert word in text, text
 
 
-def test_a_missing_path_is_refused(tmp_path: Path) -> None:
-    _declare(tmp_path, "packages:\n  - path: engines/absent\n")
-    _assert_names(_refusal(tmp_path), "packages[0]", "engines/absent", "does not exist")
+@pytest.mark.parametrize(
+    ("text", "entry", "words"),
+    [
+        pytest.param(
+            "packages:\n  - path: engines/absent\n",
+            "packages[0]",
+            ("engines/absent", "does not exist"),
+            id="a_missing_path",
+        ),
+        pytest.param(
+            "packages:\n  - requirement: a==1\n  - system: {run: [libx]}\n",
+            "packages[1]",
+            ("path", "wheel", "requirement"),
+            id="an_entry_with_no_form",
+        ),
+        pytest.param(
+            "packages:\n  - requirement: 'not a == pin ]'\n",
+            "packages[0]",
+            ("==",),
+            id="an_unparseable_requirement",
+        ),
+        pytest.param(
+            "packages:\n  - wheel: wheels/eng-1.0-py3-none-any.whl\n",
+            "packages[0]",
+            ("does not exist",),
+            id="a_missing_wheel",
+        ),
+        pytest.param(
+            "packages:\n  - requirement: a==1\n    url: x\n",
+            "packages[0]",
+            ("url",),
+            id="an_unknown_entry_key",
+        ),
+        pytest.param(
+            "packages:\n  - a==1\n",
+            "packages[0]",
+            ("mapping",),
+            id="an_entry_that_is_not_a_mapping",
+        ),
+        pytest.param(
+            "packages:\n  - requirement: a==1\n  - requirement: a==1\n  - path: x\n",
+            "packages[2]",
+            (),
+            id="the_first_defect_names_its_entry",
+        ),
+    ],
+)
+def test_a_malformed_entry_is_refused(
+    tmp_path: Path, text: str, entry: str, words: tuple[str, ...]
+) -> None:
+    _declare(tmp_path, text)
+    _assert_names(_refusal(tmp_path), entry, *words)
 
 
 def test_a_path_that_is_not_a_python_package_is_refused(tmp_path: Path) -> None:
@@ -236,10 +285,19 @@ def test_a_path_that_is_not_a_python_package_is_refused(tmp_path: Path) -> None:
     _assert_names(_refusal(tmp_path), "packages[0]", "pyproject.toml", "setup.py")
 
 
-def test_a_path_that_is_a_file_is_refused(tmp_path: Path) -> None:
-    _wheel(tmp_path, "engines/file.py")
-    _declare(tmp_path, "packages:\n  - path: engines/file.py\n")
-    _assert_names(_refusal(tmp_path), "packages[0]", "not a directory")
+@pytest.mark.parametrize(
+    ("form", "rel", "word"),
+    [
+        pytest.param("path", "engines/file.py", "not a directory", id="a_path_that_is_a_file"),
+        pytest.param("wheel", "wheels/eng-1.0.tar.gz", ".whl", id="a_wheel_that_is_not_a_whl"),
+    ],
+)
+def test_a_file_of_the_wrong_kind_is_refused(
+    tmp_path: Path, form: str, rel: str, word: str
+) -> None:
+    _wheel(tmp_path, rel)
+    _declare(tmp_path, f"packages:\n  - {form}: {rel}\n")
+    _assert_names(_refusal(tmp_path), "packages[0]", word)
 
 
 @pytest.mark.parametrize("spec", ["../outside", "/abs/engine"])
@@ -271,11 +329,6 @@ def test_a_symlinked_wheel_out_of_the_root_is_refused(tmp_path: Path) -> None:
     _assert_names(_refusal(root), "packages[0]", "outside the facility tree")
 
 
-def test_an_entry_with_no_form_is_refused(tmp_path: Path) -> None:
-    _declare(tmp_path, "packages:\n  - requirement: a==1\n  - system: {run: [libx]}\n")
-    _assert_names(_refusal(tmp_path), "packages[1]", "path", "wheel", "requirement")
-
-
 def test_an_entry_with_two_forms_is_refused(tmp_path: Path) -> None:
     _source_package(tmp_path, "engines/tao")
     _declare(tmp_path, "packages:\n  - path: engines/tao\n    requirement: a==1\n")
@@ -302,22 +355,6 @@ def test_a_url_or_vcs_requirement_is_refused(tmp_path: Path, pin: str) -> None:
     _assert_names(_refusal(tmp_path), "packages[0]", "URL")
 
 
-def test_an_unparseable_requirement_is_refused(tmp_path: Path) -> None:
-    _declare(tmp_path, "packages:\n  - requirement: 'not a == pin ]'\n")
-    _assert_names(_refusal(tmp_path), "packages[0]", "==")
-
-
-def test_a_missing_wheel_is_refused(tmp_path: Path) -> None:
-    _declare(tmp_path, "packages:\n  - wheel: wheels/eng-1.0-py3-none-any.whl\n")
-    _assert_names(_refusal(tmp_path), "packages[0]", "does not exist")
-
-
-def test_a_wheel_that_is_not_a_whl_is_refused(tmp_path: Path) -> None:
-    _wheel(tmp_path, "wheels/eng-1.0.tar.gz")
-    _declare(tmp_path, "packages:\n  - wheel: wheels/eng-1.0.tar.gz\n")
-    _assert_names(_refusal(tmp_path), "packages[0]", ".whl")
-
-
 def test_a_wheel_that_is_a_directory_is_refused(tmp_path: Path) -> None:
     (tmp_path / "wheels/eng-1.0-py3-none-any.whl").mkdir(parents=True)
     _declare(tmp_path, "packages:\n  - wheel: wheels/eng-1.0-py3-none-any.whl\n")
@@ -342,16 +379,6 @@ def test_a_malformed_system_list_is_refused(
     _assert_names(_refusal(tmp_path), "packages[0]", *words)
 
 
-def test_an_unknown_entry_key_is_refused(tmp_path: Path) -> None:
-    _declare(tmp_path, "packages:\n  - requirement: a==1\n    url: x\n")
-    _assert_names(_refusal(tmp_path), "packages[0]", "url")
-
-
-def test_an_entry_that_is_not_a_mapping_is_refused(tmp_path: Path) -> None:
-    _declare(tmp_path, "packages:\n  - a==1\n")
-    _assert_names(_refusal(tmp_path), "packages[0]", "mapping")
-
-
 @pytest.mark.parametrize("form", ["path", "wheel", "requirement"])
 def test_a_form_that_is_not_a_string_is_refused(tmp_path: Path, form: str) -> None:
     _declare(tmp_path, f"packages:\n  - {form}: [x]\n")
@@ -360,21 +387,18 @@ def test_a_form_that_is_not_a_string_is_refused(tmp_path: Path, form: str) -> No
 
 @pytest.mark.parametrize(
     "text",
-    ["", "packages: []\n", "packages: x\n", "- requirement: a==1\n", "packages: []\nmore: 1\n"],
+    [
+        "",
+        "packages: []\n",
+        "packages: x\n",
+        "- requirement: a==1\n",
+        "packages: []\nmore: 1\n",
+        pytest.param("packages: [\n", id="a_file_that_does_not_parse"),
+    ],
 )
 def test_a_malformed_document_is_refused(tmp_path: Path, text: str) -> None:
     _declare(tmp_path, text)
     _assert_names(_refusal(tmp_path), "packages", "packages")
-
-
-def test_a_file_that_does_not_parse_is_refused(tmp_path: Path) -> None:
-    _declare(tmp_path, "packages: [\n")
-    _assert_names(_refusal(tmp_path), "packages")
-
-
-def test_the_first_defect_names_its_entry(tmp_path: Path) -> None:
-    _declare(tmp_path, "packages:\n  - requirement: a==1\n  - requirement: a==1\n  - path: x\n")
-    _assert_names(_refusal(tmp_path), "packages[2]")
 
 
 # --- enumeration never validates ------------------------------------------------------

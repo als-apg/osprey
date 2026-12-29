@@ -57,7 +57,9 @@ import yaml
 from click.testing import CliRunner, Result
 
 from osprey.cli.build_cmd import build
+from osprey.cli.build_persistence import read_pieces_record
 from osprey.cli.init_cmd import init
+from osprey.cli.templates.person_text import PERSON_TEXT_IMPORT, person_text_file
 from osprey.models.provider_registry import PROVIDER_API_KEYS
 from osprey.utils.workspace import TIERS_DIRNAME
 from osprey_connectors.dotenv import parse_dotenv_file
@@ -153,6 +155,42 @@ def _config_yaml(project_dir: Path) -> dict:
     return yaml.safe_load((project_dir / "config.yml").read_text(encoding="utf-8"))
 
 
+def _pieces(project_dir: Path) -> dict[str, dict]:
+    """The instruction pieces the render places, by name, from its pieces record."""
+    record = read_pieces_record(project_dir)
+    assert record is not None, f"{project_dir} has no pieces record"
+    return {row["name"]: row for row in record["pieces"] if row["present"]}
+
+
+def _composed(project_dir: Path, name: str) -> str:
+    """The text of piece *name* as the render's ``CLAUDE.md`` carries it."""
+    body = _pieces(project_dir)[name]["body"]
+    assert body.strip(), name
+    assert body.strip() in (project_dir / "CLAUDE.md").read_text(encoding="utf-8"), name
+    return body
+
+
+def _own_text(project_dir: Path, login: str) -> str:
+    """*login*'s own text as the render holds it: in its own file, which ``CLAUDE.md`` imports.
+
+    The pieces record names the piece and keeps none of its text; every login
+    of the render reads the record.
+    """
+    row = _pieces(project_dir)[f"person-{login}"]
+    assert not row["body"].strip() and row["source"] is None, login
+    text = person_text_file(project_dir, login).read_text(encoding="utf-8")
+    assert text.strip(), login
+    claude_md = (project_dir / "CLAUDE.md").read_text(encoding="utf-8")
+    assert PERSON_TEXT_IMPORT in claude_md.splitlines(), login
+    assert text.strip() not in claude_md, login
+    return text
+
+
+def _person_render(trip: Roundtrip) -> Path:
+    """The roster person's own render, beside the root's under ``build/``."""
+    return trip.project_dir / f"{REPO_DIRNAME}-{ROSTER_USER}"
+
+
 def _user_owned(project_dir: Path) -> set[str]:
     scaffold = _config_yaml(project_dir).get("scaffold") or {}
     return set(scaffold.get("user_owned") or [])
@@ -162,18 +200,38 @@ def _user_owned(project_dir: Path) -> set[str]:
 # The profile edits — one artifact per convention category
 # ---------------------------------------------------------------------------
 
-# ``rules/safety.md`` deliberately collides with a framework-selected rule
-# (``hello-world`` lists ``safety``): a profile file must WIN over the framework
-# render, and a render excluding it must get the framework version back.
-SHADOWED_RULE = "rules/safety"
-SHADOWED_RULE_BODY = "# Facility safety rule\n\nThis text is the profile's, not the framework's.\n"
+# ``output-styles/control-operator.md`` deliberately collides with a
+# framework-rendered style: a profile file must WIN over the framework render.
+SHADOWED = "output-styles/control-operator"
+SHADOWED_BODY = "# Facility operator style\n\nThis text is the profile's, not the framework's.\n"
+
+# ``agent/rules/safety.md`` replaces the body of a bundled instruction piece
+# (``safety`` is always placed): the deployment's text must WIN in ``CLAUDE.md``.
+SAFETY_PIECE_BODY = "# Facility safety rule\n\nThis text is the profile's, not the framework's.\n"
+OPS_PIECE_BODY = "# Ops rule\n\nThe facility's own operating rule.\n"
+
+#: The roster person's own text: the piece ``person-<user>``, composed into that
+#: person's render alone. It needs the person file beside it.
+PERSON_TEXT_REL = f"agent/context/{ROSTER_USER}/extra.md"
+PERSON_FILE_REL = f"users/{ROSTER_USER}.yml"
+PERSON_TEXT_BODY = "# Ops user context\n\nThe ops user reads the vacuum log first.\n"
+
+#: ``(profile-relative source, body)`` for the deployment's instruction pieces:
+#: no file lands for them; the build composes each into ``CLAUDE.md``.
+PIECE_EDITS: tuple[tuple[str, str], ...] = (
+    ("agent/rules/safety.md", SAFETY_PIECE_BODY),
+    ("agent/rules/facility-ops.md", OPS_PIECE_BODY),
+)
 
 #: ``(profile-relative source, project-relative destination, body)`` for one
 #: artifact in every convention category. Directory-shaped categories name a
 #: file inside the directory that is copied as a unit.
 CONVENTION_EDITS: tuple[tuple[str, str, str], ...] = (
-    ("agent/rules/safety.md", ".claude/rules/safety.md", SHADOWED_RULE_BODY),
-    ("agent/rules/facility-ops.md", ".claude/rules/facility-ops.md", "# Ops rule\n"),
+    (
+        "agent/output-styles/control-operator.md",
+        ".claude/output-styles/control-operator.md",
+        SHADOWED_BODY,
+    ),
     ("agent/skills/orbit-check/SKILL.md", ".claude/skills/orbit-check/SKILL.md", "# Orbit check\n"),
     ("agent/agents/orbit-writer.md", ".claude/agents/orbit-writer.md", "# Orbit writer agent\n"),
     ("agent/commands/osprey/scan.md", ".claude/commands/osprey/scan.md", "# Scan command\n"),
@@ -182,11 +240,6 @@ CONVENTION_EDITS: tuple[tuple[str, str, str], ...] = (
         "agent/hooks/facility_probe.py",
         ".claude/hooks/facility_probe.py",
         "#!/usr/bin/env python3\n",
-    ),
-    (
-        f"agent/context/{ROSTER_USER}/context.md",
-        f"docker/web-terminal-context/{ROSTER_USER}/context.md",
-        "# Ops user context\n",
     ),
     (
         "agent/mcp_servers/facility_rpc/server.py",
@@ -206,8 +259,7 @@ CONVENTION_EDITS: tuple[tuple[str, str, str], ...] = (
 #: ``services/`` (per-user context, the MCP server, the mirrored doc) are not
 #: ownable and are absent by design.
 EXPECTED_OWNED = {
-    "rules/safety",
-    "rules/facility-ops",
+    SHADOWED,
     "skills/orbit-check",
     "agents/orbit-writer",
     "commands/osprey/scan",
@@ -219,10 +271,10 @@ EXPECTED_OWNED = {
 #: ``(list field, entry)`` naming each list-selected edit above in profile.yml.
 #: The hook is not among them: its declaration wires and copies it.
 NAMED_ARTIFACTS: tuple[tuple[str, str], ...] = (
-    ("rules", "rules/facility-ops"),
     ("skills", "skills/orbit-check"),
     ("agents", "agents/orbit-writer"),
     ("output_styles", "output-styles/terse"),
+    ("output_styles", SHADOWED),
 )
 
 RENDER_NAME = "reader"
@@ -259,18 +311,24 @@ def _apply_profile_edits(profile_dir: Path) -> None:
     """
     for source_rel, _dest_rel, body in CONVENTION_EDITS:
         _write(profile_dir / source_rel, body)
+    for source_rel, body in PIECE_EDITS:
+        _write(profile_dir / source_rel, body)
+    _write(profile_dir / PERSON_TEXT_REL, PERSON_TEXT_BODY)
+    _write(profile_dir / PERSON_FILE_REL, "skills: []\n")
 
     _write(profile_dir / "triggers.yml", TRIGGERS_BODY)
     _write(profile_dir / TIERS_DIRNAME / f"{RENDER_NAME}.yml", LAYER_DELTA)
 
     raw = _profile_yaml(profile_dir / "profile.yml")
-    # The profile's own skills, agents, rules and output styles render where a
-    # list names them, and its hook wherever a declaration wires it.
+    # The profile's own skills, agents and output styles render where a list
+    # names them, its rules everywhere, and its hook wherever a declaration
+    # wires it.
     for field_name, entry in NAMED_ARTIFACTS:
-        raw.setdefault(field_name, []).append(entry)
-    # `rules/safety.md` replaces the library `safety` rule where its path is
-    # named, in place of the bare name.
-    raw["rules"] = [SHADOWED_RULE if rule == "safety" else rule for rule in raw["rules"]]
+        listed = raw.setdefault(field_name, [])
+        # The deployment's own style takes the place of OSPREY's in the list.
+        if entry == SHADOWED and Path(SHADOWED).name in listed:
+            listed.remove(Path(SHADOWED).name)
+        listed.append(entry)
     raw["dispatch"] = {"triggers": "triggers.yml"}
     config = raw.setdefault("config", {})
     config["claude_code.hooks.SessionStart"] = ["hooks/facility_probe.py"]
@@ -306,12 +364,13 @@ class Roundtrip:
     base: Path
     profile_dir: Path
     project_dir: Path
-    #: ``.claude/rules/safety.md`` as the framework rendered it, captured from
-    #: the FIRST build — the text a render excluding the profile's shadow of
-    #: that rule must get back.
-    framework_safety_rule: str = ""
-    #: Rendered-project entries present before any profile edit.
-    baseline_rules: set[str] = field(default_factory=set)
+    #: The shadowed style as the framework rendered it, captured from the
+    #: FIRST build — the text a render excluding the profile's shadow must get back.
+    framework_shadowed: str = ""
+    #: The ``safety`` piece's text as the FIRST build composed it.
+    framework_safety_piece: str = ""
+    #: The instruction pieces present before any profile edit.
+    baseline_pieces: set[str] = field(default_factory=set)
 
     @property
     def profile_path(self) -> Path:
@@ -340,10 +399,12 @@ def roundtrip(tmp_path_factory: pytest.TempPathFactory) -> Roundtrip:
     _assert_ok(result, "first osprey build")
 
     trip = Roundtrip(base=base, profile_dir=profile_dir, project_dir=project_dir)
-    trip.framework_safety_rule = (project_dir / ".claude" / "rules" / "safety.md").read_text(
+    trip.framework_shadowed = (project_dir / ".claude" / f"{SHADOWED}.md").read_text(
         encoding="utf-8"
     )
-    trip.baseline_rules = {p.name for p in (project_dir / ".claude" / "rules").iterdir()}
+    pieces = _pieces(project_dir)
+    trip.framework_safety_piece = pieces["safety"]["body"]
+    trip.baseline_pieces = set(pieces)
 
     _apply_profile_edits(profile_dir)
 
@@ -360,8 +421,9 @@ def workspace(roundtrip: Roundtrip, tmp_path: Path) -> Roundtrip:
         base=base,
         profile_dir=base / REPO_DIRNAME,
         project_dir=base / REPO_DIRNAME / "build",
-        framework_safety_rule=roundtrip.framework_safety_rule,
-        baseline_rules=set(roundtrip.baseline_rules),
+        framework_shadowed=roundtrip.framework_shadowed,
+        framework_safety_piece=roundtrip.framework_safety_piece,
+        baseline_pieces=set(roundtrip.baseline_pieces),
     )
 
 
@@ -385,15 +447,31 @@ class TestEveryEditReachesTheProject:
         assert landed.is_file(), f"{source_rel} did not reach {dest_rel}"
         assert landed.read_text(encoding="utf-8") == body
 
+    @pytest.mark.parametrize(
+        ("source_rel", "body"), PIECE_EDITS, ids=[edit[0] for edit in PIECE_EDITS]
+    )
+    def test_instruction_piece_is_composed_into_claude_md(
+        self, roundtrip: Roundtrip, source_rel: str, body: str
+    ) -> None:
+        """An ``agent/rules/<name>.md`` lands as no file: ``CLAUDE.md`` carries it."""
+        name = Path(source_rel).stem
+        assert _pieces(roundtrip.project_dir)[name]["target"] == source_rel
+        assert _composed(roundtrip.project_dir, name).strip() == body.strip()
+        assert not (roundtrip.project_dir / ".claude" / "rules").exists()
+
     def test_profile_file_wins_over_the_framework_render_it_shadows(
         self, roundtrip: Roundtrip
     ) -> None:
-        """``rules/safety.md`` collides with a framework-selected rule."""
-        rendered = (roundtrip.project_dir / ".claude" / "rules" / "safety.md").read_text(
+        """The profile's style collides with a framework-rendered one, and its
+        ``safety`` piece with the bundled one."""
+        rendered = (roundtrip.project_dir / ".claude" / f"{SHADOWED}.md").read_text(
             encoding="utf-8"
         )
-        assert rendered == SHADOWED_RULE_BODY
-        assert rendered != roundtrip.framework_safety_rule
+        assert rendered == SHADOWED_BODY
+        assert rendered != roundtrip.framework_shadowed
+        claude_md = (roundtrip.project_dir / "CLAUDE.md").read_text(encoding="utf-8")
+        assert SAFETY_PIECE_BODY.strip() in claude_md
+        assert roundtrip.framework_safety_piece.strip() not in claude_md
 
     def test_shadowing_artifacts_are_registered_as_user_owned(self, roundtrip: Roundtrip) -> None:
         """Ownership derives from the destination, uniformly across classes.
@@ -401,20 +479,25 @@ class TestEveryEditReachesTheProject:
         Registration is what makes the next render skip the file and prune
         leave it alone, so it is the durable half of "the profile wins".
         """
-        assert EXPECTED_OWNED <= _user_owned(roundtrip.project_dir)
+        owned = _user_owned(roundtrip.project_dir)
+        assert EXPECTED_OWNED <= owned
+        # A piece is the deployment's by being in agent/rules/; no copy is owned.
+        assert not {name for name in owned if name.startswith("rules/")}
 
     def test_categories_landing_outside_the_ownership_system_are_not_registered(
         self, roundtrip: Roundtrip
     ) -> None:
         """Landing and being *owned* are different things.
 
-        Per-user context is roster-derived, MCP servers register through
-        ``claude_code.servers``, and a mirror file outside ``.claude/`` has no
-        render that could contest it — so all three arrive without entering the
-        ownership system.
+        Per-user text is a piece of the person's render, MCP servers register
+        through ``claude_code.servers``, and a mirror file outside ``.claude/``
+        has no render that could contest it — so all three arrive without
+        entering the ownership system.
         """
+        assert _own_text(_person_render(roundtrip), ROSTER_USER).strip() == (
+            PERSON_TEXT_BODY.strip()
+        )
         for path in (
-            f"docker/web-terminal-context/{ROSTER_USER}/context.md",
             "_mcp_servers/facility_rpc/server.py",
             "docs/runbook.md",
         ):
@@ -422,6 +505,7 @@ class TestEveryEditReachesTheProject:
 
         owned = _user_owned(roundtrip.project_dir)
         assert not {name for name in owned if name.startswith("agent/context/")}
+        assert not {name for name in owned if name.startswith("context/")}
         assert not {name for name in owned if name.startswith("_mcp_servers/")}
         assert "docs/runbook.md" not in owned
 
@@ -440,7 +524,7 @@ class TestEveryEditReachesTheProject:
                 _build(workspace.profile_dir),
                 "rebuild for the shadow notice",
             )
-        assert f"profile overrides framework rule '{SHADOWED_RULE}'" in caplog.text
+        assert f"profile overrides framework output style '{SHADOWED}'" in caplog.text
 
     def test_triggers_come_from_the_profile(self, roundtrip: Roundtrip) -> None:
         """FR-3: the profile owns ``triggers.yml``; the build copies it in."""
@@ -459,6 +543,8 @@ class TestEveryEditReachesTheProject:
         """A build replaces the render and reads the source. The source zone is
         replaced only by ``osprey init --force``."""
         for source_rel, _dest, body in CONVENTION_EDITS:
+            assert (roundtrip.profile_dir / source_rel).read_text(encoding="utf-8") == body
+        for source_rel, body in PIECE_EDITS:
             assert (roundtrip.profile_dir / source_rel).read_text(encoding="utf-8") == body
         assert parse_dotenv_file(roundtrip.profile_dir / ".env")[ARCHIVER_VAR] == ARCHIVER_VALUE
 
@@ -515,6 +601,10 @@ class TestNoUnregenerableFacilityState:
             rebuilt = workspace.project_dir / dest_rel
             assert rebuilt.is_file(), f"{dest_rel} did not come back"
             assert rebuilt.read_text(encoding="utf-8") == body
+        for source_rel, body in PIECE_EDITS:
+            assert _composed(workspace.project_dir, Path(source_rel).stem).strip() == body.strip()
+        person = _own_text(_person_render(workspace), ROSTER_USER)
+        assert person.strip() == PERSON_TEXT_BODY.strip()
         assert (workspace.project_dir / "triggers.yml").is_file()
 
         # The `.env` is not in the render at all, so deleting the render cannot
@@ -574,40 +664,44 @@ class TestRenderStack:
         self, render_project: Path, roundtrip: Roundtrip
     ) -> None:
         for project in (roundtrip.project_dir, render_project):
-            landed = project / ".claude" / "rules" / "facility-ops.md"
-            assert landed.read_text(encoding="utf-8") == "# Ops rule\n"
+            assert _composed(project, "facility-ops").strip() == OPS_PIECE_BODY.strip()
 
     def test_a_tier_inherits_the_roots_builtin_selection(
         self, render_project: Path, roundtrip: Roundtrip
     ) -> None:
         """The root's built-in library artifacts reach every tier render."""
-        assert "timezone.md" in roundtrip.baseline_rules, "fixture drift: no built-in rule"
-        assert (render_project / ".claude" / "rules" / "timezone.md").is_file()
+        assert "timezone" in roundtrip.baseline_pieces, "fixture drift: no built-in rule"
+        _composed(render_project, "timezone")
 
     def test_a_tier_inherits_the_roots_shadow_of_a_framework_render(
         self, render_project: Path, roundtrip: Roundtrip
     ) -> None:
-        """The profile's ``rules/safety.md`` wins in a tier render exactly as it
-        does at the root: a tier cannot get the framework's rule back."""
-        shadowed = render_project / ".claude" / "rules" / "safety.md"
-        assert shadowed.read_text(encoding="utf-8") == SHADOWED_RULE_BODY
-        assert shadowed.read_text(encoding="utf-8") != roundtrip.framework_safety_rule
+        """The profile's shadows win in a tier render exactly as they do at the
+        root: a tier cannot get the framework's style or safety text back."""
+        shadowed = render_project / ".claude" / f"{SHADOWED}.md"
+        assert shadowed.read_text(encoding="utf-8") == SHADOWED_BODY
+        assert shadowed.read_text(encoding="utf-8") != roundtrip.framework_shadowed
+        assert _composed(render_project, "safety").strip() == SAFETY_PIECE_BODY.strip()
 
     def test_render_ownership_covers_every_inherited_artifact(self, render_project: Path) -> None:
         owned = _user_owned(render_project)
-        assert "rules/facility-ops" in owned
-        assert "rules/safety" in owned
+        assert SHADOWED in owned
         assert "agents/orbit-writer" in owned
+        assert not {name for name in owned if name.startswith("rules/")}
 
     def test_render_build_skips_per_user_context(
         self, render_project: Path, roundtrip: Roundtrip
     ) -> None:
-        """A tier render has ``modules.web_terminals`` off by its kind, so it
-        resolves an empty roster and the roster-derived category is skipped
-        entirely."""
-        rel = Path("docker") / "web-terminal-context" / ROSTER_USER / "context.md"
-        assert (roundtrip.project_dir / rel).is_file()
-        assert not (render_project / rel).exists()
+        """A person's text is built into that person's render alone: the tier
+        render the person runs on and the root render carry none of it."""
+        piece = f"person-{ROSTER_USER}"
+        _own_text(_person_render(roundtrip), ROSTER_USER)
+        for project in (roundtrip.project_dir, render_project):
+            assert piece not in _pieces(project), project.name
+            claude_md = (project / "CLAUDE.md").read_text(encoding="utf-8")
+            assert PERSON_TEXT_BODY.strip() not in claude_md, project.name
+            assert PERSON_TEXT_IMPORT not in claude_md.splitlines(), project.name
+            assert not person_text_file(project, ROSTER_USER).exists(), project.name
 
     @pytest.mark.usefixtures("workspace")
     def test_a_root_edit_moves_the_repos_one_drift_verdict(self, tmp_path: Path) -> None:
@@ -660,7 +754,7 @@ class TestRenderReferenceErrors:
         """A tier adds by name; subtracting is the root profile's own lists."""
         _write(
             workspace.profile_dir / TIERS_DIRNAME / "bad.yml",
-            "name: Bad\nexclude:\n  rules:\n    - rules/facility-ops\n",
+            "name: Bad\nexclude:\n  skills:\n    - skills/orbit-check\n",
         )
         with caplog.at_level(logging.ERROR):
             result = _build(workspace.profile_dir)

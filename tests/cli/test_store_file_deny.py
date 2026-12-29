@@ -125,7 +125,10 @@ def test_both_render_paths_carry_the_store_deny(tmp_path):
 
     ctx = config_derived_context(config, tmp_path)
 
-    assert ctx["store_deny"] == store_deny(config, tmp_path)
+    # The key also carries the person-text rules, ahead of the store's.
+    from osprey.cli.templates.person_text import person_text_deny
+
+    assert ctx["store_deny"] == person_text_deny() + store_deny(config, tmp_path)
 
 
 # --- the deny list -----------------------------------------------------------------
@@ -210,3 +213,16 @@ def test_only_edit_path_rules_are_rendered_for_the_store(tmp_path):
         stray = [e for e in permissions[section] if e.startswith(("Write(", "NotebookEdit("))]
         assert not stray, f"{section} carries non-Edit path rules: {stray}"
     assert sum(STATE_DIR_NAME in e for e in permissions["deny"]) == 2
+
+
+def test_the_person_texts_are_denied_and_remove_deny_cannot_lift_it(tmp_path):
+    """The render's ``agent/context/`` holds each person's own text and the link a
+    container start points at one; no file tool of the agent may rewrite either."""
+    from osprey.cli.templates.person_text import person_text_deny
+
+    rules = person_text_deny()
+    project = _project(tmp_path, "person-text-deny", {"claude_code.permissions.remove_deny": rules})
+    deny = _settings(project)["permissions"]["deny"]
+
+    for rule in rules:
+        assert deny.count(rule) == 1, f"remove_deny lifted or duplicated {rule}: {deny}"

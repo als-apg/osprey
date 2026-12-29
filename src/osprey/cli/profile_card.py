@@ -115,8 +115,7 @@ def _write_rights(
 
     The tier — ``control_system.writes`` — is the one posture a login has. The
     render's layer states it or inherits the host profile's (silence is
-    ``never``), each document read on its own (:func:`_document_tier`) so a
-    retired spelling in either answers as the build rewrites it. It is
+    ``never``), each document read on its own (:func:`_document_tier`). It is
     target-blind: a tier that arms writes does so for every machine the render
     reaches, and the person's switch picks which one at the moment of each
     write, so there is no per-target answer to print. The word is the ceiling
@@ -543,7 +542,6 @@ def _agent_group(
         f"{len(entries)} {noun}"
         for entries, noun in (
             (profile.hooks, "hooks"),
-            (profile.rules, "rules"),
             (profile.skills, "skills"),
             (profile.agents, "agents"),
         )
@@ -565,9 +563,9 @@ def _machine_group(profile: BuildProfile) -> CardGroup | None:
     if profile.virtual_accelerator is not None:
         port = profile.virtual_accelerator.port
         control.append([("EPICS ", None), (f":{port}", Styles.ACCENT)])
-        standin_port = profile.virtual_accelerator.live_standin
+        standin_port = profile.virtual_accelerator.standin
         if standin_port is not None:
-            control.append([("live stand-in ", None), (f":{standin_port}", Styles.ACCENT)])
+            control.append([("stand-in ", None), (f":{standin_port}", Styles.ACCENT)])
     if control:
         rows.append([[("control", Styles.DIM)], _joined(control)])
 

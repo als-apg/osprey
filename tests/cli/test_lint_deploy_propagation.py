@@ -30,6 +30,7 @@ from osprey.cli.build_profile_deploy import (
 )
 from osprey.cli.profile_cmd import profile as profile_group
 from osprey.deployment.web_terminals.lint import profile_config_errors
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from tests.cli._lifecycle_build import invoke_build, rendered_config
 
 #: The frozen reference deployment. Its ``deploy:`` block says ``image_source:
@@ -101,7 +102,7 @@ def test_a_deploy_block_answers_a_question_the_raw_config_cannot(tier_root: Path
     config = _config()
 
     raw = profile_config_errors(config, profile_root=tier_root)
-    merged = deploy_aware_config_errors(_deploy(), config, profile_root=tier_root)
+    merged = deploy_aware_config_errors(_deploy(), config, profile_root=tier_root, groups=())
 
     assert any("registry.url is not set" in message for message in raw), _reported(raw)
     assert merged == [], _reported(merged)
@@ -113,7 +114,7 @@ def test_a_profile_with_no_deploy_block_lints_exactly_as_before() -> None:
     including the identical failure."""
     config = _config()
 
-    assert deploy_aware_config_errors(None, config) == profile_config_errors(config)
+    assert deploy_aware_config_errors(None, config, groups=()) == profile_config_errors(config)
     assert any("registry.url is not set" in message for message in profile_config_errors(config))
 
 
@@ -124,10 +125,10 @@ def test_a_config_block_image_source_is_still_linted(tier_root: Path) -> None:
     stated_registry = _config(**{IMAGE_SOURCE_CONFIG_KEY: "registry"})
     stated_local = _config(**{IMAGE_SOURCE_CONFIG_KEY: "local"})
 
-    errors = deploy_aware_config_errors(None, stated_registry, profile_root=tier_root)
+    errors = deploy_aware_config_errors(None, stated_registry, profile_root=tier_root, groups=())
 
     assert any("registry.url is not set" in message for message in errors), _reported(errors)
-    assert deploy_aware_config_errors(None, stated_local, profile_root=tier_root) == []
+    assert deploy_aware_config_errors(None, stated_local, profile_root=tier_root, groups=()) == []
 
 
 def test_a_profile_that_runs_no_web_stack_is_unaffected() -> None:
@@ -136,7 +137,7 @@ def test_a_profile_that_runs_no_web_stack_is_unaffected() -> None:
     same either way."""
     config = {"control_system.type": "epics"}
 
-    assert deploy_aware_config_errors(_deploy(), config) == profile_config_errors(config)
+    assert deploy_aware_config_errors(_deploy(), config, groups=()) == profile_config_errors(config)
 
 
 def test_the_deploy_registry_satisfies_the_lint_and_an_explicit_config_url_wins(
@@ -149,8 +150,10 @@ def test_the_deploy_registry_satisfies_the_lint_and_an_explicit_config_url_wins(
     pulls_images = _deploy(image_source="registry", registry={"url": "registry.example.org/demo"})
     pointed_elsewhere = _config(**{"registry.url": "r.example"})
 
-    filled = deploy_aware_config_errors(pulls_images, _config(), profile_root=tier_root)
-    explicit = deploy_aware_config_errors(pulls_images, pointed_elsewhere, profile_root=tier_root)
+    filled = deploy_aware_config_errors(pulls_images, _config(), profile_root=tier_root, groups=())
+    explicit = deploy_aware_config_errors(
+        pulls_images, pointed_elsewhere, profile_root=tier_root, groups=()
+    )
 
     assert filled == [], _reported(filled)
     assert explicit == [], _reported(explicit)
@@ -312,6 +315,7 @@ def test_a_registry_mode_profile_names_its_registry_once_on_both_surfaces(
         config=_config(),
     )
 
+    write_deployment_stamp(repo, current_deployment_format())
     validated = runner.invoke(profile_group, ["validate", str(path)])
     built = invoke_build(path.parent)
 
@@ -334,6 +338,7 @@ def test_an_explicit_config_registry_url_reaches_the_render(tmp_path: Path) -> N
         config=_config(**{"registry": {"url": "mirror.example.org/demo"}}),
     )
 
+    write_deployment_stamp(repo, current_deployment_format())
     built = invoke_build(path.parent)
 
     assert built.exit_code == 0, built.output

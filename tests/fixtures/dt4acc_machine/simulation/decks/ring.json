@@ -1,0 +1,1438 @@
+{
+  "atjson": 1,
+  "at_version": "0.8.0",
+  "elements": [
+    {
+      "FamName": "QF_01",
+      "Length": 0.25,
+      "PassMethod": "StrMPoleSymplectic4RadPass",
+      "Energy": 1000000000.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        1.6
+      ],
+      "K": 1.6,
+      "Class": "Quadrupole"
+    },
+    {
+      "FamName": "DA_01",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "SF_01",
+      "Length": 0.1,
+      "PassMethod": "StrMPoleSymplectic4Pass",
+      "MaxOrder": 2,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "Class": "Sextupole"
+    },
+    {
+      "FamName": "HCM_01",
+      "Length": 0.0,
+      "PassMethod": "CorrectorPass",
+      "KickAngle": [
+        0.0,
+        0.0
+      ],
+      "Class": "Corrector"
+    },
+    {
+      "FamName": "BPM_01",
+      "Length": 0.0,
+      "PassMethod": "IdentityPass",
+      "Class": "Monitor"
+    },
+    {
+      "FamName": "DB_01",
+      "Length": 0.2,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "BA_01",
+      "Length": 1.0,
+      "PassMethod": "BndMPoleSymplectic4RadPass",
+      "BendingAngle": 0.39269908169872414,
+      "Energy": 1000000000.0,
+      "EntranceAngle": 0.0,
+      "ExitAngle": 0.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0
+      ],
+      "K": 0.0,
+      "Class": "Bend"
+    },
+    {
+      "FamName": "DC_01",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "QD_01",
+      "Length": 0.25,
+      "PassMethod": "StrMPoleSymplectic4RadPass",
+      "Energy": 1000000000.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        -1.6
+      ],
+      "K": -1.6,
+      "Class": "Quadrupole"
+    },
+    {
+      "FamName": "DD_01",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "SD_01",
+      "Length": 0.1,
+      "PassMethod": "StrMPoleSymplectic4Pass",
+      "MaxOrder": 2,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "Class": "Sextupole"
+    },
+    {
+      "FamName": "VCM_01",
+      "Length": 0.0,
+      "PassMethod": "CorrectorPass",
+      "KickAngle": [
+        0.0,
+        0.0
+      ],
+      "Class": "Corrector"
+    },
+    {
+      "FamName": "DE_01",
+      "Length": 0.2,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "BB_01",
+      "Length": 1.0,
+      "PassMethod": "BndMPoleSymplectic4RadPass",
+      "BendingAngle": 0.39269908169872414,
+      "Energy": 1000000000.0,
+      "EntranceAngle": 0.0,
+      "ExitAngle": 0.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0
+      ],
+      "K": 0.0,
+      "Class": "Bend"
+    },
+    {
+      "FamName": "DF_01",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "QF_02",
+      "Length": 0.25,
+      "PassMethod": "StrMPoleSymplectic4RadPass",
+      "Energy": 1000000000.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        1.6
+      ],
+      "K": 1.6,
+      "Class": "Quadrupole"
+    },
+    {
+      "FamName": "DA_02",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "SF_02",
+      "Length": 0.1,
+      "PassMethod": "StrMPoleSymplectic4Pass",
+      "MaxOrder": 2,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "Class": "Sextupole"
+    },
+    {
+      "FamName": "HCM_02",
+      "Length": 0.0,
+      "PassMethod": "CorrectorPass",
+      "KickAngle": [
+        0.0,
+        0.0
+      ],
+      "Class": "Corrector"
+    },
+    {
+      "FamName": "BPM_02",
+      "Length": 0.0,
+      "PassMethod": "IdentityPass",
+      "Class": "Monitor"
+    },
+    {
+      "FamName": "DB_02",
+      "Length": 0.2,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "BA_02",
+      "Length": 1.0,
+      "PassMethod": "BndMPoleSymplectic4RadPass",
+      "BendingAngle": 0.39269908169872414,
+      "Energy": 1000000000.0,
+      "EntranceAngle": 0.0,
+      "ExitAngle": 0.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0
+      ],
+      "K": 0.0,
+      "Class": "Bend"
+    },
+    {
+      "FamName": "DC_02",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "QD_02",
+      "Length": 0.25,
+      "PassMethod": "StrMPoleSymplectic4RadPass",
+      "Energy": 1000000000.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        -1.6
+      ],
+      "K": -1.6,
+      "Class": "Quadrupole"
+    },
+    {
+      "FamName": "DD_02",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "SD_02",
+      "Length": 0.1,
+      "PassMethod": "StrMPoleSymplectic4Pass",
+      "MaxOrder": 2,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "Class": "Sextupole"
+    },
+    {
+      "FamName": "VCM_02",
+      "Length": 0.0,
+      "PassMethod": "CorrectorPass",
+      "KickAngle": [
+        0.0,
+        0.0
+      ],
+      "Class": "Corrector"
+    },
+    {
+      "FamName": "DE_02",
+      "Length": 0.2,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "BB_02",
+      "Length": 1.0,
+      "PassMethod": "BndMPoleSymplectic4RadPass",
+      "BendingAngle": 0.39269908169872414,
+      "Energy": 1000000000.0,
+      "EntranceAngle": 0.0,
+      "ExitAngle": 0.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0
+      ],
+      "K": 0.0,
+      "Class": "Bend"
+    },
+    {
+      "FamName": "DF_02",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "QF_03",
+      "Length": 0.25,
+      "PassMethod": "StrMPoleSymplectic4RadPass",
+      "Energy": 1000000000.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        1.6
+      ],
+      "K": 1.6,
+      "Class": "Quadrupole"
+    },
+    {
+      "FamName": "DA_03",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "SF_03",
+      "Length": 0.1,
+      "PassMethod": "StrMPoleSymplectic4Pass",
+      "MaxOrder": 2,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "Class": "Sextupole"
+    },
+    {
+      "FamName": "HCM_03",
+      "Length": 0.0,
+      "PassMethod": "CorrectorPass",
+      "KickAngle": [
+        0.0,
+        0.0
+      ],
+      "Class": "Corrector"
+    },
+    {
+      "FamName": "BPM_03",
+      "Length": 0.0,
+      "PassMethod": "IdentityPass",
+      "Class": "Monitor"
+    },
+    {
+      "FamName": "DB_03",
+      "Length": 0.2,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "BA_03",
+      "Length": 1.0,
+      "PassMethod": "BndMPoleSymplectic4RadPass",
+      "BendingAngle": 0.39269908169872414,
+      "Energy": 1000000000.0,
+      "EntranceAngle": 0.0,
+      "ExitAngle": 0.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0
+      ],
+      "K": 0.0,
+      "Class": "Bend"
+    },
+    {
+      "FamName": "DC_03",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "QD_03",
+      "Length": 0.25,
+      "PassMethod": "StrMPoleSymplectic4RadPass",
+      "Energy": 1000000000.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        -1.6
+      ],
+      "K": -1.6,
+      "Class": "Quadrupole"
+    },
+    {
+      "FamName": "DD_03",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "SD_03",
+      "Length": 0.1,
+      "PassMethod": "StrMPoleSymplectic4Pass",
+      "MaxOrder": 2,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "Class": "Sextupole"
+    },
+    {
+      "FamName": "VCM_03",
+      "Length": 0.0,
+      "PassMethod": "CorrectorPass",
+      "KickAngle": [
+        0.0,
+        0.0
+      ],
+      "Class": "Corrector"
+    },
+    {
+      "FamName": "DE_03",
+      "Length": 0.2,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "BB_03",
+      "Length": 1.0,
+      "PassMethod": "BndMPoleSymplectic4RadPass",
+      "BendingAngle": 0.39269908169872414,
+      "Energy": 1000000000.0,
+      "EntranceAngle": 0.0,
+      "ExitAngle": 0.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0
+      ],
+      "K": 0.0,
+      "Class": "Bend"
+    },
+    {
+      "FamName": "DF_03",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "QF_04",
+      "Length": 0.25,
+      "PassMethod": "StrMPoleSymplectic4RadPass",
+      "Energy": 1000000000.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        1.6
+      ],
+      "K": 1.6,
+      "Class": "Quadrupole"
+    },
+    {
+      "FamName": "DA_04",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "SF_04",
+      "Length": 0.1,
+      "PassMethod": "StrMPoleSymplectic4Pass",
+      "MaxOrder": 2,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "Class": "Sextupole"
+    },
+    {
+      "FamName": "HCM_04",
+      "Length": 0.0,
+      "PassMethod": "CorrectorPass",
+      "KickAngle": [
+        0.0,
+        0.0
+      ],
+      "Class": "Corrector"
+    },
+    {
+      "FamName": "BPM_04",
+      "Length": 0.0,
+      "PassMethod": "IdentityPass",
+      "Class": "Monitor"
+    },
+    {
+      "FamName": "DB_04",
+      "Length": 0.2,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "BA_04",
+      "Length": 1.0,
+      "PassMethod": "BndMPoleSymplectic4RadPass",
+      "BendingAngle": 0.39269908169872414,
+      "Energy": 1000000000.0,
+      "EntranceAngle": 0.0,
+      "ExitAngle": 0.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0
+      ],
+      "K": 0.0,
+      "Class": "Bend"
+    },
+    {
+      "FamName": "DC_04",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "QD_04",
+      "Length": 0.25,
+      "PassMethod": "StrMPoleSymplectic4RadPass",
+      "Energy": 1000000000.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        -1.6
+      ],
+      "K": -1.6,
+      "Class": "Quadrupole"
+    },
+    {
+      "FamName": "DD_04",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "SD_04",
+      "Length": 0.1,
+      "PassMethod": "StrMPoleSymplectic4Pass",
+      "MaxOrder": 2,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "Class": "Sextupole"
+    },
+    {
+      "FamName": "VCM_04",
+      "Length": 0.0,
+      "PassMethod": "CorrectorPass",
+      "KickAngle": [
+        0.0,
+        0.0
+      ],
+      "Class": "Corrector"
+    },
+    {
+      "FamName": "DE_04",
+      "Length": 0.2,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "BB_04",
+      "Length": 1.0,
+      "PassMethod": "BndMPoleSymplectic4RadPass",
+      "BendingAngle": 0.39269908169872414,
+      "Energy": 1000000000.0,
+      "EntranceAngle": 0.0,
+      "ExitAngle": 0.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0
+      ],
+      "K": 0.0,
+      "Class": "Bend"
+    },
+    {
+      "FamName": "DF_04",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "QF_05",
+      "Length": 0.25,
+      "PassMethod": "StrMPoleSymplectic4RadPass",
+      "Energy": 1000000000.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        1.6
+      ],
+      "K": 1.6,
+      "Class": "Quadrupole"
+    },
+    {
+      "FamName": "DA_05",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "SF_05",
+      "Length": 0.1,
+      "PassMethod": "StrMPoleSymplectic4Pass",
+      "MaxOrder": 2,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "Class": "Sextupole"
+    },
+    {
+      "FamName": "HCM_05",
+      "Length": 0.0,
+      "PassMethod": "CorrectorPass",
+      "KickAngle": [
+        0.0,
+        0.0
+      ],
+      "Class": "Corrector"
+    },
+    {
+      "FamName": "BPM_05",
+      "Length": 0.0,
+      "PassMethod": "IdentityPass",
+      "Class": "Monitor"
+    },
+    {
+      "FamName": "DB_05",
+      "Length": 0.2,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "BA_05",
+      "Length": 1.0,
+      "PassMethod": "BndMPoleSymplectic4RadPass",
+      "BendingAngle": 0.39269908169872414,
+      "Energy": 1000000000.0,
+      "EntranceAngle": 0.0,
+      "ExitAngle": 0.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0
+      ],
+      "K": 0.0,
+      "Class": "Bend"
+    },
+    {
+      "FamName": "DC_05",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "QD_05",
+      "Length": 0.25,
+      "PassMethod": "StrMPoleSymplectic4RadPass",
+      "Energy": 1000000000.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        -1.6
+      ],
+      "K": -1.6,
+      "Class": "Quadrupole"
+    },
+    {
+      "FamName": "DD_05",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "SD_05",
+      "Length": 0.1,
+      "PassMethod": "StrMPoleSymplectic4Pass",
+      "MaxOrder": 2,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "Class": "Sextupole"
+    },
+    {
+      "FamName": "VCM_05",
+      "Length": 0.0,
+      "PassMethod": "CorrectorPass",
+      "KickAngle": [
+        0.0,
+        0.0
+      ],
+      "Class": "Corrector"
+    },
+    {
+      "FamName": "DE_05",
+      "Length": 0.2,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "BB_05",
+      "Length": 1.0,
+      "PassMethod": "BndMPoleSymplectic4RadPass",
+      "BendingAngle": 0.39269908169872414,
+      "Energy": 1000000000.0,
+      "EntranceAngle": 0.0,
+      "ExitAngle": 0.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0
+      ],
+      "K": 0.0,
+      "Class": "Bend"
+    },
+    {
+      "FamName": "DF_05",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "QF_06",
+      "Length": 0.25,
+      "PassMethod": "StrMPoleSymplectic4RadPass",
+      "Energy": 1000000000.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        1.6
+      ],
+      "K": 1.6,
+      "Class": "Quadrupole"
+    },
+    {
+      "FamName": "DA_06",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "SF_06",
+      "Length": 0.1,
+      "PassMethod": "StrMPoleSymplectic4Pass",
+      "MaxOrder": 2,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "Class": "Sextupole"
+    },
+    {
+      "FamName": "HCM_06",
+      "Length": 0.0,
+      "PassMethod": "CorrectorPass",
+      "KickAngle": [
+        0.0,
+        0.0
+      ],
+      "Class": "Corrector"
+    },
+    {
+      "FamName": "BPM_06",
+      "Length": 0.0,
+      "PassMethod": "IdentityPass",
+      "Class": "Monitor"
+    },
+    {
+      "FamName": "DB_06",
+      "Length": 0.2,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "BA_06",
+      "Length": 1.0,
+      "PassMethod": "BndMPoleSymplectic4RadPass",
+      "BendingAngle": 0.39269908169872414,
+      "Energy": 1000000000.0,
+      "EntranceAngle": 0.0,
+      "ExitAngle": 0.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0
+      ],
+      "K": 0.0,
+      "Class": "Bend"
+    },
+    {
+      "FamName": "DC_06",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "QD_06",
+      "Length": 0.25,
+      "PassMethod": "StrMPoleSymplectic4RadPass",
+      "Energy": 1000000000.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        -1.6
+      ],
+      "K": -1.6,
+      "Class": "Quadrupole"
+    },
+    {
+      "FamName": "DD_06",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "SD_06",
+      "Length": 0.1,
+      "PassMethod": "StrMPoleSymplectic4Pass",
+      "MaxOrder": 2,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "Class": "Sextupole"
+    },
+    {
+      "FamName": "VCM_06",
+      "Length": 0.0,
+      "PassMethod": "CorrectorPass",
+      "KickAngle": [
+        0.0,
+        0.0
+      ],
+      "Class": "Corrector"
+    },
+    {
+      "FamName": "DE_06",
+      "Length": 0.2,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "BB_06",
+      "Length": 1.0,
+      "PassMethod": "BndMPoleSymplectic4RadPass",
+      "BendingAngle": 0.39269908169872414,
+      "Energy": 1000000000.0,
+      "EntranceAngle": 0.0,
+      "ExitAngle": 0.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0
+      ],
+      "K": 0.0,
+      "Class": "Bend"
+    },
+    {
+      "FamName": "DF_06",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "QF_07",
+      "Length": 0.25,
+      "PassMethod": "StrMPoleSymplectic4RadPass",
+      "Energy": 1000000000.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        1.6
+      ],
+      "K": 1.6,
+      "Class": "Quadrupole"
+    },
+    {
+      "FamName": "DA_07",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "SF_07",
+      "Length": 0.1,
+      "PassMethod": "StrMPoleSymplectic4Pass",
+      "MaxOrder": 2,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "Class": "Sextupole"
+    },
+    {
+      "FamName": "HCM_07",
+      "Length": 0.0,
+      "PassMethod": "CorrectorPass",
+      "KickAngle": [
+        0.0,
+        0.0
+      ],
+      "Class": "Corrector"
+    },
+    {
+      "FamName": "BPM_07",
+      "Length": 0.0,
+      "PassMethod": "IdentityPass",
+      "Class": "Monitor"
+    },
+    {
+      "FamName": "DB_07",
+      "Length": 0.2,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "BA_07",
+      "Length": 1.0,
+      "PassMethod": "BndMPoleSymplectic4RadPass",
+      "BendingAngle": 0.39269908169872414,
+      "Energy": 1000000000.0,
+      "EntranceAngle": 0.0,
+      "ExitAngle": 0.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0
+      ],
+      "K": 0.0,
+      "Class": "Bend"
+    },
+    {
+      "FamName": "DC_07",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "QD_07",
+      "Length": 0.25,
+      "PassMethod": "StrMPoleSymplectic4RadPass",
+      "Energy": 1000000000.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        -1.6
+      ],
+      "K": -1.6,
+      "Class": "Quadrupole"
+    },
+    {
+      "FamName": "DD_07",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "SD_07",
+      "Length": 0.1,
+      "PassMethod": "StrMPoleSymplectic4Pass",
+      "MaxOrder": 2,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "Class": "Sextupole"
+    },
+    {
+      "FamName": "VCM_07",
+      "Length": 0.0,
+      "PassMethod": "CorrectorPass",
+      "KickAngle": [
+        0.0,
+        0.0
+      ],
+      "Class": "Corrector"
+    },
+    {
+      "FamName": "DE_07",
+      "Length": 0.2,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "BB_07",
+      "Length": 1.0,
+      "PassMethod": "BndMPoleSymplectic4RadPass",
+      "BendingAngle": 0.39269908169872414,
+      "Energy": 1000000000.0,
+      "EntranceAngle": 0.0,
+      "ExitAngle": 0.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0
+      ],
+      "K": 0.0,
+      "Class": "Bend"
+    },
+    {
+      "FamName": "DF_07",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "QF_08",
+      "Length": 0.25,
+      "PassMethod": "StrMPoleSymplectic4RadPass",
+      "Energy": 1000000000.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        1.6
+      ],
+      "K": 1.6,
+      "Class": "Quadrupole"
+    },
+    {
+      "FamName": "DA_08",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "SF_08",
+      "Length": 0.1,
+      "PassMethod": "StrMPoleSymplectic4Pass",
+      "MaxOrder": 2,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "Class": "Sextupole"
+    },
+    {
+      "FamName": "HCM_08",
+      "Length": 0.0,
+      "PassMethod": "CorrectorPass",
+      "KickAngle": [
+        0.0,
+        0.0
+      ],
+      "Class": "Corrector"
+    },
+    {
+      "FamName": "BPM_08",
+      "Length": 0.0,
+      "PassMethod": "IdentityPass",
+      "Class": "Monitor"
+    },
+    {
+      "FamName": "DB_08",
+      "Length": 0.2,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "BA_08",
+      "Length": 1.0,
+      "PassMethod": "BndMPoleSymplectic4RadPass",
+      "BendingAngle": 0.39269908169872414,
+      "Energy": 1000000000.0,
+      "EntranceAngle": 0.0,
+      "ExitAngle": 0.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0
+      ],
+      "K": 0.0,
+      "Class": "Bend"
+    },
+    {
+      "FamName": "DC_08",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "QD_08",
+      "Length": 0.25,
+      "PassMethod": "StrMPoleSymplectic4RadPass",
+      "Energy": 1000000000.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        -1.6
+      ],
+      "K": -1.6,
+      "Class": "Quadrupole"
+    },
+    {
+      "FamName": "DD_08",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "SD_08",
+      "Length": 0.1,
+      "PassMethod": "StrMPoleSymplectic4Pass",
+      "MaxOrder": 2,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "Class": "Sextupole"
+    },
+    {
+      "FamName": "VCM_08",
+      "Length": 0.0,
+      "PassMethod": "CorrectorPass",
+      "KickAngle": [
+        0.0,
+        0.0
+      ],
+      "Class": "Corrector"
+    },
+    {
+      "FamName": "DE_08",
+      "Length": 0.2,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "BB_08",
+      "Length": 1.0,
+      "PassMethod": "BndMPoleSymplectic4RadPass",
+      "BendingAngle": 0.39269908169872414,
+      "Energy": 1000000000.0,
+      "EntranceAngle": 0.0,
+      "ExitAngle": 0.0,
+      "MaxOrder": 1,
+      "NumIntSteps": 10,
+      "PolynomA": [
+        0.0,
+        0.0
+      ],
+      "PolynomB": [
+        0.0,
+        0.0
+      ],
+      "K": 0.0,
+      "Class": "Bend"
+    },
+    {
+      "FamName": "DF_08",
+      "Length": 0.3,
+      "PassMethod": "DriftPass",
+      "Class": "Drift"
+    },
+    {
+      "FamName": "RF",
+      "Length": 0.0,
+      "PassMethod": "RFCavityPass",
+      "Energy": 1000000000.0,
+      "Frequency": 278876705.11627907,
+      "HarmNumber": 32,
+      "TimeLag": 0.0,
+      "Voltage": 100000.0,
+      "Class": "RFCavity"
+    }
+  ],
+  "properties": {
+    "name": "synthetic",
+    "energy": 1000000000.0,
+    "particle": {
+      "name": "relativistic",
+      "rest_energy": 0.0,
+      "charge": -1.0
+    },
+    "periodicity": 1,
+    "harmonic_number": 32,
+    "beam_current": 0.0,
+    "nbunch": 1
+  }
+}

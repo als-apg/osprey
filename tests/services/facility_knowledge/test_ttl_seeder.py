@@ -325,7 +325,7 @@ class TestSeedFromGraphView:
         from osprey.services.facility_knowledge.seeder import seed_from_ttl
 
         doc = {
-            "identity": {"code": "ca"},
+            "identity": {"code": "erf"},
             "places": [{"id": "SR"}],
             "devices": [{"id": "SR/QF-1.A", "class": "Quadrupole", "place": "SR"}],
         }

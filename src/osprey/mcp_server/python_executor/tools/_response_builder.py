@@ -13,6 +13,7 @@ from osprey.mcp_server.python_executor.executor import (
     FAILURE_KIND_APPROVAL_CONFIG_INVALID,
     FAILURE_KIND_APPROVAL_MISSING,
     FAILURE_KIND_GUARDED_RUN_BUSY,
+    FAILURE_KIND_NO_CONTROL_TARGET,
     FAILURE_KIND_SETUP,
     FAILURE_KIND_SWITCH_IN_PROGRESS,
     FAILURE_KIND_TIMEOUT,
@@ -41,7 +42,7 @@ _SETUP_SUGGESTIONS = [
     "settings) and its logs.",
 ]
 _TIMEOUT_SUGGESTIONS = [
-    "The sandbox killed the script at its configured timeout. Reduce the work one "
+    "The sandbox stopped the script at its configured timeout. Reduce the work one "
     "call does — fewer channels, a shorter time range — or split it across calls.",
     "Do not raise the timeout in config.yml; that is an operator decision.",
 ]
@@ -51,6 +52,11 @@ _SCRIPT_ERROR_SUGGESTIONS = [
 _SWITCH_IN_PROGRESS_SUGGESTIONS = [
     "The control target is being switched, so the run was declined before it started.",
     "Re-run the code after the target switch completes.",
+]
+_NO_CONTROL_TARGET_SUGGESTIONS = [
+    "This login has no control target, so the run was declined before it started.",
+    "Do not run it against another target: ask control_target for the start's state "
+    "and run it again once the login is on one of its targets.",
 ]
 _APPROVAL_MISSING_SUGGESTIONS = [
     "The approval prompt left no record for this call, so the run was declined before it started.",
@@ -201,6 +207,8 @@ def _raise_failure(exec_result: ExecutionResult, stderr_text: str, payload: dict
         kind, suggestions = "timeout", _TIMEOUT_SUGGESTIONS
     elif exec_result.failure_kind == FAILURE_KIND_SWITCH_IN_PROGRESS:
         kind, suggestions = FAILURE_KIND_SWITCH_IN_PROGRESS, _SWITCH_IN_PROGRESS_SUGGESTIONS
+    elif exec_result.failure_kind == FAILURE_KIND_NO_CONTROL_TARGET:
+        kind, suggestions = FAILURE_KIND_NO_CONTROL_TARGET, _NO_CONTROL_TARGET_SUGGESTIONS
     elif exec_result.failure_kind == FAILURE_KIND_APPROVAL_MISSING:
         kind, suggestions = FAILURE_KIND_APPROVAL_MISSING, _APPROVAL_MISSING_SUGGESTIONS
     elif exec_result.failure_kind == FAILURE_KIND_APPROVAL_CONFIG_INVALID:

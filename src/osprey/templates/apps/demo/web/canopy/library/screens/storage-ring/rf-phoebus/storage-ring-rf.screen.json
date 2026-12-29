@@ -5,7 +5,8 @@
   "metadata": {
     "title": "storage-ring-rf",
     "source": {
-      "type": "bob-converter"
+      "type": "bob-converter",
+      "sourceFile": "storage-ring/rf-phoebus/storage-ring-rf.bob"
     },
     "size": {
       "width": 630,

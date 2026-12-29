@@ -1,0 +1,5 @@
+# The devices the wired channels are on; a wiring record is one quantity of one of them.
+- {id: INJ/SHOT}
+- {id: INJ/GUN}
+- {id: INJ/TRANSFER}
+- {id: INJ/RING}

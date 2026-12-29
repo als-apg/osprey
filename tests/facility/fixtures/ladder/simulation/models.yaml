@@ -12,15 +12,21 @@
     - {address: DEV:MODE, engine: {refused_while: Local}}
     - {address: DEV:PERMIT, engine: {refused_while: 0}}
   wiring:
-    - address: DEV:OFF:CMD
+    - inputs:
+        - {address: DEV:OFF:CMD}
       engine: {rung: "off", signal: command}
-    - address: DEV:STANDBY:CMD
+    - inputs:
+        - {address: DEV:STANDBY:CMD}
       engine: {rung: standby, signal: command}
-    - address: DEV:STANDBY:ON
+    - reads:
+        - {address: DEV:STANDBY:ON}
       engine: {rung: standby, signal: state}
-    - address: DEV:READY:ON
+    - reads:
+        - {address: DEV:READY:ON}
       engine: {rung: ready, signal: state}
-    - address: DEV:RUN:CMD
+    - inputs:
+        - {address: DEV:RUN:CMD}
       engine: {rung: run, signal: command}
-    - address: DEV:RUN:ON
+    - reads:
+        - {address: DEV:RUN:ON}
       engine: {rung: run, signal: state}

@@ -23,7 +23,7 @@ FORBIDDEN_MODULES = frozenset(
 )
 
 #: The functions that read the view.
-VIEW_READERS = ("active_logbook_entries", "persisted_scenario_anchor", "active_archiver_events")
+VIEW_READERS = ("active_logbook_entries", "persisted_apply_time", "active_archiver_events")
 
 
 def _tree() -> ast.Module:

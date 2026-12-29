@@ -1,0 +1,18 @@
+fixes:
+  - op: set
+    kind: wiring
+    id: SR/SR/QD/QD.PolynomB[1]
+    fields: {inputs: [{address: QD:SP, also: [RACK3:QD:SP]}]}
+    was: {inputs: {mml: [{address: QD:SP}]}}
+    why: The rack serves the setpoint too.
+  - op: set
+    kind: channel
+    id: QD:SP
+    fields: {unit: A}
+    was: {unit: {mml: Amp}}
+    why: The symbol of the unit.
+  - op: set
+    kind: channel
+    id: RACK3:QD:SP
+    fields: {tolerance: {absolute: 0.5}}
+    why: The rack rounds the value.

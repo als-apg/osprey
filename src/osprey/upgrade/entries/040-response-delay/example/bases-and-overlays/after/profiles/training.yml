@@ -1,0 +1,4 @@
+# Reads its base from the repository root.
+extends: shared/training.yml
+connector: virtual_accelerator
+config: {}

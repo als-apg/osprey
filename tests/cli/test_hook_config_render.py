@@ -53,6 +53,7 @@ _EXPECTED_KEYS = {
     "control_system_write_tools",
     "facility_write_tools",
     "governed_tools",
+    "framework_prefixes",
     "mixed_read_write_tools",
     "lane_addressed_tools",
     "measurement",
@@ -287,6 +288,24 @@ def test_server_prefixes_names_every_enabled_server(tmp_path):
     assert len(prefixes) == len(set(prefixes)), "duplicate server prefix"
 
 
+def test_framework_prefixes_name_the_framework_servers_and_their_clones_alone(tmp_path):
+    """The hooks know a framework tool by these prefixes and by nothing else.
+
+    A clone made with ``extends`` serves the framework's tools under its own
+    name, so it is listed; a facility server is not, so its ``set_point`` (or an
+    ``execute`` of its own) is never read as the framework's.
+    """
+    manager, project_dir = _create_project(tmp_path)
+    _reconfigure(project_dir, claude_code_servers=_MULTI_SERVER)
+    config = _regenerate(manager, project_dir)
+
+    prefixes = config["framework_prefixes"]
+    for expected in ("mcp__controls__", "mcp__python__", "mcp__python2__", "mcp__bluesky__"):
+        assert expected in prefixes
+    assert "mcp__sitectl__" not in prefixes
+    assert set(prefixes) <= set(config["server_prefixes"])
+
+
 def test_server_prefixes_excludes_disabled_servers(tmp_path):
     """A server the project disables renders no prefix — it launches nothing."""
     manager, project_dir = _create_project(tmp_path)
@@ -354,20 +373,16 @@ def test_write_tools_still_carries_exact_names_and_the_declared_facility_tool(tm
 
 
 # ---------------------------------------------------------------------------
-# control_system_write_tools: the appended extras, and nothing else
+# control_system_write_tools: read by the hooks, never filled by this render
 # ---------------------------------------------------------------------------
 
 
-def test_control_system_write_tools_is_empty_when_the_project_names_no_extras(tmp_path):
-    """The default: a populated ``write_tools`` beside an EMPTY extras list.
+def test_control_system_write_tools_is_always_empty(tmp_path):
+    """A tool declared through its server's ``writes:`` is not repeated as an extra.
 
-    ``control_system_write_tools`` names only what this render appended on top
-    of the server-derived matchers, so a project that sets no
-    ``control_system.write_tools`` renders it empty — while ``write_tools``
-    itself is full. Emitting the two the other way round (the whole write set,
-    or the whole configured list) would hand osprey_config_drift.py names that
-    ARE in the kill-switch deny and silence the drift warning it exists to
-    raise.
+    osprey_config_drift.py takes the names listed here out of the set it
+    compares with the kill switch's deny list, so a name here that IS in that
+    deny would silence the drift warning it exists to raise.
     """
     manager, project_dir = _create_project(tmp_path)
     _reconfigure(project_dir, claude_code_servers=_MULTI_SERVER)
@@ -434,20 +449,6 @@ def test_facility_write_tools_is_empty_with_no_custom_server(tmp_path):
     assert config["facility_write_tools"] == []
 
 
-def test_a_control_system_extra_is_kept_and_appended(tmp_path):
-    """PR-5a: a non-framework ``control_system.write_tools`` entry still lands in
-    ``write_tools`` and the extras key, beside the facility set."""
-    manager, project_dir = _create_project(tmp_path)
-    config = _reconfigure(project_dir, claude_code_servers=_DECLARING_SERVERS)
-    config["control_system"]["write_tools"] = ["mcp__orbit__apply_correction"]
-    (project_dir / "config.yml").write_text(yaml.dump(config))
-    rendered = _regenerate(manager, project_dir)
-
-    assert rendered["control_system_write_tools"] == ["mcp__orbit__apply_correction"]
-    assert "mcp__orbit__apply_correction" in rendered["write_tools"]
-    assert "mcp__orbit__apply_correction" not in rendered["facility_write_tools"]
-
-
 # ---------------------------------------------------------------------------
 # Absence semantics of the rendering context
 # ---------------------------------------------------------------------------
@@ -470,7 +471,6 @@ def test_absent_mixed_key_renders_an_empty_list():
         manager,
         {
             "servers": [{"name": "python", "enabled": True, "hooks_pre": []}],
-            "control_system_write_tools": [],
         },
     )
 
@@ -495,7 +495,7 @@ def test_absent_servers_key_renders_empty_lists_silently():
     by anything here.
     """
     manager = TemplateManager()
-    config = json.loads(_render_direct(manager, {"control_system_write_tools": []}))
+    config = json.loads(_render_direct(manager, {}))
 
     assert set(config) == _EXPECTED_KEYS
     assert config.pop("measurement") == {}
@@ -508,7 +508,7 @@ def test_absent_servers_key_renders_empty_lists_silently():
 def test_rendered_file_is_valid_json_on_a_bare_render():
     """Every key present and typed, even with nothing enabled."""
     manager = TemplateManager()
-    config = json.loads(_render_direct(manager, {"servers": [], "control_system_write_tools": []}))
+    config = json.loads(_render_direct(manager, {"servers": []}))
 
     assert set(config) == _EXPECTED_KEYS
     assert config.pop("measurement") == {}
@@ -582,9 +582,7 @@ def test_build_path_context_carries_the_plan_mode_list(tmp_path):
         manager.template_root, manager.jinja_env, project_dir, config
     )
 
-    assert regen_ctx["plan_mode_denied_tools"] == plan_mode_denied_tools(
-        regen_ctx["servers"], regen_ctx.get("control_system_write_tools") or []
-    )
+    assert regen_ctx["plan_mode_denied_tools"] == plan_mode_denied_tools(regen_ctx["servers"])
     assert set(built["plan_mode_denied_tools"]) <= set(regen_ctx["plan_mode_denied_tools"])
     assert built["plan_mode_denied_tools"], "default render should deny channel_write"
 
@@ -595,7 +593,6 @@ def test_absent_plan_mode_key_renders_an_empty_list():
         manager,
         {
             "servers": [{"name": "controls", "enabled": True, "hooks_pre": []}],
-            "control_system_write_tools": [],
         },
     )
 

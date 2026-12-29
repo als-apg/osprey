@@ -189,7 +189,7 @@ def deployed_stack(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Deploye
     # convention as tests/e2e/_orm_stack.py).
     #
     # control_system.type is deliberately NOT set: the shipped preset already
-    # baselines on the live stand-in, an executable connector this proof can
+    # baselines on the stand-in, an executable connector this proof can
     # run on, and pinning it here would hide a regression in that baseline.
     #
     # `_orm_stack.knowledge_services_off` drops the agent's knowledge services

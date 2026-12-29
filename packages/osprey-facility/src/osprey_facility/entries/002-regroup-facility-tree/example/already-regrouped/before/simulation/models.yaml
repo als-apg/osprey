@@ -1,0 +1,5 @@
+# Machine models, one per lattice.
+- name: SR   # the storage ring
+  engine: pyat
+  deck: simulation/decks/sr.json   # exported from the lattice
+- {name: BTS, engine: pyat, deck: "simulation/decks/bts.json"}  # transfer line

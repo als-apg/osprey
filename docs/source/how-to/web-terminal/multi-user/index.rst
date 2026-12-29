@@ -196,7 +196,10 @@ The config block
          resolves to ``default_tier`` —
          read-only, so a hastily added user lands on the safe side; an entry with
          an explicit ``tier`` picks it, and an optional ``display_name``
-         becomes that user's browser tab title. An entry may name a **role**
+         becomes that user's browser tab title and the name their sessions
+         are told at start. An optional ``description`` says who the person is
+         in one line, such as a job in the facility; see
+         :ref:`multi-user-signed-in`. An entry may name a **role**
          instead of a tier — one mapping written once rather than a tier
          pinned per user, and the half a single sign-on provider's groups can
          decide; see :ref:`multi-user-role-from-sso`. Behind a login wall an
@@ -255,12 +258,12 @@ The config block
          Edit it in the **source profile** — the ``modules.web_terminals.users``
          entry under ``config:`` in ``profile.yml`` — and rebuild. A roster change
          made directly in the built ``build/config.yml`` deploys, but the next
-         build overwrites it. Rebuilding also seeds an empty
-         ``agent/context/<user>/`` slot for each new operator, which is
-         where their per-user context goes.
+         build overwrites it. An operator's own text goes in
+         ``agent/context/<user>/extra.md`` (:ref:`profile-context-baseline`);
+         a shared login cannot have one.
 
-         Beside those slots sits ``agent/context/base.md`` — the shared
-         baseline every seeded user's context starts from. ``osprey init``
+         Beside those directories sits ``agent/context/base.md`` — the shared
+         baseline every terminal's text starts from. ``osprey init``
          materializes it from the preset so the text is visible and editable in
          your repo; edit it there and rebuild, and every terminal picks up the
          change. A profile without one falls back to a generic framework
@@ -371,6 +374,10 @@ What ``osprey build`` and ``osprey up`` do for the web tier
    picks the change up. A start renders none of this — ``build/`` is the
    whole account of what will run — so a render missing at start time is
    reported as a stale or partial build, with a rebuild as the remedy.
+   A person with a file of their own, ``users/<name>.yml``, gets one more
+   render, ``build/demo-<name>``: their tier with that file laid over it
+   (see :ref:`multi-user-person-file`). Editing the file marks the
+   deployment as drifted; the rebuild changes that person's render alone.
 
 #. **The start builds each image.** In the preset's local mode
    (``image_source: local``), ``osprey up`` builds one image per render
@@ -430,7 +437,8 @@ Pull the terminal images from a registry
 
 With ``image_source: registry`` (the value whenever the key is unset),
 ``osprey up`` builds no terminal image. It pulls one image per render (each
-login the roster or ``shared:`` uses), under names it derives itself.
+login the roster or ``shared:`` uses, and each card's own render), under names
+it derives itself.
 
 .. list-table::
    :header-rows: 1
@@ -439,13 +447,19 @@ login the roster or ``shared:`` uses), under names it derives itself.
      - Image
    * - The ``default_tier``
      - ``<registry.url>/web-terminal:<tag>``
-   * - Every other login, shared ones included
+   * - Every other render, shared logins and cards' own renders included
      - ``<registry.url>/web-terminal-<render>:<tag>``
+   * - A person with a file in ``users/``
+     - ``<registry.url>/web-terminal-<name>:<tag>``
    * - The auth sidecar, when login is on
      - ``<registry.url>/<project_name>-auth:<tag>``
 
 ``<render>`` is the login's file name (``tiers/<name>.yml``), not its
-``project``. The build derives the ``project`` as
+``project``. A card's own render is named after the tier and the
+application, such as ``readonly-corrector-trim`` (:ref:`how-to-apps-logins`),
+and takes the suffixed image even on the ``default_tier``. A person's
+``<name>`` is their person file's, which is their roster name. The build
+derives the ``project`` as
 ``<project_name>-<render>`` from the profile's ``project_name:``.
 A login whose image is built elsewhere states its ``project``, the
 project the image was built from, in its own file (and may state its
@@ -479,15 +493,33 @@ Build the deployment's image first, from ``build/.image/<project_name>``, then
 each login's image from its own context, ``build/.image/<project_name>-<render>``,
 naming the deployment's image in a build argument. These are the same builds
 ``image_source: local`` runs as ``<project_name>:local`` and
-``<project_name>-<render>:local``:
+``<project_name>-<render>:local``.
+
+``osprey profile renders --json`` lists every render with its ``project`` and
+the ``registry_image`` to push it under, the host first. It reads the
+repository only, so the pipeline can take the list before ``osprey build``;
+set every variable ``image_tag`` names first, or the command refuses:
 
 .. code-block:: bash
 
-   docker build -t "$DEPLOYMENT_IMAGE" \
+   export TAG=2026.09.1                      # each variable image_tag names
+   osprey profile renders --json > renders.json
+   osprey build
+   deployment_image=$(jq -r '.[] | select(.kind == "host") | .registry_image' renders.json)
+   docker build -t "$deployment_image" \
      -f build/.image/demo/build/Dockerfile build/.image/demo
-   docker build -t "$REGISTRY/web-terminal-readwrite:$TAG" \
-     --build-arg OSPREY_DEPLOYMENT_IMAGE="$DEPLOYMENT_IMAGE" \
-     -f build/.image/demo-readwrite/build/Dockerfile build/.image/demo-readwrite
+   docker push "$deployment_image"
+   jq -r '.[] | select(.kind != "host") | "\(.project) \(.registry_image)"' renders.json |
+     while read -r project image; do
+       docker build -t "$image" \
+         --build-arg OSPREY_DEPLOYMENT_IMAGE="$deployment_image" \
+         -f "build/.image/$project/build/Dockerfile" "build/.image/$project"
+       docker push "$image"
+     done
+
+The list follows the roster, the person files and the ``shown`` lines, so a
+render added for a card or a person is built and pushed without a pipeline
+edit.
 
 A login's image holds only its own render on top of the deployment's, so the
 registry stores the shared layers once per build rather than once per login.
@@ -628,6 +660,71 @@ showing a gap.
    at the same level as ``config.yml`` itself — anyone who can edit a notice can
    already edit your deployment's configuration. The ``footer`` is a plain
    string and is always escaped.
+
+.. _multi-user-signed-in:
+
+How the assistant knows who it is working with
+----------------------------------------------
+
+When a session starts, the assistant is told who it is working with. The
+facts come from the roster, so you do not need a person file or a text of
+your own for it. Set ``display_name`` and, if you like, ``description`` on a
+roster entry:
+
+.. code-block:: yaml
+
+   modules.web_terminals:
+     users:
+     - name: alice
+       index: 0
+       display_name: Alice Example
+       description: accelerator physicist, injector lead
+
+Every session in Alice's terminal then starts with this line:
+
+.. code-block:: text
+
+   User: Alice Example (alice), accelerator physicist, injector lead.
+
+Without a ``display_name`` the line uses the login name, and without a
+``description`` it ends after the name. The description is one line of text.
+``osprey scaffold web-terminals lint`` and the build refuse a description with
+a line break inside it. A longer text about a person belongs in
+``agent/context/<name>/extra.md``.
+
+On a shared login several people open the same card, so the line names the
+person who started the session. Behind a login wall that is the roster person
+who signed in: under ``password`` the roster name they signed in with, and
+under single sign-on the entry whose ``oidc_subject`` matches the identity the
+provider asserted.
+
+.. code-block:: text
+
+   User: Alice Example (alice), accelerator physicist, injector lead, who started this session on the shared login Operations (ops).
+
+If the person is not on the roster, or the deployment has no login wall, the
+line says so instead:
+
+.. code-block:: text
+
+   User: not known from the roster; this session runs on the shared login Operations (ops).
+
+The assistant never sees the identity the sign-in asserted, only the roster
+entry it matched. No mail address is written into a shared login's container.
+
+Keep these limits in mind:
+
+- The line comes from the ``panels-context`` hook. A login whose hook list does
+  not name it gets no line.
+- On a shared login the line names the person who started the session. When a
+  second person continues that session, the assistant still knows only the
+  first.
+- The line tells the assistant who it is working with and grants nothing. What
+  a session may do is decided by its login and tier, as before.
+
+The facts travel in each login's container environment, not in a render, so
+everyone on a tier keeps sharing one image. A change reaches a terminal when
+``osprey up`` recreates its container.
 
 Logging out and switching users
 -------------------------------

@@ -11,9 +11,9 @@ knowledge in three tiers, split by *when* the agent needs it and *what shape*
 the knowledge has.
 
 * **Always in context** -- the facility's core operating context, carried as
-  Markdown rules under the project's ``.claude/rules/`` directory. These load
-  into the main agent's context at the start of every session, the same way
-  ``CLAUDE.md`` does.
+  Markdown rules the build places in the agent's instructions (``CLAUDE.md``,
+  and the helpers and skills that need them). Those in ``CLAUDE.md`` are in
+  context from the start of every session.
 * **Fetched on demand** -- the **Open Knowledge Format (OKF)** bundle, a
   directory of Markdown concept documents served by the
   ``osprey_facility_knowledge`` MCP server. Subsystem descriptions, device
@@ -35,7 +35,7 @@ Each tier is documented separately:
       :link-type: doc
 
       The always-in-context tier -- what the ``demo`` preset ships
-      in ``.claude/rules/`` and how to change it.
+      in its instructions and how to change it.
 
    .. grid-item-card:: The OKF Bundle
       :link: okf-bundle

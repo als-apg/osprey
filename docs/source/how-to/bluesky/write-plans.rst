@@ -295,7 +295,7 @@ to its ``pair``, sets the bound:
      - ``<f>`` times the demand (a fraction of the demand).
    * - None, on a lane that serves the simulator
      - Its readback's motion band: ``|drift.amplitude|`` + 6 × the noise
-       sigma. A ``relative`` sigma is taken at the seed's ``nominal``.
+       sigma. A ``relative`` sigma is taken at the behaviour's ``start``.
    * - None, on a live or stand-in lane
      - The floor.
 

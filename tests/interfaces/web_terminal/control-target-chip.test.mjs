@@ -26,7 +26,7 @@
  * - a switch is done when every live controls server reports the generation
  *   the POST answered with — not when the record's terminus turns up;
  * - the full state matrix reaches the DOM as data attributes and words: three
- *   kinds (real / rehearsal / virtual, GET's `machine_kind`) × three states
+ *   kinds (real / rehearsal / virtual, GET's `target_kind`) × three states
  *   (on / off / locked, derived from `switch` and `write_allowed`). Not one
  *   colour is decided here — the stylesheet owns the map, so the attributes
  *   ARE the contract;
@@ -41,7 +41,8 @@
  * - a request nothing ever answers (a dead controls server publishes no
  *   outcome at all) expires locally after REQUEST_TTL_S rather than showing
  *   `switching…` forever;
- * - a slow read cannot repaint over a newer one (`readSeq`);
+ * - a slow read cannot repaint over a newer one, and a read that fails leaves
+ *   the last view on screen, marked (control-target-slow-reads.test.mjs);
  * - every request goes through api.js's `withPrefix`, so the multi-user
  *   per-user mount is covered.
  *
@@ -64,7 +65,7 @@ let chipModule;
 /* ---- roster fixtures ---------------------------------------------------- */
 
 /**
- * The three machine kinds, in the shape the route publishes them. `machine_kind`
+ * The three machine kinds, in the shape the route publishes them. `target_kind`
  * is the write verdict's kind (C-KIND), which is also the CSS value these
  * tests read.
  */
@@ -73,25 +74,22 @@ const KINDS = {
     target: 'live',
     label: 'Live — writes move hardware',
     short_label: 'LIVE',
-    machine_kind: 'real',
+    target_kind: 'real',
     endpoint: 'gw.example.org:5064',
-    real_machine: true,
   },
   standin: {
     target: 'standin',
     label: 'Rehearsal — nothing moves',
     short_label: 'REHEARSAL',
-    machine_kind: 'rehearsal',
+    target_kind: 'rehearsal',
     endpoint: '127.0.0.1:10090',
-    real_machine: true,
   },
   va: {
     target: 'va',
     label: 'Virtual — nothing moves',
     short_label: 'VIRTUAL',
-    machine_kind: 'virtual',
+    target_kind: 'virtual',
     endpoint: '127.0.0.1:10064',
-    real_machine: false,
   },
 };
 
@@ -464,6 +462,43 @@ describe('targetReading', () => {
     await boot(viewOf({ targets: [] }));
     expect(chipModule.targetReading()).toBeNull();
   });
+
+  test('names no machine while the login has no control target', async () => {
+    // The record sits on the simulator, which this login may not use: the
+    // chip must not speak for that row, nor for any fallback one.
+    await boot(
+      viewOf({
+        control_target: 'va',
+        targets: [rowOf({ ...KINDS.live })],
+        no_target: {
+          targets: ['live'],
+          start: 'live',
+          start_refused: 'target_unreachable',
+          start_detail: 'The live gateway did not answer.',
+          detail: 'This login has no control target: it may be on `live` only.',
+        },
+      })
+    );
+    expect(chipModule.targetReading()).toEqual({
+      name: 'No control target',
+      state: 'start refused',
+      kind: 'none',
+      word: 'locked',
+    });
+    expect(shortText()).toBe('No control target');
+    expect(stateText()).toBe('start refused');
+  });
+
+  test('says starting… while the start of a login without a target is unanswered', async () => {
+    await boot(
+      viewOf({
+        control_target: 'va',
+        targets: [rowOf({ ...KINDS.live })],
+        no_target: { targets: ['live'], start: 'live', start_refused: null, detail: 'x' },
+      })
+    );
+    expect(chipModule.targetReading()?.state).toBe('starting…');
+  });
 });
 
 /* ---- the state matrix --------------------------------------------------- */
@@ -544,18 +579,18 @@ describe('state matrix', () => {
     // rehearsal.
     await boot(
       viewOf({
-        targets: [rowOf({ ...KINDS.standin, machine_kind: 'real', active: true })],
+        targets: [rowOf({ ...KINDS.standin, target_kind: 'real', active: true })],
       })
     );
     expect(chipEl()?.dataset.targetKind).toBe('real');
     expect(shortText()).toBe('Live');
   });
 
-  test('a row with no machine_kind falls back to the loud answer, whatever its label', async () => {
+  test('a row with no target_kind falls back to the loud answer, whatever its label', async () => {
     for (const shape of [
-      { ...KINDS.standin, machine_kind: undefined },
-      { ...KINDS.va, machine_kind: undefined },
-      { ...KINDS.live, machine_kind: 'live' },
+      { ...KINDS.standin, target_kind: undefined },
+      { ...KINDS.va, target_kind: undefined },
+      { ...KINDS.live, target_kind: 'live' },
     ]) {
       served = viewOf({ targets: [rowOf({ ...shape, active: true })] });
       if (chipModule.getState()) await chipModule.refetch();
@@ -794,8 +829,10 @@ describe('polling', () => {
     expect(chipEl()?.dataset.state).toBe('asked');
 
     const before = getCount();
-    vi.advanceTimersByTime(chipModule.FAST_POLL_MS * 3);
-    await flush();
+    for (let i = 0; i < 3; i += 1) {
+      vi.advanceTimersByTime(chipModule.FAST_POLL_MS);
+      await flush();
+    }
     expect(getCount()).toBe(before + 3);
   });
 
@@ -1095,7 +1132,7 @@ describe('polling', () => {
     expect(chipModule.getState()?.last_switch).toBeNull();
   });
 
-  test('teardown releases both timers and the stream', async () => {
+  test('teardown releases the poll and the stream', async () => {
     await boot();
     chipModule.markPending('r-1');
     chipModule.teardownControlTargetChip();
@@ -1138,7 +1175,7 @@ describe('read ordering', () => {
     expect(chipEl()?.dataset.targetKind).toBe('real');
   });
 
-  test('a failed read says nothing rather than naming a machine nobody confirmed', async () => {
+  test('a refused read keeps the last view on screen and marks it', async () => {
     await boot();
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.stubGlobal(
@@ -1151,8 +1188,10 @@ describe('read ordering', () => {
       }))
     );
     await chipModule.refetch();
-    expect(anchorEl()?.hidden).toBe(true);
-    expect(chipModule.getState()).toBeNull();
+    expect(anchorEl()?.hidden).toBe(false);
+    expect(shortText()).toBe('Rehearsal');
+    expect(chipEl()?.dataset.unconfirmed).toBe('true');
+    expect(chipModule.getState()?.unconfirmed_since).toEqual(expect.any(Number));
     spy.mockRestore();
   });
 });

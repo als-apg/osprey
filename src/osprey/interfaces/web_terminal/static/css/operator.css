@@ -1304,6 +1304,8 @@ html[data-agent-surface="terminal"] #operator-container {
   font-size: var(--text-md);
   line-height: var(--leading-normal);
   color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* The machine the write lands on. A prompt only exists at asked, so it is
@@ -2153,11 +2155,12 @@ html[data-agent-surface="terminal"] #operator-container {
   color: var(--bg-panel);
 }
 
-.op-stop-btn:hover:not(:disabled) {
+.op-stop-btn:hover {
   opacity: 0.85;
 }
 
-.op-stop-btn:disabled {
+/* A stop is asked and the turn has not ended. The button still takes a press. */
+.op-stop-btn[aria-busy="true"] {
   opacity: 0.5;
   cursor: progress;
 }

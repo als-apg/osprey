@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import pytest
@@ -12,6 +12,7 @@ from click.testing import CliRunner, Result
 from osprey.cli.facility_cmd import KNOWLEDGE_PLACEHOLDER_LINE
 from osprey_facility.errors import LayerSourceInvalid
 from osprey_facility.layers.list import LAYER_DIR, import_list
+from osprey_facility.roots import is_tree_metadata
 from tests._builds import FRAMEWORK_CHECKS
 
 
@@ -158,7 +159,13 @@ class TestRefusals:
         path.write_bytes(b"address\nT\xe9MP\n")
         with pytest.raises(LayerSourceInvalid) as stop:
             import_list(path, tmp_path / "facility")
-        assert [error.kind for error in stop.value.errors] == ["source-invalid"]
+        (error,) = stop.value.errors
+        # Between the two stands the reason Python's decoder gives.
+        assert error.format_message().startswith(
+            "facility: source-invalid: path list.csv — is not UTF-8: "
+        )
+        assert error.format_message().endswith("; fix: save it as UTF-8")
+        assert not (tmp_path / "facility" / LAYER_DIR).exists()
 
     def test_every_refusal_is_reported(self, tmp_path: Path) -> None:
         lines = _refused(tmp_path, "address,role,device,place\nA,write,,\nB,,D,P\n")
@@ -443,14 +450,23 @@ class TestCommand:
 
         repo = init_project(tmp_path, "hello-world", "demo")
         facility = repo / "facility"
-        count = sum(1 for path in facility.rglob("*") if path.is_file())
+        count = sum(
+            1
+            for path in facility.rglob("*")
+            if path.is_file()
+            and not is_tree_metadata(PurePosixPath(path.relative_to(facility).as_posix()))
+        )
         listing = _csv(tmp_path, "address\nLAB:TEMP:01\n")
 
         result = _invoke(cli, listing, repo)
 
         assert result.exit_code == 0, result.output
         assert result.stderr.splitlines()[0] == _replaced("list", "hello_world", count)
-        assert sorted(path.name for path in facility.iterdir()) == ["imported", "knowledge"]
+        assert sorted(
+            path.name
+            for path in facility.iterdir()
+            if not is_tree_metadata(PurePosixPath(path.name))
+        ) == ["imported", "knowledge"]
 
     def test_import_list_refuses_a_hand_written_channel_list(self, tmp_path: Path) -> None:
         from osprey.cli.main import cli
@@ -478,7 +494,12 @@ class TestCommand:
 
         repo = init_project(tmp_path, "hello-world", "demo")
         facility = repo / "facility"
-        count = sum(1 for path in facility.rglob("*") if path.is_file())
+        count = sum(
+            1
+            for path in facility.rglob("*")
+            if path.is_file()
+            and not is_tree_metadata(PurePosixPath(path.relative_to(facility).as_posix()))
+        )
         listing = _csv(tmp_path, "address,device,place\nQ1:SP,SR/Q1,SR\n", name="two.csv")
 
         result = _invoke(cli, listing, repo)

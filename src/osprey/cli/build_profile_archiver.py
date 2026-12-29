@@ -25,8 +25,10 @@ step that injects the two archiver services wants exactly one import.
 
 The build-time half of the honesty rule lives here too
 (:func:`va_mock_archiver_errors`): declining to declare a store is a legal
-choice for most deployments, but not for one serving a simulated machine, and
-the profile is the earliest place that pairing can be caught.
+choice for most deployments, but not for one serving a simulated facility, and
+the profile is the earliest place that pairing can be caught. Such a profile
+that wants no store says so with ``archiver.type: no_archiver``, which invents
+nothing and is accepted.
 """
 
 from __future__ import annotations
@@ -40,7 +42,16 @@ from osprey.port_layout import default_port, layout_port_field
 from osprey_connectors.connection import ENV_NAME_RE
 from osprey_connectors.errors import BuildProfileError
 from osprey_connectors.honesty import VA_MOCK_ARCHIVER_WHY, invents_history, pairing_in_profile
-from osprey_connectors.types import MONGODB_ARCHIVER, resolve_control_system_type
+from osprey_connectors.types import (
+    MONGODB_ARCHIVER,
+    resolve_archiver_type,
+    resolve_control_system_type,
+)
+
+#: ``osprey_connectors.types.NO_ARCHIVER``, the archiver type of a deployment
+#: that keeps no history. The released connectors floor does not carry the name
+#: yet; import it from there once the floor does.
+NO_ARCHIVER = "no_archiver"
 
 #: Block compressors ``mongod`` accepts for a WiredTiger collection. The value
 #: reaches the container as a command flag and the collection inherits it at
@@ -178,7 +189,7 @@ class VAArchiverConfig:
     """How often one of those samples is additionally kept for the full
     retention span. Recorded reality survives at the tail cadence as the dense
     copy ages out, which is what keeps steady-state storage bounded while
-    leaving no hole where the seeded history ended. Must equal
+    leaving no hole where the generated history ended. Must equal
     :attr:`tail_cadence_sec`: the seed and the recorder write one history, and
     two tail cadences would put its seeded and live parts on different grids."""
 
@@ -200,15 +211,33 @@ class VAArchiverConfig:
     """What the archive does with a waveform above :attr:`waveform_max_elements`.
     ``omit`` leaves the channel out of the archive. ``downsample`` stores it as
     block means over its ``shape``, at the smallest factor that brings it to
-    the limit or below; each stored trace states the reduction, and a read
-    reports it. Either way the build names the channel."""
+    :attr:`waveform_reduced_elements` or below; each stored trace states the
+    reduction, and a read reports it. Either way the build names the channel."""
 
-    waveform_cadence_sec: int | None = None
-    """Seconds between the archived traces of a waveform channel, reduced or
-    not. A whole multiple of :attr:`tail_cadence_sec`; unstated, it is the
-    tail cadence. A trace is a document of its own for each channel and
-    instant, so this is what sets the size of an archive of images. The seed
-    and the recorder both follow it, and every trace is kept for
+    waveform_reduced_elements: int | None = None
+    """The most elements the block means of a waveform above
+    :attr:`waveform_max_elements` may have. At most that limit; unstated, it
+    is the limit, so a reduced waveform is as large as a whole one may be.
+    Stated lower, an image is archived as a thumbnail while every waveform at
+    the limit or below is still archived whole."""
+
+    waveform_reduce_images: bool = False
+    """Whether an image, a waveform of two or more axes longer than one, is
+    archived by its dimensions and not by its size: as block means of at most
+    :attr:`waveform_reduced_elements` elements, each axis cut by the same
+    factor (whole where it has no more elements than that), at
+    :attr:`waveform_reduced_cadence_sec`, whatever
+    :attr:`waveform_max_elements` and :attr:`waveform_oversize` say. It needs
+    :attr:`waveform_reduced_elements`. A waveform of one axis keeps the rule
+    of its size."""
+
+    waveform_reduced_cadence_sec: int | None = None
+    """Seconds between the archived traces of a waveform stored as block
+    means. A whole multiple of :attr:`tail_cadence_sec`; unstated, it is the
+    tail cadence, at which a waveform stored whole is archived whatever this
+    says. A trace is a document of its own for each channel and instant, so
+    this is what sets the size of an archive of images. The seed and the
+    recorder both follow it, and every trace is kept for
     :attr:`retention_days`: the hot span holds no denser traces."""
 
     port_host: int = layout_port_field("mongo")
@@ -291,6 +320,13 @@ _POSITIVE_INT_KEYS: tuple[str, ...] = (
     "waveform_max_elements",
 )
 
+#: Integers the block may leave unstated: each is ``None`` then, and the seed
+#: and the recorder take what it stands for from another key.
+_OPTIONAL_INT_KEYS: tuple[str, ...] = (
+    "waveform_reduced_elements",
+    "waveform_reduced_cadence_sec",
+)
+
 _STRING_KEYS: tuple[str, ...] = (
     "database",
     "collection",
@@ -349,10 +385,17 @@ def parse_va_archiver_block(
     for key in _STRING_KEYS:
         if key in block:
             values[key] = _parse_str(block[key], key, problems)
-    if block.get("waveform_cadence_sec") is not None:
-        values["waveform_cadence_sec"] = _parse_int(
-            block["waveform_cadence_sec"], "waveform_cadence_sec", problems
-        )
+    for key in _OPTIONAL_INT_KEYS:
+        if block.get(key) is not None:
+            values[key] = _parse_int(block[key], key, problems)
+    if "waveform_reduce_images" in block:
+        if isinstance(block["waveform_reduce_images"], bool):
+            values["waveform_reduce_images"] = block["waveform_reduce_images"]
+        else:
+            problems.append(
+                f"'waveform_reduce_images' must be true or false "
+                f"(got {block['waveform_reduce_images']!r})"
+            )
     if "memory" in block:
         values["memory"] = _parse_memory_value(block["memory"], problems)
     for optional in ("host", "freshness_channel"):
@@ -449,16 +492,34 @@ def va_archiver_errors(
             f"{', '.join(WAVEFORM_OVERSIZE_MODES)} (got {cfg.waveform_oversize!r})"
         )
 
+    # A waveform at the limit or below is archived whole, so the block means
+    # of a larger one are never larger than the limit.
+    reduced = cfg.waveform_reduced_elements
+    if reduced is not None:
+        if reduced < 1:
+            errors.append(f"va_archiver.waveform_reduced_elements must be >= 1 (got {reduced})")
+        elif reduced > cfg.waveform_max_elements:
+            errors.append(
+                f"va_archiver.waveform_reduced_elements ({reduced}) must be at most "
+                f"waveform_max_elements ({cfg.waveform_max_elements}): a waveform is "
+                f"reduced only above that limit, and never to more elements than it"
+            )
+
+    if cfg.waveform_reduce_images and reduced is None:
+        errors.append(
+            "va_archiver.waveform_reduce_images needs waveform_reduced_elements: the most "
+            "elements an image is archived with"
+        )
+
     # A trace sits on an instant of the tail grid, beside a snapshot of the
     # scalars, and lives as long as that snapshot does.
-    if cfg.waveform_cadence_sec is not None:
-        if cfg.waveform_cadence_sec < 1:
+    cadence = cfg.waveform_reduced_cadence_sec
+    if cadence is not None:
+        if cadence < 1:
+            errors.append(f"va_archiver.waveform_reduced_cadence_sec must be >= 1 (got {cadence})")
+        elif cfg.tail_cadence_sec >= 1 and cadence % cfg.tail_cadence_sec:
             errors.append(
-                f"va_archiver.waveform_cadence_sec must be >= 1 (got {cfg.waveform_cadence_sec})"
-            )
-        elif cfg.tail_cadence_sec >= 1 and cfg.waveform_cadence_sec % cfg.tail_cadence_sec:
-            errors.append(
-                f"va_archiver.waveform_cadence_sec ({cfg.waveform_cadence_sec}) must be a "
+                f"va_archiver.waveform_reduced_cadence_sec ({cadence}) must be a "
                 f"whole multiple of tail_cadence_sec ({cfg.tail_cadence_sec}), so every "
                 f"archived trace has a scalar sample at its instant"
             )
@@ -466,7 +527,7 @@ def va_archiver_errors(
     # The seed and the live recorder write the same history, waveforms
     # included: the seed lays its tail down at one cadence and the recorder
     # carries it forward at its own. Two different numbers leave live and
-    # seeded history on two grids that disagree where they meet, and the build
+    # generated history on two grids that disagree where they meet, and the build
     # is the earliest place a profile author can see that.
     if (
         cfg.tail_cadence_sec >= 1
@@ -533,11 +594,30 @@ def va_archiver_errors(
 
     errors.extend(_duplicate_derived_key_errors(config))
     errors.extend(_duplicate_freshness_check_errors(config, cfg))
+    errors.extend(_store_beside_no_archiver_errors(config))
     return errors
 
 
+def _store_beside_no_archiver_errors(config: Any) -> list[str]:
+    """Refuse a profile that declares a store and states it keeps no history.
+
+    The block deploys a store, seeds it and records into it; ``archiver.type:
+    no_archiver`` says the deployment has no archive. Built together, the store
+    would fill and no reader would ever be shown it.
+    """
+    if resolve_archiver_type(_expand_dotted(config).get("archiver")) != NO_ARCHIVER:
+        return []
+    return [
+        f"a `va_archiver:` block is present while `config:` sets archiver.type to "
+        f"{NO_ARCHIVER!r} — the block deploys a store, seeds it and records into it, "
+        f"and {NO_ARCHIVER!r} states that this deployment keeps no history. Keep one: "
+        f"remove the `va_archiver:` block to deploy no archive, or set archiver.type "
+        f"to {MONGODB_ARCHIVER!r} to read the store the block deploys."
+    ]
+
+
 def va_mock_archiver_errors(config: Any) -> list[str]:
-    """Refuse a profile that gives a simulated machine an invented past.
+    """Refuse a profile that gives a simulated facility an invented past.
 
     The build is the earliest of the honesty rule's three sites and the only one
     that can name the *profile* keys to change, which is why the message here
@@ -553,7 +633,7 @@ def va_mock_archiver_errors(config: Any) -> list[str]:
     The rule covers every machine a deployment stands up for itself
     (:data:`~osprey_connectors.types.INVENTED_HISTORY_TYPES`), so the message
     names the one this profile selected rather than assuming the virtual
-    accelerator: a facility baselining on the live stand-in is told about the
+    accelerator: a facility baselining on the stand-in is told about the
     stand-in, which is the only type its `config:` block actually carries.
 
     Args:
@@ -576,7 +656,9 @@ def va_mock_archiver_errors(config: Any) -> list[str]:
         f"and set "
         f"`config: {{archiver.type: {MONGODB_ARCHIVER}}}`. If the archive lives in a "
         f"store you run yourself, set archiver.type to that connector and give it "
-        f"its connection keys — anything but the mock is accepted here."
+        f"its connection keys. If this deployment is meant to keep no history at all, "
+        f"say so: `config: {{archiver.type: {NO_ARCHIVER}}}` deploys no store and "
+        f"tells every reader there is none. Anything but the mock is accepted here."
     ]
 
 
@@ -666,10 +748,14 @@ def va_archiver_config_overrides(va_archiver: VAArchiverConfig | None) -> dict[s
     overrides.update(
         {f"{KNOBS_CONFIG_PREFIX}.{knob}": getattr(cfg, knob) for knob in _KNOB_CONFIG_KEYS}
     )
-    # Stated only where the profile states it: without it the seed and the
-    # recorder archive waveforms at the tail cadence.
-    if cfg.waveform_cadence_sec is not None:
-        overrides[f"{KNOBS_CONFIG_PREFIX}.waveform_cadence_sec"] = cfg.waveform_cadence_sec
+    # Stated only where the profile states them: without them the seed and
+    # the recorder reduce a waveform to the limit and archive it at the tail
+    # cadence.
+    for knob in _OPTIONAL_INT_KEYS:
+        if getattr(cfg, knob) is not None:
+            overrides[f"{KNOBS_CONFIG_PREFIX}.{knob}"] = getattr(cfg, knob)
+    if cfg.waveform_reduce_images:
+        overrides[f"{KNOBS_CONFIG_PREFIX}.waveform_reduce_images"] = True
     return overrides
 
 

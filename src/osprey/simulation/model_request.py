@@ -1,4 +1,4 @@
-"""A served model's response request, resolved against the render it runs in.
+"""A simulated model's response request, resolved against the render it runs in.
 
 The ``model_response_matrix`` tool and the application SDK's
 ``model_response_matrix`` both resolve their call here and run the same child
@@ -110,7 +110,7 @@ class ModelRequest:
 
     Attributes:
         render_root: The directory holding the rendered ``config.yml``.
-        model: The served model solved.
+        model: The simulated model solved.
         engine_module: The module of the model's engine plug-in; ``None`` on
             the ``service`` route, where the model solver resolves it.
         correctors: The corrector setpoint addresses, one column each, in order.

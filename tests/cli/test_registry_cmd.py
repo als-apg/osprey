@@ -109,25 +109,15 @@ class TestDisplayRegistryContents:
         assert "Services" in out
         assert "1" in out
 
-    def test_handles_exceptions_gracefully(self):
-        """Test that exceptions are handled gracefully."""
-        with patch("osprey.cli.registry_cmd.get_registry") as mock_get_registry:
-            with patch("osprey_connectors.log_filter.quiet_logger"):
-                mock_get_registry.side_effect = Exception("Test error")
-
-                result = display_registry_contents(verbose=False)
-
-                # Should return False on error
-                assert result is False
-
     def test_failure_reaches_stderr_with_its_cause(self, capsys):
         """Trouble is stderr's, whatever the caller does with stdout."""
         with patch("osprey.cli.registry_cmd.get_registry") as mock_get_registry:
             with patch("osprey_connectors.log_filter.quiet_logger"):
                 mock_get_registry.side_effect = Exception("Test error")
 
-                display_registry_contents(verbose=False)
+                result = display_registry_contents(verbose=False)
 
+        assert result is False
         captured = capsys.readouterr()
         assert "✗ Could not display the registry" in captured.err
         assert "Test error" in captured.err
@@ -152,8 +142,7 @@ class TestDisplayRegistryContents:
         assert panels[0].box is box.ROUNDED
         assert panels[0].expand is False
 
-    @pytest.mark.usefixtures("printed")
-    def test_verbose_mode_shows_additional_info(self, mock_registry):
+    def test_verbose_mode_shows_additional_info(self, mock_registry, printed):
         """Test that verbose mode displays additional information."""
         with patch("osprey.cli.registry_cmd.get_registry") as mock_get_registry:
             with patch("osprey_connectors.log_filter.quiet_logger"):
@@ -163,6 +152,14 @@ class TestDisplayRegistryContents:
 
                 # Should succeed
                 assert result is True
+
+        cells = {
+            column.header: list(column.cells)
+            for table in printed
+            if isinstance(table, Table)
+            for column in table.columns
+        }
+        assert cells["Description"] == ["Test AI provider"]
 
     def test_an_excluded_provider_is_not_listed(self, tmp_path, capsys):
         """The command and the runtime agree that an excluded provider is gone."""

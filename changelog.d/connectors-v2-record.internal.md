@@ -1,0 +1,1 @@
+mypy runs the pydantic plugin, so a pydantic model's constructor is type-checked. The `connectors-v1-freeze` and `connectors-public-names` checks leave out `osprey_connectors.v2`, the V2 API built beside V1.

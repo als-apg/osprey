@@ -1,6 +1,6 @@
 # Invented for the panels tests: an example ring of two sectors and one rack.
 - id: XR
-  level: machine
+  level: system
 - id: XR/XR01
   level: sector
 - id: XR/XR02

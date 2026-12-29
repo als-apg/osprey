@@ -7,7 +7,8 @@
  * - only a click answers: no Escape, no scrim click, and no button takes focus;
  * - an answer names the flags on screen when it was clicked, and a flag that joined
  *   later keeps the dialog up;
- * - the poll runs until the route answers `enabled: false`;
+ * - the poll runs until the route answers `enabled: false`, one read at a time,
+ *   and a read that hangs ends as a failed one;
  * - no flags means no dialog and no statement about the session.
  *
  * Seams: `fetch` is stubbed and `terminal.js` is replaced, because it pulls the
@@ -204,6 +205,53 @@ describe('reading the flags', () => {
     await vi.advanceTimersByTimeAsync(alert.WATCHDOG_POLL_MS * 3);
     await settle();
     expect(flagReads()).toHaveLength(3);
+  });
+
+  test('a read that hangs ends as a failed one, and the next poll reads again', async () => {
+    vi.useFakeTimers({
+      toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
+    });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const hang = () => new Promise(() => {});
+    reads = [{ enabled: true, flags: [flag()] }, hang, { enabled: true, flags: [] }];
+    await boot();
+
+    await vi.advanceTimersByTimeAsync(alert.WATCHDOG_POLL_MS);
+    expect(flagReads()).toHaveLength(2);
+    expect(document.querySelector('.watchdog-alert-note')?.textContent).toBe('');
+    await vi.advanceTimersByTimeAsync(alert.WATCHDOG_POLL_MS - 1);
+    expect(flagReads()).toHaveLength(2);
+    expect(flagReads()[1][1].signal.aborted).toBe(true);
+    // The flag stays up: not knowing is not "no flags".
+    expect(document.querySelector('.watchdog-alert-flag')).not.toBeNull();
+    expect(document.querySelector('.watchdog-alert-note')?.textContent).toContain(
+      'Could not refresh'
+    );
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(flagReads()).toHaveLength(3);
+    // The dialog fades out before it leaves the page.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(dialog()).toBeNull();
+    logged.mockRestore();
+  });
+
+  test('frames during a read cause one read after it', async () => {
+    /** @type {(value: any) => void} */
+    let release = () => {};
+    const slow = new Promise((resolve) => {
+      release = resolve;
+    });
+    reads = [{ enabled: true, flags: [] }, () => slow, { enabled: true, flags: [flag()] }];
+    await boot();
+
+    for (let i = 0; i < 4; i += 1) alert.onWatchdogFrame({ type: 'watchdog_flag' });
+    expect(flagReads()).toHaveLength(2);
+    release(ok({ enabled: true, flags: [] }));
+    await settle();
+
+    expect(flagReads()).toHaveLength(3);
+    expect(dialog()).not.toBeNull();
   });
 
   test('a poll that recovers a dropped frame opens the dialog', async () => {

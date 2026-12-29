@@ -43,6 +43,7 @@ from osprey.cli.build_profile_deploy import (
 from osprey.deployment.compose_generator import resolve_image_axes
 from osprey.deployment.container_lifecycle import _resolve_prebuilt_images
 from osprey.deployment.web_terminals.roster import resolve_cards
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from tests._renders import tier_render
 from tests.cli._lifecycle_build import invoke_build, rendered_config
 
@@ -262,10 +263,12 @@ def test_a_registry_named_once_as_the_image_axis_is_not_reported_missing() -> No
     bare = {"modules.web_terminals": web}
     named = {**bare, IMAGES_REGISTRY_CONFIG_KEY: REGISTRY}
 
-    assert any("registry.url is not set" in m for m in deploy_aware_config_errors(None, bare))
-    errors = deploy_aware_config_errors(None, named)
+    assert any(
+        "registry.url is not set" in m for m in deploy_aware_config_errors(None, bare, groups=())
+    )
+    errors = deploy_aware_config_errors(None, named, groups=())
     assert not any("registry.url" in m for m in errors), errors
-    assert build_lint_view(None, named, None)[REGISTRY_URL_CONFIG_KEY] == REGISTRY
+    assert build_lint_view(None, named, None, groups=())[REGISTRY_URL_CONFIG_KEY] == REGISTRY
 
 
 # ---------------------------------------------------------------------------
@@ -288,6 +291,7 @@ def _build(tmp_path: Path, deploy: dict[str, Any] | None, config: dict[str, Any]
     tier_file = tmp_path / "tiers" / "readwrite.yml"
     tier_file.parent.mkdir(exist_ok=True)
     tier_file.write_text(yaml.safe_dump({"name": "Demo (readwrite)"}), encoding="utf-8")
+    write_deployment_stamp(tmp_path, current_deployment_format())
     result = invoke_build(tmp_path)
     assert result.exit_code == 0, result.output
     return rendered_config(tmp_path)

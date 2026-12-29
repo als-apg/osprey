@@ -55,7 +55,7 @@ raised the hold where the record can be read:
    * - The MCP servers' write-tool clamp
      - Every tool the render classifies as a write, except read/write tools such as
        ``execute``, which gate themselves.
-   * - ``channel_write``, ``execute``, ``queue_add``, ``queue_start``, ``phoebus_drive``
+   * - ``channel_write``, ``execute``, ``queue_add``, ``queue_start``
      - Each asks again as it executes, so a write approved while the flag was open is refused.
        ``execute`` refuses read-write runs only.
    * - The connector

@@ -37,9 +37,7 @@ What each case proves, read back through the read API:
 * the day's Parquet file and manifest mark on the host once the jobs clock
   closes the day, exported exactly once;
 * ``osprey reset`` keeping the record and its archive, ``--purge-audit``
-  removing both and keeping the rest of the archive;
-* (hello-world) a profile carrying retired keys refused by ``osprey build``
-  naming each replacement, then built and brought up once edited as directed.
+  removing both and keeping the rest of the archive.
 
 The two cases never run side by side on one host: each holds the module's
 host lock and tears its deployment down before it returns. CI runs them on
@@ -84,7 +82,6 @@ from osprey.agent_record.attribution import REQUESTER_FIELD
 from osprey.agent_record.config import (
     BACKEND_CLICKHOUSE,
     BACKEND_EMBEDDED,
-    RETIRED_CONFIG_KEYS,
 )
 from osprey.agent_record.contract import (
     KIND_AUDIT,
@@ -200,14 +197,6 @@ FIXTURE_ROOT = Path(__file__).resolve().parents[1] / "fixtures" / "agent_record"
 _CLAUDE_VERSION = "2.1.300"
 _AGENT_ID = "a5m0ke"
 _DISPATCH_PROJECT = "-data-workspace"
-
-#: The retired keys the FR6 profile carries: one a removed setting, one a
-#: renamed history-page key.
-FR6_RETIRED = {
-    "claude_code.telemetry.enabled": True,
-    "modules.web_terminals.reader_port": 19999,
-}
-
 
 # --------------------------------------------------------------------------- #
 # Synthetic transcripts
@@ -685,7 +674,6 @@ def _deployed(
     *,
     preset: Preset,
     transcript: Transcript,
-    retired_keys_first: bool = False,
 ) -> Iterator[Stack]:
     """``osprey init`` + ``build`` + ``up`` one preset under the host stack
     lock; tear it down on exit."""
@@ -695,7 +683,6 @@ def _deployed(
             monkeypatch,
             preset=preset,
             transcript=transcript,
-            retired_keys_first=retired_keys_first,
         )
 
 
@@ -705,7 +692,6 @@ def _deploy(
     *,
     preset: Preset,
     transcript: Transcript,
-    retired_keys_first: bool,
 ) -> Iterator[Stack]:
     osprey = _osprey_bin()
     repo = base / PROJECT_NAME
@@ -754,8 +740,6 @@ def _deploy(
         replay=replay,
     )
     try:
-        if retired_keys_first:
-            _refuse_then_build_as_directed(stack)
         _build(stack)
         _provision_test_writers(repo)
         rendered = (repo / "build" / "services" / "agent_record" / "docker-compose.yml").read_text()
@@ -800,40 +784,6 @@ def _wait_healthy(stack: Stack, timeout: float = HEALTH_TIMEOUT_S) -> None:
         time.sleep(2)
     logs = _docker("logs", "--tail", "80", RECORD_CONTAINER, check=False)
     pytest.fail(f"agent-record never answered /health: {last}\n{logs.stdout}\n{logs.stderr}")
-
-
-# --------------------------------------------------------------------------- #
-# FR6: a profile carrying retired keys
-# --------------------------------------------------------------------------- #
-
-
-def _refuse_then_build_as_directed(stack: Stack) -> None:
-    """A profile carrying retired keys fails ``osprey build`` naming each
-    replacement; the operator removes them, and the case's own build and up
-    then succeed."""
-    profile = stack.repo / "profile.yml"
-    original = profile.read_text()
-    data = yaml.safe_load(original)
-    data.setdefault("config", {}).update(FR6_RETIRED)
-    profile.write_text(yaml.safe_dump(data, sort_keys=False))
-
-    refused = _run(
-        [str(stack.osprey), "build", "--skip-deps", "--skip-lifecycle", "--dev"],
-        cwd=stack.repo,
-        env=stack.env,
-    )
-    said = f"{refused.stdout}\n{refused.stderr}"
-    assert refused.returncode != 0, f"a profile with retired keys built:\n{said}"
-    for key in FR6_RETIRED:
-        retired = next(r for r in RETIRED_CONFIG_KEYS if key == r or key.startswith(f"{r}."))
-        assert key in said, f"the refusal does not name {key}:\n{said}"
-        assert RETIRED_CONFIG_KEYS[retired] in " ".join(said.split()), (
-            f"the refusal does not name {key}'s replacement:\n{said}"
-        )
-    assert not (stack.repo / "build" / "config.yml").exists(), "a refused build rendered"
-
-    # The edit the refusal directs: both keys removed, nothing else touched.
-    profile.write_text(original)
 
 
 # --------------------------------------------------------------------------- #
@@ -1244,7 +1194,7 @@ def _restart_and_rewrite_keep_counts(stack: Stack, checks: list[tuple[str, set[s
     _read_replay_once(stack)
 
 
-def _day_exported_on_host(stack: Stack, started_on: date) -> date:
+def _day_exported_on_host(stack: Stack, first_days: tuple[date, date]) -> date:
     """Close every day the case wrote on, with the jobs clock; each one's
     Parquet file and mark on the host, once.
 
@@ -1252,8 +1202,14 @@ def _day_exported_on_host(stack: Stack, started_on: date) -> date:
     for minutes: one that runs past UTC midnight has facts on two days. The
     jobs clock is set past the later one, so both are closed and judged.
 
+    *first_days* is the UTC day read just before the case's first write and
+    just after its first read of it: the first facts arrived on one of them.
+    Deployment, which runs for minutes before, files nothing, so a midnight
+    during it moves the first day; one during that short step may leave the
+    first facts on either day.
+
     Returns:
-        The day the case started on, which holds its first facts.
+        The first exported day, which holds the case's first facts.
     """
     last = datetime.now(UTC).date()
     stack.env[JOBS_CLOCK_ENV] = (last + timedelta(days=1)).isoformat()
@@ -1267,7 +1223,10 @@ def _day_exported_on_host(stack: Stack, started_on: date) -> date:
     assert export.get("last_error") is None, export
     assert export.get("lag_days") == 0, export
     exported = sorted(exported_days(stack.archive_root))
-    assert started_on in exported, (started_on, exported)
+    assert exported and exported[0] in first_days, (first_days, exported)
+    if first_days[0] == first_days[1]:
+        assert exported[0] == first_days[0], (first_days, exported)
+    started_on = exported[0]
     assert all(started_on <= day <= last for day in exported), (started_on, last, exported)
     assert export.get("last_exported_day") == exported[-1].isoformat(), export
     for day in exported:
@@ -1500,8 +1459,7 @@ def _history_page(stack: Stack) -> None:
 def test_embedded_record_on_hello_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """hello-world on the embedded record: every fact once with its person,
     through a restart, a rewrite and an outage; every reader; health; the
-    archived day; reset; and a profile with retired keys built as directed."""
-    started_on = datetime.now(UTC).date()
+    archived day; and reset."""
     host = _transcript(str(uuid.uuid4()))
     dispatched = _transcript(str(uuid.uuid4()))
     repo = tmp_path / PROJECT_NAME
@@ -1512,10 +1470,10 @@ def test_embedded_record_on_hello_world(tmp_path: Path, monkeypatch: pytest.Monk
         monkeypatch,
         preset=HELLO_WORLD,
         transcript=host,
-        retired_keys_first=True,
     ) as stack:
         # Started first: health calls it stopped ``STOPPED_AFTER_S`` after the
         # record started, having committed nothing from it.
+        before_first_write = datetime.now(UTC).date()
         stalled_identity = "e2e-stalled-writer"
         stalled = _stall_a_writer(stack, stalled_identity)
 
@@ -1527,6 +1485,7 @@ def test_embedded_record_on_hello_world(tmp_path: Path, monkeypatch: pytest.Monk
         found = _read_replay_once(
             stack, {host.session: host_expected, dispatched.session: dispatch_expected}
         )[host.session]
+        first_days = (before_first_write, datetime.now(UTC).date())
         _assert_attributed(found, host_expected, identity=HOST_IDENTITY, person=HOST_IDENTITY)
         assert {KIND_THINKING, KIND_TOOL_CALL, KIND_SUBAGENT, KIND_DEBUG} <= {
             e["kind"] for e in found.values()
@@ -1549,7 +1508,7 @@ def test_embedded_record_on_hello_world(tmp_path: Path, monkeypatch: pytest.Monk
         started = _containers_named(RECORD_STORE_CONTAINER)
         assert started == [], f"an embedded deployment started a store container: {started}"
 
-        day = _day_exported_on_host(stack, started_on)
+        day = _day_exported_on_host(stack, first_days)
         _reset_keeps_then_purges(stack, day, reread=(host.session, host_expected))
 
     assert _real_claude_entries(repo) == before, "the deployment wrote into the real ~/.claude"
@@ -1559,16 +1518,17 @@ def test_clickhouse_record_on_demo(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     """demo on the ClickHouse record: every fact once with its
     person, on-behalf and dispatched runs included, through a store outage on health, a restart and a rewrite; the history page; the
     archived day; reset."""
-    started_on = datetime.now(UTC).date()
     host = _transcript(str(uuid.uuid4()))
     repo = tmp_path / PROJECT_NAME
     before = _real_claude_entries(repo)
 
     with _deployed(tmp_path, monkeypatch, preset=DEMO, transcript=host) as stack:
         assert _containers_named(RECORD_STORE_CONTAINER), "no record store container"
+        before_first_write = datetime.now(UTC).date()
         spooled = _write_spool_line(stack, monkeypatch, host.session)
         expected = host.keys(HOST_IDENTITY) | {spooled}
         found = _read_replay_once(stack, {host.session: expected})[host.session]
+        first_days = (before_first_write, datetime.now(UTC).date())
         _assert_attributed(found, expected, identity=HOST_IDENTITY, person=HOST_IDENTITY)
         assert {KIND_THINKING, KIND_TOOL_CALL, KIND_SUBAGENT, KIND_DEBUG} <= {
             e["kind"] for e in found.values()
@@ -1582,7 +1542,7 @@ def test_clickhouse_record_on_demo(tmp_path: Path, monkeypatch: pytest.MonkeyPat
         _restart_and_rewrite_keep_counts(stack, [(host.session, expected)])
         _history_page(stack)
 
-        day = _day_exported_on_host(stack, started_on)
+        day = _day_exported_on_host(stack, first_days)
         _reset_keeps_then_purges(stack, day, reread=(host.session, expected))
 
     assert _real_claude_entries(repo) == before, "the deployment wrote into the real ~/.claude"

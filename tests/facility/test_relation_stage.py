@@ -66,7 +66,6 @@ _DOCS = [
 ]
 
 _POLICY = {
-    "schema": "osprey.facility.policy/1",
     "relations": {"precedence": {"default": ["spec", "drawing"]}},
 }
 

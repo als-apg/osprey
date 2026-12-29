@@ -32,6 +32,10 @@
         "label": "RF (Phoebus)"
       },
       {
+        "screen": "library/storage-ring/vacuum-caqtdm/storage-ring-vacuum",
+        "label": "Vacuum (caQtDM)"
+      },
+      {
         "label": "Sectors",
         "children": [
           {
@@ -83,6 +87,15 @@
             "label": "SR sector 12"
           }
         ]
+      }
+    ]
+  },
+  {
+    "label": "End station",
+    "children": [
+      {
+        "screen": "library/end-station/sample-stage",
+        "label": "Sample stage"
       }
     ]
   }

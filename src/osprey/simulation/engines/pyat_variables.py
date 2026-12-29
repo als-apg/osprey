@@ -31,16 +31,25 @@ orbit -- lives here, and every bit of it is read from the wiring record (its
 * :class:`TurnStateVariable` and :class:`TurnArrayVariable` -- a turn-by-turn
   ring's model state (``armed`` and the last shot's read-outs; ``turn_x``,
   ``turn_y``, ``turn_sum``), read-only, each reading the turn state its model binds it to.
-* :class:`InputVariable` -- a further input of a sum input (below): written,
-  naming no element, holding what is written.
+* :class:`InputVariable` -- a written channel naming no element, holding
+  what is written: an input of the setpoints that name it.
 
-**A sum input** is a setpoint whose record states ``sum``: its elements take
-its own written value plus each listed address's written value times its
-weight, a number or the address of another written record
-(:func:`sum_terms`). The setpoint carries its terms
-(:attr:`CalibratedSetpoint.sum_terms`) and converts whatever value it is
-handed; the model that owns it adds the terms up on every write that touches
-one of them and serves the setpoint what was written to it.
+**A setpoint's value is the weighted sum of its inputs.** An input is a
+written channel and a weight, a number or the address of another written
+channel (:class:`WeightedInput`). The setpoint carries its inputs
+(:attr:`CalibratedSetpoint.inputs`), holds no value of its own and converts
+whatever value it is handed; the model that owns it adds the inputs up on
+every write that touches one of them. One channel may feed several setpoints,
+which is how the windings of a combined-function magnet share their supplies.
+
+A wiring record lists its written channels under ``inputs``; the first, at
+weight 1, is the quantity's own setpoint and each further entry adds to it
+(:func:`weighted_inputs`). The setpoint built from
+a record carries the address as its name, so the one variable is both the
+written channel and the setpoint it feeds, and it serves what was written to
+it. A setpoint named for none of its inputs is no channel: it is not written
+by its name, it reads as its sum, and with more than one input nothing maps
+its value back to a channel, so its calibration needs no inverse.
 
 :func:`variable_from_wiring` picks the class from the engine block; the
 engine's build constructs the RF switch itself, from the model's lattice.
@@ -103,15 +112,23 @@ from lume_pyat.actions import (
 from lume_pyat.simulator import PyATSimulator
 from pydantic import ConfigDict, Field, PrivateAttr, model_validator
 
-from osprey.simulation.engines.pyat_faults import magnet_cal, multipole_error, supply_calibration
+from osprey.simulation.engines.pyat_errors import magnet_cal, multipole_error, supply_calibration
 from osprey.simulation.engines.pyat_turn_settings import (
+    ARMED_WORD,
     ARRAY_SIGNALS,
+    ELEMENT_CHARGE,
     PULSED_KICK,
+    RECORD_COUNT,
     SETTING_SIGNALS,
     SHOT_SIGNALS,
     SIGNALS,
+    check_held,
+    is_whole,
     kick_start,
     kick_words,
+    switch_labels,
+    switch_number,
+    word_words,
 )
 from osprey_connectors.simulation.engines import (
     Calibration,
@@ -303,40 +320,42 @@ def _element_bindings(record: Any) -> list[ElementBinding]:
 
 
 @dataclass(frozen=True)
-class SumTerm:
-    """One further input of a sum input.
+class WeightedInput:
+    """One input of a setpoint: a written channel and what its value is multiplied by.
 
     Attributes:
-        address: The written record whose value the term adds.
+        address: The written channel whose value the input adds.
         weight: What the value is multiplied by: a number, or the address of
-            a written record whose value is the weight.
+            a written channel whose value is the weight.
     """
 
     address: str
     weight: float | str = 1.0
 
 
-def sum_terms(record: Any) -> tuple[SumTerm, ...]:
-    """The terms a record's ``sum`` states, in order; empty for a record stating none.
+def weighted_inputs(record: Any) -> tuple[WeightedInput, ...]:
+    """The inputs a written channel entry states under ``inputs``; its own address when it states none.
+
+    The entry is a written one of
+    :func:`~osprey_connectors.simulation.engines.wired_channels`.
 
     Raises:
-        ValueError: ``sum`` is not a list, an entry names no address or the
-            record's own, or a weight is neither a finite number nor an
+        ValueError: ``inputs`` is not a list, an entry names no address or
+            one named before, or a weight is neither a finite number nor an
             address.
     """
-    stated = field(record, "sum")
+    stated = field(record, "inputs")
     if stated is None:
-        return ()
-    own = str(field(record, "address"))
-    if not isinstance(stated, (list, tuple)):
-        raise ValueError(f"wiring {_record_id(record)}: sum is not a list of inputs")
-    terms: list[SumTerm] = []
+        return (WeightedInput(address=str(field(record, "address"))),)
+    if not isinstance(stated, (list, tuple)) or not stated:
+        raise ValueError(f"wiring {_record_id(record)}: inputs is not a list of inputs")
+    terms: list[WeightedInput] = []
     for entry in stated:
         address = field(entry, "address")
         if not isinstance(address, str) or not address:
-            raise ValueError(f"wiring {_record_id(record)}: a sum input names no address")
-        if address == own:
-            raise ValueError(f"wiring {_record_id(record)}: the sum names the record itself")
+            raise ValueError(f"wiring {_record_id(record)}: an input names no address")
+        if any(term.address == address for term in terms):
+            raise ValueError(f"wiring {_record_id(record)}: input {address} is named twice")
         weight = field(entry, "weight")
         if weight is None:
             weight = 1.0
@@ -348,12 +367,12 @@ def sum_terms(record: Any) -> tuple[SumTerm, ...]:
             or not math.isfinite(weight)
         ):
             raise ValueError(
-                f"wiring {_record_id(record)}: sum input {address} states weight {weight!r}; "
+                f"wiring {_record_id(record)}: input {address} states weight {weight!r}; "
                 "give a finite number or the address of a written record"
             )
         else:
             weight = float(weight)
-        terms.append(SumTerm(address=address, weight=weight))
+        terms.append(WeightedInput(address=address, weight=weight))
     return tuple(terms)
 
 
@@ -418,9 +437,16 @@ class CalibratedSetpoint(PyATWritableScalarVariable):
         slice_curves: Each binding's own hardware-to-physics conversion, in
             binding order, ``None`` for one converting through
             ``calibration``; empty when every binding does.
-        sum_terms: The further inputs of a sum input; empty for a setpoint
-            whose elements take its own value alone. The variable converts
-            the value it is handed; the owning model hands it the sum.
+        inputs: The written channels the setpoint's value is the weighted
+            sum of, at least one. A setpoint built with none is the channel
+            of its own name at weight 1. The variable converts the value it
+            is handed; the owning model hands it the sum.
+        read_only: ``True`` for a setpoint that is no channel
+            (:attr:`is_channel`), which is how it is built unless stated: a
+            write names its inputs, never the setpoint.
+        default_value: The start value of a setpoint that is a channel. A
+            setpoint that is none states no value: it starts at the sum of
+            its inputs' start values.
     """
 
     # A misspelled field is a mistake, not an extra to ignore: a dropped
@@ -434,13 +460,78 @@ class CalibratedSetpoint(PyATWritableScalarVariable):
     energy_scaling: EnergyScaling = "none"
     deck_energy_gev: float
     slice_curves: tuple[Calibration | None, ...] = ()
-    sum_terms: tuple[SumTerm, ...] = ()
+    inputs: tuple[WeightedInput, ...] = ()
+
+    @model_validator(mode="before")
+    @classmethod
+    def _read_the_inputs(cls, data: Any) -> Any:
+        """State the inputs of a setpoint built with none, and what follows from them."""
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        if not data.get("inputs"):
+            data["inputs"] = (WeightedInput(address=str(data.get("name"))),)
+        # An entry is a WeightedInput, or the mapping a dump of one gives.
+        addresses = {field(entry, "address") for entry in data["inputs"]}
+        data.setdefault("read_only", data.get("name") not in addresses)
+        return data
+
+    @model_validator(mode="after")
+    def _check_default_value(self) -> CalibratedSetpoint:
+        """Require a channel's start value, and refuse one on a setpoint that is no channel.
+
+        This takes the place of the check of the same name on the base class,
+        which asks every writable for the value ``reset()`` writes back. A
+        setpoint that is no channel is never written by its name, by
+        ``reset()`` or by anything else.
+        """
+        if self.is_channel:
+            if self.default_value is None:
+                raise ValueError(
+                    f"writable variable {self.name!r} needs a float default_value: "
+                    "it is what reset() writes back to the lattice"
+                )
+            return self
+        if self.default_value is not None:
+            raise ValueError(
+                f"{self.name}: states default_value {self.default_value!r} and is none of its "
+                "inputs; its value is the sum of its inputs, so state none"
+            )
+        if not self.read_only:
+            raise ValueError(
+                f"{self.name}: states read_only False and is none of its inputs; "
+                "a write names its inputs, so leave read_only out"
+            )
+        return self
 
     @model_validator(mode="after")
     def _require_a_way_back(self) -> CalibratedSetpoint:
-        """Refuse a calibration with no way back to hardware units."""
-        check_inverse(self.calibration, self.inverse)
+        """Refuse a calibration with no way back to hardware units, where one is used."""
+        if not self.mixed:
+            check_inverse(self.calibration, self.inverse)
         return self
+
+    @property
+    def is_channel(self) -> bool:
+        """Whether the setpoint is one of its own inputs: the written channel of its name."""
+        return any(entry.address == self.name for entry in self.inputs)
+
+    @property
+    def mixed(self) -> bool:
+        """Whether the value mixes several channels and is none of them.
+
+        Nothing maps a mixed value back to one channel, so its calibration
+        needs no inverse.
+        """
+        return len(self.inputs) > 1 and not self.is_channel
+
+    @property
+    def follows_its_own_channel(self) -> bool:
+        """Whether the one input is the channel of the setpoint's name, at weight 1.
+
+        What is written to the name is then the value, with nothing to add up.
+        """
+        return self.inputs == (WeightedInput(address=self.name),)
 
     @model_validator(mode="after")
     def _read_back_through_the_record(self) -> CalibratedSetpoint:
@@ -492,7 +583,7 @@ class CalibratedSetpoint(PyATWritableScalarVariable):
             energy_scaling=_energy_scaling(record),
             deck_energy_gev=deck_energy_gev,
             slice_curves=_slice_curves(record),
-            sum_terms=sum_terms(record),
+            inputs=weighted_inputs(record),
             **_scalar_fields(record, scalar_fields, writable=True),
         )
 
@@ -507,7 +598,7 @@ class CalibratedSetpoint(PyATWritableScalarVariable):
         untouched.
 
         A multipole error an element holds on the written coefficient
-        (:func:`~osprey.simulation.engines.pyat_faults.multipole_error`) is
+        (:func:`~osprey.simulation.engines.pyat_errors.multipole_error`) is
         added to what lands there, so a write moves the nominal strength and
         the error stays.
 
@@ -1319,7 +1410,13 @@ class TurnSetpointVariable(PyATLatticeScalarVariable):
 
     ``arm``, ``pilot_tone``, ``stored``, and what every shot reads: the
     injected beam's ``offset_<coordinate>`` and ``mismatch_<plane>``, and a
-    pulsed magnet's ``pulsed_kick``.
+    pulsed magnet's ``pulsed_kick``. An element's ``shot_fault`` and the
+    ``delivery_delay`` are ones no machine has; each refuses a value
+    :func:`~osprey.simulation.engines.pyat_turn_settings.check_held` does.
+
+    An ``arm`` on a bool channel has the channel's labels. It takes a label, a
+    boolean, 0 or 1, and reads a label; the model holds the number
+    (:meth:`number`, :meth:`label`).
 
     It touches no element and no ring quantity -- no snapshot targets, a write
     that does nothing to the lattice -- so the model serves it from the value
@@ -1330,11 +1427,13 @@ class TurnSetpointVariable(PyATLatticeScalarVariable):
 
     Attributes:
         signal: The engine block's signal.
-        monitor: The element the record names -- a monitor, or a pulsed
-            kick's magnet -- or ``None`` for a record of the whole ring.
+        monitor: The element the record names -- a monitor, a pulsed
+            kick's magnet, or whatever a shot fault holds for -- or ``None`` for a record of the whole ring.
         plane: A pulsed kick's plane, 0 for horizontal and 1 for vertical.
         scale: The radians one unit of a pulsed kick's record is worth.
         pulse: The share of a pulsed kick the bunch meets on each turn.
+        labels: The labels of a bool channel, for 0 and 1; ``None`` on a
+            float one.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -1344,6 +1443,7 @@ class TurnSetpointVariable(PyATLatticeScalarVariable):
     plane: int | None = None
     scale: float = 1.0
     pulse: tuple[float, ...] = (1.0,)
+    labels: tuple[str, ...] | None = None
 
     @model_validator(mode="after")
     def _check_the_signal(self) -> TurnSetpointVariable:
@@ -1375,7 +1475,27 @@ class TurnSetpointVariable(PyATLatticeScalarVariable):
         if signal == PULSED_KICK:
             plane, scale, pulse = kick_words(record)
             fields.update(plane=plane, scale=scale, pulse=pulse)
+        fields.setdefault("labels", switch_labels(record))
         return cls(signal=signal, monitor=None if element is None else str(element), **fields)
+
+    def number(self, value: Any) -> float:
+        """The number the model holds for a written ``value``.
+
+        Raises:
+            ValueError: ``value`` is none a bool channel takes.
+        """
+        return float(value) if self.labels is None else switch_number(value, self.labels)
+
+    def label(self, number: float) -> str:
+        """The label a bool channel reads while the model holds ``number``."""
+        assert self.labels is not None
+        return self.labels[int(number)]
+
+    def validate_value(self, value: Any, config: Any = None) -> None:
+        """Check a value; one of a bool channel by the number it stands for."""
+        number = value if self.labels is None else self.number(value)
+        check_held(self.signal, number)
+        super().validate_value(number, config)
 
     def snapshot_targets(self, simulator: PyATSimulator) -> list[SnapshotTarget]:  # noqa: ARG002
         """Nothing: a write touches no lattice quantity."""
@@ -1394,11 +1514,12 @@ class TurnSetpointVariable(PyATLatticeScalarVariable):
 
 
 class InputVariable(PyATLatticeScalarVariable):
-    """A further input of a sum input: written, naming no element, holding what is written.
+    """A written channel naming no element, holding what is written.
 
     It touches no element and no ring quantity; the model serves it from the
-    value it retains, and adds it into the sums that name it. It starts at its
-    record's ``default``, 0 where the record states none.
+    value it retains, and adds it into every setpoint that names it as an
+    input. It starts at its record's ``default``, 0 where the record states
+    none.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -1433,32 +1554,50 @@ class InputVariable(PyATLatticeScalarVariable):
         raise NotImplementedError(f"{self.name!r} holds what is written; read it from the model")
 
 
-#: The signals a :class:`TurnStateVariable` reads: ``armed`` and the shot read-outs.
+#: The signals a :class:`TurnStateVariable` reads: a monitor's flag, status
+#: word and record count, the shot read-outs and an element's charge.
 _TurnStateSignal = Literal[
-    "armed", "turns_tracked", "turns_survived", "monitors_reached", "shot_status"
+    "armed",
+    "armed_word",
+    "record_count",
+    "turns_tracked",
+    "turns_survived",
+    "monitors_reached",
+    "shot_status",
+    "element_charge",
 ]
 
 
 class TurnStateVariable(ReadOnlyActionMixin[PyATSimulator], ScalarVariable):
-    """A scalar of a turn-by-turn ring's turn state: ``armed`` or a read-out of the last shot.
+    """A scalar of a turn-by-turn ring's turn state: ``armed`` or what the last shot left.
 
     Model state, not a setting: it is read-only, so a write is refused and
     neither ``reset`` nor a restore touches it. It reads the turn state the
     model binds it to (:meth:`bind`) on every read, never a solve: ``armed``
-    is ``1.0`` while its monitor is armed; each of the shot read-outs
+    is ``1`` while its monitor is armed, and ``armed_word`` has its ``bit`` set
+    in its ``background`` then; ``record_count`` is the number of shots the
+    monitor recorded; ``element_charge`` is the charge the
+    last shot brought to its element; each of the shot read-outs
     (:data:`~osprey.simulation.engines.pyat_turn_settings.SHOT_SIGNALS`) is
-    the turn state's field of that name.
+    the turn state's field of that name. It reads an int on an int channel and a
+    float on a float one, for nothing after it converts between the two.
 
     Attributes:
         signal: The engine block's signal.
-        monitor: The monitor element, for ``armed``; ``None`` for a shot
-            read-out.
+        monitor: The element the record names -- any for its charge, else a
+            monitor; ``None`` for a shot read-out.
+        whole: Whether the channel holds whole numbers.
+        bit: The bit of a status word that is the armed flag.
+        background: What the other bits of a status word read.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     signal: _TurnStateSignal
     monitor: str | None = None
+    whole: bool = False
+    bit: int = 0
+    background: int = 0
     read_only: bool = True
 
     _state: TurnState | None = PrivateAttr(default=None)
@@ -1474,9 +1613,20 @@ class TurnStateVariable(ReadOnlyActionMixin[PyATSimulator], ScalarVariable):
             RuntimeError: no turn state is bound.
         """
         state = _bound(self.name, self._state)
-        if self.signal == "armed":
-            return 1.0 if state.monitors[str(self.monitor)].armed else 0.0
-        return float(getattr(state, self.signal))
+        value: float
+        if self.signal == ELEMENT_CHARGE:
+            value = state.charges[str(self.monitor)]
+        elif self.signal in SHOT_SIGNALS:
+            value = getattr(state, self.signal)
+        else:
+            monitor = state.monitors[str(self.monitor)]
+            if self.signal == RECORD_COUNT:
+                value = monitor.records
+            elif self.signal == ARMED_WORD:
+                value = self.background | monitor.armed << self.bit
+            else:
+                value = monitor.armed
+        return int(value) if self.whole else float(value)
 
 
 class TurnArrayVariable(PyATReadOnlyNDVariable):
@@ -1539,7 +1689,7 @@ def turn_variable_from_wiring(record: Any, *, samples: int, **scalar_fields: Any
 
     Raises:
         ValueError: the signal is not a turn-by-turn signal, or a monitor
-            signal names no element.
+            signal or an element's charge names no element.
     """
     signal = str(field(field(record, "engine"), "signal"))
     address = str(field(record, "address"))
@@ -1557,13 +1707,17 @@ def turn_variable_from_wiring(record: Any, *, samples: int, **scalar_fields: Any
             shape=(samples,),
             unit=field(record, "unit"),
         )
-    if signal == "armed" or signal in SHOT_SIGNALS:
-        if signal == "armed" and monitor is None:
-            raise ValueError(f"wiring {_record_id(record)}: signal armed names no monitor")
+    if signal in SIGNALS and signal != RF_SWITCH_SIGNAL:
+        if signal not in SHOT_SIGNALS and monitor is None:
+            raise ValueError(f"wiring {_record_id(record)}: signal {signal} names no element")
+        bit, background = word_words(record) if signal == ARMED_WORD else (0, 0)
         return TurnStateVariable(
             name=address,
             signal=cast("_TurnStateSignal", signal),
             monitor=monitor,
+            whole=is_whole(record),
+            bit=bit,
+            background=background,
             unit=field(record, "unit"),
         )
     raise ValueError(f"wiring {_record_id(record)}: {signal!r} is not a turn-by-turn signal")
@@ -1602,14 +1756,14 @@ __all__ = [
     "RF_SWITCH_SIGNAL",
     "ReadbackCalibration",
     "StrengthVariable",
-    "SumTerm",
     "TurnArrayVariable",
     "TurnSetpointVariable",
     "TurnStateVariable",
+    "WeightedInput",
     "pilot_tone_on",
     "rf_on",
     "turn_variable_from_wiring",
     "slice_factors",
-    "sum_terms",
     "variable_from_wiring",
+    "weighted_inputs",
 ]

@@ -326,22 +326,22 @@ class TestReport:
         # Nothing here binds on the host namespace, so that paragraph stays out.
         assert "host network namespace" not in report
 
-    def test_a_live_standin_collision_names_the_standin_key(self):
+    def test_a_standin_collision_names_the_standin_key(self):
         """A deployment with a stand-in publishes two virtual-accelerator ports,
         so the remedy has to name the one that moves the contested container."""
         conflicts = [
             PortConflict(
                 host_port=5074,
                 bind_address="127.0.0.1",
-                service="live-standin",
+                service="standin",
                 kind="duplicate",
                 holder="service 'virtual-accelerator'",
-                remedy=host_ports._remedy_for_service("live-standin"),
+                remedy=host_ports._remedy_for_service("standin"),
             )
         ]
         report = format_conflict_report(conflicts)
 
-        assert "Set a different services.live_standin.port." in report
+        assert "Set a different services.standin.port." in report
         # Never the other instance's key: moving it would leave this collision.
         assert "services.virtual_accelerator.port" not in report
 
@@ -729,7 +729,7 @@ class TestRemedyResolution:
             ("bluesky-bridge", "bluesky"),
             ("tiled", "tiled"),
             ("bluesky-web", "bluesky_web"),
-            ("live-standin", "va_standin"),
+            ("standin", "va_standin"),
             ("qmd", "qmd"),
         ]
         for base in (DEFAULT_PORT_BASE, SECOND_BASE):
@@ -752,7 +752,7 @@ class TestRemedyResolution:
 
         for instance in (0, 9):
             port = default_port("va_standin", instance, base=SECOND_BASE)
-            remedy = host_ports._remedy_for_service("live-standin", None, port, SECOND_BASE)
+            remedy = host_ports._remedy_for_service("standin", None, port, SECOND_BASE)
             assert remedy == PORT_BASE_CONFIG_KEY
 
     def test_a_port_just_outside_a_band_is_not_the_bases_to_move(self):
@@ -779,7 +779,7 @@ class TestRemedyResolution:
             ("bluesky-live-bridge", "services.bluesky_live.port"),
             ("tiled", "services.bluesky.tiled_port"),
             ("bluesky-web", "services.bluesky_web.port"),
-            ("live-standin", "services.live_standin.port"),
+            ("standin", "services.standin.port"),
         ]
         # Well outside the block, which is what "placed by hand" looks like.
         off_layout = 5555

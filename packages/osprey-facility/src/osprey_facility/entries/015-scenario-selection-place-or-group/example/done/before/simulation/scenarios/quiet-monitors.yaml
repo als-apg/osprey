@@ -1,0 +1,5 @@
+still:
+  - {place: SR, engine_role: monitor}
+channel_faults:
+  unreachable:
+    - {group: correctors}

@@ -625,45 +625,42 @@ class TestProviderEnvironment:
         assert "ANTHROPIC_BASE_URL" not in launches[0].env
         assert launches[0].env["EPICS_CA_ADDR_LIST"] == "10.0.0.1 10.0.0.2"
 
-    def test_a_shell_export_still_authenticates_a_provider_less_build(
-        self, runner, launches, lifecycle_repo, monkeypatch
+    @pytest.mark.parametrize(
+        ("var", "shell_value", "dotenv"),
+        [
+            # What the overlay never touched is not the overlay's to take away. A deployment
+            # that configures no provider authenticates from the operator's shell, so the
+            # managed vars are reverted by provenance rather than cleared -- clearing them
+            # would trade a silent redirect for a silent auth failure.
+            pytest.param(
+                "ANTHROPIC_API_KEY",
+                "sk-ant-from-the-shell",
+                "EPICS_CA_ADDR_LIST=10.0.0.1\n",
+                id="a-shell-export-still-authenticates",
+            ),
+            # Both provenances at once: the overlay's value goes, the shell's stays.
+            pytest.param(
+                "ANTHROPIC_BASE_URL",
+                "https://shell.example.org",
+                "ANTHROPIC_BASE_URL=https://dotenv.example.org\n",
+                id="a-dotenv-value-reverts-to-the-shells",
+            ),
+        ],
+    )
+    def test_a_provider_less_build_keeps_the_shells_managed_var(
+        self, runner, launches, lifecycle_repo, monkeypatch, var, shell_value, dotenv
     ):
-        """What the overlay never touched is not the overlay's to take away.
-
-        A deployment that configures no provider authenticates from the
-        operator's shell, so the managed vars are reverted by provenance rather
-        than cleared — clearing them would trade a silent redirect for a silent
-        auth failure.
-        """
-        monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-from-the-shell")
+        monkeypatch.setenv(var, shell_value)
         stub_build(
             lifecycle_repo,
             config="control_system:\n  type: virtual_accelerator\n  connector:\n    virtual_accelerator:\n      serving: in_process\n",
         )
-        (lifecycle_repo / ".env").write_text("EPICS_CA_ADDR_LIST=10.0.0.1\n", encoding="utf-8")
+        (lifecycle_repo / ".env").write_text(dotenv, encoding="utf-8")
 
         result = runner.invoke(chat, ["--repo", str(lifecycle_repo)])
 
         assert result.exit_code == 0
-        assert launches[0].env["ANTHROPIC_API_KEY"] == "sk-ant-from-the-shell"
-
-    def test_a_dotenv_managed_var_reverts_to_the_shell_value(
-        self, runner, launches, lifecycle_repo, monkeypatch
-    ):
-        """Both provenances at once: the overlay's value goes, the shell's stays."""
-        monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://shell.example.org")
-        stub_build(
-            lifecycle_repo,
-            config="control_system:\n  type: virtual_accelerator\n  connector:\n    virtual_accelerator:\n      serving: in_process\n",
-        )
-        (lifecycle_repo / ".env").write_text(
-            "ANTHROPIC_BASE_URL=https://dotenv.example.org\n", encoding="utf-8"
-        )
-
-        result = runner.invoke(chat, ["--repo", str(lifecycle_repo)])
-
-        assert result.exit_code == 0
-        assert launches[0].env["ANTHROPIC_BASE_URL"] == "https://shell.example.org"
+        assert launches[0].env[var] == shell_value
 
     def test_missing_auth_secret_is_a_warning_not_a_refusal(
         self, runner, launches, lifecycle_repo, monkeypatch

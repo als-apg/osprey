@@ -1,0 +1,1 @@
+- '`profile.yml` takes a retired `writes_enabled` in `control_system` from a YAML alias; delete it where the alias is defined and state `control_system.writes`'

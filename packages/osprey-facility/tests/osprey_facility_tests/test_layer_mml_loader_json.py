@@ -60,11 +60,6 @@ class TestFlatForm:
         assert loaded.ao == body
         assert loaded.system_keyed is False
 
-    def test_family_by_setup_device_list(self, tmp_path):
-        """A DeviceList inside setup makes a family."""
-        body = {"HCM": {"setup": {"DeviceList": [[1, 1]]}}}
-        assert load_json(_write(tmp_path, body)).ao == body
-
     def test_accepts_str_path(self, tmp_path):
         """The path may be given as a string."""
         path = _write(tmp_path, {"BPM": _BPM})
@@ -144,22 +139,48 @@ class TestDialect:
         assert loaded.ao["QF"]["Range"] == ["-inf", "inf"]
         assert loaded.ao["QF"]["Position"] == ["NaN"]
 
-    def test_typo_keys_pass_through(self, tmp_path):
-        """A misspelled key and its function-handle record are not touched."""
-        record = {"function_handle": {"function": "amp2k", "type": "simple", "file": ""}}
-        body = {
-            "QF": {
-                "DeviceList": [[1, 1]],
-                "Setpoint": {"ChannelNames": "RG:QF:SP", "HW2PhysicSDcn": record},
-            }
-        }
+    @pytest.mark.parametrize(
+        "body",
+        [
+            # A DeviceList inside setup makes a family.
+            pytest.param(
+                {"HCM": {"setup": {"DeviceList": [[1, 1]]}}}, id="family_by_setup_device_list"
+            ),
+            # A misspelled key and its function-handle record are not touched.
+            pytest.param(
+                {
+                    "QF": {
+                        "DeviceList": [[1, 1]],
+                        "Setpoint": {
+                            "ChannelNames": "RG:QF:SP",
+                            "HW2PhysicSDcn": {
+                                "function_handle": {
+                                    "function": "amp2k",
+                                    "type": "simple",
+                                    "file": "",
+                                }
+                            },
+                        },
+                    }
+                },
+                id="typo_keys_pass_through",
+            ),
+            # Nested lists (cell arrays of cells) are kept as exported.
+            pytest.param(
+                {
+                    "BEND": {
+                        "DeviceList": [[1, 1]],
+                        "Monitor": {"ChannelNames": [["A", "B"], ["C"]]},
+                    }
+                },
+                id="cell_of_cells_passes_through",
+            ),
+        ],
+    )
+    def test_a_family_is_kept_as_exported(self, tmp_path, body):
         loaded = load_json(_write(tmp_path, body))
         assert loaded.ao == body
-
-    def test_cell_of_cells_passes_through(self, tmp_path):
-        """Nested lists (cell arrays of cells) are kept as exported."""
-        body = {"BEND": {"DeviceList": [[1, 1]], "Monitor": {"ChannelNames": [["A", "B"], ["C"]]}}}
-        assert load_json(_write(tmp_path, body)).ao == body
+        assert loaded.system_keyed is False
 
     def test_unknown_top_level_keys_do_not_raise(self, tmp_path):
         """A stray non-family key beside real families is kept, not refused."""
@@ -171,7 +192,9 @@ class TestDialect:
     def test_json_booleans_are_kept(self, tmp_path):
         """JSON booleans are decoded as bool; bool-to-int is the normaliser's job."""
         body = {"BPM": {**_BPM, "Status": [True, False]}}
-        assert load_json(_write(tmp_path, body)).ao["BPM"]["Status"] == [True, False]
+        status = load_json(_write(tmp_path, body)).ao["BPM"]["Status"]
+        assert status == [True, False]
+        assert [type(value) for value in status] == [bool, bool]
 
 
 class TestExportBlockAndPairedAd:
@@ -259,8 +282,16 @@ class TestCommittedFixtures:
         assert "_export" not in loaded.ao
         assert loaded.system_keyed is False
 
-    @pytest.mark.parametrize("name", ["tango", "dualkey", "casedup"])
-    def test_flat_fixtures(self, name):
-        """The remaining synthetic fixtures load without refusal."""
+    @pytest.mark.parametrize(
+        ("name", "families"),
+        [
+            pytest.param("tango", {"BEND", "BPM", "DCCT", "HCM", "SF", "VCM"}, id="tango"),
+            pytest.param("dualkey", {"GIRDER", "QF", "SD", "SF"}, id="dualkey"),
+            pytest.param("casedup", {"BPMx", "CH", "DIPOLE", "bpmx"}, id="casedup"),
+        ],
+    )
+    def test_flat_fixtures(self, name, families):
+        """The remaining synthetic fixtures load flat, with every family."""
         loaded = load_json(FIXTURES / name / "export.json")
-        assert loaded.ao
+        assert loaded.system_keyed is False
+        assert set(loaded.ao) == families

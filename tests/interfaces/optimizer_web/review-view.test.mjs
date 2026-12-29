@@ -14,7 +14,7 @@
 import { afterEach, beforeEach, describe, test, expect, vi } from 'vitest';
 
 import { envDetails, storedConfig } from './_fixtures.mjs';
-import { mountWith } from './_views.mjs';
+import { KNOWN_LIMITS, flush, mountOver, mountWith } from './_views.mjs';
 import {
   OWNER_UNKNOWN_NOTICE,
   approvalEnvKey,
@@ -206,7 +206,7 @@ describe('what the review shows', () => {
     const body = /** @type {HTMLElement} */ (t.inspector.querySelector('.opt-insp-body'));
     expect(
       [...body.children].map((c) => /** @type {HTMLElement} */ (c).dataset.notice || c.tagName)
-    ).toEqual(['saved', 'DL', 'DETAILS']);
+    ).toEqual(['saved', 'DL', 'SECTION', 'DETAILS']);
     expect(
       [...body.querySelectorAll('[data-part="glance"] > dd')].map(
         (d) => /** @type {HTMLElement} */ (d).dataset.row
@@ -286,6 +286,149 @@ describe('what the review shows', () => {
     edit.click();
     expect(t.actions.editDraft).toHaveBeenCalledTimes(1);
     expect(t.inspector.querySelector('.opt-foot-note')?.textContent).toContain('op1');
+  });
+});
+
+describe('an environment that changes while its draft is reviewed', () => {
+  const REFUSED = {
+    state: 'refused',
+    low: null,
+    high: null,
+    largest_step: null,
+    writable: null,
+    reason: 'NEW:SP is not in the limits file',
+  };
+
+  /**
+   * A service whose draft j1 was made from `injector` at env-1, on screen.
+   * `change` puts phase_a on NEW:SP, which the limits refuse.
+   */
+  async function reviewed() {
+    const world = {
+      revision: 'env-1',
+      channel: 'A:SP',
+      listDown: false,
+      /** Holds the next read of the environment, answered as it was asked. */
+      hold: /** @type {Promise<void>|null} */ (null),
+      change() {
+        world.revision = 'env-2';
+        world.channel = 'NEW:SP';
+      },
+    };
+    const config = storedConfig({ environment_id: 'injector', environment_revision: 'env-1' });
+    const t = await mountOver(mountReviewView, {
+      'GET /environments': () =>
+        world.listDown
+          ? { status: 503, body: { detail: 'service away' } }
+          : [{ id: 'injector', name: 'injector', revision: world.revision }],
+      'GET /environments/injector': async () => {
+        const details = /** @type {any} */ ({ ...envDetails(), revision: world.revision });
+        details.variables.phase_a.setpoint_pv = world.channel;
+        const { hold } = world;
+        world.hold = null;
+        await hold;
+        return details;
+      },
+      'GET /environments/injector/variables': () => ({}),
+      'GET /environments/injector/observables': () => ({}),
+      'GET /environments/channels/states': (query) =>
+        Object.fromEntries(
+          query.getAll('names').map((n) => [n, n === 'NEW:SP' ? REFUSED : KNOWN_LIMITS])
+        ),
+      'GET /models': () => [],
+      'GET /jobs/current': () => ({ job_id: 'j1' }),
+      'GET /jobs/j1': () => ({ job_id: 'j1', status: 'created' }),
+      'GET /jobs/j1/config': () => ({
+        status: 200,
+        body: config,
+        headers: { 'X-Config-Revision': 'rev-1' },
+      }),
+      'GET /jobs': () => [],
+      'GET /results': () => [],
+      'PUT /relay/environments/injector': () => {
+        world.change();
+        return {};
+      },
+      'POST /relay/jobs/j1/start': () => ({
+        status: 409,
+        body: { detail: "This draft was not made from environment 'injector' as it is now." },
+      }),
+    });
+    const row = () =>
+      /** @type {HTMLElement} */ (t.inspector.querySelector('[data-limits-of="phase_a"]'));
+    const changed = () => t.inspector.querySelector('[data-notice="environment-changed"]');
+    await vi.waitFor(() => expect(row().textContent).toContain('limits known'));
+    expect(changed()).toBeNull();
+    const saysChanged = () =>
+      vi.waitFor(() => {
+        expect(changed()?.textContent).toContain('review it again');
+        expect(row().textContent).toContain('NEW:SP');
+        expect(row().textContent).toContain('writes refused');
+        expect(t.inspector.textContent).not.toContain('A:SP');
+      });
+    return { ...t, world, row, changed, saysChanged };
+  }
+
+  test('saved in this panel: the old limits go at once, then the review says so', async () => {
+    const t = await reviewed();
+    await t.actions.saveEnvironment({}, 'va', { id: 'injector', revision: 'env-1' });
+    expect(t.inspector.querySelector('.opt-lim')?.textContent).toContain('Reading the environment');
+    expect(t.inspector.textContent).not.toContain('limits known');
+    expect(startBtn(t.inspector).disabled).toBe(true);
+    await t.poll();
+    await t.saysChanged();
+  });
+
+  test('changed by someone else: Check again finds it', async () => {
+    const t = await reviewed();
+    t.world.change();
+    /** @type {HTMLElement} */ (t.inspector.querySelector('#opt-limits-again')).click();
+    expect(t.row().textContent).not.toContain('limits known');
+    await t.saysChanged();
+  });
+
+  test('changed by someone else: a refused start finds it', async () => {
+    const t = await reviewed();
+    t.world.change();
+    startBtn(t.inspector).click();
+    await t.saysChanged();
+    expect(t.inspector.querySelector('[data-notice="refused"]')?.textContent).toContain(
+      'as it is now'
+    );
+  });
+
+  test('a list that cannot be read again is said beside the limits', async () => {
+    const t = await reviewed();
+    t.world.change();
+    t.world.listDown = true;
+    /** @type {HTMLElement} */ (t.inspector.querySelector('#opt-limits-again')).click();
+    await vi.waitFor(() =>
+      expect(t.inspector.querySelector('[data-notice="environments"]')?.textContent).toContain(
+        'may not show here'
+      )
+    );
+  });
+
+  test('a late answer with the old content does not take the place of the new one', async () => {
+    const t = await reviewed();
+    let open = () => {};
+    t.world.hold = new Promise((resolve) => (open = () => resolve(undefined)));
+    // A read under way, then the change, then the read that follows it.
+    t.store.dispatch({ type: 'env/forget', names: ['injector'] });
+    await t.poll();
+    await t.actions.saveEnvironment({}, 'va', { id: 'injector', revision: 'env-1' });
+    await t.poll();
+    await t.saysChanged();
+    open();
+    await flush();
+    await t.saysChanged();
+  });
+
+  test('once started, the run keeps the environment it was reviewed with', () => {
+    const t = mountWith(mountReviewView, draft());
+    t.apply({ type: 'poll/job', job: { job_id: 'j1', status: 'running' }, at: 1 });
+    t.apply({ type: 'env/forget', names: ['injector'] });
+    expect(t.state.approvalEnv.details?.name).toBe('injector');
   });
 });
 

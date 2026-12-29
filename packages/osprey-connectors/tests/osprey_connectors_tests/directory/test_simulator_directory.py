@@ -17,10 +17,10 @@ from osprey_connectors.simulation.view import (
     ADDRESSES_SCHEMA,
     ENGINEER,
     HEARTBEAT,
-    IOC_HEALTH_SIGNALS,
-    SERVED_MODELS_FILE,
-    SERVED_MODELS_SCHEMA,
     SERVED_SIGNAL_PROPERTY,
+    SERVER_HEALTH_SIGNALS,
+    SIMULATED_MODELS_FILE,
+    SIMULATED_MODELS_SCHEMA,
     STATUS_SIGNAL,
     UPTIME,
     VARIABLES_FILE,
@@ -54,7 +54,7 @@ def _channel(address: str, **fields: Any) -> dict[str, Any]:
 
 
 def _health(model: str) -> list[str]:
-    return [f"T:SIM:{model}:{signal}" for signal in IOC_HEALTH_SIGNALS]
+    return [f"T:SIM:{model}:{signal}" for signal in SERVER_HEALTH_SIGNALS]
 
 
 _CHANNELS = [
@@ -76,7 +76,7 @@ _CHANNELS = [
 def _write_view(
     project: Path,
     *,
-    ioc_health: list[str] | None = None,
+    server_health: list[str] | None = None,
     channels: list[dict[str, Any]] | None = None,
 ) -> None:
     """Write a view serving physics models ``SR`` and ``BARE`` (no deck) and the texture.
@@ -89,22 +89,22 @@ def _write_view(
         "channels": sorted(entry["address"] for entry in listed),
         "status": ["T:SIM:BARE:STATUS", "T:SIM:SR:STATUS"],
     }
-    if ioc_health is not None:
-        addresses["ioc_health"] = ioc_health
+    if server_health is not None:
+        addresses["server_health"] = server_health
     documents = {
         ADDRESSES_FILE: addresses,
-        SERVED_MODELS_FILE: {
-            "schema": SERVED_MODELS_SCHEMA,
+        SIMULATED_MODELS_FILE: {
+            "schema": SIMULATED_MODELS_SCHEMA,
             "models": ["BARE", "SR", "texture"],
         },
         VARIABLES_FILE: {
             "schema": VARIABLES_SCHEMA,
             "code": "T",
             "models": [
-                {"name": "BARE", "engine": "pyat", "served": True},
-                {"name": "LN", "engine": "pyat", "served": False},
-                {"name": "SR", "engine": "pyat", "served": True},
-                {"name": "texture", "engine": "texture", "served": True},
+                {"name": "BARE", "engine": "pyat", "simulated": True},
+                {"name": "LN", "engine": "pyat", "simulated": False},
+                {"name": "SR", "engine": "pyat", "simulated": True},
+                {"name": "texture", "engine": "texture", "simulated": True},
             ],
             "channels": listed,
         },
@@ -123,7 +123,7 @@ def _spec() -> BackendSpec:
 
 @pytest.fixture
 def directory(tmp_path: Path) -> SimulatorDirectory:
-    _write_view(tmp_path, ioc_health=_health("BARE") + _health("SR") + _health("texture"))
+    _write_view(tmp_path, server_health=_health("BARE") + _health("SR") + _health("texture"))
     return SimulatorDirectory(_spec(), project_dir=tmp_path)
 
 
@@ -174,7 +174,7 @@ async def test_descriptions_answer_first_and_names_only_when_none_matched(
         ("T:SIM:texture:ENGINEER", "T:SIM:texture:ENGINEER"),
     ],
 )
-async def test_the_ioc_health_pvs_are_found_by_name_and_by_description(
+async def test_the_server_health_pvs_are_found_by_name_and_by_description(
     directory: SimulatorDirectory, words: str, address: str
 ) -> None:
     assert address in await _names(directory, words=words)
@@ -407,7 +407,7 @@ async def test_a_record_carries_no_ports_and_no_engineer_property(
     assert not {"caPort", "pvaPort", "Engineer"} & set(names)
 
 
-async def test_a_view_from_a_build_without_ioc_health_still_answers(tmp_path: Path) -> None:
+async def test_a_view_from_a_build_without_server_health_still_answers(tmp_path: Path) -> None:
     _write_view(tmp_path)
     directory = SimulatorDirectory(_spec(), project_dir=tmp_path)
 
@@ -418,7 +418,7 @@ async def test_a_view_from_a_build_without_ioc_health_still_answers(tmp_path: Pa
 async def test_a_view_listing_an_unknown_health_signal_is_unavailable_and_says_rebuild(
     tmp_path: Path,
 ) -> None:
-    _write_view(tmp_path, ioc_health=["T:SIM:SR:CPU_LOAD"])
+    _write_view(tmp_path, server_health=["T:SIM:SR:CPU_LOAD"])
     directory = SimulatorDirectory(_spec(), project_dir=tmp_path)
 
     page = await directory.search(DirectoryQuery(), DEADLINE)

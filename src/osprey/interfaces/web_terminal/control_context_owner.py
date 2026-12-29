@@ -80,6 +80,7 @@ from osprey_connectors.control_context import (
     file_signature,
     live_owner,
     live_reports,
+    opened,
     owned_here,
     read_record,
     record_path,
@@ -394,6 +395,8 @@ class _Answerable:
     in_flight: list[Any] = field(default_factory=list)
     #: The file ``config`` was parsed from, which the gate fills unset gateway ports from.
     config_path: str | None = None
+    #: The request body as filed, which says whether it is the start asked again.
+    body: dict[str, Any] = field(default_factory=dict)
 
 
 class ControlContextOwnerTask:
@@ -438,6 +441,10 @@ class ControlContextOwnerTask:
         self._task: asyncio.Task[None] | None = None
         self._follows: Any = _Unobserved
         self._signatures: tuple[Any, ...] | None = None
+        #: When this process last asked for the login's start (monotonic), or
+        #: ``None`` before the first ask. Asked once when the record opens, and
+        #: again every ``REASK_INTERVAL_S`` while the login has no target.
+        self._start_asked_at: float | None = None
 
     @property
     def identity(self) -> Owner:
@@ -487,6 +494,7 @@ class ControlContextOwnerTask:
         follows = await self._owner.mutate_record(self._claim_or_follow, verify_owner=False)
         self._publish(follows)
         if follows is None:
+            await asyncio.to_thread(self._ask_login_start)
             await self._consume_one_request()
         await self._push_if_moved()
 
@@ -511,17 +519,56 @@ class ControlContextOwnerTask:
         nothing.
         """
         owner = live_owner(record)
-        if owner is not None and owner.pid == self._identity.pid:
+        if record is not None and owner is not None and owner.pid == self._identity.pid:
             # Already ours. Writing an unchanged record here would move the
-            # file's signature once a second and wake every reader watching it.
-            return Mutation.unchanged(None)
+            # file's signature once a second and wake every reader watching it,
+            # so only a record the login's own targets no longer describe is
+            # written again.
+            normalised = self._normalised(record)
+            if normalised is None:
+                return Mutation.unchanged(None)
+            return Mutation(record=normalised, result=None)
         if owner is not None and owner.kind == OWNER_WEB_TERMINAL:
             return Mutation.unchanged(owner)
+        terms = self._claim_terms()
         if record is None:
-            return Mutation(
-                record=ControlContext(target=self._baseline(), generation=0), result=None
-            )
-        return Mutation(record=claimed(record, self._baseline(), self._targets()), result=None)
+            return Mutation(record=opened(self._baseline(), **terms), result=None)
+        return Mutation(
+            record=claimed(record, self._baseline(), self._targets(), **terms), result=None
+        )
+
+    def _normalised(self, record: ControlContext) -> ControlContext | None:
+        """*record*, already owned here, as a claim would leave it under the login's own targets.
+
+        The render can change under a running terminal: a login file that
+        gains ``control_system.target_switch.targets`` while the record sits
+        outside them leaves the login with no control target, and one that
+        loses the key while the record is on no target puts it back on the
+        baseline. Both go through the claim (:func:`claimed`), so the record
+        says what every reader concludes. ``None`` when nothing is to be
+        written: the record is on one of the login's targets, or on a target
+        and the login has no list, or a claim leaves it as it is. An
+        unreadable render writes nothing to a record already owned here.
+        """
+        from osprey.mcp_server.control_system.login_start import login_targets
+
+        config = self._rendered_config()
+        if config is UNREADABLE:
+            return None
+        own = login_targets(config)
+        if record.target is not None and (own is None or record.target in own):
+            return None
+        candidate = claimed(record, self._baseline(), self._targets(), **self._claim_terms())
+        return None if candidate == record else candidate
+
+    def _claim_terms(self) -> dict[str, Any]:
+        """The login's own targets and start, which a claim writes into the record."""
+        from osprey.mcp_server.control_system.login_start import owner_claim_terms
+
+        config = self._rendered_config()
+        if config is UNREADABLE:
+            raise ValueError(unreadable_config_refusal(self._config_path() or ""))
+        return owner_claim_terms(config)
 
     def _publish(self, follows: Owner | None) -> None:
         """Say on ``app.state`` what this terminal may do with the record.
@@ -583,6 +630,40 @@ class ControlContextOwnerTask:
         if config is UNREADABLE:
             raise ValueError(unreadable_config_refusal(self._config_path() or ""))
         return configured_targets(config)
+
+    def _ask_login_start(self) -> None:
+        """File the login's start as a switch request, when it is due.
+
+        Due on the first tick this terminal owns the record, and again every
+        :data:`~osprey.mcp_server.control_system.login_start.REASK_INTERVAL_S`
+        while the login has no control target
+        (:func:`~osprey.mcp_server.control_system.login_start.wants_start`), so a
+        start refused because the gateway was down lands once it is back.
+        :func:`~osprey.mcp_server.control_system.login_start.request_login_start`
+        decides whether there is one to file; the request half below answers it
+        through the switch gate like any other. An unreadable render asks for
+        nothing. All disk work, so it runs in a worker thread.
+        """
+        import time
+
+        from osprey.mcp_server.control_system.login_start import (
+            REASK_INTERVAL_S,
+            request_login_start,
+            wants_start,
+        )
+
+        now = time.monotonic()
+        first = self._start_asked_at is None
+        if not first and now - (self._start_asked_at or now) < REASK_INTERVAL_S:
+            return
+        config = self._rendered_config()
+        if config is UNREADABLE:
+            return
+        record = read_record()
+        if not first and not wants_start(record, config):
+            return
+        self._start_asked_at = now
+        request_login_start(record, config, again=not first)
 
     # -- answering a switch request ----------------------------------------
 
@@ -650,7 +731,7 @@ class ControlContextOwnerTask:
         config_path = self._config_path()
         # An unreadable render carries through, so the gate refuses the request
         # with a reason the requester can read instead of leaving it to expire.
-        baseline = record.target if config is UNREADABLE else self._baseline()
+        baseline = (record.target or "") if config is UNREADABLE else self._baseline()
         for path in paths:
             request = self._triage(path, config, baseline, reports, config_path=config_path)
             if request is not None:
@@ -717,6 +798,7 @@ class ControlContextOwnerTask:
             reports=reports,
             in_flight=target_state.in_flight_executions(),
             config_path=config_path,
+            body=dict(body),
         )
 
     def _answer(self, request: _Answerable, record: ControlContext | None) -> Mutation[bool]:
@@ -733,7 +815,11 @@ class ControlContextOwnerTask:
             logger.debug("Switch request %r was already answered", request.request_id)
             return Mutation.unchanged(True)
 
-        if request.target == record.target:
+        from osprey.mcp_server.control_system.login_start import login_permits
+
+        # A target outside the login's own list is not "already there" even when
+        # the record sits on it: the gate below refuses it as not_login_target.
+        if request.target == record.target and login_permits(request.config, request.target):
             # No mint. The deployment is where the request asked for it to be,
             # and a generation bumped for a switch that did not happen would
             # refuse every write bound to the old one for nothing.
@@ -760,6 +846,15 @@ class ControlContextOwnerTask:
             )
 
         if not verdict.allowed:
+            from osprey.mcp_server.control_system.login_start import keeps_last_switch
+
+            if keeps_last_switch(request.body, record):
+                logger.info(
+                    "This login's start %r is still refused (%s); the last switch stays",
+                    request.target,
+                    verdict.reason,
+                )
+                return Mutation.unchanged(True)
             return self._terminus(
                 record,
                 request,
@@ -838,12 +933,17 @@ class ControlContextOwnerTask:
         neither an outcome nor a pending gesture to wait on.
         """
         from osprey.mcp_server.control_system import target_state
+        from osprey.mcp_server.control_system.login_start import keeps_last_switch
 
         record = read_record()
         if record is None or not owned_here(record):
             answered = False
         else:
-            answered = (record.last_switch or {}).get("request_id") == request.request_id
+            # A start asked again and refused leaves a person's last switch in
+            # place, so nothing in the record names it (:meth:`_answer`).
+            answered = (record.last_switch or {}).get(
+                "request_id"
+            ) == request.request_id or keeps_last_switch(request.body, record)
         if not answered:
             logger.warning(
                 "The answer to switch request %r did not stick; leaving the request for "

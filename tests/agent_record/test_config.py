@@ -293,10 +293,10 @@ def test_a_block_in_a_tier_file_is_refused(tmp_path: Path) -> None:
 def test_the_build_lint_refuses_a_bad_reader() -> None:
     cfg = _parse({"readers": [{"name": "ops", "kinds": ["nope"]}]})
 
-    errors = deploy_aware_config_errors(None, {}, agent_record=cfg)
+    errors = deploy_aware_config_errors(None, {}, agent_record=cfg, groups=())
 
     assert any("which the record does not have" in error for error in errors)
-    assert deploy_aware_config_errors(None, {}, agent_record=AgentRecordConfig()) == []
+    assert deploy_aware_config_errors(None, {}, agent_record=AgentRecordConfig(), groups=()) == []
 
 
 # ---------------------------------------------------------------------------
@@ -346,7 +346,10 @@ def test_a_subject_without_oidc_is_a_warning_not_an_error() -> None:
     assert reader_errors(cfg, _roster("alice")) == []
     (warning,) = reader_warnings(cfg, _roster("alice"))
     assert "auth.method is 'token'" in warning
-    assert deploy_aware_config_warnings(None, _roster("alice"), agent_record=cfg)[-1] == warning
+    assert (
+        deploy_aware_config_warnings(None, _roster("alice"), agent_record=cfg, groups=())[-1]
+        == warning
+    )
 
 
 def test_a_sound_reader_passes() -> None:

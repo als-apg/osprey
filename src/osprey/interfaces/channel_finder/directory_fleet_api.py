@@ -25,9 +25,11 @@ router = APIRouter()
 
 def _current_target(config: Any) -> str:
     """The session's control target: the record's, else the deployment's baseline."""
+    from osprey.mcp_server.control_system.login_start import NO_TARGET_WORD
+
     record = control_context.read_record()
     if record is not None:
-        return str(record.target)
+        return record.target or NO_TARGET_WORD
     return str(default_target(config.get("control_system")))
 
 

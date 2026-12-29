@@ -42,7 +42,7 @@ active set in which one scenario counts ticks and another writes, the
 writes are counted, by the smallest ``writes_per_step`` stated: the set is
 chosen while the machine is served, so no build can refuse the pair, and
 the clock that promises more is the one a set that asks for it gets. A
-clock told to follow a served model (:meth:`StepClock.follow`) reads the
+clock told to follow a simulated model (:meth:`StepClock.follow`) reads the
 model's active set before every reading, tick and write, and selects again,
 starting the counts at zero, whenever the set changed or was applied again;
 the readings of the new set reach a client with the next periodic pass.
@@ -253,7 +253,7 @@ class StepClock:
         writes it. The first look is taken here.
 
         Args:
-            model: The served model; its ``active`` names the active scenarios.
+            model: The simulated model; its ``active`` names the active scenarios.
             scenarios: The scenario records the names are looked up in, each
                 with its ``name`` and, when it states them, its ``clock`` and
                 ``writes_per_step``.

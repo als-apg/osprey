@@ -2,28 +2,28 @@
 
 Written into ``<render>/data/simulator/``::
 
-    served_models.json   {schema: osprey.facility.served_models/1, models: [...]}
+    simulated_models.json   {schema: osprey.facility.simulated_models/1, models: [...]}
     addresses.json       {schema: osprey.facility.addresses/1, channels: [...], status: [...],
                           server_health: [...]}
     decks/<model><suffix>   a byte copy of each deck-bearing model's deck, under its own suffix
     decks/<model>.<file>    a byte copy of each file the model's settings name beside its deck
-    variables.json       {schema: osprey.facility.simulator/4, code, models: [...], channels: [...]}
-    seeds.json           {schema: osprey.facility.seeds/2, seeds: {<address>: <seed record>}};
-                         schema osprey.facility.seeds/3 when a seed names an array
-    arrays/<checksum>.npy  a byte copy of each NumPy array file a seed names
+    variables.json       {schema: osprey.facility.simulator/6, code, models: [...], channels: [...]}
+    behaviours.json      {schema: osprey.facility.behaviours/1,
+                          behaviours: {<address>: <behaviour record>}}
+    arrays/<checksum>.npy  a byte copy of each NumPy array file a behaviour names
     follows.json         {schema: osprey.facility.follows/1, totals: {...}, pairs: [...]}
-    scenarios.json       {schema: osprey.facility.scenarios/3, scenarios: [...]}
+    scenarios.json       {schema: osprey.facility.scenarios/5, scenarios: [...]}
     scenarios/<name>/    a byte copy of each file a scenario's logbook entries attach
 
-``models`` lists the served physics models sorted by name, then ``texture``;
+``models`` lists the simulated models sorted by name, then ``texture``;
 readers building physics children or selectors skip engine ``texture``.
 ``channels`` is every channel address of the facility file, sorted; ``status``
-is ``<code>:SIM:<model>:STATUS`` for each served physics model and appears in
+is ``<code>:SIM:<model>:STATUS`` for each simulated model and appears in
 no other view. A deck is copied for every model that names one, served or not,
 so a render's deck set does not depend on ``simulation.models``.
 
 ``variables.json`` lists every model record of the facility file, sorted by
-name, as ``{name, engine, served, settings, deck, wiring, inputs?}``: ``deck`` is the
+name, as ``{name, engine, simulated, settings, deck, wiring, inputs?}``: ``deck`` is the
 copy's path under ``data/simulator/`` or null, ``settings`` are the model's
 settings with every file they name beside the deck named as the view carries
 it (:func:`served_settings`), ``wiring`` is
@@ -46,19 +46,18 @@ readback, under each address of its record; on a setpoint a served physics
 model wires the render stops (``command-invalid``), as the runtime's reader
 refuses it.
 
-``seeds.json`` maps each channel carrying a seed record to that record, less
-``follows``, which a setpoint's ``pair`` in ``variables.json`` already carries;
-a seed of ``follows`` alone is not listed. A waveform's seed that names a
-text file as ``nominal_file`` carries the file's numbers as ``nominal``. One
-that names a NumPy array file carries ``nominal_array``, the path under
-``data/simulator/`` of the file's byte copy, ``arrays/<first 16 hex digits of
-its SHA-256>.npy``; files of the same bytes share one copy. A ``seeds.json``
-with such a seed states schema ``osprey.facility.seeds/3``, which a reader
-from before array seeds refuses; without one it is written as before. A
+``behaviours.json`` maps each channel carrying a behaviour record to that
+record, less ``follows``, which a setpoint's ``pair`` in ``variables.json``
+already carries; a behaviour of ``follows`` alone is not listed. A waveform's
+behaviour that names a text file as ``start_file`` carries the file's numbers
+as ``start``. One that names a NumPy array file carries ``start_array``, the
+path under ``data/simulator/`` of the file's byte copy, ``arrays/<first 16 hex
+digits of its SHA-256>.npy``; files of the same bytes share one copy. A
+behaviour's ``frame`` carries each background ``file`` the same way, as
+``array`` in place of ``file``. A
 waveform channel's ``element_type`` is in ``variables.json`` unless it is
-``float64``. A seed stating ``responds`` carries
-the status's ``idle`` as its ``nominal`` and ``responds`` as ``{to, for_s,
-value}``.
+``float64``. A behaviour stating ``responds`` carries the status's ``idle`` as
+its ``start`` and ``responds`` as ``{to, for_s, value}``.
 ``follows.json`` says for each pair, a setpoint whose ``pair`` names another
 channel, whether the simulation follows it: ``pairs`` lists ``{setpoint,
 readback, follow, why, copy?, labels?}`` sorted by readback, then setpoint,
@@ -70,14 +69,16 @@ setpoint's ``pair`` in ``variables.json`` is the readback it follows, so the two
 agree.
 ``scenarios.json`` lists every scenario, sorted by name, with each block it
 states carried verbatim, but that a key of ``overrides``, ``couple``, ``noise``,
-``channel_faults`` or a model's fault writes, and an entry of ``still``, that
-names a served model's wiring record under ``also`` is written as the record's ``address``;
-``faults`` maps each faulted model to ``{writes}``,
-plus ``inactive: model not served`` when the render does not serve it;
-``stopped_servers`` keeps only the IOCs this render serves, and each named IOC of
-a model the render does not serve moves to ``inactive_servers``, mapped to
-``model not served``, and stops nothing; such a name is refused only when its
-scenario is one of the render's ``simulation.default_scenarios``;
+``channel_faults``, and an entry of ``still``, that
+names a simulated model's wiring record under ``also`` is written as the record's ``address``;
+``channel_faults`` is ``{<address>: <word>}``, the addresses and selections the
+scenario file lists under each word resolved
+(:func:`osprey_facility.scenario_channels.channel_faults`) to channels, those of
+a model the render does not serve included, since the behaviour model answers them;
+``errors`` maps each model a scenario's errors resolve to
+(:func:`osprey_facility.scenario_errors.scenario_errors`) to ``{targets, stated}``,
+each target a record address, an element name or ``lattice``, plus
+``inactive: model not simulated`` when the render does not serve the model;
 ``still`` is the sorted list of float addresses its ``all``, addresses and
 selections resolve to; a scenario named ``still`` that stills every float
 reading is listed when no file defines one. Each
@@ -89,8 +90,9 @@ file a logbook entry's ``attachments`` names, relative to the facility's
 the further addresses it states under ``also``, its element (or slices), the
 inputs it sums under ``sum``, its engine block and calibration, plus the slots the build
 filled from the channel, its limits record and the model's engine (direction,
-unit, default, value_range, engine_role, plane, refresh, marks) and, for a waveform
-channel, its ``value_type`` and ``shape``.
+unit, default, value_range, engine_role, plane, refresh, marks) and, for a
+channel that is no float, its ``value_type`` with the ``shape`` or ``options``
+it states.
 """
 
 from __future__ import annotations
@@ -98,41 +100,36 @@ from __future__ import annotations
 import copy
 import hashlib
 import shutil
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
 from osprey.facility.views import ViewInputs, view_bytes
-from osprey_connectors.simulation.servers import served_servers
 from osprey_connectors.simulation.state import STILL_SCENARIO
 from osprey_connectors.simulation.values import DEFAULT_VALUE_TYPE, is_waveform
 from osprey_connectors.simulation.view import (
     ADDRESSES_FILE,
     ADDRESSES_SCHEMA,
+    ARRAYS_DIR,
+    BEHAVIOURS_FILE,
+    BEHAVIOURS_SCHEMA,
     DECKS_DIR,
+    INACTIVE_NOT_SIMULATED,
     SCENARIOS_DIR,
     SCENARIOS_FILE,
     SCENARIOS_SCHEMA,
-    SEEDS_FILE,
-    SEEDS_SCHEMA,
-    SERVED_MODELS_FILE,
-    SERVED_MODELS_SCHEMA,
     SETPOINT,
+    SIMULATED_MODELS_FILE,
+    SIMULATED_MODELS_SCHEMA,
     VARIABLES_FILE,
     VARIABLES_SCHEMA,
     SimulatorView,
 )
-
-try:
-    from osprey_connectors.simulation.view import ARRAYS_DIR, SEEDS_ARRAYS_SCHEMA
-except ImportError:
-    # An osprey-connectors from before array seeds reads no array from a view:
-    # none is carried, and every view states the schema that reader takes.
-    from osprey_connectors.simulation.view import SEEDS_SCHEMA as SEEDS_ARRAYS_SCHEMA
-
-    ARRAYS_DIR = None  # type: ignore[assignment]
 from osprey_facility import DEFAULT_ROLE, STILL_ALL, TEXTURE, source_tree, wiring_addresses
+from osprey_facility.behaviour_files import START_FILE, is_array_file, read_numbers
 from osprey_facility.records import FacilityRecords
+from osprey_facility.scenario_channels import channel_faults
+from osprey_facility.scenario_errors import scenario_errors
 from osprey_facility.scenarios import scenario_logbook
 from osprey_facility.simulated import resolved_still, server_health_addresses, status_address
 from osprey_facility.validate import (
@@ -144,18 +141,17 @@ from osprey_facility.validate import (
 
 __all__ = [
     "ADDRESSES_FILE",
+    "ADDRESSES_SCHEMA",
+    "BEHAVIOURS_FILE",
+    "BEHAVIOURS_SCHEMA",
+    "DECKS_DIR",
     "FOLLOWS_FILE",
     "FOLLOWS_SCHEMA",
-    "ADDRESSES_SCHEMA",
-    "DECKS_DIR",
-    "INACTIVE_UNSERVED",
     "SCENARIOS_DIR",
     "SCENARIOS_FILE",
     "SCENARIOS_SCHEMA",
-    "SEEDS_FILE",
-    "SEEDS_SCHEMA",
-    "SERVED_MODELS_FILE",
-    "SERVED_MODELS_SCHEMA",
+    "SIMULATED_MODELS_FILE",
+    "SIMULATED_MODELS_SCHEMA",
     "VARIABLES_FILE",
     "VARIABLES_SCHEMA",
     "served_deck_path",
@@ -171,9 +167,6 @@ __all__ = [
 FOLLOWS_FILE = "follows.json"
 FOLLOWS_SCHEMA = "osprey.facility.follows/1"
 
-#: The mark a scenario's faults carry for a model the render does not serve.
-INACTIVE_UNSERVED = "model not served"
-
 #: The channel keys ``variables.json`` carries only when the record states them.
 _CHANNEL_OPTIONAL_KEYS = ("options", "shape", "precision", "started_by")
 
@@ -181,7 +174,8 @@ _CHANNEL_OPTIONAL_KEYS = ("options", "shape", "precision", "started_by")
 _ELEMENT_TYPE = "element_type"
 _DEFAULT_ELEMENT_TYPE = "float64"
 
-#: The scenario blocks ``scenarios.json`` carries verbatim when stated.
+#: The scenario blocks ``scenarios.json`` carries verbatim when stated;
+#: ``channel_faults``, ``still`` and ``errors`` it writes resolved.
 _SCENARIO_BLOCKS = (
     "description",
     "overrides",
@@ -192,14 +186,12 @@ _SCENARIO_BLOCKS = (
     "drivers",
     "couple",
     "noise",
-    "channel_faults",
-    "stopped_servers",
     "clock",
     "writes_per_step",
 )
 
 #: The scenario blocks keyed by channel address.
-_ADDRESS_KEYED_BLOCKS = ("overrides", "couple", "noise", "channel_faults")
+_ADDRESS_KEYED_BLOCKS = ("overrides", "couple", "noise")
 
 #: The scenario ``scenarios.json`` lists when no file defines ``still``.
 _BUILT_IN_STILL = {
@@ -208,25 +200,35 @@ _BUILT_IN_STILL = {
     "still": STILL_ALL,
 }
 
-#: The keys a wiring entry may carry, in emission order: the wiring record's
+#: The keys a wiring record may carry, in emission order: the record's
 #: authored keys, then the slots the build computed.
-_WIRING_ENTRY_KEYS = (
+_WIRING_RECORD_KEYS = (
     "id",
-    "address",
-    "also",
+    "on",
     "element",
     "slices",
-    "sum",
     "engine",
+    "inputs",
+    "setpoint",
+    "reads",
     "calibration",
     "direction",
-    "unit",
-    "default",
     "value_range",
     "engine_role",
     "plane",
     "refresh",
     "marks",
+)
+
+#: The keys a channel entry under a record's ``inputs`` or ``reads`` may carry.
+_WIRING_CHANNEL_KEYS = (
+    "address",
+    "weight",
+    "also",
+    "calibration",
+    "unit",
+    "default",
+    "value_range",
 )
 
 #: The channels and models last wired and each model's wiring of them, keyed on
@@ -241,10 +243,10 @@ _wired: list[tuple[Any, Any, dict[str, list[dict[str, Any]]]]] = []
 def simulator_wiring(records: FacilityRecords, model: str) -> list[dict[str, Any]]:
     """The wiring entries of one model, in the facility file's record order.
 
-    Each entry holds the keys of ``_WIRING_ENTRY_KEYS`` the wiring record
-    carries; where the wired channel is a waveform, the entry adds the
-    channel's ``value_type`` and ``shape``. A key the record lacks is absent
-    from its entry.
+    Each entry holds the keys of ``_WIRING_RECORD_KEYS`` the wiring record
+    carries; where the wired channel is no float, the entry adds the
+    channel's ``value_type`` and the ``shape`` or ``options`` it states. A key
+    the record lacks is absent from its entry.
 
     Args:
         records: The facility file's records.
@@ -271,13 +273,20 @@ def simulator_wiring(records: FacilityRecords, model: str) -> list[dict[str, Any
 
 def _wire(records: FacilityRecords, entry: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Compute :func:`simulator_wiring` of ``entry`` without the per-build memo."""
-    return [
-        {
-            **{key: copy.deepcopy(record[key]) for key in _WIRING_ENTRY_KEYS if key in record},
-            **_waveform(records.record("channel", str(record["address"])) or {}),
-        }
-        for record in entry.get("wiring", [])
-    ]
+    wiring = []
+    for record in entry.get("wiring", []):
+        served = {key: copy.deepcopy(record[key]) for key in _WIRING_RECORD_KEYS if key in record}
+        for side in ("inputs", "reads"):
+            if side in served:
+                served[side] = [
+                    {
+                        **{key: channel[key] for key in _WIRING_CHANNEL_KEYS if key in channel},
+                        **_value_type(records.record("channel", str(channel["address"])) or {}),
+                    }
+                    for channel in served[side]
+                ]
+        wiring.append(served)
+    return wiring
 
 
 def served_deck_path(model: Mapping[str, Any]) -> str | None:
@@ -344,11 +353,19 @@ def served_settings(
     return dict(served(settings, carry)), files
 
 
-def _waveform(channel: Mapping[str, Any]) -> dict[str, Any]:
-    """A waveform channel's ``value_type`` and ``shape``; nothing for any other channel."""
-    if not is_waveform(channel.get("value_type")):
+def _value_type(channel: Mapping[str, Any]) -> dict[str, Any]:
+    """What a wired channel's entry says of its values; nothing for a float channel.
+
+    The ``value_type``, with a waveform's ``shape`` or the ``options`` a
+    labelled channel states.
+    """
+    value_type = channel.get("value_type") or DEFAULT_VALUE_TYPE
+    if value_type == DEFAULT_VALUE_TYPE:
         return {}
-    return {"value_type": "waveform", "shape": list(channel.get("shape") or [])}
+    if is_waveform(value_type):
+        return {"value_type": value_type, "shape": list(channel.get("shape") or [])}
+    options = channel.get("options")
+    return {"value_type": value_type, **({"options": list(options)} if options else {})}
 
 
 def unlisted_setpoints_writable(rendered_config: Mapping[str, Any]) -> bool:
@@ -386,7 +403,7 @@ def _variables_document(inputs: ViewInputs) -> dict[str, Any]:
     serving = {
         str(model["name"])
         for model in models
-        if model["name"] in inputs.served
+        if model["name"] in inputs.simulated
         and model["name"] != TEXTURE
         and model.get("engine") != TEXTURE
     }
@@ -448,10 +465,10 @@ def _started_on_a_model(address: str, row: Mapping[str, Any], model: str) -> Exc
         "command-invalid",
         address,
         stating_files(row, "started_by"),
-        f"serve {address} from the texture in this render, or remove `started_by`; "
+        f"serve {address} from the behaviour model in this render, or remove `started_by`; "
         "a model's setpoint is not started by a command in the simulation",
         record_kind="channel",
-        detail=f"`started_by` on {address}, which served model {model} wires",
+        detail=f"`started_by` on {address}, which simulated model {model} wires",
     )
 
 
@@ -459,7 +476,7 @@ def _model_entry(inputs: ViewInputs, model: Mapping[str, Any]) -> dict[str, Any]
     entry: dict[str, Any] = {
         "name": model["name"],
         "engine": model.get("engine"),
-        "served": model["name"] in inputs.served,
+        "simulated": model["name"] in inputs.simulated,
         "settings": served_settings(inputs, model)[0],
         "deck": served_deck_path(model),
         "wiring": simulator_wiring(inputs.records, str(model["name"])),
@@ -472,46 +489,22 @@ def _model_entry(inputs: ViewInputs, model: Mapping[str, Any]) -> dict[str, Any]
 def _seeds_document(
     doc: Mapping[str, Any], facility_dir: Path, arrays: dict[str, Path] | None = None
 ) -> dict[str, Any]:
-    """The seeds document of the facility file ``doc``.
+    """The behaviours document of the facility file ``doc``.
 
     Args:
         doc: The facility file.
-        facility_dir: The facility tree a ``nominal_file`` is read from.
+        facility_dir: The facility tree a ``start_file`` is read from.
         arrays: Filled with each array file the document names, by its path
             under the view; the caller copies them.
 
     Returns:
-        The document. Its schema is :data:`SEEDS_ARRAYS_SCHEMA` when a seed
-        names an array, else :data:`SEEDS_SCHEMA`.
+        The document, stating :data:`BEHAVIOURS_SCHEMA`.
     """
     # `follows` is decided at build time and carried by a setpoint's `pair` in
-    # variables.json; the runtime reads seeds for values and motion only. A text
-    # `nominal_file` is read here, so the runtime finds its numbers as `nominal`.
-    # An array file is not expanded: the view carries a copy and the seed names it.
-    read_numbers: Callable[[Path], list[float]] | None
-    is_array_file: Callable[[str], bool]
-    try:
-        from osprey_facility.seed_files import NOMINAL_FILE
-        from osprey_facility.seed_files import is_array_file as _is_array_file
-        from osprey_facility.seed_files import read_numbers as _read_numbers
-
-        read_numbers, is_array_file = _read_numbers, _is_array_file
-    except ImportError:
-        is_array_file = _never_an_array_file
-        try:
-            # An osprey-facility from before array files reads every file as
-            # text, in validation too, so no array file reaches here.
-            from osprey_facility.seed_files import NOMINAL_FILE
-            from osprey_facility.seed_files import read_numbers as _read_numbers
-
-            read_numbers = _read_numbers
-        except ImportError:
-            # An osprey-facility from before `nominal_file`. Its validation passes no
-            # seed that carries the slot; one that reaches here anyway is refused.
-            NOMINAL_FILE = "nominal_file"
-            read_numbers = None
-
-    seeds = {}
+    # variables.json; the runtime reads behaviours for values and motion only. A
+    # text `start_file` is read here, so the runtime finds its numbers as `start`.
+    # An array file is not expanded: the view carries a copy and the record names it.
+    behaviours = {}
     carried: dict[Path, str] = {}
     for channel in doc.get("channels", []):
         seed = channel.get("simulation")
@@ -520,56 +513,41 @@ def _seeds_document(
         kept = {
             key: copy.deepcopy(value)
             for key, value in seed.items()
-            if key not in ("follows", NOMINAL_FILE)
+            if key not in ("follows", START_FILE)
         }
-        if NOMINAL_FILE in seed:
-            if read_numbers is None:
-                raise _unread_seed(channel, "upgrade osprey-facility", "this osprey-facility")
-            source = facility_dir / str(seed[NOMINAL_FILE])
-            if is_array_file(str(seed[NOMINAL_FILE])):
-                if ARRAYS_DIR is None:
-                    raise _unread_seed(channel, "upgrade osprey-connectors", "this simulator")
+        if START_FILE in seed:
+            source = facility_dir / str(seed[START_FILE])
+            if is_array_file(str(seed[START_FILE])):
                 if source not in carried:
                     checksum = hashlib.sha256(source.read_bytes()).hexdigest()[:16]
                     carried[source] = f"{ARRAYS_DIR}/{checksum}.npy"
-                kept["nominal_array"] = carried[source]
+                kept["start_array"] = carried[source]
             else:
-                kept["nominal"] = read_numbers(source)
+                kept["start"] = read_numbers(source)
         if "responds" in kept:
             kept.update(_responding(channel, kept["responds"]))
+        background = (kept.get("frame") or {}).get("background")
+        if background:
+            for stated in (background, *(background.get("alternatives") or ())):
+                source = facility_dir / str(stated.pop("file"))
+                if source not in carried:
+                    checksum = hashlib.sha256(source.read_bytes()).hexdigest()[:16]
+                    carried[source] = f"{ARRAYS_DIR}/{checksum}.npy"
+                stated["array"] = carried[source]
         if kept:
-            seeds[str(channel["id"])] = kept
+            behaviours[str(channel["id"])] = kept
     if arrays is not None:
         arrays.update((path, source) for source, path in carried.items())
-    return {"schema": SEEDS_ARRAYS_SCHEMA if carried else SEEDS_SCHEMA, "seeds": seeds}
-
-
-def _never_an_array_file(_relative: str) -> bool:
-    """The answer of an osprey-facility from before array files: every file is text."""
-    return False
-
-
-def _unread_seed(channel: Mapping[str, Any], remedy: str, reader: str) -> Exception:
-    """The stop for a seed whose ``nominal_file`` an installed package cannot read."""
-    from osprey_facility.errors import FacilityBuildError
-
-    return FacilityBuildError(
-        "value-invalid",
-        str(channel["id"]),
-        [],
-        f"{remedy} to a release that reads nominal_file",
-        record_kind="channel",
-        detail=f"its seed states nominal_file, which {reader} cannot read",
-    )
+    return {"schema": BEHAVIOURS_SCHEMA, "behaviours": behaviours}
 
 
 def _responding(channel: Mapping[str, Any], responds: Mapping[str, Any]) -> dict[str, Any]:
-    """A responding status's ``nominal``, its ``idle``, and its ``responds`` with its ``value``.
+    """A responding status's ``start``, its ``idle``, and its ``responds`` with its ``value``.
 
     The build writes ``value`` into every responding status's row.
     """
     return {
-        "nominal": copy.deepcopy(channel["idle"]),
+        "start": copy.deepcopy(channel["idle"]),
         "responds": {"to": responds["to"], "for_s": responds["for_s"], "value": responds["value"]},
     }
 
@@ -588,53 +566,8 @@ def _follows_document(doc: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _split_stopped_servers(
-    inputs: ViewInputs, scenario: Mapping[str, Any]
-) -> tuple[list[str], dict[str, str]]:
-    """A scenario's ``stopped_servers``: the names this render stops, and the inactive rest.
-
-    The validator refuses a name that is no simulated IOC of the facility;
-    only the render knows which models it serves. A name of an unserved model
-    stops nothing, so it follows the rule for a fault on an unserved model: it
-    is marked ``model not served`` and left out of the stop. It is refused only
-    when the scenario is one of the render's default scenarios, which would
-    otherwise come up stopping nothing.
-
-    Raises:
-        FacilityBuildError: ``value-invalid``: a default scenario names an IOC
-            this render does not serve.
-    """
-    from osprey.simulation.apply import started_default_scenarios
-    from osprey_facility.errors import FacilityBuildError
-
-    name = str(scenario["name"])
-    physics = [
-        str(model["name"])
-        for model in inputs.records.document.get("models", [])
-        if model["name"] in inputs.served
-        and model["name"] != TEXTURE
-        and model.get("engine") != TEXTURE
-    ]
-    known = served_servers(physics)
-    stopped = [str(ioc) for ioc in scenario["stopped_servers"] if ioc in known]
-    unserved = [str(ioc) for ioc in scenario["stopped_servers"] if ioc not in known]
-    if unserved and name in started_default_scenarios(inputs.rendered_config):
-        raise FacilityBuildError(
-            "value-invalid",
-            name,
-            [source_tree.keyed_file("scenarios", name)],
-            f"serve the model in this render, remove `{unserved[0]}` from `stopped_servers`, "
-            f"or drop `{name}` from `simulation.default_scenarios`; "
-            f"this render serves {', '.join(f'`{ioc}`' for ioc in sorted(known))}",
-            record_kind="scenario",
-            detail=f"default scenario `{name}`'s `stopped_servers` names `{unserved[0]}`, "
-            "which this render does not serve",
-        )
-    return stopped, dict.fromkeys(unserved, INACTIVE_UNSERVED)
-
-
 def _record_addresses(records: FacilityRecords, served: Iterable[str]) -> dict[str, str]:
-    """Each address a served model's wiring record names under ``also``, mapped to its ``address``.
+    """Each address a simulated model's wiring record names under ``also``, mapped to its ``address``.
 
     A model the render does not serve leaves every address of its wiring to
     the texture model, each a channel of its own.
@@ -662,7 +595,7 @@ def _by_record_address(block: Any, record_of: Mapping[str, str]) -> Any:
 
 
 def _scenarios_document(inputs: ViewInputs) -> dict[str, Any]:
-    record_of = _record_addresses(inputs.records, inputs.served)
+    record_of = _record_addresses(inputs.records, inputs.simulated)
     scenarios: list[dict[str, Any]] = []
     for scenario in sorted(
         inputs.records.document.get("scenarios", []), key=lambda s: str(s["name"])
@@ -675,21 +608,18 @@ def _scenarios_document(inputs: ViewInputs) -> dict[str, Any]:
                 entry[block] = _by_record_address(scenario[block], record_of)
             else:
                 entry[block] = copy.deepcopy(scenario[block])
-        if scenario.get("stopped_servers"):
-            entry["stopped_servers"], inactive = _split_stopped_servers(inputs, scenario)
-            if inactive:
-                entry["inactive_servers"] = inactive
+        if scenario.get("channel_faults") is not None:
+            entry["channel_faults"] = _by_record_address(
+                channel_faults(inputs.records, scenario), record_of
+            )
         if scenario.get("still") is not None:
             still = resolved_still(inputs.records, scenario)
             entry["still"] = sorted({record_of.get(address, address) for address in still})
-        faults = scenario.get("faults")
-        if faults is not None:
-            entry["faults"] = {}
-            for model, writes in faults.items():
-                fault: dict[str, Any] = {"writes": _by_record_address(writes, record_of)}
-                if model not in inputs.served:
-                    fault["inactive"] = INACTIVE_UNSERVED
-                entry["faults"][model] = fault
+        if scenario.get("errors") is not None:
+            entry["errors"] = scenario_errors(inputs.records.document, scenario)
+            for model, errors in entry["errors"].items():
+                if model not in inputs.simulated:
+                    errors["inactive"] = INACTIVE_NOT_SIMULATED
         scenarios.append(entry)
     if all(str(entry["name"]) != STILL_SCENARIO for entry in scenarios):
         scenarios.append(
@@ -735,20 +665,25 @@ def write_simulator_view(root: Path, inputs: ViewInputs) -> list[Path]:
     """
     doc = inputs.records.document
     code = str(doc["identity"]["code"])
-    physics = [name for name in inputs.served if name != TEXTURE]
+    physics = [name for name in inputs.simulated if name != TEXTURE]
     arrays: dict[str, Path] = {}
     documents = {
-        SERVED_MODELS_FILE: {"schema": SERVED_MODELS_SCHEMA, "models": list(inputs.served)},
+        SIMULATED_MODELS_FILE: {
+            "schema": SIMULATED_MODELS_SCHEMA,
+            "models": list(inputs.simulated),
+        },
         ADDRESSES_FILE: {
             "schema": ADDRESSES_SCHEMA,
             "channels": sorted(str(channel["id"]) for channel in doc.get("channels", [])),
             "status": [status_address(code, name) for name in physics],
             "server_health": [
-                address for name in inputs.served for address in server_health_addresses(code, name)
+                address
+                for name in inputs.simulated
+                for address in server_health_addresses(code, name)
             ],
         },
         VARIABLES_FILE: _variables_document(inputs),
-        SEEDS_FILE: _seeds_document(doc, inputs.facility_dir, arrays),
+        BEHAVIOURS_FILE: _seeds_document(doc, inputs.facility_dir, arrays),
         FOLLOWS_FILE: _follows_document(doc),
         SCENARIOS_FILE: _scenarios_document(inputs),
     }
@@ -798,8 +733,9 @@ def _report_archived_waveforms(inputs: ViewInputs, channels: Iterable[Mapping[st
 
     Where a waveform is stored as block means, or the archived waveforms
     together are above the size the cost note warns at, the build also states
-    the waveform cadence in force, the documents it makes of a channel and
-    their size.
+    the cadence in force (that of the reduced waveforms and, where it is
+    another, that of the waveforms stored whole), the documents it makes of a
+    channel and their size.
     """
     from osprey.facility.views import report_note
     from osprey_connectors.simulation.archive import SeedKnobs

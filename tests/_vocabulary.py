@@ -199,9 +199,6 @@ PENDING_REWORDING: frozenset[TextKey] = frozenset(
         ("control_system", "channel_read", "inputSchema/properties/channels/description"),
         ("graph", "example_queries", "description"),
         ("graph", "read_cypher", "description"),
-        ("phoebus", "phoebus_open_databrowser", "description"),
-        ("phoebus", "phoebus_open_databrowser", "inputSchema/properties/channels/description"),
-        ("phoebus", "phoebus_perceive", "description"),
         ("rendered", ".claude/agents/channel-finder.md", "text"),
         ("rendered", ".claude/agents/data-visualizer.md", "text"),
         ("rendered", ".claude/agents/facility-knowledge-graph.md", "text"),
@@ -215,9 +212,10 @@ PENDING_REWORDING: frozenset[TextKey] = frozenset(
         # ``SR: <labels>``.
         ("rendered", ".claude/skills/canopy-screens/SKILL.md", "text"),
         ("rendered", ".claude/output-styles/control-operator.md", "text"),
-        ("rendered", ".claude/rules/control-system-safety.md", "text"),
-        ("rendered", ".claude/rules/safety.md", "text"),
-        ("rendered", ".claude/rules/test-ioc-safety.md", "text"),
+        # The per-connection detail and the test-IOC rule: on-demand skills that
+        # speak each connection's own protocol words.
+        ("rendered", ".claude/skills/control-system-connections/SKILL.md", "text"),
+        ("rendered", ".claude/skills/test-ioc-safety/SKILL.md", "text"),
         ("rendered", ".claude/skills/session-report/reference.md", "text"),
         ("rendered", ".claude/skills/writing-bluesky-plans/SKILL.md", "text"),
         ("rendered", "CLAUDE.md", "text"),

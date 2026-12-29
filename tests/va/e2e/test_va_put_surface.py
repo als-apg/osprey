@@ -13,8 +13,8 @@ RPC, and each refuses what the served view does not mark writable:
 * the runner claims no control channel of its own: a search for ``reset``, the
   name its control PV would take under the served (empty) prefix, finds no PV
   on either transport;
-* a Channel Access put above a setpoint's limits band is taken, and reads back
-  clamped to the top of the band;
+* a put above a setpoint's limits band is refused on either transport, as the
+  in-process simulator refuses it, and the setpoint reads back as it was;
 * a model RPC ``set`` on a server booted without ``VA_MODEL_WRITE_TOKEN`` is
   refused whatever token the client presents, and the model variable it named
   reads back as it was.
@@ -23,7 +23,7 @@ None of it is decidable without a served container, so this module boots one
 ``osprey-va-full`` container of its own over the demo view, publishing a
 Channel Access port and a pvAccess port and setting no model write token. The
 session container of ``conftest.py`` is not used: it publishes no pvAccess
-port, and the clamp leg writes a corrector this module owns outright.
+port, and the band legs write a corrector this module owns outright.
 
 Every Channel Access operation happens in a subprocess that leaves through
 ``os._exit``, for the reasons ``conftest.py`` gives; this process never becomes
@@ -105,7 +105,7 @@ FAULT_NAME = f"{e2e_conftest.LANE_MODEL}/{BPM_READBACK}/offset"
 RESET_CONTROL_NAME = "reset"
 
 #: The corrector a limits record bands at both ends, the band's top, and a put
-#: above the band by an eighth of its width.
+#: above the band by an eighth of its width: refused, never clamped.
 BANDED_SETPOINT = e2e_conftest.BOUNDED_SETPOINT
 BAND_HIGH = e2e_conftest.LANE.band[1]
 OUT_OF_BAND_VALUE = BAND_HIGH + (BAND_HIGH - e2e_conftest.LANE.band[0]) / 8
@@ -353,12 +353,23 @@ def test_no_reset_control_pv_is_served_on_pva(served: Served) -> None:
         ctx.get(RESET_CONTROL_NAME, timeout=SEARCH_TIMEOUT_S)
 
 
-def test_an_out_of_band_ca_put_reads_back_clamped_to_the_band(served: Served) -> None:
+def test_an_out_of_band_ca_put_is_refused_and_not_clamped(served: Served) -> None:
     report = _ca_put(served.ca, BANDED_SETPOINT, OUT_OF_BAND_VALUE)
 
     assert report["connected"], f"{BANDED_SETPOINT} is not served"
-    assert report.get("put") is True, report
-    assert report["after"] == pytest.approx(BAND_HIGH), report
+    assert report["after"] != pytest.approx(BAND_HIGH), report
+    assert _unchanged(report["before"], report["after"]), report
+
+
+def test_an_out_of_band_pva_put_is_refused_and_not_clamped(served: Served) -> None:
+    from p4p.client.thread import RemoteError
+
+    before = _pva_get(served.pva, BANDED_SETPOINT)
+    with _pva(served.pva) as ctx, pytest.raises(RemoteError):
+        ctx.put(BANDED_SETPOINT, OUT_OF_BAND_VALUE, timeout=PVA_TIMEOUT_S)
+    after = _pva_get(served.pva, BANDED_SETPOINT)
+
+    assert _unchanged(before, after), (before, after)
 
 
 def test_an_rpc_set_without_a_model_write_token_is_refused(served: Served) -> None:

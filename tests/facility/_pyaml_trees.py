@@ -22,6 +22,7 @@ from osprey.apps.sdk.testing import (
     with_rf,
     write_tree,
 )
+from osprey_connectors.simulation.engines import record_addresses
 from osprey_facility.records import FacilityRecords
 from tests._builds import FRAMEWORK_CHECKS
 
@@ -33,8 +34,25 @@ __all__ = [
     "view_inputs",
     "with_correctors",
     "with_rf",
+    "with_written_input",
     "write_view",
 ]
+
+
+def with_written_input(tree: dict[str, Any]) -> dict[str, Any]:
+    """``tree`` with ``QD:TRIM`` on SR's ``SR/QD``: a written input its supply sums.
+
+    The record of ``QD:SP`` names it as a further input and states ``QD:SP``
+    as its setpoint, the one that sets the magnet.
+    """
+    tree["records/channels.yaml"].append(
+        {"id": "QD:TRIM", "role": "setpoint", "on": {"device": "SR/QD"}}
+    )
+    (sr,) = [model for model in tree["simulation/models.yaml"] if model["name"] == "SR"]
+    (strength,) = [entry for entry in sr["wiring"] if "QD:SP" in record_addresses(entry)]
+    strength["inputs"].append({"address": "QD:TRIM"})
+    strength["setpoint"] = "QD:SP"
+    return tree
 
 
 def built_document(root: Path, tree: Mapping[str, Any]) -> tuple[dict[str, Any], Path]:
@@ -48,7 +66,7 @@ def built_document(root: Path, tree: Mapping[str, Any]) -> tuple[dict[str, Any],
 def view_inputs(root: Path, tree: Mapping[str, Any], served: list[str] | None = None) -> Any:
     """The view inputs of a render serving ``served`` (every model when ``None``)."""
     from osprey.facility.views import ViewInputs
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
 
     document, facility = built_document(root, tree)
     config: dict[str, Any] = {} if served is None else {"simulation": {"models": served}}
@@ -56,7 +74,7 @@ def view_inputs(root: Path, tree: Mapping[str, Any], served: list[str] | None = 
         records=FacilityRecords(document),
         rendered_config=config,
         facility_dir=facility,
-        served=resolve_served(config, FacilityRecords(document)),
+        simulated=resolve_simulated(config, FacilityRecords(document)),
     )
 
 

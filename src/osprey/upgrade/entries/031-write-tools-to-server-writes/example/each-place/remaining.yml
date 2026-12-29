@@ -1,0 +1,4 @@
+- "`profile.yml` line 9 lists `mcp__site__push`, `mcp__site__reset` under `control_system.write_tools`: name each tool in `mcp_servers.<server>.writes` of the server that provides it, then delete the key."
+- "`tiers/broken.yml` is not valid YAML and names `control_system.write_tools` on line 2: repair the file, then name each tool in its server's `writes:` list."
+- "`profiles/night.yml` line 2 lists `mcp__site__park` under `control_system.write_tools`: name each tool in `mcp_servers.<server>.writes` of the server that provides it, then delete the key."
+- "`base/site.yml` line 3 lists `mcp__motors__.*` under `control_system.write_tools`: name each tool in `mcp_servers.<server>.writes` of the server that provides it, then delete the key."

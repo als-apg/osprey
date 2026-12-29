@@ -179,26 +179,23 @@ def test_non_module_viewer_is_refused(tmp_path: Path) -> None:
     assert any("'scan'" in e and ".js/.mjs" in e for e in errors), errors
 
 
-def test_entry_point_collision_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    eps = [_EP("pkg_scan", {"label": "Scan", "base_form": "plots"})]
-    monkeypatch.setattr(importlib.metadata, "entry_points", lambda **_kw: eps)
-    errors = _errors(
-        _profile(extension_types={"scan": {"label": "Scan", "base_form": "tables"}}),
-        tmp_path,
-    )
-    assert any("'pkg_scan'" in e and "collides" in e for e in errors), errors
-
-
-def test_entry_point_key_duplicate_is_refused(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("key", "label", "words"),
+    [
+        pytest.param("pkg_scan", "Scan", "collides", id="same-label"),
+        pytest.param("scan", "Other scan", "already declared", id="same-key"),
+    ],
+)
+def test_entry_point_clashing_with_the_profile_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: str, label: str, words: str
 ) -> None:
-    eps = [_EP("scan", {"label": "Other scan", "base_form": "plots"})]
+    eps = [_EP(key, {"label": label, "base_form": "plots"})]
     monkeypatch.setattr(importlib.metadata, "entry_points", lambda **_kw: eps)
     errors = _errors(
         _profile(extension_types={"scan": {"label": "Scan", "base_form": "tables"}}),
         tmp_path,
     )
-    assert any("'scan'" in e and "already declared" in e for e in errors), errors
+    assert any(f"'{key}'" in e and words in e for e in errors), errors
 
 
 @pytest.mark.usefixtures("no_entry_points")

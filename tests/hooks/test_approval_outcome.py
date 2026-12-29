@@ -33,6 +33,7 @@ WRITE_INPUT = {"operations": [{"channel": "TEST:PV", "value": 1.0}]}
 
 HOOK_CONFIG = {
     "server_prefixes": ["mcp__controls__"],
+    "framework_prefixes": ["mcp__controls__"],
     "approval_prefixes": ["mcp__controls__"],
 }
 

@@ -60,7 +60,7 @@ class PlotSpec:
 
     The time axis is relative: ``hours_before`` counts back from the instant the
     entry is written (``0.0``), so the drawn picture carries that entry's real
-    dates whatever anchor the narrative resolves against. Every series has one
+    dates whatever apply time the narrative resolves against. Every series has one
     value per point of that shared axis.
 
     Attributes:

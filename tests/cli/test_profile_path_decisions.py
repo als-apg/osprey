@@ -39,8 +39,8 @@ from osprey.cli.build_protected_paths import (
     PROFILE_PATH_FIELDS,
     emit_protected_paths,
 )
-from osprey.repo_retired import PATH_KEYS
 from osprey.utils.workspace import TIERS_DIRNAME
+from tests._former_root_layout import PATH_KEYS
 
 PRESET_DIR = Path(__file__).resolve().parents[2] / "src" / "osprey" / "profiles" / "presets"
 
@@ -73,7 +73,6 @@ EXEMPT: dict[str, str] = {
     "env.defaults": "not-a-path (environment values)",
     "dispatch.env": "not-a-path (environment variable names)",
     "dispatch.tier": "already-confined (names a file in tiers/, which is protected)",
-    "claude_md_template": "not-a-path (a bundled template name)",
     "extra_mounts": (
         "a mount into the login's own container, with the mode the operator states (r-0005)"
     ),
@@ -114,7 +113,6 @@ NOT_A_PATH: dict[str, str] = {
     "env.required": "environment variable names",
     "env.pinned": "environment variable names",
     "environment.inherit_exclude": "package names",
-    "requires_osprey_version": "a version specifier",
     "web_panels": "panel ids",
     "default_panel": "a panel id",
     "dispatch.workspace_mode": "a word",
@@ -145,6 +143,7 @@ NOT_A_PATH: dict[str, str] = {
     "agent_record.clickhouse.image": "an image reference",
     "agent_record.clickhouse.memory": "a memory size",
     "apps.<name>.access": "login names",
+    "apps.<name>.shown[]": "access-set members: host, tier:, user:, roster or a card name",
     "lists": "'own' or 'add'",
     "provenance.preset": "a preset name",
     "provenance.preset_hash": "a digest",

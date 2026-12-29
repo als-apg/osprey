@@ -1,0 +1,5 @@
+name: operator
+config:
+  # Operators work on the machine.
+  control_system.target_switch.start: live  # the ring
+  control_system.writes: asked

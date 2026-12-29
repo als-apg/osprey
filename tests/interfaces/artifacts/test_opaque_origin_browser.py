@@ -264,11 +264,11 @@ def _write_config(path: Path) -> Path:
         yaml.safe_dump(
             {
                 "control_system": {
-                    "type": "live_standin",
+                    "type": "standin",
                     "writes": "allowed",
                     "limits_checking": {"enabled": True, "mode": "exclusive"},
                     "connector": {
-                        "live_standin": {
+                        "standin": {
                             "probe_channel": "SR:PROBE",
                             "gateways": {"read_only": dict(standin), "write_access": dict(standin)},
                         },
@@ -278,8 +278,8 @@ def _write_config(path: Path) -> Path:
                         },
                     },
                 },
-                "services": {"live_standin": {"port": 5074}},
-                "deployed_services": ["virtual_accelerator", "live_standin"],
+                "services": {"standin": {"port": 5074}},
+                "deployed_services": ["virtual_accelerator", "standin"],
             }
         ),
         encoding="utf-8",

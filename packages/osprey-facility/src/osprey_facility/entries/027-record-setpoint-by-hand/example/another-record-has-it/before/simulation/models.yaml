@@ -1,0 +1,9 @@
+- name: SR
+  engine: pyat
+  wiring:
+    - inputs: [{address: PS1:SP}, {address: PS2:SP}]
+      element: QF
+      engine: {attribute: PolynomA, index: 1}
+    - inputs: [{address: PS1:SP}]
+      element: QF
+      engine: {attribute: PolynomB, index: 1}

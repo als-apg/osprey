@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from osprey_connectors.simulation.composite import Composite
-from osprey_connectors.simulation.view import SEEDS_FILE, SimulatorView, ViewSchemaError
+from osprey_connectors.simulation.view import BEHAVIOURS_FILE, SimulatorView, ViewSchemaError
 from tests.facility.served_tree import served_tree
 
 #: A bool command with the status its write echoes into, and an int command alone.
@@ -75,7 +75,7 @@ def _after(seconds: float) -> float:
 
 
 def test_the_view_carries_the_statement(tmp_path: Path) -> None:
-    seeds = SimulatorView(_view(tmp_path)).document(SEEDS_FILE)["seeds"]
+    seeds = SimulatorView(_view(tmp_path)).document(BEHAVIOURS_FILE)["behaviours"]
 
     assert seeds[PRESS] == {"momentary": {"for_s": FOR_S}}
     assert seeds[COUNT] == {"momentary": {"for_s": FOR_S}}
@@ -95,12 +95,12 @@ def test_the_reader_refuses_a_broken_statement(
     import json
 
     path = _view(tmp_path)
-    document = json.loads((path / SEEDS_FILE).read_text(encoding="utf-8"))
-    document["seeds"][PRESS]["momentary"] = momentary
-    (path / SEEDS_FILE).write_text(json.dumps(document), encoding="utf-8")
+    document = json.loads((path / BEHAVIOURS_FILE).read_text(encoding="utf-8"))
+    document["behaviours"][PRESS]["momentary"] = momentary
+    (path / BEHAVIOURS_FILE).write_text(json.dumps(document), encoding="utf-8")
 
     with pytest.raises(ViewSchemaError, match="states `momentary`, but ") as refused:
-        SimulatorView(path).document(SEEDS_FILE)
+        SimulatorView(path).document(BEHAVIOURS_FILE)
     assert refusal in str(refused.value)
 
 
@@ -137,7 +137,7 @@ def test_an_int_command_falls_back_to_its_nominal(composite: Composite, clock: _
 
 
 def test_a_stated_nominal_is_what_the_command_falls_back_to(tmp_path: Path, clock: _Clock) -> None:
-    seed = {"nominal": "ON", "momentary": {"for_s": FOR_S}}
+    seed = {"start": "ON", "momentary": {"for_s": FOR_S}}
     view = SimulatorView(_view(tmp_path, **{PRESS: {"simulation": seed}}))
     composite = Composite(view, state_dir=tmp_path / "state", clock=clock, model_log=False)
 

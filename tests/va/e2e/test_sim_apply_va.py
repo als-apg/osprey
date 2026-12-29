@@ -14,6 +14,9 @@ at :data:`~tests.va.e2e.conftest.KICK_MONITOR`, and the session container
 serves its monitors without their declared motion, so the reading there is
 the solved orbit exactly. Adding the shipped ``bpm-polarity`` scenario, which
 inverts that monitor's polarity, turns the reading ``r`` into ``-r``.
+
+``osprey sim reset`` writes the same file again; the container rebuilds at the
+same set and a setpoint a client wrote reads its start value again.
 """
 
 from __future__ import annotations
@@ -30,7 +33,7 @@ from tests._live import wait_until
 from tests.va._collection import assert_module_collected
 from tests.va.e2e import conftest as e2e_conftest
 
-#: The session container is booted without ``VA_POLL_INTERVAL_S``, so its
+#: The session container is booted without ``VA_TICK_S``, so its
 #: runner ticks at the default.
 TICK_S = DEFAULT_TICK_S
 #: The shipped scenario that inverts the kick monitor's polarity.
@@ -46,7 +49,7 @@ POLL_S = 0.05
 
 #: Floor for this module's own test count -- a guard against a refactor that
 #: leaves the file importable but empty, which would otherwise pass silently.
-MIN_COLLECTED_TESTS = 2
+MIN_COLLECTED_TESTS = 3
 
 
 def _active_inside_container() -> str:
@@ -128,6 +131,41 @@ async def test_sim_apply_flips_the_monitor_sign_within_two_ticks(
         f"{issued - visible:.2f} s after the container saw {POLARITY_SCENARIO!r}; "
         f"the bound is two ticks, {2 * TICK_S} s, plus one read"
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("va_switch_on")
+async def test_sim_reset_drops_a_client_write_and_serves_the_start_value(
+    va_container: e2e_conftest.VaProject,
+) -> None:
+    project = va_container
+    address = e2e_conftest.TEXTURE_ECHO_SETPOINT
+    written = e2e_conftest.TEXTURE_PLANTED_VALUE
+    with e2e_conftest.patched_config(**{"control_system.writes": "allowed"}):
+        connector = await e2e_conftest.connect_va()
+        start = float((await connector.read_channel(address)).value)
+        assert start != written
+
+        result = await connector.write_channel(address, written)
+        assert result.outcome == "confirmed", (
+            f"setup write was {result.outcome}: {result.error_message or result.notes}"
+        )
+        held = float((await connector.read_channel(address)).value)
+
+        before = (project.state_dir / "active_scenarios").stat().st_mtime_ns
+        reset = project.sim_reset()
+        assert reset.returncode == 0, reset.stdout + reset.stderr
+        assert reset.stdout.startswith("\u2713 Reset: ")
+        assert (project.state_dir / "active_scenarios").stat().st_mtime_ns > before
+
+        deadline = time.monotonic() + VISIBLE_BOUND_S + SETTLE_BOUND_S
+        after = held
+        while after != start and time.monotonic() < deadline:
+            await asyncio.sleep(POLL_S)
+            after = float((await connector.read_channel(address)).value)
+
+    assert held == pytest.approx(written)
+    assert after == start, f"{address} read {after} after the reset, not its start value {start}"
 
 
 # ---------------------------------------------------------------------------

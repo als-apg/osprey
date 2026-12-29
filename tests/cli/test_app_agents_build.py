@@ -14,6 +14,7 @@ from osprey.apps.agents import parse_agent
 from osprey.apps.manifest import parse_manifest
 from osprey.apps.rules import AppSelection, LoginSelection
 from osprey.cli.build_cmd import _copy_app_agents
+from osprey.cli.templates.claude_code import assemble_helper_text, recorded_everyone_text
 from osprey.deployment.web_terminals.render_naming import render_project
 from osprey_connectors.errors import BuildProfileError
 from tests.apps._contract import with_contract
@@ -36,7 +37,7 @@ KNOB: dict[str, Any] = with_contract(
             "read": ["knob_read"],
             "approval": [{"tool": "knob_write", "prompt": "Write the knob"}],
         },
-        "agents": ["knob-helper"],
+        "agents": ["knob-helper", "knob-guide"],
     }
 )
 
@@ -56,36 +57,46 @@ AGENT_MD = (
     "You read the knob for {{ facility_name }} and explain it.\n"
 )
 
+GUIDE_MD = AGENT_MD.replace("knob-helper", "knob-guide")
+
 NOTE = (
     "- **knob-helper** — For questions about the knob, delegate to knob-helper; "
     "do not call `knob_read` yourself."
 )
 
+#: The helper's model as the host profile pins it, and as the readwrite login does.
 PINNED = "claude-haiku-4-5"
+LOGIN_PINNED = "claude-opus-4-8"
+
+# Every login but the quiet one shows the application.
+SHOWN = ["host", "tier:readwrite", "tier:readonly", "tier:admin", "tier:asker"]
 
 
-def _knob_repo(root: Path, *config_lines: str, build: bool = True) -> Path:
+def _knob_repo(root: Path, *, build: bool = True) -> Path:
     repo = build_exemplar_repo(root / EXEMPLAR_DIRNAME)
     app_dir = repo / "apps" / "knob"
     (app_dir / "agents").mkdir(parents=True)
     (app_dir / "app.yml").write_text(yaml.safe_dump(KNOB, sort_keys=False), encoding="utf-8")
     (app_dir / "agents" / "knob-helper.md").write_text(AGENT_MD, encoding="utf-8")
+    (app_dir / "agents" / "knob-guide.md").write_text(GUIDE_MD, encoding="utf-8")
     with (repo / "profile.yml").open("a", encoding="utf-8") as profile:
-        profile.write("\n" + yaml.safe_dump({"apps": {"knob": {}}}, sort_keys=False))
-    if config_lines:
-        profile_path = repo / "profile.yml"
-        text = profile_path.read_text(encoding="utf-8")
-        inserted = "".join(f"  {line}\n" for line in config_lines)
-        profile_path.write_text(
-            text.replace("\nconfig:\n", "\nconfig:\n" + inserted, 1), encoding="utf-8"
-        )
+        profile.write("\n" + yaml.safe_dump({"apps": {"knob": {"shown": SHOWN}}}, sort_keys=False))
     (repo / "tiers" / "quiet.yml").write_text(
-        "name: Quiet\nconfig:\n  control_system.writes: asked\napps:\n  knob:\n    shown: false\n",
-        encoding="utf-8",
+        "name: Quiet\nconfig:\n  control_system.writes: asked\n", encoding="utf-8"
     )
     (repo / "tiers" / "asker.yml").write_text(
         "name: Asker\nconfig:\n  control_system.writes: asked\n", encoding="utf-8"
     )
+    for name, model in (("profile.yml", PINNED), ("tiers/readwrite.yml", LOGIN_PINNED)):
+        document = repo / name
+        text = document.read_text(encoding="utf-8")
+        assert text.count("\nconfig:\n") == 1
+        document.write_text(
+            text.replace(
+                "\nconfig:\n", f"\nconfig:\n  claude_code.agent_models.knob-helper: {model}\n"
+            ),
+            encoding="utf-8",
+        )
     if build:
         result = invoke_build(repo)
         assert result.exit_code == 0, result.output
@@ -94,14 +105,8 @@ def _knob_repo(root: Path, *config_lines: str, build: bool = True) -> Path:
 
 @pytest.fixture(scope="module")
 def agents_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The exemplar with the application, built once; two profiles pin the helper's model."""
     return _knob_repo(tmp_path_factory.mktemp("agents"))
-
-
-@pytest.fixture(scope="module")
-def pinned_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return _knob_repo(
-        tmp_path_factory.mktemp("pinned"), f"claude_code.agent_models.knob-helper: {PINNED}"
-    )
 
 
 #: The renders that show the application: the root login, and a login file.
@@ -131,11 +136,14 @@ def _allowed(render: Path) -> list[str]:
 
 @pytest.mark.parametrize("login", SHOWING)
 def test_a_showing_login_carries_the_agent_file(agents_repo: Path, login: str | None) -> None:
-    agent_file = _render(agents_repo, login) / ".claude" / "agents" / "knob-helper.md"
+    render = _render(agents_repo, login)
+    agent_file = render / ".claude" / "agents" / "knob-helper.md"
     text = agent_file.read_text(encoding="utf-8")
 
+    # As written, assembled as every helper is: omitClaudeMd and the everyone text.
+    expected = assemble_helper_text(AGENT_MD, recorded_everyone_text(render))
     assert _model_line(agent_file).startswith("model: ")
-    assert text.replace(_model_line(agent_file) + "\n", "") == AGENT_MD
+    assert text.replace(_model_line(agent_file) + "\n", "") == expected
 
 
 @pytest.mark.parametrize("login", SHOWING)
@@ -156,12 +164,14 @@ def test_a_login_that_hides_the_application_carries_none_of_its_agents(agents_re
     assert "Task(knob-helper)" not in _allowed(render)
 
 
-def test_the_agent_runs_the_main_model_unless_pinned(agents_repo: Path, pinned_repo: Path) -> None:
-    unpinned = _model_line(_render(agents_repo, None) / ".claude" / "agents" / "knob-helper.md")
-    pinned = _model_line(_render(pinned_repo, None) / ".claude" / "agents" / "knob-helper.md")
+def test_the_agent_runs_the_main_model_unless_pinned(agents_repo: Path) -> None:
+    def model(login: str | None, agent: str) -> str:
+        return _model_line(_render(agents_repo, login) / ".claude" / "agents" / f"{agent}.md")
 
-    assert unpinned != f"model: {PINNED}"
-    assert pinned == f"model: {PINNED}"
+    assert model(None, "knob-helper") == f"model: {PINNED}"
+    assert model("asker", "knob-helper") == f"model: {PINNED}"
+    assert model("readwrite", "knob-helper") == f"model: {LOGIN_PINNED}"
+    assert model(None, "knob-guide") not in (f"model: {PINNED}", f"model: {LOGIN_PINNED}")
 
 
 def test_an_agent_name_the_render_already_has_is_refused(tmp_path: Path) -> None:
@@ -228,3 +238,23 @@ def test_the_model_line_goes_inside_the_frontmatter_the_loader_read(
     assert text.startswith(f"---\nname: knob-helper\nmodel: {PINNED}\n")
     assert text.endswith("\n---\n\nmodel: body text\n")
     assert parse_agent(text.replace(f"model: {PINNED}\n", ""), app="knob", name="knob-helper")
+
+
+def test_the_page_lists_each_helper_with_its_roster_line(agents_repo: Path) -> None:
+    """The settings page lists each framework helper with the line the roster gives it."""
+    from osprey.interfaces.web_terminal.settings_page.render_reader import read_render
+    from osprey.registry.mcp import FRAMEWORK_AGENTS
+
+    built = agents_repo / "build"
+    claude_md = (built / "CLAUDE.md").read_text(encoding="utf-8")
+    page = {helper.name: helper.description for helper in read_render(built).helpers}
+    framework = set(page) & set(FRAMEWORK_AGENTS)
+
+    assert framework, sorted(page)
+    for name in framework:
+        description = FRAMEWORK_AGENTS[name].description
+        assert page[name] == description, name
+        assert f"- **{name}** — {description}\n" in claude_md, name
+    # Every helper the build ships is on the roster.
+    listed = {line.split("**")[1] for line in claude_md.splitlines() if line.startswith("- **")}
+    assert set(page) <= listed

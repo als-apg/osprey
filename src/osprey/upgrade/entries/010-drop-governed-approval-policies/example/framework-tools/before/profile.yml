@@ -1,0 +1,15 @@
+name: Demo
+config:
+  # still pauses for a yes/no prompt. Applied by the approval hook, so it
+  # reaches only hook-wired tools; the health check, channel-finder queries and
+  # most workspace tools are gated by the rendered settings.json permissions.
+  approval.enabled: true
+  # Policy for any hook-wired tool not listed below. "always" is fail-closed:
+  # reads need their own "skip" entry to run unprompted.
+  approval.default_policy: always
+  # Channel writes always ask.
+  approval.tools.channel_write: always
+  approval.tools.execute: selective
+  approval.tools.channel_read: skip
+  # A logbook entry is public.
+  approval.tools.entry_create: always

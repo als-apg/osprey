@@ -142,8 +142,10 @@ async def test_the_url_is_admitted_as_a_navigation_of_the_ariel_panel(keyset_har
     assert admitted == result["url"]
 
 
-async def test_without_a_web_terminal_the_result_still_carries_the_url(keyset_harness):  # noqa: ARG001
-    """``panel_op`` failing is not an error: the url is the fallback."""
+async def test_without_a_web_terminal_the_result_carries_the_address_for_the_operator(
+    keyset_harness,  # noqa: ARG001
+):
+    """``panel_op`` failing is not an error: the address goes to the operator."""
     from osprey.mcp_server.ariel.tools.entry import entry_open
 
     with patch("osprey.mcp_server.http.panel_op", side_effect=OSError("refused")):
@@ -151,7 +153,7 @@ async def test_without_a_web_terminal_the_result_still_carries_the_url(keyset_ha
             await get_tool_fn(entry_open)(entry_id=KEYSET_SECOND_ENTRY_ID, attachment_id=None)
         )
 
-    assert result["url"] == f"/panel/ariel/#sel={KEYSET_SECOND_ENTRY_ID}"
+    assert result["operator_link"] == f"/panel/ariel/#sel={KEYSET_SECOND_ENTRY_ID}"
 
 
 async def test_an_applied_open_says_the_logbook_panel_shows_the_entry(keyset_harness):  # noqa: ARG001
@@ -212,10 +214,13 @@ async def test_an_unconfirmed_open_never_claims_the_entry_is_on_screen(
     assert result["shown"] is False
     assert result["status"] == "not_shown"
     assert result["reason"] == reason
-    assert result["url"] == url
+    assert result["operator_link"] == url
+    assert "url" not in result
     assert "shows entry" not in result["message"]
     assert "not on screen" in result["message"]
-    assert url in result["message"]
+    assert "calls entry_open again" in result["message"]
+    assert url not in result["message"]
+    assert "open_panel" not in result["message"]
     assert any("Logbook panel" in r.getMessage() for r in caplog.records), caplog.text
 
 

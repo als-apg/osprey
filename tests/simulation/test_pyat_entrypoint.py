@@ -59,11 +59,18 @@ class Slice:
 @dataclass
 class Wiring:
     id: str
-    address: str
+    inputs: list[dict[str, Any]] | None = None
+    reads: list[dict[str, Any]] | None = None
     element: str | None = None
     slices: list[Slice] | None = None
     engine: Any = None
     calibration: Calibration | None = None
+
+
+def _wired(record_id: str, address: str, *, read: bool = False, **stated: Any) -> Wiring:
+    """A record of one channel, read by attribute: a set point, or a reading with ``read``."""
+    side = "reads" if read else "inputs"
+    return Wiring(record_id, **{side: [{"address": address}]}, **stated)
 
 
 def _save(tmp_path: Path, elements: list[Any], name: str = "deck") -> Path:
@@ -96,7 +103,7 @@ def _linear(gain: float = GAIN, offset: float = OFFSET) -> Calibration:
 def _slice_record(slices: list[Slice], calibration: Calibration | None = None) -> Wiring:
     return Wiring(
         id="LINE/LINE:Q:SP",
-        address="LINE:Q:SP",
+        inputs=[{"address": "LINE:Q:SP"}],
         slices=slices,
         engine={"attribute": "PolynomB", "index": 1},
         calibration=calibration if calibration is not None else _linear(),
@@ -170,7 +177,7 @@ class TestStartValues:
     def test_inverse_curve_wins(self, ab_deck: Path):
         inverse = Curve(table=TableCurve(grid=[0.0, 2.0], values=[10.0, 30.0]))
         calibration = Calibration(curve=Curve(linear=LinearCurve(GAIN, OFFSET)), inverse=inverse)
-        record = Wiring(
+        record = _wired(
             "LINE/Q:SP",
             "Q:SP",
             element="A",
@@ -181,7 +188,7 @@ class TestStartValues:
         assert values["Q:SP"] == pytest.approx(10.0 + 10.0 * K_A, abs=1e-12)
 
     def test_no_calibration_serves_the_physics_value(self, ab_deck: Path):
-        record = Wiring(
+        record = _wired(
             "LINE/Q:SP", "Q:SP", element="B", engine={"attribute": "PolynomB", "index": 1}
         )
         assert engine.start_values(ab_deck, [record], {}) == {"Q:SP": pytest.approx(K_B)}
@@ -204,10 +211,14 @@ class TestStartValues:
 
     def test_readback_through_its_pair_else_zero(self, ab_deck: Path):
         setpoint = _slice_record([Slice("A", 2.0)])
-        paired = Wiring(
-            "LINE/LINE:Q:RB", "LINE:Q:RB", element="A", engine={"attribute": "PolynomB", "index": 1}
+        paired = _wired(
+            "LINE/LINE:Q:RB",
+            "LINE:Q:RB",
+            element="A",
+            engine={"attribute": "PolynomB", "index": 1},
+            read=True,
         )
-        lonely = Wiring("LINE/BPM1:X", "BPM1:X", element="BPM1", engine={"axis": "x"})
+        lonely = _wired("LINE/BPM1:X", "BPM1:X", element="BPM1", engine={"axis": "x"}, read=True)
         values = engine.start_values(
             ab_deck,
             [setpoint, paired, lonely],
@@ -223,14 +234,14 @@ class TestStartValues:
             curve=Curve(table=TableCurve([0.0, 400.0], [0.0, 4.0e9])),
             inverse=Curve(table=TableCurve([0.0, 4.0e9], [0.0, 400.0])),
         )
-        record = Wiring(
+        record = _wired(
             "LINE/E:SP", "E:SP", engine={"attribute": "energy"}, calibration=calibration
         )
         assert engine.start_values(ab_deck, [record], {}) == {"E:SP": pytest.approx(300.0)}
 
     def test_a_deck_property_with_a_table_and_no_inverse_stops(self, ab_deck: Path):
         calibration = Calibration(curve=Curve(table=TableCurve([0.0, 400.0], [0.0, 4.0e9])))
-        record = Wiring(
+        record = _wired(
             "LINE/E:SP", "E:SP", engine={"attribute": "energy"}, calibration=calibration
         )
         with pytest.raises(FacilityBuildError) as caught:
@@ -238,13 +249,13 @@ class TestStartValues:
         assert (caught.value.kind, caught.value.record_id) == ("engine-invalid", "LINE/E:SP")
 
     def test_no_element_and_no_deck_property_has_no_start_value(self, ab_deck: Path):
-        record = Wiring("LINE/V:SP", "V:SP", engine={"attribute": "voltage"})
+        record = _wired("LINE/V:SP", "V:SP", engine={"attribute": "voltage"})
         assert engine.start_values(ab_deck, [record], {}) == {}
 
     def test_a_non_float_channel_stops_before_the_deck_is_read(self, tmp_path: Path):
-        float_record = Wiring("LINE/Q:SP", "Q:SP", element="A", engine=dict(SETTING))
-        int_record = Wiring("LINE/N:RB", "N:RB", element="A", engine=dict(SETTING))
-        enum_record = Wiring("LINE/E:RB", "E:RB", element="A", engine=dict(SETTING))
+        float_record = _wired("LINE/Q:SP", "Q:SP", element="A", engine=dict(SETTING))
+        int_record = _wired("LINE/N:RB", "N:RB", element="A", engine=dict(SETTING), read=True)
+        enum_record = _wired("LINE/E:RB", "E:RB", element="A", engine=dict(SETTING), read=True)
         with pytest.raises(FacilityBuildError) as caught:
             engine.start_values(
                 tmp_path / "absent.json",
@@ -261,7 +272,7 @@ class TestStartValues:
         assert caught.value.remedy == "wire a float channel, or leave the channel unwired"
 
     def test_a_waveform_readback_of_a_whole_optics_output_has_a_start_value(self, ab_deck: Path):
-        record = Wiring("LINE/TUNE", "TUNE", engine={"attribute": "tune"})
+        record = _wired("LINE/TUNE", "TUNE", engine={"attribute": "tune"}, read=True)
         values = engine.start_values(
             ab_deck,
             [record],
@@ -287,7 +298,7 @@ class TestStartValues:
         assert caught.value.remedy == "wire the waveform with no axis or index and shape [2]"
 
     def test_a_waveform_readback_naming_a_plane_is_refused_as_a_waveform(self, ab_deck: Path):
-        record = Wiring("LINE/TUNE", "TUNE", engine={"attribute": "tune", "axis": "x"})
+        record = _wired("LINE/TUNE", "TUNE", engine={"attribute": "tune", "axis": "x"}, read=True)
         with pytest.raises(FacilityBuildError) as caught:
             engine.start_values(
                 ab_deck,
@@ -303,7 +314,7 @@ class TestStartValues:
         )
 
     def test_a_waveform_setpoint_stops(self, tmp_path: Path):
-        record = Wiring("LINE/TUNE", "TUNE", engine={"attribute": "tune"})
+        record = _wired("LINE/TUNE", "TUNE", engine={"attribute": "tune"})
         with pytest.raises(FacilityBuildError) as caught:
             engine.start_values(
                 tmp_path / "absent.json",
@@ -315,14 +326,14 @@ class TestStartValues:
         assert caught.value.detail == "TUNE is waveform; pyat drives float channels only"
 
     def test_float_channels_build(self, ab_deck: Path):
-        record = Wiring("LINE/Q:SP", "Q:SP", element="A", engine=dict(SETTING))
+        record = _wired("LINE/Q:SP", "Q:SP", element="A", engine=dict(SETTING))
         values = engine.start_values(ab_deck, [record], {}, value_types={"Q:SP": "float"})
         assert values == {"Q:SP": pytest.approx(K_A)}
 
     def test_mapping_records(self, ab_deck: Path):
         record = {
             "id": "LINE/Q:SP",
-            "address": "Q:SP",
+            "inputs": [{"address": "Q:SP"}],
             "slices": [{"element": "A", "weight": 2.0}],
             "engine": {"attribute": "PolynomB", "index": 1},
             "calibration": {"curve": {"linear": {"gain": GAIN, "offset": OFFSET}}},
@@ -477,7 +488,13 @@ class TestPrepare:
 
 
 def _describe_record(direction: str, block: dict[str, Any], **where: Any) -> dict[str, Any]:
-    return {"id": "M/LINE:A", "address": "LINE:A", "direction": direction, "engine": block, **where}
+    return {
+        "id": "M/LINE:A",
+        "inputs" if direction == "write" else "reads": [{"address": "LINE:A"}],
+        "direction": direction,
+        "engine": block,
+        **where,
+    }
 
 
 class TestDescribe:
@@ -581,7 +598,7 @@ class TestDescribe:
         assert set(described) == {"engine_role", "plane", "refresh", "kind"}
 
     def test_a_wiring_object_reads_like_a_mapping(self):
-        record = Wiring("M/A", "A", element="BPM1", engine={"axis": "x"})
+        record = _wired("M/A", "A", element="BPM1", engine={"axis": "x"}, read=True)
         assert engine.describe(record) == {
             "engine_role": "monitor",
             "plane": "x",
@@ -611,7 +628,7 @@ def _split(direction: str, address: str, weights: tuple[float, float], **more: A
     """A record on the quadrupoles A and B, as the facility hands it: every weight filled."""
     return {
         "id": f"LINE/{address}",
-        "address": address,
+        "inputs" if direction == "write" else "reads": [{"address": address}],
         "direction": direction,
         "slices": [
             {"element": "A", "weight": weights[0]},
@@ -628,7 +645,7 @@ class TestAReadingPairsWithItsSetpointByElement:
 
     def _values(self, deck: Path, reading: Any, *setpoints: Any) -> dict[str, Any]:
         return engine.start_values(
-            deck, [*setpoints, reading], {}, readbacks={str(reading["address"]): None}
+            deck, [*setpoints, reading], {}, readbacks={str(reading["reads"][0]["address"]): None}
         )
 
     def test_a_reading_stating_no_weights_follows_a_weighted_setpoint(self, ab_deck: Path):
@@ -646,7 +663,7 @@ class TestAReadingPairsWithItsSetpointByElement:
         setpoint = {**_split("write", SPLIT, (2.0, 1.0)), "slices": [{"element": "A", "weight": 2}]}
         reading = {
             "id": f"LINE/{SPLIT_READBACK}",
-            "address": SPLIT_READBACK,
+            "reads": [{"address": SPLIT_READBACK}],
             "direction": "read",
             "element": "A",
             "engine": {"attribute": "PolynomB", "index": 1},
@@ -700,7 +717,7 @@ class TestAMagnetsOwnFactor:
     def _record(self, **more: Any) -> dict:
         return {
             "id": f"LINE/{SPLIT}",
-            "address": SPLIT,
+            "inputs": [{"address": SPLIT}],
             "direction": "write",
             "slices": [
                 {"element": "A", "weight": 2.0, "factor": 1.25},

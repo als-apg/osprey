@@ -6,8 +6,8 @@ workflow, the lean import walk and the compatibility lanes read what differs
 between the streams from this table rather than from per-package literals, so a
 third stream is one record here.
 
-osprey-panels and osprey-pyorbit are packages of the repository that are not
-published. They have no tag, no environment and no changelog, so they are no
+osprey-panels, osprey-pyorbit and osprey-dt4acc are packages of the repository
+that are not published. They have no tag, no environment and no changelog, so they are no
 stream: ``UNRELEASED`` holds only what the lean import walk reads of them.
 ``PACKAGES`` is both tables.
 
@@ -199,6 +199,19 @@ UNRELEASED: tuple[Package, ...] = (
         lean_forbidden=frozenset({*_AGENT_STACK, "osprey", "orbit"}),
         typed=False,
         lean_entry_modules=("osprey_pyorbit",),
+    ),
+    Package(
+        key="dt4acc",
+        dist="osprey-dt4acc",
+        import_name="osprey_dt4acc",
+        package_dir="packages/osprey-dt4acc",
+        # The engine imports the engine contract and the facility package, never
+        # the framework; dt4acc-lib (`dt4acc_lib`) and the pyAT it solves with
+        # (`at`) load only inside the functions that solve, so importing any
+        # module of the package leaves them unloaded.
+        lean_forbidden=frozenset({*_AGENT_STACK, "osprey", "dt4acc_lib", "at"}),
+        typed=False,
+        lean_entry_modules=("osprey_dt4acc",),
     ),
 )
 

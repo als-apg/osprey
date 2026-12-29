@@ -25,7 +25,7 @@ from pydantic import BaseModel
 from tests.conftest import GATEWAY_BASE_URL
 
 from osprey.models.providers.als_apg import ALSAPGProviderAdapter
-from osprey.models.providers.amsc_i2 import AMSCI2ProviderAdapter
+from osprey.models.providers.amsc_mag import AMSCMAGProviderAdapter
 from osprey.models.providers.cborg import CBorgProviderAdapter
 from osprey.models.providers.google import GoogleProviderAdapter
 from osprey.models.providers.litellm_adapter import get_litellm_model_name
@@ -106,20 +106,20 @@ LITELLM_ADAPTERS: tuple[_Adapter, ...] = (
         missing_base_url_resolves_to="https://llm.als.lbl.gov/v1",
     ),
     _Adapter(
-        adapter=AMSCI2ProviderAdapter,
-        name="amsc-i2",
+        adapter=AMSCMAGProviderAdapter,
+        name="amsc-mag",
         description_keyword="American Science Cloud",
         requires_base_url=True,
-        default_base_url=None,
-        default_model_id="claude-haiku",
-        health_check_model_id="claude-haiku",
+        default_base_url="https://mag.genesis.americansciencecloud.org/v1",
+        default_model_id="claude-sonnet-5-5",
+        health_check_model_id="claude-haiku-5-5",
         is_openai_compatible=True,
         supports_native_structured_output=True,
         litellm_prefix=None,
-        api_key_url="https://api.i2-core.american-science-cloud.org/",
+        api_key_url="https://docs.amsc.energy.gov/model-access-gateway",
         declares_api_key_note=True,
-        missing_base_url_refusal="Base URL required for amsc-i2",
-        missing_base_url_resolves_to=None,
+        missing_base_url_refusal=None,
+        missing_base_url_resolves_to="https://mag.genesis.americansciencecloud.org/v1",
     ),
     _Adapter(
         adapter=CBorgProviderAdapter,

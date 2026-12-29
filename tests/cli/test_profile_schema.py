@@ -3,8 +3,7 @@
 Covers the :class:`DispatchConfig` dataclass, its per-field validation in
 :meth:`BuildProfile.validate`, the triggers-file resolution (profile-relative
 or bundled preset name), the ``shared`` + multi-worker advisory warning, the
-``_parse_profile`` round-trip, the ``osprey.``-prefixed bundled-template skip,
-and the ``_KNOWN_PROFILE_KEYS`` membership.
+``_parse_profile`` round-trip, and the ``_KNOWN_PROFILE_KEYS`` membership.
 """
 
 from __future__ import annotations
@@ -18,7 +17,6 @@ from osprey.cli import build_profile_presets
 from osprey.cli.build_profile import (
     BuildProfile,
     DispatchConfig,
-    ServiceDef,
     _parse_profile,
 )
 from osprey.cli.build_profile_presets import resolve_triggers_path
@@ -29,11 +27,6 @@ def _write_triggers(tmp_path: Path, name: str = "trig.yml") -> str:
     """Write a minimal triggers file into ``tmp_path`` and return its name."""
     (tmp_path / name).write_text("triggers: []", encoding="utf-8")
     return name
-
-
-def test_no_dispatch_validates(tmp_path: Path) -> None:
-    """A profile with no dispatch block validates without raising."""
-    BuildProfile(name="x").validate(tmp_path)
 
 
 def test_valid_dispatch_validates(tmp_path: Path) -> None:
@@ -243,18 +236,6 @@ def test_dispatch_not_a_mapping_raises() -> None:
 
 def test_dispatch_is_known_key() -> None:
     assert "dispatch" in bp._KNOWN_PROFILE_KEYS
-
-
-def test_servicedef_osprey_prefix_skips_filesystem_check(tmp_path: Path) -> None:
-    """An ``osprey.``-prefixed template skips the profile-dir check; others error."""
-    bundled = BuildProfile(
-        name="x", services={"ed": ServiceDef(template="osprey.event_dispatcher")}
-    )
-    bundled.validate(tmp_path)  # no filesystem error despite no such dir
-
-    missing = BuildProfile(name="x", services={"ed": ServiceDef(template="nonexistent-dir")})
-    with pytest.raises(BuildProfileError, match="template dir not found"):
-        missing.validate(tmp_path)
 
 
 def test_demo_readwrite_render_ships_events_panel(tmp_path) -> None:

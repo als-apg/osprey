@@ -883,25 +883,26 @@ def _marked(marker: Path) -> list[str]:
 def _ladder_child(marker: Path, *, exits_on: str | None = None) -> subprocess.Popen[str]:
     """A Python child leading its own group, returned once it has said ``ready``.
 
-    Its SIGABRT and SIGTERM handlers append the signal's name to ``marker``;
-    the one named ``exits_on`` then ends the child, the other keeps it running.
-    The child prints ``ready`` only after both handlers are installed, so the
-    caller's read of that line is the handshake no signal can race.
+    It appends the name of each SIGABRT and SIGTERM it gets to ``marker``; the
+    one named ``exits_on`` then ends the child, the other keeps it running.
+    The child blocks both signals and takes them with ``sigwait``, and prints
+    ``ready`` only once they are blocked, so a signal sent after that line
+    stays pending until the child takes it. A handler around a sleep would not
+    do: a signal that lands between the interpreter's last check and the sleep
+    entering the kernel runs its handler only when the sleep ends.
     """
     code = textwrap.dedent(
         f"""
-        import os, signal, time
+        import os, signal
         names = {{{int(signal.SIGABRT)}: "ABRT", {int(signal.SIGTERM)}: "TERM"}}
-        def record(signum, _frame):
+        signal.pthread_sigmask(signal.SIG_BLOCK, set(names))
+        print("ready", flush=True)
+        while True:
+            signum = signal.sigwait(set(names))
             with open({str(marker)!r}, "a") as out:
                 out.write(names[signum] + "\\n")
             if names[signum] == {exits_on!r}:
                 os._exit(0)
-        signal.signal(signal.SIGABRT, record)
-        signal.signal(signal.SIGTERM, record)
-        print("ready", flush=True)
-        while True:
-            time.sleep(60)
         """
     )
     proc = subprocess.Popen(
@@ -1262,18 +1263,16 @@ class TestProcessGroupStop:
             textwrap.dedent(
                 f"""
                 import os, pathlib, signal, time
-                def on_abort(_signum, _frame):
-                    with open({str(marker)!r}, "a") as out:
-                        out.write("ABRT\\n")
-                    while not pathlib.Path({str(release)!r}).exists():
-                        time.sleep(0.02)
-                    with open({str(marker)!r}, "a") as out:
-                        out.write("DUMPED\\n")
-                    os._exit(0)
-                signal.signal(signal.SIGABRT, on_abort)
+                signal.pthread_sigmask(signal.SIG_BLOCK, {{signal.SIGABRT}})
                 pathlib.Path({str(ready)!r}).touch()
-                while True:
-                    time.sleep(60)
+                signal.sigwait({{signal.SIGABRT}})
+                with open({str(marker)!r}, "a") as out:
+                    out.write("ABRT\\n")
+                while not pathlib.Path({str(release)!r}).exists():
+                    time.sleep(0.02)
+                with open({str(marker)!r}, "a") as out:
+                    out.write("DUMPED\\n")
+                os._exit(0)
                 """
             )
         )

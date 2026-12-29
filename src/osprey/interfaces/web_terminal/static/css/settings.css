@@ -1,180 +1,311 @@
-/* OSPREY Web Terminal — Settings Panel */
+/* OSPREY Web Terminal — Settings page
+ *
+ * The settings drawer's page: a first screen of search plus one row per
+ * section, and detail views under a `< Settings` head. Three text styles: a
+ * title (xl semibold), body (md primary) and secondary (sm muted). One UI
+ * font; monospace only for channel names and rule bodies. Rows are 36px with
+ * --space-3 side padding and --space-2 between label and value, a 1px rule
+ * between groups, no cards. Colour carries state only: --settings-warning for
+ * off, refused, proposed.
+ */
 
-/* ---- Mode Toggle (Form / Raw) ---- */
+/* ---- The drawer on the page's text scale ---- */
 
-.settings-mode-bar {
-  display: flex;
-  align-items: center;
-  padding: 8px 16px;
-  background: var(--bg-secondary);
-  border-bottom: 1px solid var(--border-default);
-  gap: var(--space-2);
-  flex-shrink: 0;
+/* Small muted and warning text is pulled toward the primary text colour, so
+ * it measures 4.5:1 or more against the drawer in the light and dark themes
+ * alike. */
+#settings-drawer {
+  --text-muted: color-mix(in srgb, var(--text-secondary) 85%, var(--text-primary));
+  --settings-warning: color-mix(in srgb, var(--color-warning) 75%, var(--text-primary));
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  color: var(--text-primary);
 }
 
-.settings-mode-btn {
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-muted);
-  background: transparent;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
-  padding: 3px 10px;
-  cursor: pointer;
-  transition: all var(--wt-transition-fast);
+#settings-drawer .drawer-close-btn {
+  font-family: var(--font-display);
 }
 
-.settings-mode-btn:hover {
-  color: var(--color-accent-light);
-  border-color: var(--color-accent);
+.settings-page {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-bottom: var(--space-4);
 }
 
-.settings-mode-btn.active {
-  color: var(--color-accent-light);
-  border-color: var(--color-accent);
-  background: var(--accent-tint-10);
-}
+/* ---- Text styles ---- */
 
-/* ---- Form View ---- */
-
-.settings-form {
-  padding: 0;
-}
-
-.settings-section {
-  border-bottom: 1px solid var(--border-default);
-}
-
-.settings-section-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 10px 16px;
-  cursor: pointer;
-  user-select: none;
-  background: var(--accent-secondary-tint-04);
-  transition: background var(--wt-transition-fast);
-}
-
-.settings-section-header:hover {
-  background: var(--accent-secondary-tint-08);
-}
-
-.settings-section-chevron {
-  font-family: var(--font-mono);
+.settings-page .sec {
   font-size: var(--text-sm);
   color: var(--text-muted);
-  transition: transform var(--wt-transition-fast);
-  width: 12px;
-  text-align: center;
-  flex-shrink: 0;
 }
 
-.settings-section.expanded .settings-section-chevron {
-  transform: rotate(90deg);
+.settings-page .warn {
+  color: var(--settings-warning);
 }
 
-.settings-section-label {
+.settings-page .mono {
   font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: var(--color-accent-secondary-light);
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
 }
 
-.settings-section-body {
-  display: none;
-  padding: 8px 16px 12px;
+.settings-page .num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
-.settings-section.expanded .settings-section-body {
-  display: block;
+.settings-page .line {
+  padding: var(--space-1) var(--space-3);
 }
 
-/* ---- Sub-group (nested YAML sections) ---- */
-
-.settings-subgroup {
-  margin-top: var(--space-2);
-  padding-left: var(--space-3);
-  border-left: 1px solid var(--accent-secondary-tint-15);
+.settings-page .osprey-btn,
+.settings-page .osprey-btn.sm {
+  font-size: var(--text-md);
+  font-weight: var(--weight-regular);
 }
 
-.settings-subgroup-label {
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--color-accent-secondary-light);
-  opacity: 0.7;
-  padding: 6px 0 2px;
-}
+/* ---- The title row over a detail or a view (its look: settings-frame.css) ---- */
 
-/* ---- Field Rows ---- */
-
-.settings-field {
+.settings-page .vhead {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 6px 0;
-  min-height: 32px;
-  border-bottom: 1px solid var(--neutral-tint-06);
+  gap: var(--space-2);
+  border-bottom: 1px solid var(--border-default);
 }
 
-.settings-field:last-child {
-  border-bottom: none;
-}
+/* ---- Rows ---- */
 
-/* Transient highlight applied by revealSetting() (settings.js) when the command
-   palette jumps to a field: a brief accent wash + rounded frame that fades out,
-   drawing the eye to the just-revealed row. The class is removed after the flash
-   window, so the animation is one-shot. */
-.settings-field-flash {
-  animation: settings-field-flash var(--wt-transition-slow, 300ms) ease-out;
-  border-radius: var(--radius-sm);
-}
-
-@keyframes settings-field-flash {
-  from {
-    background: var(--accent-tint-20);
-    box-shadow: 0 0 0 2px var(--color-accent);
-  }
-  to {
-    background: transparent;
-    box-shadow: 0 0 0 2px transparent;
-  }
-}
-
-.settings-field-label {
-  font-family: var(--font-mono);
-  font-size: var(--text-base);
-  color: var(--text-secondary);
-  flex-shrink: 0;
-  max-width: 55%;
-}
-
-.settings-field-input {
+.settings-page .row {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 36px;
+  padding: var(--space-1) var(--space-3);
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+}
+
+.settings-page .osprey-nav-row.row {
+  height: auto;
+  min-height: 36px;
+  padding: var(--space-1) var(--space-3);
+  border-radius: 0;
+  font-size: var(--text-md);
+  color: var(--text-primary);
+  white-space: normal;
+}
+
+.settings-page .row .lbl {
+  flex: none;
+  width: 128px;
+  color: var(--text-primary);
+}
+
+.settings-page .row .lbl.wide {
+  flex: 0 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.settings-page .row .val {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.settings-page .row .val.warn {
+  color: var(--settings-warning);
+}
+
+.settings-page .row .chev {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  color: var(--text-muted);
+}
+
+.settings-page .rule {
+  height: 0;
+  margin: 0;
+  border-top: 1px solid var(--border-default);
+}
+
+/* Group heads: secondary style with space above. */
+.settings-page .ghead {
+  padding: 14px var(--space-3) 2px;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+/* A title with its "?" after it: the disc and its bubble are the design
+   system's shared info tip; only the spacing beside the title is set here. */
+.settings-page .with-help {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.settings-page .fixed-head .fixed-toggle {
   flex: 1;
   min-width: 0;
 }
 
-.settings-readonly-value {
-  margin: 0;
-  max-width: 100%;
-  max-height: 12rem;
-  overflow: auto;
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  color: var(--text-secondary);
-  white-space: pre;
+.settings-page .fixed-head .settings-info {
+  margin-right: var(--space-3);
 }
+
+/* ---- Assistant tabs: the shared segmented control, full width ---- */
+
+.settings-page .assistant-tabs {
+  display: flex;
+  margin: var(--space-2) var(--space-3) 0;
+}
+
+.settings-page .assistant-tabs > button {
+  flex: 1;
+}
+
+/* ---- Search ---- */
+
+.settings-page .search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 10px var(--space-3);
+}
+
+.settings-page .search .osprey-search {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.settings-page .search .osprey-search input {
+  font-size: var(--text-md);
+}
+
+/* ---- Proposing a change: native controls on a detail's rows ---- */
+
+/* The control sits at the row's right end, after the label. */
+.settings-page .row .val:has(> select),
+.settings-page .row .val:has(> .toggle-switch) {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* A dropdown shows its whole value: its box keeps the longest option's
+ * width, and a long label wraps beside it instead. */
+.settings-page .row .val:has(> select) {
+  flex: 1 0 auto;
+  max-width: 100%;
+}
+
+.settings-page .row select.osprey-field-input {
+  width: auto;
+  max-width: 100%;
+  font-size: var(--text-md);
+}
+
+.settings-page .row input.osprey-field-input {
+  width: 96px;
+  font-size: var(--text-md);
+}
+
+/* A control holding a staged value is outlined in the warning color. */
+.settings-page .is-proposed.osprey-field-input,
+.settings-page .toggle-switch.is-proposed .toggle-slider {
+  border-color: var(--color-warning);
+}
+
+/* "proposed" and the served marks, after the control. */
+.settings-page .proposed {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-1);
+  align-items: baseline;
+}
+
+.settings-page .proposed .mark {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  letter-spacing: 0.04em;
+  color: var(--settings-warning);
+}
+
+/* Why a row offers no control reads on its own line under the label and
+ * value, so a long sentence never squeezes the value beside it. */
+.settings-page .row:has(> .who-can-change) {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.settings-page .row > .who-can-change {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+
+.settings-page .stage-error {
+  padding-top: 0;
+}
+
+/* The one-entry limits editor, opened in place under its row. */
+.settings-page .limit-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-secondary);
+}
+
+.settings-page .limit-editor .fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.settings-page .limit-editor label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-page .limit-editor .writes {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.settings-page .limit-editor .writes label {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.settings-page .limit-editor .acts {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.settings-page .limit-editor .acts .grow {
+  flex: 1;
+}
+
+/* A staged limits cell: the old value struck through, the new one beside it. */
+.settings-page .limits-table s {
+  color: var(--text-muted);
+  margin-right: var(--space-1);
+}
+
+/* ---- Controls the details share ---- */
 
 /* ---- Toggle Switch ---- */
 
@@ -227,534 +358,86 @@
   background: var(--color-accent-light);
 }
 
-/* ---- Text / Number Inputs ---- */
+/* ---- Disabled controls ---- */
 
-.settings-input {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: var(--text-base);
-  padding: 4px 8px;
-  width: 100%;
-  max-width: 180px;
-  outline: none;
-  transition: border-color var(--wt-transition-fast);
-}
-
-.settings-input:focus {
-  border-color: var(--color-accent);
-}
-
-.settings-input[type='number'] {
-  max-width: 80px;
-  text-align: right;
-}
-
-/* ---- Select Dropdown ---- */
-
-.settings-select {
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
-  color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: var(--text-base);
-  padding: 4px 8px;
-  max-width: 180px;
-  outline: none;
-  cursor: pointer;
-  transition: border-color var(--wt-transition-fast);
-  appearance: none;
-  -webkit-appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%2364748b'/%3E%3C/svg%3E"); /* hygiene-allow-color: native <select> chevron in a data-URI (can't reference a token); fixed neutral slate reads on light and dark, full tokenization via a masked pseudo deferred */
-  background-repeat: no-repeat;
-  background-position: right 6px center;
-  padding-right: 20px;
-}
-
-.settings-select:focus {
-  border-color: var(--color-accent);
-}
-
-/* ---- Protected (build-owned) fields ---- */
-
-.toggle-switch input:disabled + .toggle-slider,
-.settings-input:disabled,
-.settings-select:disabled {
+.toggle-switch input:disabled + .toggle-slider {
   cursor: not-allowed;
   opacity: 0.5;
 }
 
-.settings-field-protected {
+/* ---- The admin's own live switches: the banner, the "live" mark, the dialog ---- */
+
+/* One banner per check held off for the admin's login, above the search box. */
+.settings-page .settings-banner {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-default);
+  background: var(--accent-secondary-tint-08);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 
-.settings-field-protected .settings-field-label {
-  color: var(--text-muted);
+.settings-page .settings-banner .grow {
+  flex: 1 1 100%;
 }
 
-.settings-field-note {
-  display: block;
+.settings-page .settings-banner .live-switch-error {
   flex-basis: 100%;
-  font-size: var(--text-sm);
-  color: var(--text-muted);
+  padding: 0;
 }
 
-.settings-section > .settings-field-note {
-  padding: var(--space-2) var(--space-4) 0;
+.settings-page .settings-banner-note {
+  padding: var(--space-1) var(--space-3);
 }
 
-/* ---- Raw YAML Editor ---- */
-
-.settings-raw {
-  display: none;
-  height: 100%;
-}
-
-.settings-raw.active {
-  display: flex;
-  flex-direction: column;
-}
-
-.settings-raw textarea {
-  flex: 1;
-  background: var(--bg-terminal);
-  color: var(--terminal-text);
-  border: none;
-  padding: 12px 16px;
-  font-family: var(--font-mono);
-  font-size: var(--text-md);
-  line-height: var(--leading-relaxed);
-  resize: none;
-  outline: none;
-  tab-size: 2;
-}
-
-/* ---- Save Bar ---- */
-
-.settings-save-bar {
-  display: none;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 16px;
-  background: var(--bg-secondary);
-  border-top: 1px solid var(--border-default);
-  flex-shrink: 0;
-}
-
-.settings-save-bar.visible {
-  display: flex;
-}
-
-.settings-save-bar .settings-status {
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-.settings-apply-btn {
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--bg-primary);
-  background: var(--color-accent-light);
-  border: none;
+/* The "live" mark: an outlined tag in the neutral text colour, so a live
+   control never reads as a proposed one (proposed is amber). */
+.settings-page .live-tag {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
-  padding: 5px 14px;
-  cursor: pointer;
-  transition: all var(--wt-transition-fast);
-}
-
-.settings-apply-btn:hover {
-  background: var(--color-accent);
-}
-
-.settings-apply-btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-/* ---- Confirmation Dialog ---- */
-
-.settings-confirm-overlay {
-  display: none;
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: var(--overlay-black-70);
-  z-index: 10;
-  align-items: center;
-  justify-content: center;
-}
-
-.settings-confirm-overlay.visible {
-  display: flex;
-}
-
-.settings-confirm-dialog {
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-accent);
-  border-radius: var(--radius-lg);
-  padding: 20px 24px;
-  max-width: 340px;
-  text-align: center;
-  box-shadow: var(--shadow-dialog);
-}
-
-.settings-confirm-title {
   font-family: var(--font-display);
-  font-weight: var(--weight-semibold);
-  font-size: var(--text-xl);
-  color: var(--text-primary);
-  margin-bottom: var(--space-2);
-}
-
-.settings-confirm-message {
-  font-family: var(--font-mono);
-  font-size: var(--text-base);
-  color: var(--text-secondary);
-  line-height: var(--leading-normal);
-  margin-bottom: var(--space-4);
-}
-
-/* The "don't ask again" waiver — quiet secondary text beside the decision.
-   Per render (scopedStorageKey); Shift-clicking Apply re-shows the dialog,
-   which is also where the waiver is unticked. */
-.settings-confirm-skip {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  color: var(--text-secondary);
-  margin-bottom: var(--space-4);
-  cursor: pointer;
-  user-select: none;
-}
-
-.settings-confirm-skip input {
-  accent-color: var(--color-accent);
-  margin: 0;
-}
-
-.settings-confirm-actions {
-  display: flex;
-  gap: var(--space-2);
-  justify-content: center;
-}
-
-.settings-confirm-actions button {
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  border-radius: var(--radius-sm);
-  padding: 5px 16px;
-  cursor: pointer;
-  transition: all var(--wt-transition-fast);
-}
-
-.settings-cancel-btn {
-  color: var(--text-muted);
-  background: transparent;
-  border: 1px solid var(--border-default);
-}
-
-.settings-cancel-btn:hover {
-  color: var(--text-primary);
-  border-color: var(--text-secondary);
-}
-
-.settings-confirm-btn {
-  color: var(--bg-primary);
-  background: var(--color-warning);
-  border: none;
-}
-
-.settings-confirm-btn:hover {
-  background: var(--color-accent-secondary-hover);
-}
-
-/* ---- Loading / Error ---- */
-
-.settings-loading,
-.settings-error {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-6);
-  font-family: var(--font-mono);
-  font-size: var(--text-base);
-  color: var(--text-muted);
-}
-
-.settings-error {
-  color: var(--color-error);
-}
-
-/* ---- Hook Debug Toggle Bar ---- */
-
-.hook-debug-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 16px;
-  background: var(--bg-secondary);
-  border-bottom: 1px solid var(--border-default);
-  flex-shrink: 0;
-}
-
-.hook-debug-label {
-  font-family: var(--font-mono);
-  font-size: var(--text-base);
-  font-weight: var(--weight-medium);
+  font-size: var(--text-xs, var(--text-sm));
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--text-secondary);
+  vertical-align: middle;
 }
 
-/* ---- Runtime safety switches (rows reuse the hook-debug bar) ---- */
-
-.safety-switch-row {
-  gap: var(--space-3);
+/* The switch-off dialog's two optional fields. */
+.live-switch-fields {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
 }
 
-/* The text takes the width the toggle leaves, so a long off line wraps
-   short of the toggle instead of running under it. */
-.safety-switch-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.safety-switch-state {
-  overflow-wrap: anywhere;
-  font-size: var(--text-sm);
-  color: var(--text-secondary);
-  margin-top: var(--space-1);
-}
-
-.safety-switch-state.off {
-  color: var(--color-warning);
-}
-
-/* Read-only for a tier that may not move it: the shared half-opacity still
-   reads as live next to the hook-debug toggle, so drop the accent too. */
-.safety-switch-row .toggle-switch input:disabled + .toggle-slider {
-  filter: grayscale(1);
-  opacity: 0.4;
-}
-
-/* The toggle, with the lock line beside it for a tier that may not move it. */
-.safety-switch-lock {
-  display: inline-flex;
+.live-switch-field {
+  display: grid;
+  grid-template-columns: 6rem 1fr;
   align-items: center;
   gap: var(--space-2);
+}
+
+.live-switch-field > span:first-child {
+  grid-column: 1;
+}
+
+.live-switch-field .sec {
+  grid-column: 1;
   font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-
-/* ---- Review tab (code-review-tab.js; the bar is the safety-switch row) ---- */
-
-.code-review-rows {
-  padding: var(--space-2) 16px;
-}
-
-.code-review-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: var(--text-base);
-}
-
-.code-review-key {
   color: var(--text-secondary);
 }
 
-.code-review-value,
-.code-review-path {
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
+.live-switch-field input {
+  grid-column: 2;
+  grid-row: 1 / span 2;
 }
 
-.code-review-section-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: var(--space-3) 16px var(--space-1);
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-muted);
+.live-switch-hours {
+  max-width: 6rem;
 }
-
-.code-review-path {
-  padding: 0 16px;
-  color: var(--text-muted);
-}
-
-.code-review-rules {
-  margin: var(--space-1) 16px var(--space-3);
-  padding: var(--space-3);
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-lg);
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  line-height: var(--leading-relaxed);
-  color: var(--text-secondary);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.code-review-rules.missing {
-  color: var(--text-muted);
-}
-
-.code-review-rules-heading {
-  color: var(--color-accent-light);
-}
-
-.code-review-foot {
-  margin: 0;
-  padding: 0 16px var(--space-3);
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-
-/* ---- Hook Debug Log Viewer ---- */
-
-.hook-debug-log {
-  border-top: 1px solid var(--border-default);
-  flex-shrink: 0;
-}
-
-.hook-debug-log-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 8px 16px;
-  cursor: pointer;
-  user-select: none;
-  background: var(--bg-secondary);
-  transition: background var(--wt-transition-fast);
-}
-
-.hook-debug-log-header:hover {
-  background: var(--accent-secondary-tint-04);
-}
-
-.hook-debug-log-chevron {
-  font-size: var(--text-2xs);
-  color: var(--text-muted);
-  transition: transform var(--wt-transition-fast);
-  width: 12px;
-  text-align: center;
-  flex-shrink: 0;
-}
-
-.hook-debug-log.expanded .hook-debug-log-chevron {
-  transform: rotate(90deg);
-}
-
-.hook-debug-log-title {
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  color: var(--text-muted);
-  flex: 1;
-}
-
-.hook-debug-refresh-btn {
-  font-size: var(--text-xl);
-  color: var(--text-muted);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  padding: 0 4px;
-  transition: color var(--wt-transition-fast);
-}
-
-.hook-debug-refresh-btn:hover {
-  color: var(--color-accent-light);
-}
-
-.hook-debug-log-body {
-  display: none;
-  max-height: 280px;
-  overflow-y: auto;
-  background: var(--bg-terminal);
-}
-
-.hook-debug-log.expanded .hook-debug-log-body {
-  display: block;
-}
-
-.hook-debug-log-empty {
-  padding: 20px 16px;
-  font-family: var(--font-mono);
-  font-size: var(--text-base);
-  color: var(--text-muted);
-  text-align: center;
-}
-
-.hook-debug-log-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  line-height: var(--leading-normal);
-}
-
-.hook-debug-log-table th {
-  text-align: left;
-  padding: 4px 8px;
-  font-weight: var(--weight-medium);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--text-muted);
-  border-bottom: 1px solid var(--border-default);
-  background: var(--bg-secondary);
-  position: sticky;
-  top: 0;
-}
-
-.hook-debug-log-table td {
-  padding: 3px 8px;
-  color: var(--text-secondary);
-  border-bottom: 1px solid var(--neutral-tint-06);
-  white-space: nowrap;
-}
-
-.hook-debug-log-table td.log-ts {
-  color: var(--text-muted);
-}
-
-.hook-debug-log-table td.log-detail {
-  white-space: normal;
-  max-width: 200px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.hook-debug-log-table td.status-ok {
-  color: var(--color-success);
-}
-
-.hook-debug-log-table td.status-blocked {
-  color: var(--color-error);
-}
-
-/* Memory Tab styles moved to scaffold.css (memory gallery section) */

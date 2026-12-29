@@ -4,7 +4,7 @@ Two IOCs serve the SAME record names with DIFFERENT values on two ports of this
 host — the shape a facility's machine and its stand-in simulator have. The
 pool's ``live`` target reaches the first through the deployment's ``epics``
 block, and its ``standin`` target reaches the second through the
-``live_standin`` block, whose port is ``${EPICS_TESTING_PORT}`` and is only
+``standin`` block, whose port is ``${EPICS_TESTING_PORT}`` and is only
 chosen at runtime.
 
 The IOCs are ``python -m epicscorelibs.ioc``: the minimal soft IOC that ships
@@ -79,7 +79,7 @@ def _control_system(machine_port: int) -> dict:
                 "timeout_s": CA_TIMEOUT_S,
                 "gateways": _gateways("127.0.0.1", machine_port),
             },
-            "live_standin": {
+            "standin": {
                 "timeout_s": CA_TIMEOUT_S,
                 # A simulator's readbacks are often computed on get; see the
                 # EPICS connector's `fresh_reads`.
@@ -130,7 +130,7 @@ async def test_two_targets_each_reach_only_their_own_ioc(deployment, ioc_prefix)
         assert live.report["port"] == machine.port
         assert live.report["connector_type"] == "epics"
         assert sim.report["port"] == standin.port
-        assert sim.report["connector_type"] == "live_standin"
+        assert sim.report["connector_type"] == "standin"
 
         seeds = await asyncio.gather(
             live.read_channel(readback, timeout=CA_TIMEOUT_S),

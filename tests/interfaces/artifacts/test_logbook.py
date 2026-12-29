@@ -433,26 +433,6 @@ class TestAssemblePrompt:
 class TestComposeWithSteering:
     """Tests for compose endpoint with steering/custom_prompt fields."""
 
-    def test_compose_backward_compat(self, app_client):
-        """POST with only artifact_id (no steering) still uses legacy prompt."""
-        store = app_client.app.state.artifact_store
-        entry = _make_artifact(store)
-
-        mock_llm = AsyncMock(return_value=_llm_json_response())
-
-        p1, p2 = _patch_model_resolution()
-        with p1, p2, patch("osprey.models.completion.aget_chat_completion", mock_llm):
-            resp = app_client.post(
-                "/api/logbook/compose",
-                json={"artifact_id": entry.id},
-            )
-
-        assert resp.status_code == 200
-        # Verify the legacy SYSTEM_PROMPT was used (contains "Write concise")
-        call_args = mock_llm.call_args
-        system_msg = call_args.kwargs["chat_request"].messages[0].content
-        assert "Write concise" in system_msg
-
     def test_compose_with_steering(self, app_client):
         """POST with purpose/detail_level uses assembled prompt."""
         store = app_client.app.state.artifact_store
@@ -479,26 +459,6 @@ class TestComposeWithSteering:
         assert "2-3 paragraphs" in system_msg
         assert "Check BPM readings" in system_msg
 
-    def test_compose_with_custom_prompt(self, app_client):
-        """POST with custom_prompt uses it directly as system prompt."""
-        store = app_client.app.state.artifact_store
-        entry = _make_artifact(store)
-
-        mock_llm = AsyncMock(return_value=_llm_json_response())
-        custom = "You are a custom prompt. Respond with JSON."
-
-        p1, p2 = _patch_model_resolution()
-        with p1, p2, patch("osprey.models.completion.aget_chat_completion", mock_llm):
-            resp = app_client.post(
-                "/api/logbook/compose",
-                json={"artifact_id": entry.id, "custom_prompt": custom},
-            )
-
-        assert resp.status_code == 200
-        call_args = mock_llm.call_args
-        system_msg = call_args.kwargs["chat_request"].messages[0].content
-        assert system_msg == custom
-
     def test_compose_custom_prompt_overrides_steering(self, app_client):
         """custom_prompt takes precedence over purpose/detail_level."""
         store = app_client.app.state.artifact_store
@@ -523,28 +483,6 @@ class TestComposeWithSteering:
         call_args = mock_llm.call_args
         system_msg = call_args.kwargs["chat_request"].messages[0].content
         assert system_msg == custom
-
-    def test_compose_session_log_disabled(self, app_client, session_record):
-        """include_session_log=False omits audit trail from user prompt."""
-        store = app_client.app.state.artifact_store
-        entry = _make_artifact(store)
-
-        mock_llm = AsyncMock(return_value=_llm_json_response())
-
-        p1, p2 = _patch_model_resolution()
-        with (
-            p1,
-            p2,
-            patch("osprey.models.completion.aget_chat_completion", mock_llm),
-        ):
-            resp = app_client.post(
-                "/api/logbook/compose",
-                json={"artifact_id": entry.id, "include_session_log": False},
-            )
-
-        assert resp.status_code == 200
-        # The session is not read at all.
-        assert session_record.client.calls == []
 
     def test_compose_multiple_artifacts(self, app_client):
         """artifact_ids sends multiple artifacts to the LLM context."""

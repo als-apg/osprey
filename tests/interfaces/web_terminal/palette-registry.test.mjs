@@ -3,11 +3,7 @@
  * that turns live app data into the flat, grouped command-palette registry.
  * Pins the load-bearing contract:
  *
- *   - group order is Settings → Panels → Layouts → Actions, source order kept
- *   - config loading/error each emit exactly one non-navigable Settings
- *     decoration (status, no run, no searchText)
- *   - config ok flattens a NESTED sections tree into leaf dot-keys, and each
- *     item's run calls the injected revealSetting with its dot-key
+ *   - group order is Panels → Layouts → Actions, source order kept
  *   - Panels emit Show/Focus items wired to showPanel/focusPanel by id
  *   - Panels emit "Open in new window …" rows from getPopoutPanels (active panel
  *     INCLUDED) and "Open … in a new tile" rows from getVisiblePanels (active
@@ -41,9 +37,8 @@ function inGroup(items, group) {
 }
 
 describe('buildRegistry', () => {
-  it('GROUP ORDER: emits Settings, Panels, Layouts, Actions in that relative order', () => {
+  it('GROUP ORDER: emits Panels, Layouts, Actions in that relative order', () => {
     const items = buildRegistry({
-      config: { state: 'ok', sections: { a: { b: 1 } } },
       getHiddenPanels: () => [{ id: 'p1', label: 'Panel One' }],
       getPresets: () => [{ name: 'Wide', panels: ['p1'] }],
       actions: [{ label: 'Restart', run: () => {} }],
@@ -57,61 +52,7 @@ describe('buildRegistry', () => {
         order.push(it.group);
       }
     }
-    expect(order).toEqual(['Settings', 'Panels', 'Layouts', 'Actions']);
-  });
-
-  it.each([
-    ['loading', 'Loading settings…'],
-    ['error', 'Settings unavailable'],
-  ])('config %s yields one non-navigable Settings decoration', (state, label) => {
-    const items = buildRegistry({ config: /** @type {any} */ ({ state }) });
-    const settings = inGroup(items, 'Settings');
-    expect(settings).toHaveLength(1);
-    const [row] = settings;
-    expect(row).toEqual({ group: 'Settings', status: state, label });
-    // Non-navigable: no run, no searchText.
-    expect('run' in row).toBe(false);
-    expect('searchText' in row).toBe(false);
-  });
-
-  it('OK FLATTEN: nested sections flatten to exact leaf dot-keys and run reveals the dot-key', () => {
-    /** @type {string[]} */
-    const revealed = [];
-    const items = buildRegistry({
-      config: {
-        state: 'ok',
-        sections: {
-          control_system: { type: 'epics', writes_enabled: false },
-          approval: { enabled: true },
-        },
-      },
-      revealSetting: (dotKey) => revealed.push(dotKey),
-    });
-
-    const settings = inGroup(items, 'Settings');
-    const keys = settings.map((it) => it.label);
-    expect(new Set(keys)).toEqual(
-      new Set(['control_system.type', 'control_system.writes_enabled', 'approval.enabled'])
-    );
-
-    // Each navigable setting carries searchText === its dot-key, and run reveals it.
-    for (const it of settings) {
-      expect(it.searchText).toBe(it.label);
-      it.run();
-    }
-    expect(revealed).toEqual([
-      'control_system.type',
-      'control_system.writes_enabled',
-      'approval.enabled',
-    ]);
-  });
-
-  it('OK FLATTEN: arrays and scalars are leaves, not recursed into', () => {
-    const items = buildRegistry({
-      config: { state: 'ok', sections: { servers: ['a', 'b'], mode: 'edit' } },
-    });
-    const keys = inGroup(items, 'Settings').map((it) => it.label);
-    expect(new Set(keys)).toEqual(new Set(['servers', 'mode']));
+    expect(order).toEqual(['Panels', 'Layouts', 'Actions']);
   });
 
   it('PANELS: hidden -> Show items call showPanel(id); visible -> Focus items call focusPanel(id)', () => {
@@ -341,7 +282,7 @@ describe('buildRegistry', () => {
   });
 
   it('MISSING OPTIONAL DEPS: omitting getters does not throw and yields no items', () => {
-    // No config, no getters, no actions.
+    // No getters, no actions.
     expect(() => buildRegistry({})).not.toThrow();
     const items = buildRegistry({
       getHiddenPanels: () => [{ id: 'p1', label: 'One' }],

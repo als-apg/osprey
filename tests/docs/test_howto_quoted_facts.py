@@ -6,13 +6,12 @@ failing test here:
 
 * the code-review profile example is a profile the loader and the build's
   code-review check accept;
-* the virtual accelerator's archive store is named at its layout port, and the
-  retired-``mock`` refusal is quoted word for word;
+* the virtual accelerator's archive store is named at its layout port;
 * the channel addresses the channel-finder page names exist in the preset;
 * the ``mcp_servers:`` keys the add-server page names are keys the loader reads;
 * every route in the Bluesky bridge route table is a route the bridge serves;
-* the mya client floor, the Phoebus ``curl`` hint and the ``osprey query
-  --json`` keys match their sources;
+* the mya client floor and the ``osprey query --json`` keys match their
+  sources;
 * the seed header the facility import page quotes is the import's own.
 """
 
@@ -28,16 +27,15 @@ import pytest
 import yaml
 
 from osprey.agent_runner.write_tools import _custom_server_side_effect_tools
-from osprey.apps.rules import HOOK_DISPATCHED_TOOLS, QUEUE_TOOL_PREFIX
 from osprey.cli.build_posture_check import CODE_REVIEW_HOOKS, check_code_review
 from osprey.cli.build_profile_archiver import _expand_dotted
 from osprey.cli.build_profile_load import load_profile
 from osprey.cli.build_profile_schema import McpServerDef
 from osprey.port_layout import default_port
+from osprey.registry.mcp import facility_write_tools, framework_server_prefixes, resolve_servers
 from osprey.services.code_review.settings import DEFAULT_PROMPT
 from osprey_connectors.archiver._mya_archiver_connector import _REQUIRED_CLIENT
 from osprey_connectors.errors import BuildProfileError
-from osprey_connectors.types import retired_type_message
 from osprey_facility.layers import HEADER
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -46,14 +44,12 @@ CODE_REVIEW_PAGE = HOW_TO / "control-systems/code-review.rst"
 CODE_REVIEW_EXAMPLE = HOW_TO / "control-systems/examples/profiles/code-review.yml"
 VA_PAGE = HOW_TO / "control-systems/use-virtual-accelerator.rst"
 CONNECTORS_PAGE = HOW_TO / "control-systems/use-connectors.rst"
-PHOEBUS_PAGE = HOW_TO / "control-systems/phoebus-bridge.rst"
 CHANNEL_FINDER_PAGE = HOW_TO / "use-channel-finder.rst"
 ADD_SERVER_PAGE = HOW_TO / "agent-interfaces/add-mcp-server.rst"
 CLI_AGENT_PAGE = HOW_TO / "agent-interfaces/cli-agent.rst"
 QUEUE_PAGE = HOW_TO / "bluesky/queue.rst"
 IMPORT_MML_PAGE = HOW_TO / "import-mml-export.rst"
 PRESET_CHANNELS = REPO_ROOT / "src/osprey/templates/facilities/example/records/channels.yaml"
-PHOEBUS_TOOLS = REPO_ROOT / "src/osprey/mcp_server/phoebus/tools/bridge_tools.py"
 QUERY_KEYSET = REPO_ROOT / "tests/cli/data/json_keysets/query.json"
 
 _HTTP_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE")
@@ -132,11 +128,6 @@ def test_the_archive_store_is_named_at_its_layout_port():
     assert named == [str(default_port("mongo"))]
 
 
-def test_the_retired_mock_refusal_is_quoted_word_for_word():
-    quoted = _code_block(VA_PAGE, "text", "is no longer a control-system type")
-    assert quoted == retired_type_message("mock")
-
-
 def test_the_large_waveform_example_is_the_rule_s_own_words_and_numbers():
     """The build's line, the reduction a reader sees and the two defaults are
     what the archive's size rule answers for the frame the page describes."""
@@ -155,8 +146,38 @@ def test_the_large_waveform_example_is_the_rule_s_own_words_and_numbers():
     hourly = SeedKnobs(
         **yaml.safe_load(_code_block(VA_PAGE, "yaml", "apart from the cadence"))["va_archiver"]
     )
-    cost = _code_block(VA_PAGE, "text", "before it compresses them:")
-    assert cost.splitlines() == hourly.waveform_cost_notes({"CAM:image": frame})
+    cost = _code_block(VA_PAGE, "text", "trace of 1,024 elements:")
+    assert hourly.stored_waveform("CAM:image", frame).stored_shape == (104, 139)
+    assert not hourly.stored_waveform("SCOPE:trace", [131_072]).reduced
+    assert cost.splitlines() == hourly.waveform_cost_notes(
+        {"CAM:image": frame, "SCOPE:trace": [1024]}
+    )
+    # The page's sizes of a whole trace of 131,072 elements, a document a minute.
+    (whole,) = [
+        line
+        for line in hourly.waveform_cost_notes({"SCOPE:trace": [131_072]})
+        if line.startswith("1 archived")
+    ]
+    assert "about 85.8 GB" in whole
+
+    by_dimension = SeedKnobs(
+        **yaml.safe_load(_code_block(VA_PAGE, "yaml", "apart by their dimensions"))["va_archiver"]
+    )
+    counted = _code_block(VA_PAGE, "text", "two cameras and a trace of 1,024 elements:")
+    assert counted.splitlines() == by_dimension.waveform_cost_notes(
+        {"CAM:image": frame, "CAM:spot": [300, 300], "SCOPE:trace": [1024]}
+    )
+    assert not by_dimension.stored_waveform("SCOPE:trace", [1, 131_072]).reduced
+
+    smaller = yaml.safe_load(_code_block(VA_PAGE, "yaml", "The third key states it"))
+    assert (
+        SeedKnobs(**smaller["va_archiver"])
+        .waveform_note("CAM:image", frame)
+        .endswith(
+            "stored shape [104, 139], 14,456 elements (va_archiver.waveform_oversize: downsample, "
+            "va_archiver.waveform_reduced_elements: 16,000)"
+        )
+    )
 
     block = yaml.safe_load(_code_block(VA_PAGE, "yaml", "Large waveforms"))["va_archiver"]
     assert block == {
@@ -220,11 +241,17 @@ def test_a_read_only_run_blocks_the_tools_a_server_lists_under_writes(tmp_path: 
     assert "mcp__my-server__read_data" not in blocked
 
 
-def test_the_reserved_write_tool_names_the_page_lists_are_the_refused_ones():
+def test_a_server_tool_named_like_a_framework_tool_is_gated_as_the_servers_own():
+    """add-mcp-server.rst: a server's ``execute`` is gated as that server's write tool."""
     page = " ".join(ADD_SERVER_PAGE.read_text().split())
-    sentence = page[page.index("A write tool may not take") :].split("the build refuses it")[0]
-    listed = re.findall(r"``([a-z_*]+)``", sentence)
-    assert listed == [*HOOK_DISPATCHED_TOOLS, f"{QUEUE_TOOL_PREFIX}*"]
+    assert "the hooks tell framework tools by full name (``mcp__python__execute``)" in page
+    servers = resolve_servers(
+        {"servers": {"my-server": {"command": "my-server", "writes": ["execute"]}}}, {}
+    )
+    prefixes = framework_server_prefixes(servers)
+    assert "mcp__python__" in prefixes
+    assert "mcp__my-server__" not in prefixes
+    assert "mcp__my-server__execute" in facility_write_tools(servers)
 
 
 # ---------------------------------------------------------------------------
@@ -272,13 +299,6 @@ def test_every_route_in_the_queue_table_is_one_the_bridge_serves():
 def test_the_mya_client_floor_is_the_connectors_floor():
     floors = re.findall(r"jlab-archiver-client>=([\d.]+)", CONNECTORS_PAGE.read_text())
     assert floors == [_REQUIRED_CLIENT]
-
-
-def test_the_phoebus_curl_line_is_the_servers_hint():
-    command = _code_block(PHOEBUS_PAGE, "bash", "the server's own error message").strip()
-    hint = re.search(r"e\.g\. (curl [^\s\"]+?)\.?\"", PHOEBUS_TOOLS.read_text())
-    assert hint is not None
-    assert command == hint.group(1)
 
 
 def test_the_query_json_example_has_the_recorded_keys():

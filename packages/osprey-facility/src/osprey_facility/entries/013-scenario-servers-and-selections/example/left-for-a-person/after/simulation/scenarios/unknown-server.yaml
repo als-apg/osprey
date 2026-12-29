@@ -1,0 +1,5 @@
+stopped_servers:
+  - sim-GUN
+channel_faults:
+  unreachable:
+    - BR:DCCT:CURRENT

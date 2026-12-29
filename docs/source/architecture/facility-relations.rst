@@ -69,7 +69,9 @@ a contested claim is an edge under the contested twin of its predicate, a
 superseded claim is no edge, and the ``facility_graph`` settings choose which
 claims also become claim nodes. The facts view and the channel finder's
 hierarchical and middle-layer indexes read the projected place, not the
-claims. The in-context index, pyAML, simulator, Bluesky, limits and benchmark
+claims. The pyAML view reads one relation: the accepted ``part_of`` claims
+that make devices the strengths of a combined-function magnet, and it stops on
+a contested one. The in-context index, simulator, Bluesky, limits and benchmark
 views read no relation; a claim changes none of them.
 
 The sector-3 example

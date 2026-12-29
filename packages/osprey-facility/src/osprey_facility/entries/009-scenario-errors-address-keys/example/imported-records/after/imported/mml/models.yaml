@@ -1,0 +1,5 @@
+- name: BR
+  wiring:
+  - address: BR:DIAG:BPM:02:POSITION:X
+    element: BPM02
+    engine: {axis: x}

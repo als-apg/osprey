@@ -166,6 +166,37 @@ class TestLogoutRevokesBrowserSessions:
         assert "SameSite=Lax" in header
         assert "Secure" not in header
 
+    def test_delete_cookie_matches_the_exchange_under_an_explicit_prefix(self, workspace_dir):
+        """A delete on another path or name would leave the session cookie in the jar.
+
+        Under ``OSPREY_TERMINAL_URL_PREFIX`` the exchange sets the cookie with
+        ``Path=<prefix>/`` and a prefix-specific name, so the logout's expiry
+        has to name both the same way.
+        """
+        from osprey.interfaces.common_middleware import session_cookie_name
+
+        prefix = "/jupyter/user/alice/proxy/8087"
+        with terminal_client(
+            workspace_dir,
+            patch.dict(
+                "os.environ",
+                {"OSPREY_TERMINAL_URL_PREFIX": f"{prefix}/", "OSPREY_WEB_PORT": "8087"},
+            ),
+        ) as c:
+            resp = c.post("/api/terminal/logout")
+            name = session_cookie_name()
+
+        assert name != "osprey_terminal_session_8087"
+        deletes = [
+            value
+            for key, value in resp.headers.multi_items()
+            if key.lower() == "set-cookie" and value.startswith(f"{name}=;")
+        ]
+        assert len(deletes) == 1
+        attributes = [part.strip() for part in deletes[0].split(";")]
+        assert f"Path={prefix}/" in attributes
+        assert "Max-Age=0" in attributes
+
     def test_revocation_reaches_the_on_disk_store(self, tmp_path, monkeypatch, workspace_dir):
         """A revocation that lived only in memory would be undone by a restart.
 

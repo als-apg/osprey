@@ -5,7 +5,8 @@
   "metadata": {
     "title": "_cavity",
     "source": {
-      "type": "bob-converter"
+      "type": "bob-converter",
+      "sourceFile": "storage-ring/rf-phoebus/_cavity.bob"
     },
     "size": {
       "width": 300,

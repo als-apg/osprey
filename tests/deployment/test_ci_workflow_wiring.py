@@ -1851,10 +1851,11 @@ UNIT_LANE_IGNORE_EXEMPTIONS = frozenset(
         "tests/va/test_timed_passes_live.py",
         "tests/va/test_injection_live.py",
         "tests/va/test_turn_by_turn_live.py",
-        "tests/va/test_stopped_servers_live.py",
+        "tests/va/test_unreachable_channels_live.py",
         "tests/va/test_server_fleet_live.py",
         "tests/va/test_put_kinds_live.py",
         "tests/va/test_put_record_live.py",
+        "tests/va/test_waveform_stream_live.py",
     }
 )
 
@@ -4508,7 +4509,8 @@ def test_only_the_model_free_lane_files_carry_the_marker(workflow: dict[str, Any
     anywhere else under ``tests/e2e/`` is read from source instead of from a
     whole-directory collection."""
     root = CI_YML.parents[2]
-    lane = set(_model_free_lanes_paths(workflow))
+    # A module no CI job runs claims no lane, and runs with no provider named.
+    lane = {*_model_free_lanes_paths(workflow), *framework_checks.E2E_OFF_CI}
     stray = sorted(
         path.relative_to(root).as_posix()
         for path in (root / "tests" / "e2e").rglob("test_*.py")
@@ -5385,10 +5387,11 @@ def test_every_browser_suite_is_collected_by_exactly_one_browser_step(
     workflow: dict[str, Any],
 ) -> None:
     collectors = _browser_collectors(workflow)
+    # A module no CI job runs is collected by no step, and by exactly none.
     wrong = {
         suite: collectors.get(suite, [])
         for suite in _browser_suites_on_disk()
-        if len(collectors.get(suite, [])) != 1
+        if len(collectors.get(suite, [])) != (0 if suite in framework_checks.E2E_OFF_CI else 1)
     }
     assert wrong == {}, (
         f"browser suites not collected by exactly one browser-lane step (the unit lane "
@@ -6459,6 +6462,10 @@ def test_unit_lane_uploads_its_diagnostics(workflow: dict[str, Any]) -> None:
     assert upload["with"]["path"].rstrip("/") == "ci-diag"
     summary = _find_named_step(workflow, UNIT_TEST_JOB, "Summarise lane diagnostics")
     assert summary["if"] == "always()"
+    crashes = _find_named_step(workflow, UNIT_TEST_JOB, "Collect macOS crash reports")
+    assert crashes["if"] == "always() && runner.os == 'macOS'"
+    names = [step.get("name") for step in workflow["jobs"][UNIT_TEST_JOB]["steps"]]
+    assert names.index(crashes["name"]) < names.index(upload["name"])
 
 
 def test_unit_lane_uploads_its_diagnostics__mutation_narrows_to_failure() -> None:
@@ -11932,7 +11939,7 @@ def test_the_package_gate_blocks_the_build(release: dict[str, Any] | None = None
     jobs = release["jobs"]
     assert jobs[PACKAGE_GATE_JOB]["needs"] == [RESOLVE_JOB]
     needs = jobs[PACKAGE_BUILD_JOB]["needs"]
-    assert needs == [RESOLVE_JOB, PACKAGE_GATE_JOB], f"the build needs {needs}"
+    assert needs == [RESOLVE_JOB, PACKAGE_GATE_JOB, UPGRADE_CHECK_JOB], f"the build needs {needs}"
     assert jobs[PACKAGE_GATE_JOB]["permissions"]["actions"] == "read"
 
 
@@ -12713,6 +12720,113 @@ def test_the_on_main_check_refuses_a_commit_main_cannot_reach(tmp_path: Path) ->
     refused = run(off_main)
     assert refused.returncode == 1
     assert "v2026.10.0" in refused.stdout and "is not on main" in refused.stdout
+
+
+# ---------------------------------------------------------------------------
+# Neither release workflow publishes while the upgrade ledger is not ready
+# ---------------------------------------------------------------------------
+#
+# `scripts/check_upgrade_release.py` judges the tag. Both workflows run it in a
+# job of the same name that the build and the publish wait for. An
+# osprey-connectors tag has nothing to judge: there the job skips its steps and
+# succeeds, because a job skipped whole would skip the build and the publish.
+
+UPGRADE_CHECK_JOB = "verify-upgrade-release"
+UPGRADE_CHECK_RUN = 'uv run python scripts/check_upgrade_release.py --tag "$TAG_NAME"'
+UPGRADE_CHECK_SYNC = "uv sync --locked --extra dev"
+#: The `if:` of each step after the checkout in release-package.yml.
+NOT_CONNECTORS = "needs.resolve.outputs.key != 'connectors'"
+
+_RELEASE_LOADERS: dict[str, Callable[[], dict[str, Any]]] = {
+    RELEASE_YML.name: _load_release,
+    PACKAGE_RELEASE_YML.name: _load_package_release,
+}
+_each_release_workflow = pytest.mark.parametrize("name", sorted(_RELEASE_LOADERS))
+
+
+@_each_release_workflow
+def test_the_upgrade_check_blocks_the_build_and_the_publish(
+    name: str, release: dict[str, Any] | None = None
+) -> None:
+    jobs = (release if release is not None else _RELEASE_LOADERS[name]())["jobs"]
+    for job in ("build", PUBLISH_JOB):
+        assert UPGRADE_CHECK_JOB in jobs[job]["needs"], (
+            f"{name}: {job} does not wait for {UPGRADE_CHECK_JOB}"
+        )
+
+
+@_each_release_workflow
+@pytest.mark.parametrize("job", ["build", PUBLISH_JOB])
+def test_the_upgrade_check_blocks__mutation_drops_the_need(name: str, job: str) -> None:
+    mutated = _RELEASE_LOADERS[name]()
+    mutated["jobs"][job]["needs"].remove(UPGRADE_CHECK_JOB)
+    with pytest.raises(AssertionError, match=f"{job} does not wait for"):
+        test_the_upgrade_check_blocks_the_build_and_the_publish(name, mutated)
+
+
+@_each_release_workflow
+def test_the_upgrade_check_judges_the_tag_from_the_locked_project(
+    name: str, release: dict[str, Any] | None = None
+) -> None:
+    """The job installs the lock file's versions over the full history, runs the
+    script on the pushed tag, and a refusal fails it."""
+    release = release if release is not None else _RELEASE_LOADERS[name]()
+    job = release["jobs"][UPGRADE_CHECK_JOB]
+    checkout, uv, sync, check = job["steps"]
+    assert checkout["uses"].startswith("actions/checkout@")
+    assert checkout["with"]["fetch-depth"] == 0, f"{name}: the upgrade check checks out shallow"
+    assert uv["uses"] == "./.github/actions/setup-uv"
+    assert sync["run"].strip() == UPGRADE_CHECK_SYNC
+    assert check["run"].strip() == UPGRADE_CHECK_RUN, f"{name}: the job runs {check['run']!r}"
+    assert check["env"] == {"TAG_NAME": "${{ github.ref_name }}"}
+    assert not [part for part in (job, *job["steps"]) if "continue-on-error" in part], (
+        f"{name}: a refusal does not fail the job"
+    )
+
+
+@_each_release_workflow
+def test_the_upgrade_check_judges_the_tag__mutation_shallow_checkout(name: str) -> None:
+    mutated = _RELEASE_LOADERS[name]()
+    mutated["jobs"][UPGRADE_CHECK_JOB]["steps"][0]["with"]["fetch-depth"] = 1
+    with pytest.raises(AssertionError, match="checks out shallow"):
+        test_the_upgrade_check_judges_the_tag_from_the_locked_project(name, mutated)
+
+
+@_each_release_workflow
+def test_the_upgrade_check_judges_the_tag__mutation_ignores_a_refusal(name: str) -> None:
+    mutated = _RELEASE_LOADERS[name]()
+    mutated["jobs"][UPGRADE_CHECK_JOB]["continue-on-error"] = True
+    with pytest.raises(AssertionError, match="a refusal does not fail the job"):
+        test_the_upgrade_check_judges_the_tag_from_the_locked_project(name, mutated)
+
+
+def test_the_upgrade_check_stands_down_for_connectors_alone(
+    release: dict[str, Any] | None = None, package: dict[str, Any] | None = None
+) -> None:
+    """Every step of release.yml's job runs. In release-package.yml a connectors
+    tag skips all but the checkout, and every other stream runs all of them."""
+    release = release if release is not None else _load_release()
+    package = package if package is not None else _load_package_release()
+    assert "connectors" in PACKAGE_STREAMS, "no stream has the key the job stands down for"
+    assert [s.get("if") for s in release["jobs"][UPGRADE_CHECK_JOB]["steps"]] == [None] * 4
+    job = package["jobs"][UPGRADE_CHECK_JOB]
+    assert job["needs"] == [RESOLVE_JOB]
+    conditions = [s.get("if") for s in job["steps"]]
+    assert conditions == [None, *[NOT_CONNECTORS] * 3], f"the steps run on {conditions}"
+
+
+def test_the_upgrade_check_stands_down__mutation_a_connectors_tag_installs() -> None:
+    mutated = _load_package_release()
+    del mutated["jobs"][UPGRADE_CHECK_JOB]["steps"][2]["if"]
+    with pytest.raises(AssertionError, match="the steps run on"):
+        test_the_upgrade_check_stands_down_for_connectors_alone(package=mutated)
+
+
+def test_the_upgrade_check_stands_down__mutation_a_facility_tag_is_not_judged() -> None:
+    mutated = _load_package_release()
+    mutated["jobs"][UPGRADE_CHECK_JOB]["steps"][3]["if"] = "needs.resolve.outputs.key == 'panels'"
+    with pytest.raises(AssertionError, match="the steps run on"):
+        test_the_upgrade_check_stands_down_for_connectors_alone(package=mutated)
 
 
 # ---------------------------------------------------------------------------
@@ -13513,6 +13627,11 @@ WEB_TERMINAL_CLEANUP_STEPS: dict[tuple[str, str], tuple[str, ...]] = {
         "osprey-e2e-open-multiuser",
     ),
     ("jupyter-panel-e2e", "Clean up any stranded stack resources"): ("osprey-e2e-jnb",),
+    ("optimizer-environments-e2e", "Clean up any stranded stack resources"): (
+        "osprey-e2e-optimizer-roster",
+        "osprey-e2e-optimizer-single",
+        "osprey-e2e-optimizer-published",
+    ),
 }
 
 #: The lanes whose deploy builds the auth sidecar, which is ``<project>-auth``
@@ -16955,6 +17074,8 @@ CALLER_SETUP_STEPS: dict[str, tuple[str, ...]] = {
     UNIT_TEST_JOB: (
         "Start pulling the container suites' images",
         "Fetch the pinned neosemantics (n10s) jar for the graph suites",
+        # Copies files into the lane's artifact (test_unit_lane_uploads_its_diagnostics).
+        "Collect macOS crash reports",
     ),
     # The canopy-contract job decides whether the change needs the contract,
     # then reads the pins, fetches and installs CANOPY, and copies the verdict
@@ -17371,6 +17492,28 @@ def test_every_full_check_is_called_on_ci__mutation_drops_mypy_from_the_batch() 
     assert _checks_missing_from_ci(mutated) == ["mypy: no caller step runs it"]
 
 
+#: The engine packages' public-name checks, each run by the lint step's one batch.
+ENGINE_PUBLIC_NAMES = ("pyorbit-public-names", "dt4acc-public-names")
+
+
+def test_the_lint_step_runs_the_engine_packages_public_names(raw_workflow: dict[str, Any]) -> None:
+    """An engine package's public API is held narrow by its own check; the lint
+    step runs each of them, so a stray export fails the merge, not a later read."""
+    step = _find_named_step(raw_workflow, LINT_JOB, MYPY_STEP)
+    named = {word for call in _check_calls(step) for word in call[1:]}
+    assert set(ENGINE_PUBLIC_NAMES) <= named
+
+
+def test_the_lint_step_runs_the_engine_packages_public_names__mutation_drops_dt4acc() -> None:
+    mutated = _load_raw_workflow()
+    step = _find_named_step(mutated, LINT_JOB, MYPY_STEP)
+    assert step["run"].count(" dt4acc-public-names") == 1, "the batch moved; mutation is stale"
+    step["run"] = step["run"].replace(" dt4acc-public-names", "")
+    with pytest.raises(AssertionError):
+        test_the_lint_step_runs_the_engine_packages_public_names(mutated)
+    assert _checks_missing_from_ci(mutated) == ["dt4acc-public-names: no caller step runs it"]
+
+
 def test_every_full_check_is_called_on_ci__mutation_runs_live_ca_on_every_cell() -> None:
     """Off its venue the check reports that it did not run and exits clean, so
     a step on a macOS cell would be green over nothing."""
@@ -17469,7 +17612,7 @@ def test_the_gate_runs_each_ci_step_once__mutation_drops_the_line(row: CallerCal
 def test_the_gate_runs_each_ci_step_once__mutation_hardcodes_a_second_base() -> None:
     (row,) = [row for row in GATE_CALLS if row.step == CHANGELOG_STEP]
     source = _tier_source("full", CI_BASE)
-    (command,) = _ci_commands(row)
+    command = _ci_commands(row)[0]
     mutated = source.replace(command, command + " --base origin/main", 1)
     assert mutated != source, f"the full tier has no {command!r}; mutation is stale"
     with pytest.raises(AssertionError):
@@ -18730,6 +18873,88 @@ def test_the_pyorbit_lane_uploads_the_wheel_it_builds(workflow: dict[str, Any]) 
     assert index > build
     assert upload["with"]["path"] == "dist/osprey_pyorbit-*.whl"
     assert upload["with"]["if-no-files-found"] == "error"
+
+
+# ---------------------------------------------------------------------------
+# The dt4acc engine package's lane: the suite with dt4acc-lib and without the
+# framework, the wheel kept, then the machine fixture with every package.
+# ---------------------------------------------------------------------------
+
+DT4ACC_JOB = "osprey-dt4acc"
+DT4ACC_FIXTURE_TEST = "tests/facility/test_dt4acc_machine_fixture.py"
+
+
+def _dt4acc_steps(wf: dict[str, Any]) -> list[dict[str, Any]]:
+    return _jobs(wf)[DT4ACC_JOB]["steps"]
+
+
+def _dt4acc_step_running(wf: dict[str, Any], needle: str) -> tuple[int, dict[str, Any]]:
+    hits = [
+        (index, step)
+        for index, step in enumerate(_dt4acc_steps(wf))
+        if needle in str(step.get("run", ""))
+    ]
+    assert len(hits) == 1, f"want one {DT4ACC_JOB} step running {needle!r}, got {len(hits)}"
+    return hits[0]
+
+
+def test_the_dt4acc_lane_runs_on_amd64_requires_the_library_and_gates_the_merge(
+    workflow: dict[str, Any],
+) -> None:
+    job = _jobs(workflow)[DT4ACC_JOB]
+    assert job["runs-on"] == "ubuntu-latest"
+    assert job["env"]["OSPREY_DT4ACC_REQUIRE_LIB"] == "1"
+    assert DT4ACC_JOB in _jobs(workflow)[GATE_JOB]["needs"]
+    assert not any("image" in str(step.get("run", "")) for step in _dt4acc_steps(workflow))
+
+
+def test_the_dt4acc_lane_runs_the_suite_with_the_library_and_without_the_framework(
+    workflow: dict[str, Any],
+) -> None:
+    sync, step = _dt4acc_step_running(workflow, "--package osprey-dt4acc --group lib")
+    assert "uv sync --locked --package osprey-dt4acc --group lib" in step["run"]
+    refuse, step = _dt4acc_step_running(workflow, "find_spec")
+    for held in ("'osprey'", "'osprey-framework'"):
+        assert held in step["run"], held
+    host, step = _dt4acc_step_running(workflow, "pytest -c packages/osprey-dt4acc/pyproject.toml")
+    assert "packages/osprey-dt4acc/tests" in step["run"]
+    assert "--no-sync" in step["run"]
+    assert "-m" not in shlex.split(step["run"]), "the suite deselects nothing"
+    full, _ = _dt4acc_step_running(workflow, "uv sync --locked --all-packages")
+    assert sync < refuse < host < full
+
+
+def test_the_dt4acc_lane_uploads_the_wheel_it_builds_before_installing_the_framework(
+    workflow: dict[str, Any],
+) -> None:
+    build, step = _dt4acc_step_running(workflow, "uv build --package osprey-dt4acc")
+    assert "twine check" in step["run"]
+    uploads = [
+        (index, step)
+        for index, step in enumerate(_dt4acc_steps(workflow))
+        if str(step.get("uses", "")).startswith("actions/upload-artifact@")
+    ]
+    assert len(uploads) == 1
+    index, upload = uploads[0]
+    assert index > build
+    assert upload["with"]["path"] == "dist/osprey_dt4acc-*.whl"
+    assert upload["with"]["if-no-files-found"] == "error"
+    syncs = [
+        index
+        for index, step in enumerate(_dt4acc_steps(workflow))
+        if "uv sync" in str(step.get("run", ""))
+    ]
+    assert len(syncs) == 2 and syncs[0] < build < syncs[1]
+
+
+def test_the_dt4acc_lane_runs_the_machine_fixture_with_every_package_and_the_library(
+    workflow: dict[str, Any],
+) -> None:
+    full, step = _dt4acc_step_running(workflow, "uv sync --locked --all-packages")
+    assert "--group lib" in step["run"] and "--extra dev" in step["run"]
+    fixture, step = _dt4acc_step_running(workflow, DT4ACC_FIXTURE_TEST)
+    assert "uv run --locked --all-packages --group lib --extra dev" in step["run"]
+    assert full < fixture
 
 
 def test_the_pyorbit_image_builds_pyorbit3_at_its_pinned_commit_with_a_checksum() -> None:

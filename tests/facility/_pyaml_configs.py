@@ -39,6 +39,7 @@ def _lattice() -> Any:
         elements += [
             at.Quadrupole(f"QF{cell}", 0.3, 0.6),
             at.Drift(f"D{cell}A", 0.4),
+            at.Octupole(f"OC{cell}", 0.0, [0.0] * 4, [0.0] * 4),
             at.Sextupole(f"SF{cell}", 0.2, 5.0),
             at.Drift(f"D{cell}B", 0.4),
             at.Sextupole(f"HC{cell}", 0.1, 0.0, KickAngle=[0.0, 0.0]),
@@ -73,7 +74,10 @@ def _linear(setpoint: str, unit: str, **values: Any) -> dict[str, Any]:
 
 
 def ring() -> dict[str, Any]:
-    """The mappable configuration: every element expressible, every name the view's."""
+    """The mappable configuration: every element expressible, every name the view's.
+
+    A ``QD`` is on a power supply's setpoint, so its name is not its address.
+    """
     devices: list[dict[str, Any]] = []
     for cell in range(1, CELLS + 1):
         devices += [
@@ -90,7 +94,7 @@ def ring() -> dict[str, Any]:
             _magnet(
                 "quadrupole",
                 f"QD{cell}",
-                _linear(f"QD{cell}[A]", "1/m", calibration_factor=-0.012),
+                _linear(f"PS:QD{cell}:SP[A]", "1/m", calibration_factor=-0.012),
             ),
             _magnet(
                 "sextupole",

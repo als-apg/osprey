@@ -135,13 +135,13 @@ def _channels(served: Any, name: str) -> list[str]:
 
 def test_the_view_serves_both_models_of_the_chain(served: Any) -> None:
     """The render the container mounts names each model of the tree as served."""
-    names = served.tree.view.served()
+    names = served.tree.view.simulated()
 
     assert MODELS == _chain().MODELS
     assert set(MODELS) <= set(names)
     for name in MODELS:
         model = _model(served, name)
-        assert model.served, name
+        assert model.simulated, name
         assert model.deck is not None and model.deck.is_file(), name
 
 
@@ -242,6 +242,7 @@ def _measuring(served: Any) -> gm.Deployment:
         json.dumps(
             {
                 "server_prefixes": ["mcp__python__"],
+                "framework_prefixes": ["mcp__python__"],
                 "approval_prefixes": ["mcp__python__"],
                 "measurement": hook_measurement(facts, render),
             }
@@ -267,7 +268,7 @@ async def test_a_pyaml_measure_on_the_chain_writes_the_simulator_alone(
             deployment, "pyaml_measure", {"kind": "orm", "model": MEASURED}
         )
 
-    assert f"Model: {MEASURED}\nKind: orm\n" in asked.reason
+    assert f"\n> Model: {MEASURED} | Kind: orm\n" in asked.reason
     assert answer.error is None, answer.text
     assert answer.result is not None and answer.result["completed"] is True, answer.text
     assert gm.holder(deployment) is None

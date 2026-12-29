@@ -32,6 +32,7 @@ from claude_agent_sdk import (
     UserMessage,
 )
 
+from osprey.agent_runner.primitives import SDK_MESSAGE_MAX_BYTES
 from osprey.mcp_server.dispatch_worker import dispatch_api, run_stats, sdk_runner
 from tests._agent_cli import STUB_AGENT_CLI
 from tests.dispatch_worker._runner import drain, stub_osprey_helpers
@@ -192,6 +193,7 @@ async def test_the_agent_options_are_the_ones_dispatch_always_built(monkeypatch,
         mcp_servers=str(render_dir / ".mcp.json"),
         strict_mcp_config=True,
         cli_path=STUB_AGENT_CLI,
+        max_buffer_size=SDK_MESSAGE_MAX_BYTES,
         extra_args={"thinking-display": "summarized"},
     )
     assert sorted(options.env) == sorted(_ENV_KEYS)

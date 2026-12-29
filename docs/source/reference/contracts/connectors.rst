@@ -86,6 +86,9 @@ on the difference:
   error also states whether the active target's gateway answered when the
   channel failed, under ``details.target_reachability``: ``state`` is
   ``reached``, ``down``, or ``unmeasured`` when no gateway could be probed.
+  When the active target has a channel directory and it does not list the
+  name, the error says so and offers up to five listed names that end with
+  the name, under ``details.channel_directory``.
 - ``ConnectorUnavailableError`` -- the connector's own transport is gone: its
   context, its service or its connector-host child. It is a
   ``ConnectionError``. Its supervisor replaces the connector once per
@@ -283,12 +286,12 @@ It is spelled in ``tiers/*.yml`` and, for the root or single-user render, in
 the deployment root; a shared login is always ``never``. A tier
 overrides the root. Only ``asked`` and ``allowed`` arm; any other value, and no
 key at all, reads ``never``. The tier is a ceiling, not a selection: an armed
-tier may write to every machine the deployment configures, and the switch picks
-which and how. Connector blocks carry transport facts only. On a ``never``
+tier may write to every control target the deployment configures, and the
+write switch picks which and how. Connector blocks carry transport facts only. On a ``never``
 render the build denies the write tools outright, so they are refused before
 any per-call check.
 
-**The switch** is one login's, per machine, set from :ref:`the control-target
+**The write switch** is one login's, per target, set from :ref:`the control-target
 chip <web-terminal-session-posture>` to *off* (writes refused, the default),
 *asked* (every governed write prompts a person) or *allowed* (governed writes
 run unprompted). It is read on every write, so a move reaches a session already
@@ -296,7 +299,7 @@ running. Moving it to off is never refused. A position past the tier acts as
 the tier, and arms again when the tier is restored.
 
 **The governed set** is the tools the position decides for: ``channel_write``,
-write-mode ``execute`` and ``execute_file``, ``pyaml_measure``, ``queue_add``,
+write-mode ``execute`` and ``execute_file``, ``pyaml_measure``, ``pyaml_apply``, ``queue_add``,
 ``queue_start``, and every declared facility write tool wired to both the
 writes check and the approval hook. ``approval.*`` keys have no say over them;
 every other tool keeps its ``approval.tools.<tool>`` policy.
@@ -335,17 +338,17 @@ refuses names the reason:
        or mapped ``never``.
    * - 7
      - ``record_unavailable``
-     - the owner's switch record cannot be read. An absent record is not
+     - the owner's write switch record cannot be read. An absent record is not
        unavailable: it is every switch at ``off``.
    * - 8
      - ``switch_off``
-     - the owner's switch is at ``off`` for this machine.
+     - the owner's write switch is at ``off`` for this target.
    * - 9
      - ``launch_pinned``
      - the run was started with writes held off for this machine.
 
 Two reasons come from outside the verdict: the EPICS connector refuses
-``switching`` while its write gateway has not yet followed the switch, and the
+``switching`` while its write gateway has not yet followed the target switch, and the
 chip refuses a widening with ``stopped_since`` when a stop landed after it
 began. The package's verdict, the connector and the stdlib hook twin share the
 order above, so a write is refused for the same reason on every side.
@@ -448,12 +451,15 @@ sight, or a ledger that cannot be read, does, until it expires. Another
 owner's directory is not read. A grant file that cannot be read is logged and
 left out of that check; it refuses every write under it already. Both
 surfaces also refuse a target the deployment does not configure, a ceiling of
-``never`` or ``unknown``, a range outside the limits database, and a channel
-without a numeric range there; the chip also refuses in a read-only run. The
-ceiling is the one the program's own writes will meet: for a request in
-``var/write_ledger/requests`` (a program in a shared container), the login map
-the build staged for those containers; for one filed on the host, the rendered
-config, as the web terminal on the host reads it.
+``never`` or ``unknown``, a range outside the channel's limits on the target, a
+listed channel without a numeric range, a channel the connector refuses to
+write, and limits that cannot be read. An approval is held to the limits
+database also where limits checking is off. A channel with no known limits that
+the connector would write can be approved, and is marked. The chip also refuses
+in a read-only run. The ceiling is the one the program's own writes will meet:
+for a request in ``var/write_ledger/requests`` (a program in a shared
+container), the login map the build staged for those containers; for one filed
+on the host, the rendered config, as the web terminal on the host reads it.
 A refusal names every channel that cannot be approved.
 
 An approval is the confirmation for every write the run makes inside it, a
@@ -471,7 +477,7 @@ the gateway it can reach.
 **How a grant ends.** Every step spent (``auth_exhausted``); its expiry
 (``auth_expired``); its lease lapsing — not renewed in time, or its holder
 gone (``auth_lease_lapsed``); a stop (``auth_revoked``); for a self-issued
-grant, its owner's switch leaving ``allowed``. None of these is undone:
+grant, its owner's write switch leaving ``allowed``. None of these is undone:
 nothing renews a budget or revives a lease, and the program asks again. The
 chip, ``osprey write-authorization list`` and ``osprey status`` read the
 holder's ledger and show a grant whose steps are spent or whose lease lapsed
@@ -482,7 +488,7 @@ marks every grant on the named machines (every grant for ``"all"``) revoked
 inside its record lock; ``"all"`` also moves the epoch, which ends every grant
 issued under the old one. A stop whose marks cannot be written moves the epoch
 as well, so it ends every grant of that owner rather than none. A self-issued
-grant ends once its owner's switch leaves ``allowed``.
+grant ends once its owner's write switch leaves ``allowed``.
 
 **Reasons.** Each ``auth_*`` reason is a member of
 ``osprey_connectors.refusals.REASONS`` with its phrase, and arrives as
@@ -501,7 +507,7 @@ grant ends once its owner's switch leaves ``allowed``.
      - the grant names another owner, or another holder than the writing
        process's acting identity.
    * - ``auth_channel``
-     - the grant covers another machine, the write names no channel, or a
+     - the grant covers another control target, the write names no channel, or a
        channel the grant does not list.
    * - ``auth_revoked``
      - the grant is marked revoked, the record's epoch has moved past it, or a
@@ -530,17 +536,21 @@ Earlier releases armed writes per connector type, with
 ``control_system.writes_enabled`` and
 ``control_system.connector.<type>.writes_enabled``. Those keys are retired.
 
-- **Run** ``osprey init --revalidate``. It rewrites every layer to the tier
-  key in place: a layer with a literal ``true`` in its flat or any per-type key
-  becomes ``writes: allowed`` --- for every machine, not only the type it
+- **Run** ``osprey upgrade`` (:ref:`upgrading-osprey`). It rewrites every
+  layer to the tier key in place:
+  a layer with a literal ``true`` in its flat or any per-type key becomes
+  ``writes: allowed`` --- for every control target, not only the type it
   named; any other value becomes ``never``. A shared login always becomes
-  ``never``.
-- **Until you do**, ``osprey build`` and ``osprey validate`` refuse the profile,
-  naming the retired key and the command that rewrites it.
+  ``never``. A layer it cannot decide is left to you, with a guide.
+- **Approval policies of governed tools are deleted.** The login's write switch,
+  not ``approval.tools.<tool>``, decides whether a governed write asks first. For
+  a login that must keep prompting, change ``writes: allowed`` to ``asked``.
+- **Until you do**, ``osprey build`` and ``osprey validate`` refuse the
+  repository, naming the step and ``osprey upgrade``.
 - **A render built before this release** is not reread with the old rule: at
   run time it has no tier key and reads ``never`` until it is rebuilt.
-- **Every machine starts at off.** After the rebuild, nothing writes until a
-  login moves a machine's switch from the chip. A scheduled dispatch job or a
+- **Every target starts at off.** After the rebuild, nothing writes until a
+  login moves a target's write switch from the chip. A scheduled dispatch job or a
   queue item with no owner no longer writes at all.
 - **A shell on a write tier is refused at build.** On an armed render, a
   ``claude_code.permissions.remove_deny`` that lifts ``Bash`` or ``Monitor``
@@ -549,14 +559,14 @@ Earlier releases armed writes per connector type, with
 - **Two edits by hand.** A facility tool that a server lists under
   ``permissions.ask``, or whose name carries a destructive marker, and that is
   missing from that server's ``mcp_servers.<server>.writes`` list, fails the
-  build: add it to the list. A non-empty ``control_system.write_tools`` fails
-  the build too: move each entry to its server's
+  build: add it to the list. A non-empty ``control_system.write_tools`` stops
+  ``osprey upgrade``: move each entry to its server's
   ``mcp_servers.<server>.writes`` and delete the key.
 - **Shared containers read a login→tier map.** The Bluesky queue and dispatch
   workers carry every login's job, so the build renders
   ``control_system.login_tiers`` (``{login: never | asked | allowed}``) into their
   config from the roster. A write there needs the container's tier, the
-  owner's mapped tier and the owner's switch; an owner the map does not name
+  owner's mapped tier and the owner's write switch; an owner the map does not name
   is refused ``owner_unknown``. Nothing at run time writes the map: rebuild
   after a roster change.
 - **A shared container's tier is its logins'.** A container that answers for
@@ -627,6 +637,10 @@ Limits Checking
 When enabled, every ``write_channel()`` call is validated against the limits
 database before the write reaches hardware. The database format is the
 per-channel configuration above.
+
+On EPICS, one record has one entry: a write to ``X.VAL`` or ``ca://X`` is held to
+the entry for ``X``, and the other way round. Two entries for one record refuse
+every write to it.
 
 Limits are optional, and ``mode`` chooses between two ways of using the
 database:

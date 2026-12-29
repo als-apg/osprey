@@ -27,7 +27,7 @@ from lume.variables import ScalarVariable, Variable
 
 from osprey_connectors.simulation.engines import ENGINE_GROUP
 from osprey_connectors.simulation.view import SCHEMAS
-from tests._simulator_view import view_channel, write_scenarios_view
+from tests._simulator_view import view_channel, view_record, write_scenarios_view
 
 #: The rendered config of a deployment serving the view's simulator in process.
 IN_PROCESS_CONFIG = """\
@@ -40,14 +40,14 @@ control_system:
       serving: in_process
 """
 
-#: The error text ``SR`` fails with while a scenario seeds its ``poison`` fault.
+#: The error text ``SR`` fails with while a scenario seeds its ``poison`` error.
 SR_ERROR = "closed orbit is not finite at 3 monitors"
 
 #: A scenario that fails ``SR``.
 SR_BROKEN = {
     "name": "sr-broken",
     "description": "SR cannot find a closed orbit.",
-    "faults": {"SR": {"writes": {"poison": 1.0}}},
+    "errors": {"SR": {"targets": {"poison": {"dose": 1.0}}, "stated": ["places.SR"]}},
 }
 
 #: The scenario every view lists.
@@ -83,7 +83,7 @@ def _build(model: str, wiring: Any, deck: Any, settings: Any, active: Any = None
     del model, wiring, settings
     if deck is not None:
         Path(deck).read_bytes()
-    if (active or {}).get("poison"):
+    if (active or {}).get("poison/dose"):
         raise RuntimeError(SR_ERROR)
     return _StubModel()
 
@@ -121,35 +121,35 @@ def write_simulator_view(
     """
     channels = [view_channel(_BPM, "SR"), view_channel(_TEXTURE_SP, role="setpoint")]
     documents = {
-        "served_models.json": {"models": ["SR", "texture"]},
+        "simulated_models.json": {"models": ["SR", "texture"]},
         "addresses.json": {
             "channels": sorted(channel["address"] for channel in channels),
-            "status": ["ca:SIM:SR:STATUS"],
+            "status": ["erf:SIM:SR:STATUS"],
         },
         "variables.json": {
-            "code": "ca",
+            "code": "erf",
             "models": [
                 {
                     "name": "SR",
                     "engine": "stub",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [
-                        {
-                            "id": "0",
-                            "address": _BPM,
-                            "direction": "read",
-                            "engine_role": "monitor",
-                            "plane": "x",
-                            "refresh": "pass",
-                        }
+                        view_record(
+                            "0",
+                            _BPM,
+                            "read",
+                            engine_role="monitor",
+                            plane="x",
+                            refresh="pass",
+                        )
                     ],
                 },
                 {
                     "name": "texture",
                     "engine": "texture",
-                    "served": True,
+                    "simulated": True,
                     "settings": {},
                     "deck": None,
                     "wiring": [],
@@ -157,7 +157,7 @@ def write_simulator_view(
             ],
             "channels": sorted(channels, key=lambda channel: channel["address"]),
         },
-        "seeds.json": {"seeds": {_TEXTURE_SP: {"nominal": 5.0}}},
+        "behaviours.json": {"behaviours": {_TEXTURE_SP: {"start": 5.0}}},
     }
     view = build / "data" / "simulator"
     view.mkdir(parents=True, exist_ok=True)
@@ -186,24 +186,24 @@ def add_deck_models(view: Path) -> None:
         {
             "name": "RING2",
             "engine": "stub",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": "decks/RING2.json",
             "wiring": [
-                {
-                    "id": "1",
-                    "address": RING2_READBACK,
-                    "direction": "read",
-                    "engine_role": "monitor",
-                    "plane": "x",
-                    "refresh": "pass",
-                }
+                view_record(
+                    "1",
+                    RING2_READBACK,
+                    "read",
+                    engine_role="monitor",
+                    plane="x",
+                    refresh="pass",
+                )
             ],
         },
         {
             "name": "BR",
             "engine": "stub",
-            "served": True,
+            "simulated": True,
             "settings": {},
             "deck": None,
             "wiring": [],
@@ -213,8 +213,8 @@ def add_deck_models(view: Path) -> None:
     (view / "variables.json").write_text(json.dumps(variables), encoding="utf-8")
     addresses = json.loads((view / "addresses.json").read_text(encoding="utf-8"))
     addresses["channels"] = sorted([*addresses["channels"], RING2_READBACK])
-    addresses["status"] = ["ca:SIM:RING2:STATUS", "ca:SIM:BR:STATUS", *addresses["status"]]
+    addresses["status"] = ["erf:SIM:RING2:STATUS", "erf:SIM:BR:STATUS", *addresses["status"]]
     (view / "addresses.json").write_text(json.dumps(addresses), encoding="utf-8")
-    served = json.loads((view / "served_models.json").read_text(encoding="utf-8"))
+    served = json.loads((view / "simulated_models.json").read_text(encoding="utf-8"))
     served["models"] = ["RING2", "BR", *served["models"]]
-    (view / "served_models.json").write_text(json.dumps(served), encoding="utf-8")
+    (view / "simulated_models.json").write_text(json.dumps(served), encoding="utf-8")

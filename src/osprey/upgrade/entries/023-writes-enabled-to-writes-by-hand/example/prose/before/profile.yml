@@ -1,0 +1,4 @@
+config:
+  # We keep writes_enabled on since the May shutdown.
+  control_system.writes: allowed  # was writes_enabled
+  agent.note: "writes_enabled in a value is not the key"

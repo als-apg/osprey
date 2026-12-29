@@ -1,0 +1,1 @@
+A Python run that reaches the execution timeout is now interrupted first and killed only if still running 30 seconds later, so a pyAML measurement stopped by the timeout writes back what a cancelled one does and reports what it moved.

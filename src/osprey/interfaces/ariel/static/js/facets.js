@@ -18,14 +18,15 @@
  *
  * Clicking a value toggles it in the store's `filter` (`toggleValue`); an
  * author click under Mine switches to All, because Mine scopes the author
- * itself. Clicking a histogram day sets `time` to that day. Rows are built
+ * itself. Clicking a histogram day sets `time` to that day. A set `channel`
+ * filter has no counts; its names are listed so a click clears them. Rows are built
  * with DOM APIs only: values are user text.
  */
 
 import { facilityDayKey } from '/design-system/js/facility-time.js';
 import { facetsApi } from './api.js';
 import { getState, setState, subscribe } from './store.js';
-import { TIME, mergeFilter, requestFilter, toggleValue } from './filter-state.js';
+import { CHANNEL, TIME, mergeFilter, requestFilter, toggleValue } from './filter-state.js';
 import { listingFilter } from './paging.js';
 import { isAbort, wireParams } from './search.js';
 
@@ -197,6 +198,12 @@ function render() {
 
   /** @type {HTMLElement[]} */
   const out = [];
+  const channels = /** @type {string[]} */ (selected[CHANNEL] ?? []);
+  if (channels.length) {
+    const { section: el, body } = section(CHANNEL, 'Channel');
+    body.append(...channels.map((name) => valueRow(CHANNEL, name, name, null, true, true)));
+    out.push(el);
+  }
   /** @type {Dimension|null} */
   let enhancement = null;
   for (const dim of dims) {
@@ -269,11 +276,12 @@ function dimensionSection(dim, values, selected, exact, labelOf) {
 }
 
 /**
- * One facet value row: `.osprey-nav-row` with its count in `.osprey-nav-badge`.
+ * One facet value row: `.osprey-nav-row` with its count, unless null, in
+ * `.osprey-nav-badge`.
  * @param {string} dim
  * @param {string} value
  * @param {string} label
- * @param {number} count
+ * @param {number|null} count
  * @param {boolean} exact
  * @param {boolean} pressed
  * @returns {HTMLButtonElement}
@@ -285,15 +293,19 @@ function valueRow(dim, value, label, count, exact, pressed) {
   btn.setAttribute('data-facet-dim', dim);
   btn.setAttribute('data-facet-value', value);
   btn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
-  const countText = exact ? String(count) : `≈${count}`;
-  btn.title = `${label} (${countText})`;
   const text = document.createElement('span');
   text.className = 'osprey-nav-label';
   text.textContent = label;
-  const badge = document.createElement('span');
-  badge.className = 'osprey-nav-badge';
-  badge.textContent = countText;
-  btn.append(text, badge);
+  btn.title = label;
+  btn.append(text);
+  if (count !== null) {
+    const countText = exact ? String(count) : `≈${count}`;
+    btn.title = `${label} (${countText})`;
+    const badge = document.createElement('span');
+    badge.className = 'osprey-nav-badge';
+    badge.textContent = countText;
+    btn.append(badge);
+  }
   btn.addEventListener('click', () => toggle(dim, value));
   return btn;
 }

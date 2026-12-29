@@ -1,4 +1,4 @@
-"""The step clock: counted ticks, selected by a served model's active scenarios.
+"""The step clock: counted ticks, selected by a simulated model's active scenarios.
 
 On the ``wall`` clock the step clock reads the wall clock. A scenario that
 states ``clock: passes`` selects the counted ticks instead while it is active:

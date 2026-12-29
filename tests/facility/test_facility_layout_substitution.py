@@ -34,7 +34,7 @@ _MOVED: dict[str, str] = {
     "fixes": "sources/fixes.yaml",
     "limits": "machine/limits.yaml",
     "models": "sim/models.yaml",
-    "seeds": "sim/seeds.yaml",
+    "behaviours": "sim/behaviours.yaml",
     "decks": "sim/decks",
     "measurement": "sim/measurement",
     "scenarios": "sim/scenarios",
@@ -159,7 +159,7 @@ for mode in ("in_context", "hierarchical"):
         records=FacilityRecords({"channels": []}),
         rendered_config=config,
         facility_dir=facility,
-        served=[],
+        simulated=[],
     )
     render = out / "bench" / mode
     (path,) = benchmarks.write_benchmarks_view(render / "data", inputs)
@@ -169,7 +169,7 @@ missing_inputs = ViewInputs(
     records=FacilityRecords({"channels": []}),
     rendered_config=config,
     facility_dir=no_tree,
-    served=[],
+    simulated=[],
 )
 try:
     benchmarks.write_benchmarks_view(out / "bench" / "missing" / "data", missing_inputs)
@@ -181,7 +181,7 @@ unwanted = benchmarks.benchmarks_wanted(
         records=FacilityRecords({"channels": []}),
         rendered_config=config,
         facility_dir=out / "empty-facility",
-        served=[],
+        simulated=[],
     )
 )
 
@@ -209,7 +209,7 @@ written_view = write_simulator_view(
         records=FacilityRecords(document),
         rendered_config={"control_system": {"type": "virtual_accelerator"}},
         facility_dir=facility,
-        served=[],
+        simulated=[],
     ),
 )
 copies = {
@@ -406,7 +406,7 @@ def test_the_import_writes_table_follows(probe: dict[str, Any]) -> None:
             ["records/groups.yaml", "group"],
             ["sim/models.yaml", "model"],
             ["sim/decks", "deck"],
-            ["sim/seeds.yaml", "seed"],
+            ["sim/behaviours.yaml", "seed"],
             ["machine/limits.yaml", "limit"],
             ["identity.yaml", "identity"],
             ["sim/measurement", "measurement"],

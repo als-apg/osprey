@@ -116,6 +116,20 @@ def _abort(
     raise click.Abort()
 
 
+def _load_repo_env(repo_root: Path) -> None:
+    """Load the deployment's own env chain into this process, as the verb enters it.
+
+    The verb is the entry point for this repository. The root group loaded the
+    chain of the directory the command was started in, which is a different
+    directory when the verb runs from a subdirectory or with ``--repo``, and
+    reading the rendered config never loads one. Loaded before anything below
+    expands a ``${VAR}`` or mints a token into ``.env``.
+    """
+    from osprey_connectors.config import load_project_dotenv
+
+    load_project_dotenv(repo_root)
+
+
 def _failure_cause(exc: BaseException, repo_root: Path) -> str:
     """The exception's own line, plus what it points at and does not carry.
 
@@ -685,10 +699,10 @@ def up_verb(
     from osprey.cli.summary_card import owns_summary_card, print_summary_card
     from osprey.deployment.container_lifecycle import up_as_built
     from osprey.deployment.container_ownership import ForeignCheckoutError
-    from osprey.repo_retired import deployment_root
+    from osprey.repo_roots import deployment_root
 
-    # Before anything starts, stops, renders or mints: a repo holding anything
-    # at a retired path is refused at the verb's entry, `--as-built` included.
+    # Before anything starts, stops, renders or mints: a repo that needs
+    # `osprey upgrade` is refused at the verb's entry, `--as-built` included.
     repo_root = deployment_root(repo)
     # Asked before the reporter is installed, so a start chained from `init --up`
     # leaves the card to the verb that owns the run (see `owns_summary_card`).
@@ -710,6 +724,7 @@ def up_verb(
         # on the detached path; the attached one os.execvpe-replaces this process.
         previous = Path.cwd()
         os.chdir(repo_root)
+        _load_repo_env(repo_root)
         failed_step: DeployStepFailedError | None = None
         try:
             # Attached starts never close this phase: `up_as_built` hands the
@@ -824,6 +839,7 @@ def down_verb(repo: Path | None) -> None:
     # os.execvpe-replaces this process before it can.
     previous = Path.cwd()
     os.chdir(repo_root)
+    _load_repo_env(repo_root)
     try:
         with lifecycle_reporter() as reporter:
             # The card is the verb's, not the library's: `down_deployment` is
@@ -942,7 +958,7 @@ def restart_verb(
     from osprey.cli.summary_card import owns_summary_card, print_summary_card
     from osprey.deployment.container_lifecycle import restart_deployment
     from osprey.deployment.container_ownership import ForeignCheckoutError
-    from osprey.repo_retired import deployment_root
+    from osprey.repo_roots import deployment_root
 
     # Before anything stops, renders or mints, as `osprey up` refuses.
     repo_root = deployment_root(repo)
@@ -956,6 +972,7 @@ def restart_verb(
 
         previous = Path.cwd()
         os.chdir(repo_root)
+        _load_repo_env(repo_root)
         failed_step: DeployStepFailedError | None = None
         try:
             # One phase for the stop and the start together, because that is what

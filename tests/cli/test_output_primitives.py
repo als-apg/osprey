@@ -25,6 +25,7 @@ the real ``out()``/``echo`` seam is the one being used.
 
 import io
 import re
+from functools import partial
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -181,15 +182,9 @@ def test_report_prints_under_the_plain_reporter(capsys):
     assert visible(capsys.readouterr().out) == ["deployment created at /srv/beamline"]
 
 
-def test_report_prints_under_null_reporter(capsys):
-    """The whole point of echo class: ``-v`` keeps the verb's own output."""
-    install_reporter(NullReporter(verbose=True))
-    report("deployment created at /srv/beamline")
-    assert visible(capsys.readouterr().out) == ["deployment created at /srv/beamline"]
-
-
 def test_null_reporter_still_swallows_the_phase_record(capsys):
-    """The control for the test above -- emit class really is silenced here."""
+    """Emit class really is silenced here: the control for
+    ``test_every_primitive_prints_under_null_reporter``."""
     reporter = NullReporter(verbose=True)
     install_reporter(reporter)
     reporter.emit("→ preparing")
@@ -248,12 +243,6 @@ def test_note_is_indented_one_step(capsys):
     ]
 
 
-def test_note_prints_under_null_reporter(capsys):
-    install_reporter(NullReporter(verbose=True))
-    note("resolved from OSPREY_PROFILE")
-    assert visible(capsys.readouterr().out) == ["  resolved from OSPREY_PROFILE"]
-
-
 def test_note_prints_through_the_mounted_region(live, capsys):
     _reporter, buffer = live
     note("resolved from OSPREY_PROFILE")
@@ -272,55 +261,44 @@ def test_note_is_dim_on_a_terminal():
 # -- section ----------------------------------------------------------------
 
 
-def test_section_aligns_its_values_into_a_column(capsys):
+@pytest.mark.parametrize(
+    ("title", "rows", "lines"),
+    [
+        pytest.param(
+            "endpoints",
+            {"web": "http://localhost:8080", "postgresql": "http://localhost:5432"},
+            [
+                "endpoints",
+                "  web          http://localhost:8080",
+                "  postgresql   http://localhost:5432",
+            ],
+            id="aligns-its-values-into-a-column",
+        ),
+        pytest.param(
+            "mounts",
+            [("volume", "osprey-data"), ("volume", "osprey-logs")],
+            ["mounts", "  volume   osprey-data", "  volume   osprey-logs"],
+            id="ordered-pairs-with-repeated-labels",
+        ),
+        pytest.param(
+            "ports",
+            {"web": 8080, "detached": True},
+            ["ports", "  web        8080", "  detached   True"],
+            id="non-string-values",
+        ),
+        pytest.param("endpoints", {}, ["endpoints"], id="no-rows-prints-the-title-alone"),
+        pytest.param(
+            "",
+            {"web": "http://localhost:8080"},
+            ["  web   http://localhost:8080"],
+            id="no-title-prints-the-rows-alone",
+        ),
+    ],
+)
+def test_section_prints_its_title_and_rows(capsys, title, rows, lines):
     install_reporter(PhaseReporter(color=False))
-    section("endpoints", {"web": "http://localhost:8080", "postgresql": "http://localhost:5432"})
-    assert visible(capsys.readouterr().out) == [
-        "endpoints",
-        "  web          http://localhost:8080",
-        "  postgresql   http://localhost:5432",
-    ]
-
-
-def test_section_accepts_ordered_pairs_with_repeated_labels(capsys):
-    install_reporter(PhaseReporter(color=False))
-    section("mounts", [("volume", "osprey-data"), ("volume", "osprey-logs")])
-    assert visible(capsys.readouterr().out) == [
-        "mounts",
-        "  volume   osprey-data",
-        "  volume   osprey-logs",
-    ]
-
-
-def test_section_renders_non_string_values(capsys):
-    install_reporter(PhaseReporter(color=False))
-    section("ports", {"web": 8080, "detached": True})
-    assert visible(capsys.readouterr().out) == [
-        "ports",
-        "  web        8080",
-        "  detached   True",
-    ]
-
-
-def test_section_without_rows_prints_its_title_alone(capsys):
-    install_reporter(PhaseReporter(color=False))
-    section("endpoints", {})
-    assert visible(capsys.readouterr().out) == ["endpoints"]
-
-
-def test_section_without_a_title_prints_its_rows_alone(capsys):
-    install_reporter(PhaseReporter(color=False))
-    section("", {"web": "http://localhost:8080"})
-    assert visible(capsys.readouterr().out) == ["  web   http://localhost:8080"]
-
-
-def test_section_prints_under_null_reporter(capsys):
-    install_reporter(NullReporter(verbose=True))
-    section("endpoints", {"web": "http://localhost:8080"})
-    assert visible(capsys.readouterr().out) == [
-        "endpoints",
-        "  web   http://localhost:8080",
-    ]
+    section(title, rows)
+    assert visible(capsys.readouterr().out) == lines
 
 
 def test_section_prints_through_the_mounted_region(live, capsys):
@@ -352,26 +330,30 @@ def test_warn_marks_its_summary_and_indents_its_detail(capsys):
     assert captured.out == ""
 
 
-def test_warn_without_detail_prints_the_summary_alone(capsys):
+@pytest.mark.parametrize(
+    ("args", "lines"),
+    [
+        pytest.param(("no theme in the profile",), ["⚠ no theme in the profile"], id="no-detail"),
+        pytest.param(
+            ("no theme in the profile", ""),
+            ["⚠ no theme in the profile"],
+            id="empty-detail-is-absent",
+        ),
+        pytest.param(
+            ("two keys were ignored", "cli.colour is not a key\ncli.thème is not a key"),
+            [
+                "⚠ two keys were ignored",
+                "  cli.colour is not a key",
+                "  cli.thème is not a key",
+            ],
+            id="multi-line-detail-is-indented-line-by-line",
+        ),
+    ],
+)
+def test_warn_prints_its_detail_only_when_there_is_one(capsys, args, lines):
     install_reporter(PhaseReporter(color=False))
-    warn("no theme in the profile")
-    assert visible(capsys.readouterr().err) == ["⚠ no theme in the profile"]
-
-
-def test_warn_treats_empty_detail_as_absent(capsys):
-    install_reporter(PhaseReporter(color=False))
-    warn("no theme in the profile", "")
-    assert visible(capsys.readouterr().err) == ["⚠ no theme in the profile"]
-
-
-def test_warn_indents_a_multi_line_detail_line_by_line(capsys):
-    install_reporter(PhaseReporter(color=False))
-    warn("two keys were ignored", "cli.colour is not a key\ncli.thème is not a key")
-    assert visible(capsys.readouterr().err) == [
-        "⚠ two keys were ignored",
-        "  cli.colour is not a key",
-        "  cli.thème is not a key",
-    ]
+    warn(*args)
+    assert visible(capsys.readouterr().err) == lines
 
 
 def test_warn_is_colored_on_a_terminal_and_only_on_its_summary(recording_err):
@@ -391,13 +373,6 @@ def test_warn_takes_its_prose_positionally():
         warn(summary="no theme in the profile")  # type: ignore[call-arg]
     with pytest.raises(TypeError):
         warn("no theme in the profile", detail="used the default")  # type: ignore[call-arg]
-
-
-def test_warn_prints_under_null_reporter(capsys):
-    """Trouble is echo class too: ``-v`` never swallows a warning."""
-    install_reporter(NullReporter(verbose=True))
-    warn("no theme in the profile")
-    assert visible(capsys.readouterr().err) == ["⚠ no theme in the profile"]
 
 
 # -- fail -------------------------------------------------------------------
@@ -543,16 +518,6 @@ def test_an_unmarked_failure_keeps_its_summary_colored(recording_err):
     assert "\x1b[" not in lines[1]
 
 
-def test_an_unmarked_failure_prints_under_null_reporter(capsys):
-    """Echo class like the rest: ``osprey -v`` never swallows a refusal's reason."""
-    install_reporter(NullReporter(verbose=True))
-    fail("--dev cannot be honored", "this render carries no wheel", mark=False)
-    assert visible(capsys.readouterr().err) == [
-        "--dev cannot be honored",
-        "  this render carries no wheel",
-    ]
-
-
 def test_an_unmarked_failure_lands_above_a_mounted_region(live, err_buffer, capsys):
     """It takes the region-aware routing whole, because it is the same seam."""
     reporter, buffer = live
@@ -583,16 +548,6 @@ def test_fail_takes_its_mark_as_a_keyword():
     """Prose stays positional and the flag stays keyword: neither can pass as the other."""
     with pytest.raises(TypeError):
         fail("--dev cannot be honored", None, None, False)  # type: ignore[call-arg]
-
-
-def test_fail_prints_under_null_reporter(capsys):
-    install_reporter(NullReporter(verbose=True))
-    fail("could not start the web service", "port 8080 is already bound", "free the port")
-    assert visible(capsys.readouterr().err) == [
-        "✗ could not start the web service",
-        "  port 8080 is already bound",
-        "  → free the port",
-    ]
 
 
 def test_trouble_lands_above_a_mounted_region_through_its_console(live, err_buffer, capsys):
@@ -925,13 +880,6 @@ def test_report_fact_prints_one_line_in_the_step_column(capsys):
     assert logger.key_info_messages == ["minted 2 service auth token(s) → .env"]
 
 
-def test_report_fact_prints_under_null_reporter(capsys):
-    """Echo class: ``-v`` keeps the facts with the rest of the verb's output."""
-    install_reporter(NullReporter(verbose=True))
-    output.report_fact(_RecordingLogger(), "dev mode: DEV_MODE set for the containers")
-    assert visible(capsys.readouterr().out) == ["  · dev mode: DEV_MODE set for the containers"]
-
-
 def test_report_fact_takes_its_prose_positionally():
     with pytest.raises(TypeError):
         output.report_fact(_RecordingLogger(), message="minted a token")  # type: ignore[call-arg]
@@ -1167,13 +1115,6 @@ def test_warn_fact_without_detail_or_remedy_is_the_summary_alone(capsys):
     assert visible(capsys.readouterr().err) == ["  ⚠ this deployment is reachable from the network"]
 
 
-def test_warn_fact_prints_under_null_reporter(capsys):
-    """Echo class, like every promoted fact: ``-v`` never swallows it."""
-    install_reporter(NullReporter(verbose=True))
-    output.warn_fact(_RecordingLogger(), "this deployment is reachable from the network")
-    assert visible(capsys.readouterr().err) == ["  ⚠ this deployment is reachable from the network"]
-
-
 def test_warn_fact_takes_its_prose_positionally():
     with pytest.raises(TypeError):
         output.warn_fact(_RecordingLogger(), summary="reachable")  # type: ignore[call-arg]
@@ -1198,3 +1139,75 @@ def test_warn_fact_lands_above_a_mounted_region(live, err_buffer, capsys):
     assert err_buffer.getvalue() == ""
     assert capsys.readouterr().err == ""
     assert reporter.is_rendering() is True
+
+
+# -- echo class ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("fn", "args", "stream", "lines"),
+    [
+        pytest.param(
+            report,
+            ("deployment created at /srv/beamline",),
+            "out",
+            ["deployment created at /srv/beamline"],
+            id="report",
+        ),
+        pytest.param(
+            note,
+            ("resolved from OSPREY_PROFILE",),
+            "out",
+            ["  resolved from OSPREY_PROFILE"],
+            id="note",
+        ),
+        pytest.param(
+            section,
+            ("endpoints", {"web": "http://localhost:8080"}),
+            "out",
+            ["endpoints", "  web   http://localhost:8080"],
+            id="section",
+        ),
+        pytest.param(
+            warn, ("no theme in the profile",), "err", ["⚠ no theme in the profile"], id="warn"
+        ),
+        pytest.param(
+            fail,
+            ("could not start the web service", "port 8080 is already bound", "free the port"),
+            "err",
+            [
+                "✗ could not start the web service",
+                "  port 8080 is already bound",
+                "  → free the port",
+            ],
+            id="fail",
+        ),
+        pytest.param(
+            partial(fail, mark=False),
+            ("--dev cannot be honored", "this render carries no wheel"),
+            "err",
+            ["--dev cannot be honored", "  this render carries no wheel"],
+            id="fail-unmarked",
+        ),
+        pytest.param(
+            output.report_fact,
+            (_RecordingLogger(), "dev mode: DEV_MODE set for the containers"),
+            "out",
+            ["  · dev mode: DEV_MODE set for the containers"],
+            id="report_fact",
+        ),
+        pytest.param(
+            output.warn_fact,
+            (_RecordingLogger(), "this deployment is reachable from the network"),
+            "err",
+            ["  ⚠ this deployment is reachable from the network"],
+            id="warn_fact",
+        ),
+    ],
+)
+def test_every_primitive_prints_under_null_reporter(capsys, fn, args, stream, lines):
+    """The whole point of echo class: ``-v`` keeps the verb's own output, its
+    warnings, a refusal's reason and the promoted facts included."""
+    install_reporter(NullReporter(verbose=True))
+    fn(*args)
+    assert visible(getattr(capsys.readouterr(), stream)) == lines

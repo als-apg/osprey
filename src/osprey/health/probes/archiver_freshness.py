@@ -21,6 +21,8 @@ misconfiguration and grades ``error`` — not a silent pass.
 Grading:
 
 * no ``archiver:`` block configured → ``error`` (misconfiguration);
+* ``archiver.type`` is ``no_archiver`` → ``skip``: the deployment states it
+  keeps no history, so there is no store whose freshness could be graded;
 * the connector is unreachable, or the query raises → ``error`` whose ``details``
   carries ``str(exc)``;
 * a sample is found and its age is ``<= max_age_s`` → ``ok``, message
@@ -56,6 +58,11 @@ if TYPE_CHECKING:
     import pandas as pd
 
     from osprey.health.probes import ProbeContext
+
+#: ``osprey_connectors.types.NO_ARCHIVER``, the archiver type of a deployment
+#: that keeps no history. The released connectors floor does not carry the name
+#: yet; import it from there once the floor does.
+_NO_ARCHIVER = "no_archiver"
 
 
 async def run(spec: Mapping[str, Any], ctx: ProbeContext) -> CheckResult:
@@ -104,6 +111,14 @@ async def run(spec: Mapping[str, Any], ctx: ProbeContext) -> CheckResult:
             category,
             Status.ERROR,
             "no archiver configured (empty or missing 'archiver:' config block)",
+        )
+
+    if archiver_block.get("type") == _NO_ARCHIVER:
+        return CheckResult(
+            name,
+            category,
+            Status.SKIP,
+            f"this deployment keeps no history (archiver.type is {_NO_ARCHIVER})",
         )
 
     # Query a trailing window wider than the threshold so a moderately stale

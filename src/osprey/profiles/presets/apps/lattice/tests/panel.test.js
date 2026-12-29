@@ -57,7 +57,7 @@ function state(over = {}) {
 }
 
 /**
- * An entry of a served model: no key, no deadline.
+ * An entry of a simulated model: no key, no deadline.
  * @param {'ready' | 'unavailable'} status @param {object} [over]
  */
 function servedEntry(status, over = {}) {
@@ -78,7 +78,7 @@ function servedModel() {
   };
 }
 
-/** The state of a served model; its entries carry no key and no read_at. */
+/** The state of a simulated model; its entries carry no key and no read_at. */
 function servedState(over = {}) {
   return {
     error: null,
@@ -325,7 +325,7 @@ describe('single-pass charts', () => {
   });
 });
 
-describe('a served model', () => {
+describe('a simulated model', () => {
   it('hides the energy picker and says the values are served, single pass', () => {
     showState(panel, servedState());
     expect(panel.energy.hidden).toBe(true);

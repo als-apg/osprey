@@ -327,6 +327,7 @@ _FRAMEWORK_AGENT_EXPECTED: dict[str, dict[str, list[str]]] = {
             "mcp__ariel__browse",
             "mcp__ariel__filter_options",
             "mcp__ariel__entry_get",
+            "mcp__ariel__entry_screen_record",
             "mcp__ariel__capabilities",
             "mcp__ariel__attachment_view",
             "mcp__osprey_workspace__facility_description",
@@ -355,6 +356,7 @@ _FRAMEWORK_AGENT_EXPECTED: dict[str, dict[str, list[str]]] = {
             "mcp__ariel__browse",
             "mcp__ariel__filter_options",
             "mcp__ariel__entry_get",
+            "mcp__ariel__entry_screen_record",
             "mcp__ariel__capabilities",
             "mcp__ariel__sql_query",
             "mcp__ariel__entries_by_ids",
@@ -504,7 +506,6 @@ def test_narrowed_skill_selection_renders_only_the_selected_skills(tmp_path):
         context={"channel_finder_mode": "hierarchical"},
         artifacts={
             "hooks": ["memory-guard"],
-            "rules": ["safety", "timezone"],
             "skills": ["session-report"],
             "output_styles": ["control-operator"],
             "web_panels": ["ariel"],
@@ -514,7 +515,9 @@ def test_narrowed_skill_selection_renders_only_the_selected_skills(tmp_path):
 
     skills_dir = project / ".claude" / "skills"
     rendered = sorted(p.name for p in skills_dir.iterdir()) if skills_dir.exists() else []
-    assert rendered == ["session-report"]
+    # `artifacts`, `diagnose` and (controls on) `control-system-connections`
+    # ship with the always-on rules that name them.
+    assert rendered == ["artifacts", "control-system-connections", "diagnose", "session-report"]
 
 
 # ---------------------------------------------------------------------------
@@ -570,20 +573,21 @@ def test_overlay_agent_frontmatter_preserved(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_extends_phoebus2_rendered_artifacts(tmp_path, monkeypatch):
-    """A config-declared extends clone (claude_code.servers.phoebus2.extends:
-    phoebus, applied via the dotted-override path a facility declares in
-    config.yml) renders exactly like the deleted framework phoebus2 entry:
+def test_extends_clone_rendered_artifacts(tmp_path, monkeypatch):
+    """A config-declared extends clone (claude_code.servers.bluesky2.extends:
+    bluesky, applied via the dotted-override path a facility declares in
+    config.yml) renders like its template under its own name:
 
-    * .mcp.json: python -m osprey.mcp_server.phoebus with the ${...} bridge URL
-      preserved literally — even with PHOEBUS2_BRIDGE_URL set in the build env.
-    * settings.json: the four reads in allow, drive + open_panel in ask (and
-      NOT in allow), PreToolUse approval hook under exactly
-      mcp__phoebus2__phoebus_drive (drive-only — no wildcard rule).
-    * hook_config.json: both phoebus prefixes in server/approval prefixes.
-    * phoebus.agent_access is read_write, because only a deployment that offers
-      the drive renders it into ask.
+    * .mcp.json: python -m osprey.mcp_server.bluesky with the ${...} bridge URL
+      preserved literally — even with BLUESKY2_BRIDGE_URL set in the build env.
+    * settings.json: the template's reads in allow, the arming pair in ask (and
+      NOT in allow), PreToolUse approval hooks under exactly
+      mcp__bluesky2__queue_add and mcp__bluesky2__queue_start (per tool — no
+      wildcard rule).
+    * hook_config.json: both bluesky prefixes in server/approval prefixes.
     """
+    from osprey.registry.mcp import FRAMEWORK_SERVERS
+
     manager = TemplateManager()
     project = create_project_with_manifest(
         manager,
@@ -599,58 +603,50 @@ def test_extends_phoebus2_rendered_artifacts(tmp_path, monkeypatch):
     config_update_fields(
         project / "config.yml",
         {
-            "claude_code.servers.phoebus.enabled": True,
-            "phoebus.agent_access": "read_write",
-            "claude_code.servers.phoebus2.extends": "phoebus",
-            "claude_code.servers.phoebus2.env.PHOEBUS_BRIDGE_URL": (
-                "${PHOEBUS2_BRIDGE_URL:-http://127.0.0.1:7980}"
-            ),
+            "claude_code.servers.bluesky.enabled": True,
+            "claude_code.servers.bluesky2.extends": "bluesky",
+            "claude_code.servers.bluesky2.env.BLUESKY_BRIDGE_URL": "${BLUESKY2_BRIDGE_URL:-}",
         },
     )
 
     # Set during the regen: claude_code.servers.*.env must stay literal anyway
     # (expanded by Claude Code at MCP launch, not at build time).
-    monkeypatch.setenv("PHOEBUS2_BRIDGE_URL", "http://10.0.0.5:7980")
+    monkeypatch.setenv("BLUESKY2_BRIDGE_URL", "http://10.0.0.5:9000")
     manager.regenerate_claude_code(project)
 
     mcp = json.loads((project / ".mcp.json").read_text())
-    p2 = mcp["mcpServers"]["phoebus2"]
-    assert p2["args"] == ["-m", "osprey.mcp_server.phoebus"]
+    p2 = mcp["mcpServers"]["bluesky2"]
+    assert p2["args"] == ["-m", "osprey.mcp_server.bluesky"]
     assert p2["command"], "clone must render the framework interpreter command"
-    assert p2["env"]["PHOEBUS_BRIDGE_URL"] == "${PHOEBUS2_BRIDGE_URL:-http://127.0.0.1:7980}"
+    assert p2["env"]["BLUESKY_BRIDGE_URL"] == "${BLUESKY2_BRIDGE_URL:-}"
     assert p2["env"]["OSPREY_CONFIG"].endswith("/config.yml")
 
     settings = json.loads((project / ".claude" / "settings.json").read_text())
     allow = set(settings["permissions"]["allow"])
     ask = set(settings["permissions"]["ask"])
-    for tool in (
-        "phoebus_list_displays",
-        "phoebus_perceive",
-        "phoebus_perceive_region",
-        "phoebus_snapshot",
-        "phoebus_open_panel",
-    ):
-        assert f"mcp__phoebus2__{tool}" in allow, f"mcp__phoebus2__{tool} missing from allow"
-    for tool in ("phoebus_drive",):
-        assert f"mcp__phoebus2__{tool}" in ask, f"mcp__phoebus2__{tool} missing from ask"
-        assert f"mcp__phoebus2__{tool}" not in allow
+    for tool in FRAMEWORK_SERVERS["bluesky"].permissions_allow:
+        assert f"mcp__bluesky2__{tool}" in allow, f"mcp__bluesky2__{tool} missing from allow"
+    for tool in ("queue_add", "queue_start"):
+        assert f"mcp__bluesky2__{tool}" in ask, f"mcp__bluesky2__{tool} missing from ask"
+        assert f"mcp__bluesky2__{tool}" not in allow
 
     pre = settings["hooks"]["PreToolUse"]
-    drive_rules = [r for r in pre if r["matcher"] == "mcp__phoebus2__phoebus_drive"]
-    assert len(drive_rules) == 1, "expected exactly one drive-only approval rule for the clone"
-    assert any("osprey_approval.py" in h["command"] for h in drive_rules[0]["hooks"])
-    assert not any(r["matcher"] == "mcp__phoebus2__.*" for r in pre), (
-        "clone must be drive-only gated, not wildcard-gated"
+    for tool in ("queue_add", "queue_start"):
+        rules = [r for r in pre if r["matcher"] == f"mcp__bluesky2__{tool}"]
+        assert len(rules) == 1, f"expected exactly one approval rule for the clone's {tool}"
+        assert any("osprey_approval.py" in h["command"] for h in rules[0]["hooks"])
+    assert not any(r["matcher"] == "mcp__bluesky2__.*" for r in pre), (
+        "clone must be gated per tool, not wildcard-gated"
     )
 
     hook_cfg = json.loads((project / ".claude" / "hooks" / "hook_config.json").read_text())
-    for prefix in ("mcp__phoebus__", "mcp__phoebus2__"):
+    for prefix in ("mcp__bluesky__", "mcp__bluesky2__"):
         assert prefix in hook_cfg["server_prefixes"]
         assert prefix in hook_cfg["approval_prefixes"]
 
 
 # ---------------------------------------------------------------------------
-# hook_config.json: control_system.write_tools merge + empty-server rendering
+# hook_config.json: empty-server rendering
 # ---------------------------------------------------------------------------
 
 
@@ -661,60 +657,6 @@ def _read_hook_config(project: Path) -> dict:
 def _server_names_from_prefixes(hook_cfg: dict) -> list[str]:
     """Recover enabled server names from ``mcp__<name>__`` hook_config prefixes."""
     return [p[len("mcp__") : -len("__")] for p in hook_cfg["server_prefixes"]]
-
-
-def test_hook_config_write_tools_dedupe(tmp_path):
-    """``control_system.write_tools`` merges into hook_config without duplicating.
-
-    The writes-check hook rules of every enabled server already contribute their
-    matcher to ``write_tools``. A facility that re-states one of those matchers
-    in ``control_system.write_tools`` (a natural thing to do when spelling out
-    the kill-switch set explicitly) must not get it twice — only genuinely new
-    entries are appended, in config order, after the server-derived ones.
-    """
-    manager = TemplateManager()
-    project = create_project_with_manifest(
-        manager,
-        project_name="write-tools-dedupe",
-        output_dir=tmp_path,
-        data_bundle="hello_world",
-        repo_root=bundle_source_root("hello_world"),
-    )
-
-    baseline = _read_hook_config(project)["write_tools"]
-    assert "mcp__controls__channel_write" in baseline, (
-        f"expected the controls writes-check rule to seed write_tools; got {baseline}"
-    )
-
-    from osprey.utils.config_writer import config_update_fields
-
-    config_update_fields(
-        project / "config.yml",
-        {
-            "control_system.write_tools": [
-                "mcp__controls__channel_write",  # already server-derived
-                "mcp__facility__custom_write",  # genuinely new
-            ]
-        },
-    )
-    manager.regenerate_claude_code(project)
-
-    write_tools = _read_hook_config(project)["write_tools"]
-
-    assert write_tools.count("mcp__controls__channel_write") == 1, (
-        f"already-present entry duplicated by the config merge: {write_tools}"
-    )
-    assert write_tools == [*baseline, "mcp__facility__custom_write"], (
-        f"expected only the new entry appended to {baseline}; got {write_tools}"
-    )
-    # The appended-only semantics, on a real build path: the re-stated matcher
-    # is already in the writes kill switch's deny list, so it must NOT appear
-    # here — osprey_config_drift.py subtracts this key from the set it compares
-    # against a deployment's stale deny list, and an entry that IS denied
-    # belongs in that comparison.
-    assert _read_hook_config(project)["control_system_write_tools"] == [
-        "mcp__facility__custom_write"
-    ]
 
 
 def test_hook_config_with_no_enabled_servers(tmp_path):
@@ -750,8 +692,7 @@ def test_hook_config_with_no_enabled_servers(tmp_path):
         "server_prefixes": [],
         "approval_prefixes": [],
         "write_tools": [],
-        # Only the extras this render APPENDED to write_tools; the project
-        # names none, and with every server off there is nothing to append to.
+        # Never filled: a server's own `writes:` declares its write tools.
         "control_system_write_tools": [],
         # The facility servers' declared write tools; with every server off
         # there is none.
@@ -759,6 +700,8 @@ def test_hook_config_with_no_enabled_servers(tmp_path):
         # The tools the write switch's position decides for; with every server
         # off there is none.
         "governed_tools": [],
+        # No framework server runs, so the hooks read no tool as the framework's.
+        "framework_prefixes": [],
         "mixed_read_write_tools": [],
         # Not a per-server list: it names the tools the writes-check hook leaves
         # to their own lane gate, and renders whether or not any server is on.
@@ -1079,9 +1022,10 @@ def test_build_command_fails_on_violation(tmp_path, caplog):
     # The validator's diagnostic is logged, so it reaches the operator on
     # stderr rather than stdout. click's Result.output mixes both streams and
     # cannot distinguish them, so assert on the record itself.
-    assert "bogus" in caplog.text or "phantom_tool" in caplog.text, (
-        f"build should name the violation; got records:\n"
-        f"{[record.getMessage()[:120] for record in caplog.records]}"
+    # Agent and tool in ONE record: other records may name the agent's file.
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("bogus" in m and "mcp__nonexistent__phantom_tool" in m for m in messages), (
+        f"build should name the violation; got records:\n{[m[:120] for m in messages]}"
     )
 
 
@@ -1638,7 +1582,7 @@ def test_admin_render_lifts_the_setup_patch_deny(tier_floor_projects):
 def test_tier_floor_web_keys_render_into_config(tier_floor_projects):
     """The browser-side half of the floor lands in the rendered config.yml.
 
-    The web tier reads these two keys at runtime, so a profile that pins them
+    The web tier reads these keys at runtime, so a profile that pins them
     is only as good as the config.yml the build writes. Both renders are
     asserted in one place because the pair is the contract: the base off, the
     admin tier on, from the same base preset.
@@ -1649,11 +1593,11 @@ def test_tier_floor_web_keys_render_into_config(tier_floor_projects):
     """
     base_web = _rendered_config(tier_floor_projects["base"])["web"]
     assert base_web["config_panel"]["enabled"] is False
-    assert base_web["scaffold_gallery"]["write_enabled"] is False
+    assert base_web["terminal"] is False
 
     admin_web = _rendered_config(tier_floor_projects["admin"])["web"]
     assert admin_web["config_panel"]["enabled"] is True
-    assert admin_web["scaffold_gallery"]["write_enabled"] is True
+    assert admin_web["terminal"] is True
 
 
 # Hook helper files: shipped with the hooks that need them, wired nowhere
@@ -1688,7 +1632,6 @@ def test_hook_helper_files_ship_with_their_hooks_but_are_never_wired(tmp_path):
             # matches `Write` refuses to build at all, and a test that pins
             # copied-vs-wired needs a profile that builds.
             "hooks": ["approval", "memory-guard"],
-            "rules": ["safety"],
         },
         repo_root=bundle_source_root("demo"),
     )
@@ -2035,7 +1978,7 @@ def test_rendered_prompts_name_only_registered_workspace_tools(built_demo_projec
 @pytest.mark.parametrize(
     "template",
     [
-        "CLAUDE.md.j2",
+        "claude/rules/logbook-assistant.md",
         "claude/rules/artifacts.md",
         "claude/agents/data-visualizer.md.j2",
         "claude/skills/session-report/SKILL.md",
@@ -2046,10 +1989,20 @@ def test_artifact_prompts_call_only_registered_workspace_tools(template):
     """Bare backticked artifact calls in the prompt templates are registered tools.
 
     The ariel-gated CLAUDE.md lines do not render on the preset, so the
-    template source is scanned directly.
+    template source is scanned directly; a rule that is a head piece with
+    parts is scanned as the head and every part.
     """
+    from osprey.agent_runner.build_artifacts.catalog import instruction_pieces
+
     root = Path(__file__).parents[2] / "src" / "osprey" / "templates" / "claude_code"
-    text = (root / template).read_text(encoding="utf-8")
+    sources = [template]
+    if template == "claude/rules/logbook-assistant.md":
+        pieces = instruction_pieces()
+        assert pieces.get("logbook-assistant").source == template
+        parts = [p.source for p in pieces.all() if p.name.startswith("logbook-assistant-")]
+        assert parts, "the logbook-assistant rule has no parts"
+        sources += parts
+    text = "\n".join((root / source).read_text(encoding="utf-8") for source in sources)
     calls = {name for name in _BACKTICKED_CALL.findall(text) if name.startswith("artifact_")}
     # Bare backticked names too, minus the id parameters (`artifact_id`, `artifact_ids`).
     calls |= {

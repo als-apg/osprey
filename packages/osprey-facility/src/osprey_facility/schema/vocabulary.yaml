@@ -643,6 +643,28 @@ classes:
     description: Octupole magnet used for nonlinear optics shaping and stability control.
     aliases: [octupole]
 
+  SkewQuadrupole:
+    is_a: Quadrupole
+    description: Skew quadrupole magnet, a quadrupole turned by 45 degrees, used for coupling correction.
+    aliases: [skew quadrupole, skew quad, coupling corrector]
+
+  SkewSextupole:
+    is_a: Sextupole
+    description: Skew sextupole magnet, a sextupole turned by 30 degrees.
+    aliases: [skew sextupole, skew sext]
+
+  SkewOctupole:
+    is_a: Octupole
+    description: Skew octupole magnet, an octupole turned by 22.5 degrees.
+    aliases: [skew octupole]
+
+  CombinedFunctionMagnet:
+    is_a: Magnet
+    description: >-
+      One magnet whose windings give the beam several strengths. Each strength
+      is a device of its own class and part of this one.
+    aliases: [combined-function magnet, combined function magnet, multi-function magnet]
+
   WienFilter:
     is_a: Magnet
     description: Crossed-field Wien filter used for velocity and spin manipulation with minimal orbit distortion.

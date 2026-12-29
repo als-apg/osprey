@@ -18,7 +18,7 @@ import pytest
 
 from osprey_facility.records import FacilityRecords
 from tests._builds import FRAMEWORK_CHECKS
-from tests._facility_file import FACILITY_V4
+from tests._facility_file import FACILITY_V7
 
 if TYPE_CHECKING:
     from tests.facility.conftest import BuiltProject
@@ -83,7 +83,7 @@ def _inputs(doc: dict[str, Any], rendered_config: dict[str, Any] | None = None) 
         records=FacilityRecords(doc),
         rendered_config=rendered_config or {},
         facility_dir=Path("."),
-        served=[],
+        simulated=[],
     )
 
 
@@ -413,7 +413,13 @@ def test_a_level_word_that_is_a_tail_level_stops_with_view_unsupported() -> None
             )
         )
 
-    assert caught.value.kind == "view-unsupported"
+    stop = caught.value
+    assert (stop.kind, stop.record_kind, stop.record_id) == ("view-unsupported", "place", "A")
+    assert stop.detail == "level `device` cannot name a hierarchical level"
+    assert stop.remedy == (
+        "use a level word of letters, digits and `_` other than class, device, leaf, "
+        "or select another channel_finder_mode"
+    )
 
 
 def test_a_place_without_a_level_word_is_no_node(tmp_path: Path) -> None:
@@ -576,7 +582,7 @@ def test_a_render_that_selects_another_index_names_none(
 
     written = render_facility_outputs(
         tmp_path,
-        {"schema": FACILITY_V4, "channels": []},
+        {"schema": FACILITY_V7, "channels": []},
         {"channel_finder": {"pipeline_mode": "graph"}},
         tmp_path,
     )
@@ -634,18 +640,18 @@ def test_the_demo_index_holds_every_channel_at_one_depth(
     document, database = _written(tmp_path, facility)
     levels = [level["name"] for level in document["hierarchy"]["levels"]]
 
-    assert levels == ["machine", "sector", "class", "device", "leaf"]
+    assert levels == ["system", "sector", "class", "device", "leaf"]
     assert document["count"] == len(facility["channels"])
     assert sorted(database.channel_map) == sorted(c["id"] for c in facility["channels"])
     _assert_every_channel_is_its_address(database, len(levels))
     assert [
-        option["name"] for option in database.get_options_at_level("sector", {"machine": "BR"})
+        option["name"] for option in database.get_options_at_level("sector", {"system": "BR"})
     ] == ["-"]
     with pytest.raises(ValueError, match="sector"):
-        database.get_options_at_level("class", {"machine": "BR"})
+        database.get_options_at_level("class", {"system": "BR"})
     br_classes = [
         option["name"]
-        for option in database.get_options_at_level("class", {"machine": "BR", "sector": "-"})
+        for option in database.get_options_at_level("class", {"system": "BR", "sector": "-"})
     ]
     assert br_classes
     assert "-" not in br_classes
@@ -710,7 +716,6 @@ def test_a_view_stop_names_the_file_that_states_its_record(
 ) -> None:
     from osprey.facility.views.channel_finder import hierarchical_document
     from osprey_facility.build import build_facility
-    from osprey_facility.combine import FIXES_HEADER
     from osprey_facility.errors import FacilityBuildError
     from tests.facility._synthetic_trees import plain_tree, write_tree
 
@@ -718,7 +723,7 @@ def test_a_view_stop_names_the_file_that_states_its_record(
     channel = {"id": "_LAB:TEMP"}
     if stated_in == "provenance/fixes.yaml":
         fix = {"op": "add", "kind": "channel", "id": channel["id"], "record": {}, "why": "A lab."}
-        tree["provenance/fixes.yaml"] = {"schema": FIXES_HEADER, "fixes": [fix]}
+        tree["provenance/fixes.yaml"] = {"fixes": [fix]}
     else:
         tree["records/channels.yaml"].append(channel)
     document = build_facility(
@@ -754,7 +759,7 @@ def test_a_rack_tree_holding_no_channel_leaves_the_hierarchy(tmp_path: Path) -> 
     document, database = _written(tmp_path, facility)
 
     levels = [level["name"] for level in document["hierarchy"]["levels"]]
-    assert levels == ["machine", "sector", "class", "device", "leaf"]
+    assert levels == ["system", "sector", "class", "device", "leaf"]
     assert sorted(document["tree"]) == ["SR"]
     _assert_every_channel_is_its_address(database, len(levels))
 
@@ -775,7 +780,7 @@ def test_a_channelled_device_projected_into_a_rack_stops_with_the_trees_and_word
     assert caught.value.kind == "view-unsupported"
     assert caught.value.format_message().startswith("facility: view-unsupported: place SR — ")
     assert caught.value.detail == (
-        "levels `building` and `machine` both first appear at depth 0 "
+        "levels `building` and `system` both first appear at depth 0 "
         "among the places that hold channels, in the trees `HALL` and `SR`"
     )
     assert caught.value.remedy == (

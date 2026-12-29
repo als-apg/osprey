@@ -27,10 +27,6 @@ name: Facility Knowledge
 # The whole selection is the lists below.
 lists: own
 
-# The knowledge brief: answering "how is the machine built" from three
-# read-only sources and citing which one answered.
-claude_md_template: CLAUDE.knowledge.md.j2
-
 # Open on the KNOWLEDGE tab. The CHANNELS tab is the other one this login keeps.
 default_panel: okf
 
@@ -50,15 +46,6 @@ hooks:
   - workspace-delta   # Report web workspace changes since the agent's last turn
   - control-context   # Tell the agent the active control target and each target's write state
   - turn-state        # Tell the web terminal when a turn starts and ends
-
-rules:
-  # The safety rule governs no tool this login carries today. It stays because
-  # the login runs inside a deployment that does move hardware.
-  - safety            # Core safety rules: never write without approval
-  - error-handling    # Standard error handling and retry guidance
-  - artifacts         # Rules for saving diagnostic artifacts
-  - facility          # Facility-level conventions (naming, units, logbook)
-  - timezone          # Always localise timestamps to facility timezone
 
 # No skills: every bundled skill either writes to the logbook, drives the
 # machine or needs the Python sandbox, and this login reaches none of them.

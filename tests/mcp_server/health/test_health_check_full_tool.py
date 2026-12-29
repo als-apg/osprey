@@ -88,8 +88,9 @@ class _StubContext:
 class _StubRuntime:
     """Async-CM runtime sentinel that records enter/shutdown for teardown checks."""
 
-    def __init__(self, control_system_config: dict[str, Any]) -> None:
+    def __init__(self, control_system_config: dict[str, Any], *, config: Any = None) -> None:
         self.control_system_config = control_system_config
+        self.config = config
         self.entered = False
         self.shutdown_calls = 0
 
@@ -129,8 +130,8 @@ def env(monkeypatch):
         ),
     }
 
-    def _make_runtime(control_system_config: dict[str, Any]) -> _StubRuntime:
-        rt = _StubRuntime(control_system_config)
+    def _make_runtime(control_system_config: dict[str, Any], *, config: Any = None) -> _StubRuntime:
+        rt = _StubRuntime(control_system_config, config=config)
         state["runtimes"].append(rt)
         return rt
 
@@ -207,6 +208,9 @@ async def test_full_true_and_categories_and_config_passed_through_unfiltered(env
     assert len(env["runtimes"]) == 1
     runtime = env["runtimes"][0]
     assert runtime.control_system_config is env["loaded"].control_system
+    # The whole config travels too: the runtime reads from it whether the login
+    # lists targets of its own, instead of from the working directory.
+    assert runtime.config is env["loaded"].expanded
     assert runtime.entered is True
     assert runtime.shutdown_calls == 1
 

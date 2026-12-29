@@ -317,27 +317,39 @@ class TestMovedRows:
 class TestGuards:
     """Answers the semantic checker would have refused never reach here."""
 
-    def test_device_on_a_signal_bound_below_the_devices_is_refused(self):
-        """Promoting it would mint a shared PV detection never asked about."""
-        body = {"DeviceList": _rows(2), "Monitor": {"ChannelNames": ["p", "q", "p"]}}
-        with pytest.raises(AssertionError):
-            _apply(body, {"Monitor": {"p": "device"}})
-
-    def test_a_field_name_the_family_already_carries_is_refused(self):
-        """The move would overwrite a field the export states."""
-        body = {
-            "DeviceList": [[1, 1]],
-            "Monitor": {"ChannelNames": ["m1", "extra"]},
-            "Spare": {"ChannelNames": ["s1"]},
-        }
-        with pytest.raises(AssertionError):
-            _apply(body, {"Monitor": {"extra": FieldAnswer("Spare")}})
-
-    def test_one_field_name_on_two_different_rows_is_refused(self):
-        """Two rows are two fields; one name cannot hold both."""
-        body = {"DeviceList": [[1, 1]], "Monitor": {"ChannelNames": ["m1", "x", "y"]}}
-        with pytest.raises(AssertionError):
-            _apply(body, {"Monitor": {"x": FieldAnswer("New"), "y": FieldAnswer("New")}})
+    @pytest.mark.parametrize(
+        ("body", "answers", "match"),
+        [
+            # Promoting it would mint a shared PV detection never asked about.
+            pytest.param(
+                {"DeviceList": _rows(2), "Monitor": {"ChannelNames": ["p", "q", "p"]}},
+                {"p": "device"},
+                "also bound below device 3",
+                id="device_on_a_signal_bound_below_the_devices",
+            ),
+            # The move would overwrite a field the export states.
+            pytest.param(
+                {
+                    "DeviceList": [[1, 1]],
+                    "Monitor": {"ChannelNames": ["m1", "extra"]},
+                    "Spare": {"ChannelNames": ["s1"]},
+                },
+                {"extra": FieldAnswer("Spare")},
+                "already carries that key",
+                id="a_field_name_the_family_already_carries",
+            ),
+            # Two rows are two fields; one name cannot hold both.
+            pytest.param(
+                {"DeviceList": [[1, 1]], "Monitor": {"ChannelNames": ["m1", "x", "y"]}},
+                {"x": FieldAnswer("New"), "y": FieldAnswer("New")},
+                "answered on two different rows",
+                id="one_field_name_on_two_different_rows",
+            ),
+        ],
+    )
+    def test_an_answer_the_checker_refuses_is_refused(self, body, answers, match):
+        with pytest.raises(AssertionError, match=match):
+            _apply(body, {"Monitor": answers})
 
 
 class TestUnboundDevices:

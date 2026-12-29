@@ -22,14 +22,14 @@ RIG = {
     "T:Q1:CUR:SP": {
         "unit": "A",
         "description": "Test quad current setpoint (nominal 42.0 A)",
-        "simulation": {"nominal": 42.0},
+        "simulation": {"start": 42.0},
     },
     "T:Q1:CUR:RB": {"unit": "A", "description": "Test quad current readback"},
-    "T:TRANS": {"unit": "%", "description": "Beam transmission", "simulation": {"nominal": 98.5}},
+    "T:TRANS": {"unit": "%", "description": "Beam transmission", "simulation": {"start": 98.5}},
     "T:MODE": {
         "value_type": "string",
         "description": "Operating mode",
-        "simulation": {"nominal": "CW"},
+        "simulation": {"start": "CW"},
     },
 }
 

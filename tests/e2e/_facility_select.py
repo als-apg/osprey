@@ -4,7 +4,7 @@ A lane asks the built facility for a kind of channel -- a seeded reading, a
 bounded writable setpoint, a corrector a limits record bounds -- and never
 names an address. Every answer is read from the simulator view the build
 rendered: each channel's role, ``writable``, ``value_range`` (set only when its
-limits record states both ends), its seed, and the bindings of the served
+limits record states both ends), its seed, and the bindings of the simulated
 models. A facility change therefore moves a lane's channel with it instead of
 leaving the lane holding a stale address.
 
@@ -41,7 +41,7 @@ def repo_view(repo: Path) -> SimulatorView:
     """The simulator view the build rendered into ``repo``.
 
     The one authority on which channels the accelerator model drives and what
-    each of them does to it: every binding of a served model names the
+    each of them does to it: every binding of a simulated model names the
     address, its role and the transverse plane it steers or reads. A lane
     choosing devices with a plane or a role in mind reads them from here.
 
@@ -242,7 +242,7 @@ def lane_selection(view: SimulatorView) -> LaneSelection:
 
 
 def second_models(view: SimulatorView, document: dict[str, Any]) -> tuple[str, ...]:
-    """The served models a lane tests beside the lane model, sorted by name.
+    """The simulated models a lane tests beside the lane model, sorted by name.
 
     A second model is served, is not :func:`lane_model`, and measures ``orm``
     and not ``dispersion`` (its ``measurement.kinds`` in the built
@@ -250,7 +250,7 @@ def second_models(view: SimulatorView, document: dict[str, Any]) -> tuple[str, .
     a lane that needs its solved lattice alone serves it still.
     """
     lane = lane_model(view)
-    served = set(view.served())
+    served = set(view.simulated())
     found = []
     for entry in document["models"]:
         name = str(entry["name"])
@@ -266,7 +266,7 @@ def second_model(view: SimulatorView, document: dict[str, Any]) -> str:
     found = second_models(view, document)
     if not found:
         raise AssertionError(
-            "no served model other than the lane model measures orm without dispersion"
+            "no simulated model other than the lane model measures orm without dispersion"
         )
     return found[0]
 
@@ -289,7 +289,7 @@ def bounded_corrector(repo: Path) -> tuple[str, str, str]:
 
 def seeded_readback(view: SimulatorView) -> str:
     """The first float channel, in address order, that is not a setpoint, has a
-    seed and is wired by no served model.
+    seed and is wired by no simulated model.
 
     Reading it returns a number near the seed's nominal: no model moves it, and
     a flag or an enum, whose seed is a label, is passed over.
@@ -299,11 +299,11 @@ def seeded_readback(view: SimulatorView) -> str:
         if (
             channel.role != "setpoint"
             and channel.value_type == "float"
-            and view.seed(address) is not None
+            and view.behaviour(address) is not None
             and view.binding(address) is None
         ):
             return address
-    raise AssertionError("the view has no seeded float channel that no served model wires")
+    raise AssertionError("the view has no seeded float channel that no simulated model wires")
 
 
 def bounded_setpoint(view: SimulatorView) -> tuple[str, float]:
@@ -360,6 +360,13 @@ class ProbeDevice:
     Every field is read from the facility file, which is upstream of the graph
     the lane's agent queries: a rubric built from these figures cannot be
     satisfied by a graph that is wrong.
+
+    The device has two pairs of neighbours and a rubric needs both.
+    ``previous`` and ``next`` are the devices next to it of any class;
+    ``previous_in_class`` and ``next_in_class`` are the nearest of its own
+    class, which is what "relative to the other dipoles" asks for.
+    ``last_in_class`` is the last device of the class by ``s``, the one a
+    closed line wraps round to from the first.
     """
 
     device_id: str
@@ -380,6 +387,9 @@ class ProbeDevice:
     uri: str
     previous: tuple[str, float, str] | None
     next: tuple[str, float, str] | None
+    previous_in_class: tuple[str, float] | None
+    next_in_class: tuple[str, float] | None
+    last_in_class: tuple[str, float]
     class_count_in_model: int
     class_count_in_facility: int
     class_per_place: int
@@ -463,7 +473,13 @@ def graph_probe_device(document: dict[str, Any], *, model: str) -> ProbeDevice:
 
     below = [d for d in reversed(in_model) if d["s"] < device["s"]]
     above = [d for d in in_model if d["s"] > device["s"]]
-    same_class = [d["s"] for d in in_model if d["class"] == klass]
+    of_class = [d for d in in_model if d["class"] == klass]
+    same_class = [d["s"] for d in of_class]
+
+    def of_its_class(candidates: list[dict[str, Any]]) -> tuple[str, float] | None:
+        other = next((d for d in candidates if d["class"] == klass), None)
+        return None if other is None else (other["names"][0], other["s"])
+
     gaps = [b - a for a, b in zip(same_class, same_class[1:], strict=False)]
     per_place = Counter(d["place"] for d in in_model if d["class"] == klass)
 
@@ -486,6 +502,9 @@ def graph_probe_device(document: dict[str, Any], *, model: str) -> ProbeDevice:
         uri=iri(document["identity"]["code"], "device", device["id"]),
         previous=neighbour(below),
         next=neighbour(above),
+        previous_in_class=of_its_class(below),
+        next_in_class=of_its_class(above),
+        last_in_class=(of_class[-1]["names"][0], of_class[-1]["s"]),
         class_count_in_model=per_class[klass],
         class_count_in_facility=sum(d.get("class") == klass for d in document["devices"]),
         class_per_place=Counter(per_place.values()).most_common(1)[0][0],

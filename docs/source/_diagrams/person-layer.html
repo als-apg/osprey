@@ -1,0 +1,54 @@
+<div class="osprey-diagram">
+<svg viewBox="0 0 960 288" role="img" aria-labelledby="person-layer-title person-layer-desc">
+  <title id="person-layer-title">The merge order: deployment, then access level, then person</title>
+  <desc id="person-layer-desc">osprey build lays three files over each other for one person. profile.yml sets what the deployment decides for every login; the access level's file under tiers/, here tiers/readwrite.yml, adds what that tier adds and its keys win; the person file users/alice.yml comes last and may set only this login's own choices: per-action approval choices, always or skip, and skills turned on. Alice, who has a file, gets a render and container of her own, build/…-alice. Dave runs the same tier with no file, so he keeps sharing the tier's render, build/…-readwrite. The read-only seal of a shared login is applied after every file and always has the last word.</desc>
+  <defs>
+    <marker id="person-layer-arr" viewBox="0 0 8 6" refX="7" refY="3" markerWidth="8" markerHeight="6" orient="auto-start-reverse">
+      <polygon points="0,0 8,3 0,6" fill="context-stroke"/>
+    </marker>
+  </defs>
+  <!-- the merge chain: deployment, then access level, then person -->
+  <line class="e" x1="204" y1="84" x2="256" y2="84" marker-end="url(#person-layer-arr)"/>
+  <line class="e" x1="436" y1="84" x2="488" y2="84" marker-end="url(#person-layer-arr)"/>
+  <line class="e" x1="668" y1="84" x2="740" y2="84" marker-end="url(#person-layer-arr)"/>
+  <!-- a login with no person file keeps the tier's render -->
+  <line class="e-thin" x1="462" y1="84" x2="462" y2="212"/>
+  <line class="e" x1="462" y1="212" x2="740" y2="212" marker-end="url(#person-layer-arr)"/>
+  <!-- edge labels -->
+  <rect class="mask" x="206" y="64" width="48" height="12" rx="2"/>
+  <text class="ta" x="230" y="73" text-anchor="middle">THEN</text>
+  <rect class="mask" x="684" y="64" width="40" height="12" rx="2"/>
+  <text class="ta" x="704" y="73" text-anchor="middle">BUILD</text>
+  <rect class="mask" x="548" y="192" width="132" height="12" rx="2"/>
+  <text class="ta" x="614" y="201" text-anchor="middle">NO FILE: SHARE THE TIER</text>
+  <!-- the deployment -->
+  <rect class="mask" x="24" y="48" width="180" height="72" rx="6"/>
+  <rect class="nb-st" x="24" y="48" width="180" height="72" rx="6"/>
+  <text class="tn" x="114" y="70" text-anchor="middle">profile.yml</text>
+  <text class="ts" x="114" y="86" text-anchor="middle">the deployment</text>
+  <text class="ts" x="114" y="102" text-anchor="middle">decided once, for every login</text>
+  <!-- the access level -->
+  <rect class="mask" x="256" y="48" width="180" height="72" rx="6"/>
+  <rect class="nb-in" x="256" y="48" width="180" height="72" rx="6"/>
+  <text class="tn" x="346" y="70" text-anchor="middle">tiers/readwrite.yml</text>
+  <text class="ts" x="346" y="86" text-anchor="middle">the access level</text>
+  <text class="ts" x="346" y="102" text-anchor="middle">adds, and its keys win</text>
+  <!-- the person -->
+  <rect class="mask" x="488" y="48" width="180" height="72" rx="6"/>
+  <rect class="nb-foc" x="488" y="48" width="180" height="72" rx="6"/>
+  <text class="tn" x="578" y="70" text-anchor="middle">users/alice.yml</text>
+  <text class="ts" x="578" y="86" text-anchor="middle">this login only</text>
+  <text class="ts" x="578" y="102" text-anchor="middle">approval choices · skills on</text>
+  <!-- outputs -->
+  <rect class="mask" x="740" y="60" width="196" height="48" rx="6"/>
+  <rect class="nb" x="740" y="60" width="196" height="48" rx="6"/>
+  <text class="tn" x="838" y="80" text-anchor="middle">build/…-alice</text>
+  <text class="ts" x="838" y="96" text-anchor="middle">alice's own render and container</text>
+  <rect class="mask" x="740" y="188" width="196" height="48" rx="6"/>
+  <rect class="nb" x="740" y="188" width="196" height="48" rx="6"/>
+  <text class="tn" x="838" y="208" text-anchor="middle">build/…-readwrite</text>
+  <text class="ts" x="838" y="224" text-anchor="middle">dave's container, shared with the tier</text>
+  <!-- the seal -->
+  <text class="ts" x="24" y="268">A shared login's read-only seal is applied after every file: it always has the last word.</text>
+</svg>
+</div>

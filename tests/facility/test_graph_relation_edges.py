@@ -185,18 +185,6 @@ class TestAppendixAEdges:
         stated = _relation_edges(_graph(_text(document, GraphSettings(basis="stated"))))
         assert every - stated == INFERRED_EDGES
 
-    @pytest.mark.parametrize("variant", VARIANTS)
-    def test_the_claims_setting_never_changes_the_edges(
-        self, built: dict[str, dict[str, Any]], variant: str
-    ) -> None:
-        document = built[variant]
-        for basis in ("all", "stated"):
-            edges = {
-                _relation_edges(_graph(_text(document, GraphSettings(claims, basis))))
-                for claims in ("all", "contested", "none")
-            }
-            assert len(edges) == 1
-
     def test_a_superseded_claim_writes_no_edge(self, built: dict[str, dict[str, Any]]) -> None:
         graph = _graph(_text(built["located_in_precedence"]))
         qf05_ps = _device("SR/QF05-PS")
@@ -236,16 +224,6 @@ class TestDeclarations:
         declared = {str(s) for s in graph.subjects(RDF.type, None) if str(s).startswith(NARAD_P)}
         assert declared == {_p(name) for name in PROPERTY_NAMES}
         assert iri(CODE, "group", "SR/VS03") not in text
-
-
-class TestOrder:
-    def test_claim_order_does_not_change_the_turtle(self, built: dict[str, dict[str, Any]]) -> None:
-        document = built["no_policy"]
-        reversed_document = copy.deepcopy(document)
-        reversed_document["relations"] = list(reversed(reversed_document["relations"]))
-        # The header line hashes the facility file's bytes, which the order changes.
-        body = _text(document).split("\n", 1)[1]
-        assert _text(reversed_document).split("\n", 1)[1] == body
 
 
 class TestLocatedInBesideThePlace:

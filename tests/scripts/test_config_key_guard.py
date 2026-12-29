@@ -310,6 +310,15 @@ def test_commented_preset_override_of_a_deleted_key_is_detected(tmp_path):
 SELF_MATCHING_EVIDENCE_KEY = "services.qmd.path"
 
 
+def test_no_upgrade_entry_is_scanned_as_source():
+    """An entry spells the keys of an earlier release, which proves no reader."""
+    guard = make_guard()
+    scanned = [path for root in guard_module.EVIDENCE_ROOTS for path, _text in guard.texts(root)]
+    for directory in guard_module.UPGRADE_ENTRY_DIRS:
+        assert any((REPO_ROOT / directory).glob("*/entry.yml")), directory
+        assert not [path for path in scanned if path.startswith(f"{directory}/")]
+
+
 def test_the_manifest_is_not_scanned_as_source(monkeypatch):
     """The ledger lives inside the tree it greps, and names every deleted key.
 
@@ -1555,11 +1564,11 @@ def set_path_decision(key: str, decision: Any) -> Mutation:
 
 
 def test_a_key_named_like_a_path_without_a_decision_goes_red():
-    guard = make_guard(drop_path_decision("phoebus.snapshot_dir"))
+    guard = make_guard(drop_path_decision("screen_capture.output_dir"))
     guard.check_path_decisions()
     assert "path-decision" in modes(guard)
     text = details(guard)
-    assert "phoebus.snapshot_dir" in text
+    assert "screen_capture.output_dir" in text
     assert "'dir'" in text
     assert "path: protect" in text and "exempt" in text, "the failure must say what to decide"
 
@@ -1614,11 +1623,12 @@ def test_a_key_the_build_protects_marked_exempt_goes_red():
 
 
 def test_a_protect_mark_the_build_does_not_act_on_goes_red():
-    guard = make_guard(set_path_decision("phoebus.snapshot_dir", "protect"))
+    guard = make_guard(set_path_decision("screen_capture.output_dir", "protect"))
     guard.check_path_decisions()
     assert "path-decision" in modes(guard)
-    assert "phoebus.snapshot_dir is marked `path: protect` but the build protects no such key" in (
-        details(guard)
+    assert (
+        "screen_capture.output_dir is marked `path: protect` but the build protects no such key"
+        in (details(guard))
     )
 
 
@@ -1648,7 +1658,7 @@ def test_a_build_row_with_no_manifest_entry_goes_red():
     ids=["misspelled", "bare-exempt", "empty-reason", "blank-reason", "extra-field", "null"],
 )
 def test_a_malformed_path_decision_goes_red(decision: Any):
-    guard = make_guard(set_path_decision("phoebus.snapshot_dir", decision))
+    guard = make_guard(set_path_decision("screen_capture.output_dir", decision))
     guard.check_path_decisions()
     assert "path-decision" in modes(guard)
-    assert "phoebus.snapshot_dir" in details(guard)
+    assert "screen_capture.output_dir" in details(guard)

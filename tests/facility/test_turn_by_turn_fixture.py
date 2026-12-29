@@ -58,19 +58,9 @@ from tests.facility._turn_by_turn_fixture import (
 SHOTS = (1, 2, 3)
 
 
-def _stub_take_inputs(model: Any, inputs: Any, t_s: float, *, baseline: bool) -> None:
-    """Stands in for the pyat engine's ``take_inputs`` until the engine states one."""
-
-
 @pytest.fixture(scope="module")
 def view(tmp_path_factory: pytest.TempPathFactory) -> SimulatorView:
-    # The facility build refuses inputs on an engine without ``take_inputs``.
-    # This fixture checks the tree, not the engine: while the pyat engine
-    # states none yet, a no-op stands in for the build alone.
-    with pytest.MonkeyPatch.context() as patch:
-        if not callable(getattr(engine, "take_inputs", None)):
-            patch.setattr(engine, "take_inputs", _stub_take_inputs, raising=False)
-        return SimulatorView.open(turn_by_turn_view(tmp_path_factory.mktemp("turn_by_turn")))
+    return SimulatorView.open(turn_by_turn_view(tmp_path_factory.mktemp("turn_by_turn")))
 
 
 def _ring_settings() -> Any:

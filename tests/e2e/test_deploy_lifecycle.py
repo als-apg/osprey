@@ -140,8 +140,6 @@ FIXTURES_DIR = Path(__file__).parent / "fixtures"
 CONFIG_FIXTURE = FIXTURES_DIR / "multi_user_config.yml"
 STUB_DOCKERFILE = FIXTURES_DIR / "Dockerfile.web_terminal_stub"
 
-_BASE_MD_MARKER = "osprey-e2e-mus-p3 fixture CLAUDE.md base"
-_BASE_MD_CONTENT = f"# {_BASE_MD_MARKER}\n\nSeeded by tests/e2e/test_deploy_lifecycle.py.\n"
 
 DEPLOY_UP_TIMEOUT_SEC = 180
 #: Seconds the shared-bundle qmd test may take, setup included. Its longest
@@ -417,12 +415,6 @@ def _seed_repo(
     # no path, so the list a hand-placed config carries is the empty one.
     (build_dir / "config.yml").write_text(with_protected_paths(config_text), encoding="utf-8")
 
-    # The per-user overlay tree seeding.py reads is build output, so it sits
-    # under build/ (seeding._context_dir).
-    context_dir = build_dir / "docker" / "web-terminal-context"
-    context_dir.mkdir(parents=True)
-    (context_dir / "base.md").write_text(_BASE_MD_CONTENT, encoding="utf-8")
-
     (dest / "profile.yml").write_text(f"name: {name}\n", encoding="utf-8")
 
     # `osprey up` refuses to start a repo with no .env — it is the file every
@@ -501,14 +493,13 @@ def test_deploy_lifecycle_full_sequence(repo: Path) -> None:
         )
 
         # --------------------------------------------------------------
-        # C3 — seed: the context is a project rule in the render zone the
-        # agent runs in; a user-installed (non-managed) skill dir survives a
-        # reseed.
+        # C3 — seed: the text is built into CLAUDE.md, so the seed leaves no
+        # context rule in the render zone the agent runs in; a user-installed
+        # (non-managed) skill dir survives a reseed.
         # --------------------------------------------------------------
         context_rule = f"/app/{PROJECT}-assistant/build/.claude/rules/web-terminal-context.md"
-        claude_md = runtime_cli("exec", _web_container("alice"), "cat", context_rule)
-        assert claude_md.returncode == 0, format_failure("cat alice's context", claude_md)
-        assert _BASE_MD_MARKER in claude_md.stdout
+        rule = runtime_cli("exec", _web_container("alice"), "test", "-e", context_rule)
+        assert rule.returncode != 0, format_failure("the retired context rule is gone", rule)
 
         skill_dir = f"/app/{PROJECT}-assistant/.claude/skills/user-installed"
         make_skill = runtime_cli(

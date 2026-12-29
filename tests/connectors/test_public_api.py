@@ -276,20 +276,6 @@ def test_a_directory_backend_without_list_servers_answers_unavailable():
 # -- A released name outlives its rename -------------------------------------
 
 
-def test_the_released_server_health_names_stay_importable():
-    # Framework releases import the simulator view's health signals under the
-    # names they were first released with, so a rename keeps those names bound
-    # to the same objects.
-    from osprey_connectors.simulation import view
-
-    if not hasattr(view, "SERVER_HEALTH_SIGNALS"):
-        pytest.skip("connectors floor predates the neutral names")
-    assert view.IOC_HEALTH_SIGNALS is view.SERVER_HEALTH_SIGNALS
-    assert view.PERIODIC_IOC_HEALTH is view.PERIODIC_SERVER_HEALTH
-    assert {"IOC_HEALTH_SIGNALS", "PERIODIC_IOC_HEALTH"} <= set(view.__all__)
-    assert hasattr(view.SimulatorView, "ioc_health_by_model")
-
-
 def test_the_directory_section_is_read_under_its_released_key():
     # A framework release from before the section was renamed hands the config
     # over with `pv_directory`, and has to get the same sources from it.

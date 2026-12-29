@@ -80,15 +80,18 @@ Measurement Tools
 =================
 
 A render that carries a pyAML view (``data/pyaml/<model>/configuration.yaml``,
-written by the build for each served model with a measurement file) adds two
-tools to the ``python`` server. A render without one registers neither.
+written by the build for each simulated model with a measurement file) adds four
+tools to the ``python`` server. A render without one registers none of them.
 
 ``pyaml_measure``
 -----------------
 
 Steps setpoints on the control target through pyAML. pyAML puts each stepped
-knob back within the measurement; a run that stops, fails or is interrupted
-leaves each setpoint where it stopped. Every
+knob back within the measurement. A measurement pyAML's own tool runs also
+writes the setpoint it was stepping back to its value before the measurement
+when it stops or fails. A measurement OSPREY steps itself (unipolar ``orm`` and
+``dispersion``, ``trm`` and ``crm`` by group) and every killed run leave each
+setpoint where it stopped. Every
 call for a kind the model's measurement file lists asks for approval at the
 switch's *asked* position; any other call reaches the tool unasked and is
 refused there. With writes off it is denied like every write tool.
@@ -113,8 +116,9 @@ is refused without asking.
        pyAML view.
    * - ``correctors``
      - every corrector
-     - Corrector setpoint addresses, for a kind that takes them; of the
-       shipped ones, ``orm`` alone.
+     - Corrector device ids, for a kind that takes them; of the shipped
+       ones, ``orm`` alone. A device that steers both planes is stepped in
+       each plane whose corrector group it is a member of.
    * - ``modulation``
      - ``"bipolar"``; ``"unipolar"`` with ``by`` ``"group"``
      - ``"bipolar"`` steps each setting to both sides of its present value,
@@ -126,6 +130,11 @@ is refused without asking.
        role names) once, from its present
        setting, by the same integrated strength. Group stepping is unipolar:
        an omitted modulation is ``"unipolar"`` and ``"bipolar"`` is refused.
+   * - ``record``
+     - none
+     - The name of a stored preview record, as ``pyaml_measure_preview``
+       returns it. Required when the measurement writes shared supplies of a
+       magnet; refused otherwise.
    * - ``approved_target``
      - set by the hook
      - The control target the approval hook admitted the call on. The hook
@@ -139,7 +148,32 @@ Each step comes from the measurement file (``corrector_delta``,
 ``frequency_delta``, ``quad_delta``, ``sextu_delta``) and is shrunk until no
 setpoint's largest single write exceeds half its ``max_step`` in
 ``facility/limits.yaml``; ``delta_limited_by`` and ``rf_limited_by`` name
-the setpoint that bounded it. A strength, ``max_step`` or write that is not a
+the setpoint that bounded it. A strength of a combined-function magnet is set
+by writing every setpoint of the magnet: those of its other strengths at the
+values they hold, or every shared supply at the smallest currents that give
+the strengths. The approval prompt lists each of them, and each is held to
+half its own ``max_step``, the move from the value it holds now included. The
+first step moves supplies that hold another split of their strengths to
+pyAML's; that move past a bound, or a shared supply with no ``max_step``,
+refuses the measurement before any write. A run that completes, stops or
+fails writes every setpoint of such a magnet back to the value it held, each
+one tried whatever the others did and an interrupt held until all were;
+one that could not be written is in ``not_restored`` with what failed, and
+a completed measurement is kept. A killed run leaves each where it stopped.
+``resplit`` lists each one the first step moved as
+``{address, device, before, after}``.
+
+A measurement that writes shared supplies runs on a preview record
+(``record``, from ``pyaml_measure_preview`` below). The approval prompt lists
+each shared supply as ``before -> after``, the setpoint it holds and the one
+the first step's split gives it, with the channel's unit where it states one.
+The call is refused, before any write, with a record of another kind, model,
+modulation, ``by``, corrector list or view, one that does not list the shared
+supplies the run writes, and one whose ``before`` a supply no longer holds or
+whose ``after`` is not what the run itself computes for the first step, each
+within the supply's settle bound (its ``tolerance``, else on the simulator its
+readback's motion band; with neither, the connector's comparison rule).
+A strength, ``max_step`` or write that is not a
 finite number, or a ``max_step`` not above zero, refuses the measurement before
 any setpoint moves. A group step is first sized from the view's
 ``trm.json`` or ``crm.json`` so the tune or chromaticity moves no more than
@@ -153,26 +187,176 @@ step is refused.
 
 The run starts only on the view the build recorded and the approval record
 names (``approved_view_sha256``), and every write runs under the target's run
-lock; nothing is written back. The result
-names every row, column and step by address and device id and carries the
+lock. The result
+names every row and column by device id and address (a corrector set from
+shared supplies has no address of its own and answers ``null``), keys each
+step by the corrector's device id, by the magnet's name for a device the view
+holds as one magnet per plane, and by the address for the RF, and carries the
 view's ``sha256``, the ``shape``, ``data_file`` and ``artifact_id``. The file
 saved is the one the run left in its own execution folder under the script's
 fixed name; a run that names any other file saves nothing, answers
 ``data_file`` as ``null`` and says why in ``data_file_refused``. Every result
 carries ``moved``, each setpoint the call moved as ``{address, device, before}``
-with its value before the call, and ``missing``: ``{}`` for a completed run;
-for a stopped run each setpoint address not measured, or the kind when none is
-left, mapped to the first line of what stopped the run, or ``null`` when
+with its value before the call, ``restored``, the addresses of ``moved`` whose
+last write put that value back, to the rounding of the step,
+``not_restored``, each other address of ``moved`` mapped to why it is not back
+(the run stopped before it was written back, the write back failed, or the run
+ended with it at another value; absent when every one is back), and
+``missing``: ``{}`` for a completed run;
+for a stopped run each step not measured, keyed as the steps are, or the kind
+when none is left, mapped to the first line of what stopped the run, or ``null`` when
 nothing raised (see
-:doc:`partial-answers`); a killed run's failure names ``written_channels``. A
+:doc:`partial-answers`). A run that reaches the execution timeout is
+interrupted as a cancelled one is and answers as a stopped run with
+``timed_out: true``; one killed 30 seconds later, or killed otherwise, fails
+naming ``written_channels`` and, on a preview record,
+``shared_supplies``: each shared supply as the record has it (``address``,
+``before``, ``after``, ``unit``). A
 refusal means no setpoint moved; a completed run whose result cannot be read
 answers ``execution_error`` with the saved measurement named in
 ``details.data_file``, never a refusal.
 
+``pyaml_measure_preview``
+-------------------------
+
+Computes what a measurement would write to the shared supplies of a magnet
+and stores it as a preview record, in the store correction records are in. It
+takes ``kind``, ``model``, ``correctors``, ``modulation`` and ``by`` as
+``pyaml_measure`` does, runs the measurement's script read-only up to its
+first write, so it holds no run lock and the sandbox's connector refuses every
+write, and asks for no approval. It refuses what the measurement would refuse
+before any write, and a measurement that writes no shared supply, which needs
+no preview. The result is the record and its name, ``record``:
+
+.. list-table:: Preview record
+   :header-rows: 1
+   :widths: 25 75
+
+   * - Field
+     - Meaning
+   * - ``tool``
+     - ``"measure"``.
+   * - ``kind``, ``model``
+     - The measurement and the model.
+   * - ``view_sha256``
+     - The digest of the pyAML view the preview was computed on.
+   * - ``modulation``, ``by``, ``correctors``
+     - The stepping asked for, as resolved; ``correctors`` is ``null`` for
+       every corrector.
+   * - ``deltas``
+     - The step of each magnet or group, by its name in the view.
+   * - ``shared_supplies``
+     - One entry per shared supply the measurement writes: ``address``,
+       ``before`` (the setpoint it holds) and ``after`` (the setpoint pyAML's
+       split of its magnet's present strengths gives it), in the channel's
+       unit.
+
+``pyaml_correct``
+-----------------
+
+Computes one pyAML correction and stores it as a correction record. It runs
+read-only, so it holds no run lock and the sandbox's connector refuses every
+write, and asks for no approval.
+
+.. list-table:: ``pyaml_correct`` parameters
+   :header-rows: 1
+   :widths: 20 15 65
+
+   * - Parameter
+     - Default
+     - Description
+   * - ``tool``
+     - *(required)*
+     - ``"tune"`` moves the tune quadrupoles through the view's ``trm.json``;
+       ``"chromaticity"`` the chromaticity sextupoles through ``crm.json``.
+   * - ``target``
+     - *(required)*
+     - The horizontal and vertical values to correct to.
+   * - ``model``
+     - the one model
+     - The model corrected; may be omitted only when exactly one model has a
+       pyAML view.
+   * - ``measured``
+     - none
+     - The present chromaticity, ``[x, y]``, from a ``pyaml_measure``
+       ``chromaticity`` result. Required for ``"chromaticity"``, since pyAML
+       reads the chromaticity by stepping the RF; refused for ``"tune"``.
+
+A view has a correction only when the model's measurement file lists ``trm``
+(tune) or ``crm`` (chromaticity) and the design-optics response matrix has rank
+2; without one, the build notes why and the call is refused. A correction
+whose magnet array holds a strength of a combined-function magnet is refused
+too: pyAML sets such a strength by writing several setpoints together, and a
+correction record holds one setpoint per magnet. The result is the
+record and its name, ``record``. ``pyaml_apply`` checks a record for what it
+would write, not for who wrote it:
+
+.. list-table:: Correction record
+   :header-rows: 1
+   :widths: 25 75
+
+   * - Field
+     - Description
+   * - ``tool``, ``model``
+     - The correction and the model.
+   * - ``view_sha256``
+     - The digest of the pyAML view the correction was computed on.
+   * - ``array``, ``strength_unit``
+     - The pyAML magnet array the correction writes, and its strength unit.
+   * - ``present``, ``target``, ``predicted``
+     - Horizontal and vertical values before, asked for, and predicted by the
+       view's response matrix after.
+   * - ``present_from``
+     - ``"tune monitor"`` or ``"measured"``.
+   * - ``setpoints``
+     - One entry per magnet, in array order: ``magnet``, ``address``,
+       ``before`` and ``after`` in the channel's unit, ``strength_before`` and
+       ``strength_after`` in ``strength_unit``.
+
+``pyaml_apply``
+---------------
+
+Writes a stored correction record to the control target as one batch under the
+target's run lock, then waits for each readback to settle. It is governed like
+``pyaml_measure``: every call asks for approval at the write switch's *asked*
+position, and with writes off it is denied. The prompt shows the present,
+target and predicted values and every setpoint with its value before and after;
+a record writing more than 500 setpoints is refused without asking.
+
+.. list-table:: ``pyaml_apply`` parameters
+   :header-rows: 1
+   :widths: 20 15 65
+
+   * - Parameter
+     - Default
+     - Description
+   * - ``record``
+     - *(required)*
+     - The name of a stored correction record, as ``pyaml_correct`` returns it.
+   * - ``approved_target``
+     - set by the hook
+     - The control target the approval hook admitted the call on.
+   * - ``approved_view_sha256``
+     - set by the hook
+     - The ``sha256`` of the pyAML view the approval names; the record must
+       have been computed on it.
+
+Before any write, the run refuses a view that differs from the one the build
+recorded, the approval named or the record was computed on; a record with a
+setpoint whose address is not its magnet's setpoint address, or whose
+``strength_after`` writes a value other than its ``after`` within the
+setpoint's bound; and a record whose starting setpoints the machine no longer
+holds. A setpoint holds its starting
+value when it reads within its settle bound of it (its ``tolerance``, else on
+the simulator its readback's motion band); a setpoint with neither must match
+by the connector's comparison rule. The refusal names every setpoint that
+moved. The result carries ``completed`` and ``moved``, each setpoint the call
+wrote as ``{address, before}``; a run that did not complete adds ``error``.
+
 ``model_response_matrix``
 -------------------------
 
-Solves a served model's response on the model's own deck, in a sandbox
+Solves a simulated model's response on the model's own deck, in a sandbox
 child stopped at the executor's timeout. It writes nothing and asks for no
 approval.
 

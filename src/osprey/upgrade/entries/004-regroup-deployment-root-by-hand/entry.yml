@@ -1,0 +1,10 @@
+row: deployment
+format: 4
+kind: guided
+refuse_from: "2026.12"
+files: ["rules/**", "skills/**", "agents/**", "commands/**", "output-styles/**", "hooks/**", "web-terminal-context/**", "watchdogs/**", "mcp_servers/**", "services/**", "project/**", "scripts/**", "osprey.service", "ci-extra.yml", "data/**", "agent/**", "ops/**", "facility/**", "web/**", "var/runtime/**", "profile.yml", "tiers/*.yml", "personas/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml", ".dockerignore"]  # retired-spelling
+note: >-
+  What `regroup-deployment-root` leaves to you: a path it could not move, such
+  as one present at both its old and its new place, other content of `data/`,
+  and each line of a profile file or of `.dockerignore` that still names an
+  old path.

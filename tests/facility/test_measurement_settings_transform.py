@@ -22,7 +22,7 @@ from osprey.facility.views.simulator import write_simulator_view
 from osprey_connectors.simulation.view import VARIABLES_FILE
 from osprey_facility import kinds
 from osprey_facility.errors import FacilityBuildError
-from osprey_facility.scenarios import fault_roster
+from osprey_facility.scenarios import error_roster
 from tests.facility._pyaml_trees import (
     built_document,
     measured_tree,
@@ -109,7 +109,7 @@ def test_the_fault_roster_reads_the_patched_settings(tmp_path, monkeypatch):
 
     sr = _sr(document)
     assert sr["settings"] == error_elements
-    roster = fault_roster(sr, {})
+    roster = error_roster(sr, {})
     assert roster is not None
     assert {"SX/dx", "SX/dy", "SX/roll"} <= set(roster.slots)
 

@@ -3,8 +3,9 @@
 A filter dimension is one facet of the browse rail and one key of the filter
 object: the built-ins ``author``, ``source_system`` and ``tags``, every entry
 field the facility adapter declares with ``facet: true``, and ``enhancement``,
-whose values are the enabled enhancement modules. ``time`` is a window, not a
-facet, and is never a dimension.
+whose values are the enabled enhancement modules. ``time`` is a window and
+``channel`` the channels of an entry's screen records; neither is a facet, and
+neither is ever a dimension.
 
 Public surface:
 
@@ -13,8 +14,8 @@ Public surface:
 * :func:`filter_dimensions` -- the dimensions of one configuration, in rail
   order.
 * :class:`EntryFilter` -- one parsed filter object: values per dimension (OR
-  within a dimension, AND across them, exact ignoring case) and a ``time``
-  window, matched against an entry by :meth:`EntryFilter.matches` and turned
+  within a dimension, AND across them, exact ignoring case), a ``time``
+  window and the exact, case-sensitive ``channel`` names, matched against an entry by :meth:`EntryFilter.matches` and turned
   into WHERE clauses by :meth:`EntryFilter.to_sql`; the two agree on every
   stored entry.
 * :class:`FilterValidationError` -- a filter object refused by
@@ -30,10 +31,15 @@ import binascii
 import json
 import logging
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal
 
+from osprey.services.ariel_search.attachments import (
+    SCREEN_RECORDS_KEY,
+    jsonb_safe,
+    screen_record_channels,
+)
 from osprey.services.ariel_search.enhancement.status import (
     SQL_STATES,
     EnhancementContext,
@@ -50,6 +56,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "BUILTIN_DIMENSIONS",
+    "CHANNEL_KEY",
     "EntryFilter",
     "FilterDimension",
     "FilterValidationError",
@@ -121,7 +128,8 @@ def filter_dimensions(config: ARIELConfig) -> list[FilterDimension]:
     The order is the built-ins (``author``, ``source_system``, ``tags``), then
     every declared entry field with ``facet: true`` in declaration order, keyed
     ``metadata->>'<name>'``, then ``enhancement``, whose ``values`` are the
-    enabled enhancement modules in registry order. ``time`` is never listed.
+    enabled enhancement modules in registry order. ``time`` and ``channel``
+    are never listed.
 
     When the adapter misdeclares its entry fields, the declared dimensions are
     left out and a warning is logged once, so browse, search and capabilities
@@ -180,6 +188,9 @@ def filter_dimensions(config: ARIELConfig) -> list[FilterDimension]:
 TIME_KEY = "time"
 
 _TIME_BOUNDS = ("start", "end")
+
+#: The reserved key of the screen-record channel names; never a dimension.
+CHANNEL_KEY = "channel"
 
 
 class FilterValidationError(ValueError):
@@ -323,6 +334,34 @@ def _parse_values(dim: FilterDimension, raw: Any) -> tuple[str, ...]:
     return tuple(values)
 
 
+def _parse_channels(raw: Any) -> tuple[str, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise FilterValidationError(CHANNEL_KEY, "must be a list of values")
+    for item in raw:
+        if not isinstance(item, str):
+            raise FilterValidationError(CHANNEL_KEY, "every value must be a string")
+        if not item.strip():
+            raise FilterValidationError(CHANNEL_KEY, "a value may not be empty")
+    return tuple(dict.fromkeys(raw))
+
+
+def _lists_channel(entry: Mapping[str, Any], channel: str) -> bool:
+    """Whether any screen record of ``entry`` lists exactly ``channel``."""
+    return jsonb_safe(channel) in screen_record_channels(entry.get("metadata"))
+
+
+def _lists_channel_sql(alias: str, channel: str) -> tuple[str, list[Any]]:
+    """:func:`_lists_channel` as SQL.
+
+    Containment on the whole ``metadata`` column: the only form its GIN index
+    (``idx_entries_metadata``) serves.
+    """
+    wanted = {SCREEN_RECORDS_KEY: [{"channels": [jsonb_safe(channel)]}]}
+    return f"{alias}.metadata @> %s::jsonb", [json.dumps(wanted)]
+
+
 def _check_enhancement_value(dim: FilterDimension, value: str) -> None:
     module, sep, state = value.partition(":")
     if not sep:
@@ -340,8 +379,8 @@ class EntryFilter:
     """One parsed filter object (C-FILTER).
 
     Build it with :meth:`parse`. Values match exactly, ignoring case; a
-    dimension's values are ORed and the dimensions, and the ``time`` window,
-    are ANDed.
+    dimension's values are ORed and the dimensions, the ``time`` window and
+    ``channel`` are ANDed. ``channel`` names match case-sensitively.
 
     Attributes:
         dims: ``(dimension name, values)`` pairs, in table order, for the
@@ -351,12 +390,24 @@ class EntryFilter:
         table: The dimension definitions the filter was parsed against, keyed
             by name; :meth:`matches` and the SQL form read each dimension's
             kind, column and multiplicity from here.
+        channels: Channel names, ORed: an entry passes when any of its screen
+            records lists one of them.
+        listed: Keep only entries whose screen records list this channel, on
+            top of ``channels``. Set by :meth:`listing`, never parsed.
+        unlisted: Keep only entries whose screen records do not list this
+            channel. Set by :meth:`not_listing`, never parsed.
+        author_part: Text the author must contain, ignoring case. Set by
+            :meth:`listing`, never parsed.
     """
 
     dims: tuple[tuple[str, tuple[str, ...]], ...] = ()
     start: datetime | None = None
     end: datetime | None = None
     table: Mapping[str, FilterDimension] = field(default_factory=dict, compare=False, repr=False)
+    channels: tuple[str, ...] = ()
+    listed: str | None = None
+    unlisted: str | None = None
+    author_part: str | None = None
 
     @classmethod
     def parse(
@@ -368,7 +419,7 @@ class EntryFilter:
             raw: The object, its JSON text, or None (blank text and None are
                 the empty filter).
             dims: The configuration's dimensions (:func:`filter_dimensions`);
-                ``time`` is reserved and handled outside them.
+                ``time`` and ``channel`` are reserved and handled outside them.
 
         Returns:
             The filter.
@@ -393,9 +444,10 @@ class EntryFilter:
             raise FilterValidationError("filter", "must be a JSON object")
 
         for key in raw:
-            if key != TIME_KEY and key not in table:
+            if key not in (TIME_KEY, CHANNEL_KEY) and key not in table:
                 raise FilterValidationError(str(key), "unknown filter dimension")
         start, end = _parse_time(raw.get(TIME_KEY))
+        channels = _parse_channels(raw.get(CHANNEL_KEY))
         parsed = []
         for dim in dims:
             if dim.name not in raw:
@@ -403,30 +455,45 @@ class EntryFilter:
             values = _parse_values(dim, raw[dim.name])
             if values:
                 parsed.append((dim.name, values))
-        return cls(dims=tuple(parsed), start=start, end=end, table=table)
+        return cls(dims=tuple(parsed), start=start, end=end, table=table, channels=channels)
+
+    def listing(self, channel: str, *, author_part: str | None = None) -> EntryFilter:
+        """This filter, narrowed to the entries whose screen records list ``channel``."""
+        return replace(self, listed=channel, author_part=author_part or None)
+
+    def not_listing(self, channel: str | None) -> EntryFilter:
+        """This filter without the entries that list ``channel``; None lifts that."""
+        return replace(self, unlisted=channel)
 
     def is_empty(self) -> bool:
         """Whether the filter constrains nothing."""
-        return not self.dims and self.start is None and self.end is None
+        return (
+            not self.dims
+            and not self.channels
+            and self.start is None
+            and self.end is None
+            and self.listed is None
+            and self.unlisted is None
+            and self.author_part is None
+        )
 
     def values(self, dim: str) -> tuple[str, ...]:
-        """The values of one dimension, ``()`` when it does not constrain."""
+        """The values of one dimension or ``channel``, ``()`` when it does not constrain."""
+        if dim == CHANNEL_KEY:
+            return self.channels
         return dict(self.dims).get(dim, ())
 
     def without(self, dim: str) -> EntryFilter:
-        """This filter with one dimension, or ``time``, left out.
+        """This filter with one dimension, ``time`` or ``channel`` left out.
 
         A facet counts its own dimension under ``without(dim)`` (self-exclusion);
         the histogram counts under ``without("time")``.
         """
         if dim == TIME_KEY:
-            return EntryFilter(dims=self.dims, table=self.table)
-        return EntryFilter(
-            dims=tuple((name, vals) for name, vals in self.dims if name != dim),
-            start=self.start,
-            end=self.end,
-            table=self.table,
-        )
+            return replace(self, start=None, end=None)
+        if dim == CHANNEL_KEY:
+            return replace(self, channels=())
+        return replace(self, dims=tuple((name, vals) for name, vals in self.dims if name != dim))
 
     def matches(self, entry: Mapping[str, Any], ctx: EnhancementContext) -> bool:
         """Whether ``entry`` passes the filter.
@@ -448,6 +515,17 @@ class EntryFilter:
                 return False
             if self.end is not None and stamp > self.end:
                 return False
+        if self.channels and not any(_lists_channel(entry, name) for name in self.channels):
+            return False
+        if self.listed is not None and not _lists_channel(entry, self.listed):
+            return False
+        if self.unlisted is not None and _lists_channel(entry, self.unlisted):
+            return False
+        if (
+            self.author_part is not None
+            and self.author_part.lower() not in str(entry.get("author") or "").lower()
+        ):
+            return False
         return all(self._matches_dim(name, vals, entry, ctx) for name, vals in self.dims)
 
     def _matches_dim(
@@ -474,7 +552,8 @@ class EntryFilter:
     def to_sql(self, alias: str, ctx: EnhancementContext) -> tuple[list[str], list[Any]]:
         """The filter as WHERE clauses over ``enhanced_entries <alias>``.
 
-        One clause per constraining dimension, plus one per time bound; the
+        One clause per constraining dimension, plus one per time bound and per
+        channel condition; the
         caller ANDs them (``TRUE`` when there are none). The clauses select
         exactly the stored entries :meth:`matches` accepts under ``ctx``:
 
@@ -485,7 +564,9 @@ class EntryFilter:
         * each ``enhancement`` value is
           :func:`~osprey.services.ariel_search.enhancement.status.enhancement_state_sql`
           (``FALSE`` for a module ``ctx`` does not enable), ORed;
-        * ``time`` is ``<alias>.timestamp >= %s`` / ``<= %s``, both inclusive.
+        * ``time`` is ``<alias>.timestamp >= %s`` / ``<= %s``, both inclusive;
+        * a channel is containment on ``<alias>.metadata``, which its GIN index
+          serves; the ``channel`` names are ORed.
 
         Args:
             alias: The alias of ``enhanced_entries`` in the enclosing query.
@@ -508,6 +589,21 @@ class EntryFilter:
         if self.end is not None:
             clauses.append(f"{alias}.timestamp <= %s")
             params.append(self.end)
+        if self.channels:
+            parts = [_lists_channel_sql(alias, name) for name in self.channels]
+            clauses.append("(" + " OR ".join(sql for sql, _ in parts) + ")")
+            params += [value for _, bound in parts for value in bound]
+        if self.listed is not None:
+            sql, bound = _lists_channel_sql(alias, self.listed)
+            clauses.append(sql)
+            params += bound
+        if self.unlisted is not None:
+            sql, bound = _lists_channel_sql(alias, self.unlisted)
+            clauses.append(f"({sql}) IS NOT TRUE")
+            params += bound
+        if self.author_part is not None:
+            clauses.append(f"strpos(lower({alias}.author), lower(%s)) > 0")
+            params.append(self.author_part)
         for name, values in self.dims:
             dim = self.table[name]
             if dim.kind == "enhancement":

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+from osprey.services.ariel_search.attachments import SCREEN_RECORDS_KEY
 from osprey.services.ariel_search.attachments.fetch import fetch_attachment_bytes, origins_for
 from osprey.services.ariel_search.models import EnhancedLogbookEntry
 from osprey_connectors.logger import get_logger
@@ -40,7 +41,10 @@ async def extract_metadata_from_attachments(
     """Merge an entry's sidecar metadata attachment into its metadata dict.
 
     The function modifies *entry* in place. If no attachment matches, or if
-    fetching or parsing fails, the entry is left unchanged.
+    fetching or parsing fails, nothing is merged.
+
+    A ``screen_records`` key is dropped, whether the sidecar or the adapter brought
+    it: only ARIEL writes that key, from the records it stores.
 
     Which filenames count is the adapter's answer, declared through
     :attr:`~osprey.services.ariel_search.ingestion.base.FacilityAdapter.metadata_sidecar_names`;
@@ -84,6 +88,10 @@ async def extract_metadata_from_attachments(
         if isinstance(data, dict):
             entry["metadata"].update(data)
             logger.debug("Merged sidecar metadata from %s into entry %s", url, entry["entry_id"])
+
+    metadata = entry.get("metadata")
+    if isinstance(metadata, dict):
+        metadata.pop(SCREEN_RECORDS_KEY, None)
 
     if attachments and not matched:
         logger.debug(

@@ -50,6 +50,7 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_pyorbit.engine.Twiss": "the type of a Beam's twiss parameters",
     "osprey_pyorbit.engine.build": "the engine contract calls it by name",
     "osprey_pyorbit.engine.deck_length": "the engine contract calls it by name",
+    "osprey_pyorbit.engine.describe": "the engine contract calls it by name",
     "osprey_pyorbit.engine.element_index": "the engine contract calls it by name",
     "osprey_pyorbit.engine.error_text": "the engine contract calls it by name",
     "osprey_pyorbit.engine.locate": "the engine contract calls it by name",

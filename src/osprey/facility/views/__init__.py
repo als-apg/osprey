@@ -65,7 +65,7 @@ class ViewInputs:
         facility_dir: The build's machine root, its ``data/facility``
             directory unless mounted, the source of the machine files a view
             copies.
-        served: The models the render serves, as ``resolve_served`` returned
+        simulated: The models the render simulates, as ``resolve_simulated`` returned
             them.
         reported: The notes this build has already printed; ``None`` prints
             every note.
@@ -81,7 +81,7 @@ class ViewInputs:
     records: FacilityRecords
     rendered_config: Mapping[str, Any]
     facility_dir: Path
-    served: list[str]
+    simulated: list[str]
     reported: set[str] | None = None
     built_databases: dict[str, Path] | None = None
     content_dir: Path | None = None
@@ -324,7 +324,9 @@ VIEWS: tuple[View, ...] = (
             # waveforms cost.
             "va_archiver.waveform_max_elements",
             "va_archiver.waveform_oversize",
-            "va_archiver.waveform_cadence_sec",
+            "va_archiver.waveform_reduced_elements",
+            "va_archiver.waveform_reduced_cadence_sec",
+            "va_archiver.waveform_reduce_images",
             "va_archiver.retention_days",
             "va_archiver.hot_span_hours",
             "va_archiver.hot_cadence_sec",

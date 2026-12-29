@@ -408,7 +408,7 @@ def simulator_project(tmp_path_factory: pytest.TempPathFactory) -> Path:
     from osprey.facility.views import ViewInputs
     from osprey.facility.views.simulator import write_simulator_view
     from osprey_facility.records import FacilityRecords
-    from osprey_facility.served import resolve_served
+    from osprey_facility.simulated_models import resolve_simulated
     from tests._simulator_view import write_scenarios_view
 
     config = {"control_system": {"type": "virtual_accelerator"}}
@@ -420,7 +420,7 @@ def simulator_project(tmp_path_factory: pytest.TempPathFactory) -> Path:
             records=records,
             rendered_config=config,
             facility_dir=TEMPLATE_FACILITY,
-            served=resolve_served(config, records),
+            simulated=resolve_simulated(config, records),
             reported=None,
         ),
     )
@@ -460,9 +460,9 @@ def standin_deployment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Itera
         deployment.mkdir()
         endpoint = {"address": "127.0.0.1", "port": ioc.port, "use_name_server": False}
         section = {
-            "type": "live_standin",
+            "type": "standin",
             "writes": "allowed",
-            "connector": {"live_standin": {"timeout_s": 5.0, "gateways": {"read_only": endpoint}}},
+            "connector": {"standin": {"timeout_s": 5.0, "gateways": {"read_only": endpoint}}},
         }
         (deployment / "config.yml").write_text(yaml.safe_dump({"control_system": section}))
         yield deployment

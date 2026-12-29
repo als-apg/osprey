@@ -49,7 +49,7 @@ SWITCHABLE = {
     "type": "virtual_accelerator",
     "connector": {
         "virtual_accelerator": {"server": "va-server"},
-        "live_standin": {"server": "standin-server"},
+        "standin": {"server": "standin-server"},
     },
 }
 
@@ -144,7 +144,7 @@ def in_process_registry():
     from osprey_connectors_tests._harness import isolated_connector_registries
 
     with isolated_connector_registries():
-        for name in ("epics", "virtual_accelerator", "live_standin"):
+        for name in ("epics", "virtual_accelerator", "standin"):
             ConnectorFactory.register_control_system(name, _FirstContextConnector)
         _FIRST_SERVER.clear()
         _FirstContextConnector.disconnected = []
@@ -421,7 +421,7 @@ class TestTheKernelPool:
                 "type": "virtual_accelerator",
                 "connector": {"virtual_accelerator": {"server": "va-server"}},
             },
-            {"type": "live_standin", "connector": {"live_standin": {"server": "standin-server"}}},
+            {"type": "standin", "connector": {"standin": {"server": "standin-server"}}},
             IN_PROCESS,
         ],
         ids=["epics", "va-served", "standin", "in-process"],
@@ -781,7 +781,7 @@ class TestRealChildren:
             "writes_enabled": False,
             "connector": {
                 SLOW: in_process_config(view, response_delay_ms=1),
-                "live_standin": {"timeout_s": 1.0},
+                "standin": {"timeout_s": 1.0},
             },
         }
         assert configured_targets(section) == ["live", "standin"]

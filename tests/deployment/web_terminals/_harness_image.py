@@ -18,6 +18,7 @@ import hashlib
 import re
 import subprocess
 import textwrap
+import time
 from importlib.metadata import requires as distribution_requires
 from pathlib import Path
 
@@ -33,6 +34,13 @@ BASE_IMAGE = "python:3.11-slim"
 
 #: The harness image's repository; its tag is a digest of the Dockerfile.
 HARNESS_REPOSITORY = "osprey-web-sidecar-harness"
+
+#: pip's report of a package index connection that dropped mid-download. pip
+#: retries a request that fails to start, but not one cut off while it is read.
+_DROPPED_INDEX_CONNECTION = re.compile(r"OSError: \(.*Connection broken|Read timed out\.")
+
+#: Seconds waited before each further build after such a drop.
+BUILD_RETRY_DELAYS_S = (5.0, 20.0)
 
 PACKAGES = (
     "fastapi",
@@ -129,7 +137,9 @@ def build_harness_image(tmp_path: Path) -> str:
     """Build (or reuse) the harness image and return its tag.
 
     Reuses a tag already on the host -- an earlier session's -- and never
-    removes it: every sidecar test of a session runs from it.
+    removes it: every sidecar test of a session runs from it. A build that
+    failed on a dropped package index connection runs again; any other failure
+    is final.
     """
     dockerfile = harness_dockerfile()
     tag = harness_tag(dockerfile)
@@ -140,11 +150,17 @@ def build_harness_image(tmp_path: Path) -> str:
     context = tmp_path / "harness"
     context.mkdir()
     (context / "Dockerfile").write_text(dockerfile)
-    result = subprocess.run(
-        ["docker", "build", "-t", tag, str(context)],
-        capture_output=True,
-        text=True,
-        timeout=900,
-    )
+    for delay in (*BUILD_RETRY_DELAYS_S, None):
+        result = subprocess.run(
+            ["docker", "build", "-t", tag, str(context)],
+            capture_output=True,
+            text=True,
+            timeout=900,
+        )
+        dropped = _DROPPED_INDEX_CONNECTION.search(result.stdout + result.stderr)
+        if result.returncode == 0 or not dropped or delay is None:
+            break
+        print(f"package index connection dropped, building again in {delay:g} s: {dropped[0]}")
+        time.sleep(delay)
     assert result.returncode == 0, f"harness image build failed:\n{result.stdout}\n{result.stderr}"
     return tag

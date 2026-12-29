@@ -1,0 +1,2 @@
+- '`tiers/readonly.yml` line 3 still selects `apps.scope`; `profile.yml` does not list that app; list it there if you want it, and delete the entry here'
+- '`tiers/readonly.yml` line 5 still selects `apps.viewer`; move `config` and who sees it to its entry in `profile.yml`, and delete the entry here'

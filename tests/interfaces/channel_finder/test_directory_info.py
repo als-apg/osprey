@@ -276,6 +276,16 @@ def test_an_archive_serving_a_target_is_a_configured_service(start) -> None:
     assert mock["configured_services"] == []
 
 
+def test_a_deployment_that_keeps_no_history_has_no_archive_service(start) -> None:
+    stated = {"type": "no_archiver", "settings": {"url": "http://archiver.example"}}
+
+    on_va = _info(start, _config(VA_BUILD, {}, archiver=stated))["directory"]
+    on_live = _info(start, _config(LIVE_BUILD, {}, archiver=stated))["directory"]
+
+    assert on_va["configured_services"] == []
+    assert on_live["configured_services"] == []
+
+
 def test_a_missing_replay_file_still_serves_the_directory(start) -> None:
     section = {"alarm_state": {"replay_file": "replays/not-there.ndjson"}}
     with start(_config(VA_BUILD, section)) as (app, client):

@@ -26,7 +26,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from osprey_connectors.simulation.records import ArchiverEvent, TopoffRecord
 
 __all__ = [
-    "anchored_instant",
+    "placed_instant",
     "BURST_WINDOW_TAUS",
     "apply_events",
     "loss_refill_bound",
@@ -302,20 +302,20 @@ def epoch_seconds_array(timestamps: Iterable[object]) -> npt.NDArray[np.float64]
     return np.asarray(values, dtype=np.float64)
 
 
-def anchored_instant(
-    event: Mapping[str, object], anchor: float, tz: ZoneInfo | None = None
+def placed_instant(
+    event: Mapping[str, object], applied_at: float, tz: ZoneInfo | None = None
 ) -> float:
-    """Epoch seconds of an event placed relative to the activation anchor.
+    """Epoch seconds of an event placed relative to the apply time.
 
-    ``at_offset`` is seconds from the anchor. ``at_when`` is the logbook's own
-    ``{days_ago, time}``: the calendar day ``days_ago`` days before the anchor's
+    ``at_offset`` is seconds from the apply time. ``at_when`` is the logbook's own
+    ``{days_ago, time}``: the calendar day ``days_ago`` days before the apply time's
     date, at ``time``, both read in ``tz`` (UTC when omitted) -- the same rule a
     scenario's logbook entries resolve by, so an event and the entry narrating
     it name one instant.
 
     Args:
         event: An event carrying ``at_offset`` or ``at_when``.
-        anchor: The activation anchor T0, in epoch seconds.
+        applied_at: The apply time T0, in epoch seconds.
         tz: The facility timezone calendar days are counted in.
 
     Returns:
@@ -325,12 +325,12 @@ def anchored_instant(
         TypeError: ``at_when`` is not a mapping.
     """
     if "at_offset" in event:
-        return anchor + _real(event["at_offset"])
-    return _calendar_instant(event["at_when"], anchor, tz)
+        return applied_at + _real(event["at_offset"])
+    return _calendar_instant(event["at_when"], applied_at, tz)
 
 
-def _calendar_instant(when: object, anchor: float, tz: ZoneInfo | None) -> float:
-    """Epoch seconds of a ``{days_ago, time}`` placement, counted back from the anchor in ``tz``.
+def _calendar_instant(when: object, applied_at: float, tz: ZoneInfo | None) -> float:
+    """Epoch seconds of a ``{days_ago, time}`` placement, counted back from the apply time in ``tz``.
 
     Raises:
         TypeError: ``when`` is not a mapping, or its ``days_ago`` is not a
@@ -344,7 +344,7 @@ def _calendar_instant(when: object, anchor: float, tz: ZoneInfo | None) -> float
         days_ago=_whole(placement["days_ago"]),
         time=dtime.fromisoformat(str(placement["time"])),
     )
-    return resolve_relative_timestamp(spec, datetime.fromtimestamp(anchor, zone)).timestamp()
+    return resolve_relative_timestamp(spec, datetime.fromtimestamp(applied_at, zone)).timestamp()
 
 
 def _whole(value: object) -> int:
@@ -363,26 +363,26 @@ def _whole(value: object) -> int:
 
 
 def step_end(
-    event: Mapping[str, object], anchor: float, tz: ZoneInfo | None = None
+    event: Mapping[str, object], applied_at: float, tz: ZoneInfo | None = None
 ) -> float | None:
     """Where a bounded ``step`` ends, on the same axis as its start; ``None`` when unbounded.
 
     ``until`` is a window fraction (paired with ``at``), ``until_offset`` is
-    seconds from the anchor (paired with ``at_offset``) and ``until_when`` is a
+    seconds from the apply time (paired with ``at_offset``) and ``until_when`` is a
     ``{days_ago, time}`` placed exactly as ``at_when`` is (paired with it).
 
     Args:
         event: A ``step`` event.
-        anchor: The activation anchor T0, in epoch seconds.
+        applied_at: The apply time T0, in epoch seconds.
         tz: The facility timezone ``until_when`` calendar days are counted in.
 
     Returns:
         The end position, or ``None`` when the step states no end.
     """
     if "until_offset" in event:
-        return anchor + _real(event["until_offset"])
+        return applied_at + _real(event["until_offset"])
     if "until_when" in event:
-        return _calendar_instant(event["until_when"], anchor, tz)
+        return _calendar_instant(event["until_when"], applied_at, tz)
     if "until" in event:
         return _real(event["until"])
     return None
@@ -392,24 +392,24 @@ def event_positions(
     event: "ArchiverEvent",
     t_frac: npt.NDArray[np.float64],
     t_abs: npt.NDArray[np.float64] | None,
-    anchor: float,
+    applied_at: float,
     tz: ZoneInfo | None = None,
 ) -> list[tuple[npt.NDArray[np.float64], float]]:
     """Coordinate axis and event position(s) for one event.
 
-    Fraction-positioned (``at``) and anchored (``at_offset``, ``at_when``)
+    Fraction-positioned (``at``) and placed (``at_offset``, ``at_when``)
     events yield one position, on the normalized window axis and the
     epoch-seconds axis respectively. Daily ``at_time`` events yield one epoch-seconds
     position per calendar date whose time-of-day occurrence falls inside the
     window, placed in the facility timezone (``tz``). Returns an empty list
-    when an anchored or time-of-day event cannot be placed because the
+    when a placed or time-of-day event cannot be placed because the
     timestamps were not convertible to epoch seconds.
     """
     if "at_offset" in event or "at_when" in event:
         if t_abs is None:
-            logger.debug("Skipping anchored event: timestamps not convertible to epoch seconds")
+            logger.debug("Skipping placed event: timestamps not convertible to epoch seconds")
             return []
-        return [(t_abs, anchored_instant(event, anchor, tz))]
+        return [(t_abs, placed_instant(event, applied_at, tz))]
     if "at_time" in event:
         if t_abs is None:
             logger.debug("Skipping time-of-day event: timestamps not convertible to epoch seconds")
@@ -528,7 +528,7 @@ def apply_events(
     events: "Sequence[ArchiverEvent]",
     n: int,
     t_abs: npt.NDArray[np.float64] | None,
-    anchor: float,
+    applied_at: float,
     tz: ZoneInfo | None = None,
     topoff: "TopoffRecord | None" = None,
 ) -> npt.NDArray[np.float64]:
@@ -547,14 +547,16 @@ def apply_events(
     for event in events:
         # A ``to`` is a number on the float channels whose series these events move.
         shape = event["shape"]
-        offset_anchored = "at_offset" in event
-        for x, at in event_positions(event, t_frac, t_abs, anchor, tz):
+        offset_placed = "at_offset" in event
+        for x, at in event_positions(event, t_frac, t_abs, applied_at, tz):
             if shape == "step":
-                end = step_end(event, anchor, tz)
+                end = step_end(event, applied_at, tz)
                 inside = x >= at if end is None else (x >= at) & (x < end)
                 series[inside] = _real(event["to"])
             elif shape == "ramp":
-                until = anchor + event["until_offset"] if offset_anchored else float(event["until"])
+                until = (
+                    applied_at + event["until_offset"] if offset_placed else float(event["until"])
+                )
                 to = _real(event["to"])
                 if until <= at:
                     series[x >= at] = to
@@ -568,7 +570,7 @@ def apply_events(
                 series = series + _burst_profile(event, x - at)
             elif shape == "loss":
                 series = series - _loss_deficit(event, at, x, topoff)
-            else:  # spike (gaussian bump; width as window fraction, or seconds when anchored)
+            else:  # spike (gaussian bump; width as window fraction, or seconds when placed)
                 amplitude = event["amplitude"]
                 width = event["width"]
                 series = series + amplitude * np.exp(-((x - at) ** 2) / (2.0 * width**2))

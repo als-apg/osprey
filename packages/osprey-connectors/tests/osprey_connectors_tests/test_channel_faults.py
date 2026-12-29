@@ -9,14 +9,24 @@ import pytest
 from osprey_connectors.simulation.channel_faults import (
     _DISCONNECTED,
     _FROZEN,
+    _UNREACHABLE,
     CHANNEL_FAULTS,
     STUCK,
 )
 
 
-def test_the_table_holds_the_three_words() -> None:
-    assert sorted(CHANNEL_FAULTS) == sorted([STUCK, _FROZEN, _DISCONNECTED])
-    assert (STUCK, _FROZEN, _DISCONNECTED) == ("stuck", "frozen", "disconnected")
+def test_the_table_holds_the_four_words() -> None:
+    assert sorted(CHANNEL_FAULTS) == sorted([STUCK, _FROZEN, _DISCONNECTED, _UNREACHABLE])
+    assert (STUCK, _FROZEN, _DISCONNECTED, _UNREACHABLE) == (
+        "stuck",
+        "frozen",
+        "disconnected",
+        "unreachable",
+    )
+
+
+def test_only_unreachable_gives_no_answer() -> None:
+    assert [word for word, fault in CHANNEL_FAULTS.items() if not fault.answers] == [_UNREACHABLE]
 
 
 @pytest.mark.parametrize(

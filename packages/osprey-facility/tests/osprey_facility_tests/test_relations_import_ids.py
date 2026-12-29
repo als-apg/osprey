@@ -98,8 +98,7 @@ class TestCitation:
         assert _id(other) == _id(_claim())
 
     def test_a_missing_citation_detail_keeps_the_id(self):
-        other = _claim(source={"document": "SR power schedule"})
-        assert _id(other) == _id(_claim())
+        assert _id(_claim(source={"document": "SR power schedule"})) == _id(_claim())
 
     def test_a_changed_document_changes_the_id(self):
         other = _claim()
@@ -108,11 +107,15 @@ class TestCitation:
 
 
 class TestAttributes:
-    def test_a_non_key_attribute_change_keeps_the_id(self):
-        assert _id(_claim(attributes={"note": "second"})) == _id(_claim())
-
-    def test_dropping_non_key_attributes_keeps_the_id(self):
-        assert _id(_claim(attributes={})) == _id(_claim())
+    @pytest.mark.parametrize(
+        "changes",
+        [
+            pytest.param({"attributes": {"note": "second"}}, id="a_non_key_attribute_change"),
+            pytest.param({"attributes": {}}, id="dropping_non_key_attributes"),
+        ],
+    )
+    def test_a_change_outside_the_key_keeps_the_id(self, changes):
+        assert _id(_claim(**changes)) == _id(_claim())
 
     def test_a_key_attribute_change_changes_the_id(self):
         base = _claim(type="supplied_by", attributes={"medium": "water"})

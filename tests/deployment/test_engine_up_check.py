@@ -4,7 +4,7 @@ A deployment that declares engine packages (``simulation/engines.yaml``) runs
 those engines in the virtual accelerator's image and nowhere else. Its build
 leaves ``build/engine-packages.json`` naming the engines it declares; a start
 then resolves, the way compose does, the image each service on the VA image's
-compose line will run — the virtual accelerator, the live stand-in, the archiver
+compose line will run — the virtual accelerator, the stand-in, the archiver
 recorder and ``model_solver`` — and refuses one that does not carry a declared
 engine, naming image and engine, before anything starts.
 
@@ -244,7 +244,7 @@ def test_an_empty_override_is_unset(tmp_path: Path, fake: _FakeRuntime) -> None:
 def test_an_instance_with_its_own_image_is_checked(tmp_path: Path, fake: _FakeRuntime) -> None:
     services = {
         "virtual-accelerator": _va(),
-        "live-standin": _va(build=False, image=f"${{OSPREY_VA_IMAGE:-{STANDIN}}}"),
+        "standin": _va(build=False, image=f"${{OSPREY_VA_IMAGE:-{STANDIN}}}"),
     }
     root = _repo(tmp_path / "repo", services, record=_record())
     fake.inventories[STANDIN] = _BARE

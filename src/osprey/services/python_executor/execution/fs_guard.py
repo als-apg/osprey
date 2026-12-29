@@ -32,6 +32,14 @@ Two postures, spelled precisely:
     *out of* the protected set, which is how the wrapper keeps writing its own
     metadata and artifacts under a protected parent.
 
+Both postures (protected paths)
+    A write landing inside one of ``protected_paths``, or a delete, rename or
+    move of a path holding one, raises ``PermissionError``. Checked after the
+    secrets zone and before the bypass markers and the permitted roots, so a
+    permitted root never carves one back out — the Claude projects tree, where
+    the assistant's notebook lives, sits under the permitted agent-data root
+    in the dispatch worker.
+
 Both postures (the secrets zone)
     Any open, read or write, of a ``.env`` or ``.env.*`` file under
     ``secret_roots`` (at any depth) or of a ``/proc/<...>/environ`` or
@@ -274,6 +282,7 @@ def render_fs_guard(
     write_modes_only_targets: Iterable[str] = (),
     refusal_prefix: str | None = None,
     secret_roots: Iterable[str | Path] = (),
+    protected_paths: Iterable[str | Path] | None = None,
 ) -> str:
     """Render the filesystem guard as source code to embed in a child script.
 
@@ -298,6 +307,12 @@ def render_fs_guard(
         depth under one of these is refused for read and write, ahead of every
         other rule. ``/proc/<...>/environ`` and ``/proc/<...>/cmdline`` are
         refused whatever this holds.
+    :param protected_paths: Both postures — resolved locations a write may not
+        land in, nor a delete or move hold, checked ahead of the bypass
+        markers and the permitted roots. Baked into the emitted source like
+        the root tuples. ``None`` takes
+        :func:`osprey.utils.workspace.protected_write_paths`, resolved here in
+        the parent.
     :returns: Left-aligned Python source. Indent it yourself
         (``textwrap.indent``) if it lands inside a block.
     :raises ValueError: On an unknown target, a non-mode-bearing name in
@@ -336,6 +351,10 @@ def render_fs_guard(
         raise ValueError("refusal_prefix must be non-empty — refusals are matched by their prefix")
 
     write_detail = _WRITE_DETAIL_ALLOWLIST if default_deny else _WRITE_DETAIL_DENYLIST
+    if protected_paths is None:
+        from osprey.utils.workspace import protected_write_paths
+
+        protected_paths = protected_write_paths()
 
     # (dotted, kind, path-arg spec, write-modes-only) — one row per rebound
     # name, consumed by a single loop in the emitted code.
@@ -383,6 +402,8 @@ def render_fs_guard(
         _OSPREY_FS_DEFAULT_DENY = {default_deny!r}
         _OSPREY_FS_PERMITTED = {_root_tuple(permitted_roots)!r}
         _OSPREY_FS_PROTECTED = {_root_tuple(protected_roots)!r}
+        _OSPREY_FS_PROTECTED_PATHS = {_root_tuple(protected_paths)!r}
+        _OSPREY_FS_PROTECTED_DETAIL = {_WRITE_DETAIL_DENYLIST!r}
         _OSPREY_FS_READ_ROOTS = {_root_tuple(read_roots)!r}
         _OSPREY_FS_BYPASS = {tuple(bypass_prefixes)!r}
         _OSPREY_FS_PREFIX = {prefix!r}
@@ -529,6 +550,47 @@ def render_fs_guard(
                 )
 
 
+        def _osprey_fs_protected_check(path, contains):
+            """Refuse a write into, or a removal holding, a protected path.
+
+            Compared casefolded, like the secret roots: on a case-insensitive
+            filesystem ``~/.Claude/Projects`` opens the protected tree, and
+            resolve() keeps the spelling it was given.
+            """
+            _folded = _OspreyGuardPath(str(path).casefold())
+            _roots = {{str(_root).casefold(): _root for _root in _OSPREY_FS_PROTECTED_PATHS}}
+            if _osprey_fs_under(_folded, tuple(_roots)):
+                raise PermissionError(
+                    f"{{_OSPREY_FS_PREFIX}} write denied for '{{path}}'. "
+                    f"{{_OSPREY_FS_PROTECTED_DETAIL}}"
+                )
+            _held = _osprey_fs_contains(_folded, tuple(_roots)) if contains else None
+            if _held is not None:
+                raise PermissionError(
+                    f"{{_OSPREY_FS_PREFIX}} write denied for '{{path}}': it contains the "
+                    f"protected location '{{_roots[_held]}}'. {{_OSPREY_FS_PROTECTED_DETAIL}}"
+                )
+
+
+        def _osprey_fs_link_source_check(candidate, dir_fd):
+            """Refuse a hard link whose source is a protected file.
+
+            A hard link shares the source's inode, and resolve() does not
+            follow hard links, so a link from a protected file into a permitted
+            root would make every later write through it a write to the
+            protected file. Only the protected paths apply: linking any other
+            readable file stays a read of it.
+            """
+            candidate = _osprey_fs_anchor(candidate, dir_fd)
+            if candidate is None or isinstance(candidate, int):
+                return
+            try:
+                path = _OspreyGuardPath(_osprey_os.fsdecode(candidate)).resolve()
+            except (TypeError, ValueError):
+                return
+            _osprey_fs_protected_check(path, False)
+
+
         def _osprey_fs_check(candidate, is_write, contains=False, dir_fd=None):
             """Refuse *candidate* or return quietly. The whole policy is here.
 
@@ -560,6 +622,10 @@ def render_fs_guard(
             except (TypeError, ValueError):
                 # Not a filesystem path at all. Nothing to refuse.
                 return
+            if is_write:
+                # Ahead of the bypass markers and the permitted roots, so
+                # neither carves a protected path back out.
+                _osprey_fs_protected_check(path, contains)
             path_str = str(path)
             for _marker in _OSPREY_FS_BYPASS:
                 if _marker and _marker in path_str:
@@ -630,8 +696,13 @@ def render_fs_guard(
 
         def _osprey_fs_wrap_paths(dotted, spec):
             _original = _osprey_fs_capture(dotted)
+            _is_link = dotted in ("os.link", "posix.link")
 
             def _osprey_guarded_paths(*args, **kwargs):
+                if _is_link:
+                    _osprey_fs_link_source_check(
+                        args[0] if args else kwargs.get("src"), kwargs.get("src_dir_fd")
+                    )
                 for _position, _names, _contains, _fd_keyword in spec:
                     _dir_fd = kwargs.get(_fd_keyword) if _fd_keyword else None
                     if len(args) > _position:

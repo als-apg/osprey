@@ -37,6 +37,7 @@ from pathlib import Path
 
 from osprey.agent_record import archive, retention
 from osprey.agent_record.contract import RecordBackend
+from osprey.agent_record.threads import in_thread
 
 logger = logging.getLogger(__name__)
 
@@ -150,16 +151,6 @@ def _run_logged(job: Callable[[], None]) -> None:
         logger.exception("agent-record jobs failed; retention is skipped when the export failed")
 
 
-async def _in_thread(job: Callable[[], None]) -> None:
-    """Run *job* in a worker thread; on cancel, wait for the thread first."""
-    future = asyncio.get_running_loop().run_in_executor(None, job)
-    try:
-        await asyncio.shield(future)
-    except asyncio.CancelledError:
-        await asyncio.wait({future})
-        raise
-
-
 async def run(
     record: RecordBackend,
     *,
@@ -197,7 +188,7 @@ async def run(
             retention_days=retention_days,
             state=jobs_state,
         )
-        await _in_thread(functools.partial(_run_logged, job))
+        await in_thread(functools.partial(_run_logged, job))
 
     await once()
     jobs_state.ready = True

@@ -1,0 +1,8 @@
+name: Storage Ring
+
+# Texts this deployment does not want.
+exclude:
+  rules:
+    - workflows
+
+skills: []

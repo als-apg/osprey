@@ -1,0 +1,4 @@
+{% set index = bluesky_plan_index | default(none) -%}
+{% for row in index.rows %}| `{{ row.name }}` | {{ row.description }} | {{ "yes" if row.writes else "no" }} | {{ row.provenance }} |
+{% endfor %}{% if index.overflow %}| {{ index.overflow }} further plans — call `list_plans` | | | |
+{% endif -%}

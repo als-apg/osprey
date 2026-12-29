@@ -32,8 +32,8 @@ run's own channel emit is that action's signal. They are told by their run part
 ``preview``/``code``/``result``, or the shapes older entries have), so a run's
 ``output`` — a notebook the code saves
 on purpose from inside the run included — still emits. Deliberate saves —
-figures, ``save_artifact()``, the ``create_*`` tools, ``archiver_read`` /
-``phoebus_snapshot`` persists — emit one frame per entry.
+figures, ``save_artifact()``, the ``create_*`` tools, ``archiver_read``
+persists — emit one frame per entry.
 
 **Bulk deletes report a summary, not a flood.** ``artifact_delete_all`` over a
 gallery bigger than the browser-side history buffer (50 frames) would evict the

@@ -403,8 +403,8 @@ which both shipped backends can (:ref:`channel-directory-backends`).
 
 The service is off until ``config.yml`` has a ``channel_directory.fleet``
 block; an empty one (``fleet: {}``) is enough. The ``demo`` preset runs the
-service with a 10 s period, and :doc:`/getting-started/demo` stops a server
-to show how the view responds. :ref:`config-channel-directory` lists the keys.
+service with a 10 s period (:doc:`/getting-started/demo`).
+:ref:`config-channel-directory` lists the keys.
 
 Reading the servers view
 ------------------------

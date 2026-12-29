@@ -129,8 +129,9 @@ class TestSessionReportSkillStructure:
 
     def test_anti_pattern_no_recommendations(self, skill_text):
         """Anti-patterns section must mention not generating recommendations."""
-        lower = skill_text.lower()
-        assert "recommend" in lower
+        _, heading, section = skill_text.partition("## Anti-Patterns")
+        assert heading
+        assert "Generate recommendations" in section
 
     # --- Skill frontmatter ---
 

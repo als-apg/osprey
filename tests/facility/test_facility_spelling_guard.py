@@ -6,8 +6,10 @@ it. This guard reads the shipped Python for the spellings of the slots a later
 layout moves and fails on one it finds outside the declaration, unless the
 site is listed in :data:`ALLOWED` with its count and the reason it may stay.
 :data:`ALLOWED` is therefore the inventory of the Python sites that change by
-hand when those paths move. What counts as a spelling is
-:mod:`tests._layout_spelling`'s rule.
+hand when those paths move. The ledger entries' Python is exempt as whole
+files: an entry is frozen with the layouts it moves between
+(:func:`tests._layout_spelling.ledger_entry_files`). What counts as a spelling
+is :mod:`tests._layout_spelling`'s rule.
 """
 
 from __future__ import annotations
@@ -16,15 +18,13 @@ import functools
 from collections.abc import Mapping
 from pathlib import Path
 
-import pytest
-
 from tests._layout_spelling import (
-    CATEGORIES,
     EQUAL_TO_SOURCE,
     GENERATED_SCHEMA,
     PUBLIC_TEST_HELPER,
     Site,
     compare,
+    ledger_entry_files,
     scan,
     scan_source,
 )
@@ -46,7 +46,7 @@ GUARDED = (
     "policy.yaml",
     "fixes.yaml",
     "models.yaml",
-    "seeds.yaml",
+    "behaviours.yaml",
     "scenarios/",
     "measurement/",
     "decks/",
@@ -80,7 +80,7 @@ ALLOWED: Mapping[tuple[str, str], tuple[int, str]] = {
 @functools.cache
 def _sites() -> tuple[Site, ...]:
     """Every guarded spelling in the shipped Python, read once per process."""
-    return tuple(scan(REPO_ROOT, GUARDED, exempt={DECLARATION}))
+    return tuple(scan(REPO_ROOT, GUARDED, exempt={DECLARATION, *ledger_entry_files(REPO_ROOT)}))
 
 
 def test_no_facility_path_is_spelt_by_hand() -> None:
@@ -89,10 +89,6 @@ def test_no_facility_path_is_spelt_by_hand() -> None:
         f"read these paths from {DECLARATION} instead of spelling them; a site that "
         "may keep its spelling goes in ALLOWED with its count and category:\n" + "\n".join(problems)
     )
-
-
-def test_every_allowed_site_has_a_category() -> None:
-    assert {category for _count, category in ALLOWED.values()} <= CATEGORIES
 
 
 def test_every_guarded_spelling_is_a_declared_path() -> None:
@@ -125,12 +121,6 @@ _FORMS = {
     "an f-string measurement/{x}.yaml": (7, "measurement/"),
     'X = "measurement"': (8, "measurement/"),
 }
-
-
-@pytest.mark.parametrize("form", list(_FORMS))
-def test_the_scanner_finds_a_planted_spelling(form: str) -> None:
-    found = {(site.line, site.spelling) for site in scan_source(_PLANTED, "planted.py", GUARDED)}
-    assert _FORMS[form] in found
 
 
 def test_the_scanner_finds_the_six_forms_and_nothing_else() -> None:

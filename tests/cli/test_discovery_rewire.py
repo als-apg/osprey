@@ -474,6 +474,7 @@ class TestQueryWarnsOnDrift:
 
         assert result.exit_code == 0, result.output
         assert "⚠" in result.output
+        assert "has changed since build/ was rendered" in " ".join(result.output.split())
         assert query_call.project_dir == build
 
     @pytest.mark.usefixtures("query_call")
@@ -484,6 +485,7 @@ class TestQueryWarnsOnDrift:
 
         assert result.exit_code == 0, result.output
         assert "⚠" in result.output
+        assert "cannot verify profile" in " ".join(result.output.split())
 
     @pytest.mark.usefixtures("query_call")
     def test_version_skew_warns_independently(self, runner, lifecycle_repo):
@@ -494,6 +496,9 @@ class TestQueryWarnsOnDrift:
 
         assert result.exit_code == 0, result.output
         assert "⚠" in result.output
+        # "build/ was": the message for a render older than the login vocabulary also
+        # says "rendered by osprey 2000.1.0", and this stamp gets that one too.
+        assert "build/ was rendered by osprey 2000.1.0" in " ".join(result.output.split())
 
     @pytest.mark.usefixtures("query_call")
     def test_a_clean_build_says_nothing(self, runner, lifecycle_repo):

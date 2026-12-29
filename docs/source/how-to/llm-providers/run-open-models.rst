@@ -137,7 +137,7 @@ current suite.
   stopped doubling its prompt and lets the agent compact; it has not been
   measured again.
 - ``Nemotron 3.5 Lightning``, self-hosted with vLLM, does not work: it takes
-  no image input and retries refused writes on another machine.
+  no image input and retries refused writes on another control target.
 - ``gpt-oss`` (20B and 120B) does not work: it failed most of the suite in
   our October 2026 run.
 
@@ -210,6 +210,9 @@ names a ``provider`` and a model ``id``; the launcher resolves credentials,
 derives the route (proxy for OpenAI-protocol models, direct for Anthropic),
 wires the judge, and runs one isolated worker per (model, seed) cell. Adding a
 model — or a self-hosted ``vllm`` server — is a config edit, not a script edit.
+A provider entry or a model row can state the served ``context_window`` and
+``supports_images``; every project the cell builds carries them in its
+``providers.yml``.
 An LLM judge, ``claude-haiku-5-5`` on the ``als-apg`` provider, grades the answers.
 Each test's ``agentic`` marker gives its tier and a plain-words description; the
 dashboard scores each test on its first attempt, without reruns:

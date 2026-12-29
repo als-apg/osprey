@@ -1,0 +1,1 @@
+  - `modulation`: `bipolar` steps each setting to both sides of its present value, `unipolar` to one side; omit for bipolar, or for unipolar with `by: group`.

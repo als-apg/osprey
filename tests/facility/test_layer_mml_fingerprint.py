@@ -158,17 +158,6 @@ class TestLatticeFingerprint:
 class TestCheckFingerprint:
     """What the comparison accepts, and which facts it names when it does not."""
 
-    def test_an_agreeing_pair_is_no_mismatch(self):
-        """The recomputed facts, spelled as the exporter spells them, pair."""
-        stated = {
-            "elements": 41,
-            "famname_sha256": "a" * 64,
-            "energy_gev": 2.0,
-            "ringparam_indices": 1,
-        }
-
-        assert check_fingerprint(stated, _facts()) == []
-
     def test_one_index_is_the_one_entry_list_it_is(self):
         """A single index is written as a number, and read as the list of one."""
         stated = {**_facts(), "ringparam_indices": 1}

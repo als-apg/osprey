@@ -1,0 +1,1 @@
+- '`simulation/models.yaml` line 8: the model `LTB` reads `PS2:RB` back from the elements of the setpoint `PS1:SP` with other weights than the setpoint states; delete the weights, or delete the record'

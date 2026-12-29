@@ -1,0 +1,1 @@
+A deployment's generated pyAML configuration is the same on every host: the momentum compaction factor computed from the lattice, and the chromaticity monitor's momentum step derived from it, are written to 12 significant digits. Existing `data/pyaml/*/configuration.yaml` files change once in their last digits on the next build.

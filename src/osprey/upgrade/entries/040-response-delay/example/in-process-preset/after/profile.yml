@@ -1,0 +1,5 @@
+name: Training Assistant
+extends: hello-world
+config:
+  # Milliseconds each read and write takes.
+  control_system.connector.virtual_accelerator.response_delay_ms: 25

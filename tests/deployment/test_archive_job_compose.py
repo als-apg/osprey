@@ -235,7 +235,7 @@ PLOT_SESSION = [
 
 
 def _view(root: Path, scenarios: dict[str, Any] | None = None) -> Path:
-    return write_texture_view(root, {CHANNEL: {"nominal": 1e-9}}, scenarios or {})
+    return write_texture_view(root, {CHANNEL: {"start": 1e-9}}, scenarios or {})
 
 
 def test_a_declared_plot_is_read_from_the_facilitys_own_simulator_view() -> None:
@@ -294,6 +294,20 @@ def test_the_job_is_rendered_wherever_there_is_work_for_it(
     view = _view(tmp_path, {"burst": {"sessions": PLOT_SESSION}} if plots else {})
 
     assert archive_job_rendered({"deployed_services": deployed}, view) is rendered
+
+
+def test_a_deployment_that_keeps_no_history_has_no_store_to_seed(tmp_path: Path) -> None:
+    """A ``mongodb`` service beside ``archiver.type: no_archiver`` serves another
+    database: no job is rendered for it, and the deploy stages and seeds nothing."""
+    from osprey.deployment import container_lifecycle
+
+    config = {"deployed_services": ["mongodb"], "archiver": {"type": "no_archiver"}}
+    stored = {"deployed_services": ["mongodb"], "archiver": {"type": "mongodb_archiver"}}
+
+    assert archive_job_rendered(config, _view(tmp_path, {})) is False
+    assert container_lifecycle._archiver_store_deployed(config) is False
+    assert container_lifecycle._archiver_store_deployed(stored) is True
+    assert container_lifecycle._archiver_store_deployed({"deployed_services": ["mongodb"]}) is True
 
 
 @pytest.fixture

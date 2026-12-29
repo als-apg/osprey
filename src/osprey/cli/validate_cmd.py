@@ -16,15 +16,14 @@ way to be wrong.
 noun group, and both spellings are documented surface. Only the INTERFACE
 differs — a required TARGET there, an optional one plus ``--repo`` here — so the
 check itself lives once, in :func:`check_profile_file`, and both commands
-resolve a profile file and hand it over. The two used to be copy-pasted bodies
-and had already drifted into two failure headers, two next-step lines and two
-wordings of the same refusal.
+resolve a profile file and hand it over, so a refusal reads the same from both.
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import click
 
@@ -33,6 +32,11 @@ from osprey_connectors.errors import BuildProfileError
 from .output import note, report, section
 from .repo_resolver import PROFILE_FILENAME, find_repo_root, repo_option
 from .styles import Styles
+
+if TYPE_CHECKING:
+    from osprey.deployment.web_terminals.render_groups import RenderGroup
+
+    from .build_profile_person import DeploymentApps
 
 
 def profile_file_at(target: Path) -> Path:
@@ -97,12 +101,15 @@ def _reject_unknown_layer_keys(profile_file: Path) -> None:
         reject_unknown_kind_keys(raw, kind, layer_file_label(profile_file))
 
 
-def _inner_call_key_warnings(build_profile: Any, repo_root: Path) -> list[str]:
+def _inner_call_key_warnings(
+    build_profile: Any, repo_root: Path, *, groups: Iterable[RenderGroup]
+) -> list[str]:
     """One sentence per enabled feature whose own model call has no API key.
 
     Read from :mod:`osprey.models.inner_calls`, over the keys a build of this
-    profile would render and the ``.env`` the deployment keeps its secrets in.
-    Advisory: a missing key never fails the check.
+    profile would render (its render *groups* included) and the ``.env`` the
+    deployment keeps its secrets in. Advisory: a missing key never fails the
+    check.
     """
     from osprey.models.inner_calls import missing_key_warnings
     from osprey_connectors.workspace import BUILD_DIR_NAME
@@ -111,26 +118,255 @@ def _inner_call_key_warnings(build_profile: Any, repo_root: Path) -> list[str]:
     from .build_environment import credential_environ
 
     return missing_key_warnings(
-        profile_model_call_view(build_profile, repo_root),
+        profile_model_call_view(build_profile, repo_root, groups=groups),
         environ=credential_environ(repo_root / BUILD_DIR_NAME, profile_dir=repo_root),
     )
 
 
-def _refuse_retired_layout_around(profile_file: Path) -> None:
-    """Refuse the deployment *profile_file* belongs to if it holds a retired root layout.
+def person_rule_inputs(
+    repo_root: Path,
+    level: str,
+    overlays: tuple[Path, ...] = (),
+    *,
+    apps: DeploymentApps | None = None,
+    render: str | None = None,
+) -> tuple[Any, Any]:
+    """What the person-layer rules read for one person's card, as the build reads it.
+
+    Args:
+        repo_root: The deployment root.
+        level: The stem of the card's access level's ``tiers/`` file.
+        overlays: The host-variant overlays the build applies.
+        apps: The deployment's applications
+            (:func:`~osprey.cli.build_profile_person.deployment_apps`); read from
+            *repo_root* when ``None``.
+        render: The render group the card is in; the access level's base
+            group when ``None``.
+
+    Returns:
+        ``(tier_render, apps)``: the access level's resolved document
+        (:func:`~osprey.cli.build_profile_person.access_level_profile`) and what
+        the deployment's applications add to the card's render group
+        (:func:`~osprey.cli.build_profile_person.access_level_apps`).
 
     Raises:
-        RetiredRootRefused: When the deployment holds anything at a retired
-            root path.
+        BuildProfileError: When the access level's file does not resolve.
     """
-    from osprey.repo_retired import refuse_retired_layout
-    from osprey.utils.workspace import LAYER_DIR_KINDS, RETIRED_LAYER_DIRS
+    from osprey.utils.workspace import TIERS_DIRNAME
 
+    from .build_profile_person import access_level_apps, access_level_profile, deployment_apps
+
+    tier_file = Path(repo_root) / TIERS_DIRNAME / f"{level}.yml"
+    tier_render = access_level_profile(repo_root, tier_file, overlays)
+    if apps is None:
+        apps = deployment_apps(Path(repo_root))
+    return tier_render, access_level_apps(apps, render if render is not None else level)
+
+
+def _tier_refusals(repo_root: Path, overlays: tuple[Path, ...]) -> list[str]:
+    """The refusal each ``tiers/`` file meets when the build merges it over the deployment.
+
+    The merge step only — the step that refuses a login setting what the
+    deployment alone decides — with the same host-variant *overlays*. Parsing
+    the merged document is left out: before the build parses a login render it
+    adds the applications' panels and tools, which this check does not stage.
+    """
+    from .build_profile_document import _read_profile_document
+    from .build_profile_merge import resolve_profile_document
+    from .build_profile_resolve import read_root_overlays
+    from .profile_root import ProfileKind, layer_files
+
+    root_overlays, root_overlay_paths = read_root_overlays(overlays)
+    errors: list[str] = []
+    for kind, layer in layer_files(repo_root):
+        if kind is not ProfileKind.TIER:
+            continue
+        try:
+            raw = _read_profile_document(layer)
+            if isinstance(raw, dict):
+                resolve_profile_document(
+                    raw,
+                    layer.resolve(),
+                    warn=False,
+                    root_overlays=root_overlays,
+                    root_overlay_paths=root_overlay_paths,
+                )
+        except BuildProfileError as e:
+            errors.append(str(e))
+    return errors
+
+
+def person_file_errors(
+    repo_root: Path,
+    config: Any,
+    overlays: tuple[Path, ...] = (),
+    *,
+    files: dict[str, Path] | None = None,
+    roster_errors: list[str] | tuple[str, ...] = (),
+) -> list[str]:
+    """Every refusal of the deployment's person files, in the words the build uses.
+
+    Each file is bound, read and judged over its access level
+    (:func:`~osprey.cli.build_profile_person.judge_person_files`) with the
+    inputs :func:`person_rule_inputs` resolves.
+
+    Args:
+        repo_root: The deployment root.
+        config: The deployment's resolved ``config:`` block.
+        overlays: The host-variant overlays the build applies.
+        files: ``{name: path}`` of the person files to judge; every file under
+            ``users/`` when ``None``, and then the per-user text under
+            ``agent/context/`` too.
+        roster_errors: The refusals of the deployment's roster lint
+            (:func:`roster_lint_errors`). A card that does not resolve to an
+            access level is refused there, where the build stops, so it is not
+            refused here a second time.
+    """
+    from .build_profile_emit import effective_web_terminals
+    from .build_profile_person import deployment_apps, judge_person_files
+    from .profile_root import ProfileKind, layer_files, person_files
+
+    whole = files is None
+    if files is None:
+        try:
+            files = person_files(repo_root)
+        except BuildProfileError as e:
+            return [str(e)]
+    if not files and not whole:
+        return []
+    # Read only when a person file binds to a card, as the rules need it.
+    apps = deployment_apps(Path(repo_root)) if files else None
+    errors, _accepted = judge_person_files(
+        files,
+        effective_web_terminals(config),
+        tier_stems={
+            layer.stem for kind, layer in layer_files(repo_root) if kind is ProfileKind.TIER
+        },
+        card_render=apps.card_render if apps is not None else None,
+        level_inputs=lambda level, render: person_rule_inputs(
+            repo_root, level, overlays, apps=apps, render=render
+        ),
+        roster_refused=bool(roster_errors),
+        # The per-user text is judged against every person file of the
+        # deployment, so only a whole-deployment check judges it.
+        repo_root=repo_root if whole else None,
+    )
+    return errors
+
+
+def roster_lint_errors(
+    build_profile: Any, profile_root: Path, *, groups: Iterable[RenderGroup]
+) -> list[str]:
+    """The web-stack lint's refusals of *build_profile*, as ``osprey build`` refuses with them.
+
+    The one check a roster card that does not resolve meets first: the build
+    stops on these before it reaches any person file. *groups* are the
+    deployment's render groups
+    (:func:`~osprey.cli.build_profile_deploy.deployment_render_groups`), the
+    renders the lint judges the roster against.
+    """
+    from .build_profile_deploy import deploy_aware_config_errors, profile_dispatch_tier
+
+    return deploy_aware_config_errors(
+        build_profile.deploy,
+        build_profile.config,
+        groups=groups,
+        profile_root=profile_root,
+        project_name=build_profile.project_name,
+        dispatch_tier=profile_dispatch_tier(build_profile),
+        agent_record=build_profile.agent_record,
+        mcp_servers=build_profile.mcp_servers,
+    )
+
+
+def check_person_file(person_file: Path) -> None:
+    """Validate one ``users/<name>.yml`` against the deployment it sits in.
+
+    The file is bound to its roster card and judged over its access level
+    exactly as :func:`check_profile_file` judges every person file of a
+    deployment; the deployment's other person files are not read. The
+    deployment's roster lint runs first, as it does in the build, so a card
+    that does not resolve is refused in that lint's words.
+
+    Raises:
+        UpgradeRefused: When the deployment needs ``osprey upgrade`` or a
+            newer release first, before anything is read.
+        click.UsageError: With every refusal, so the caller exits 2.
+    """
+    from osprey.upgrade.gate import refuse_pending_upgrade
+
+    from .build_profile import resolve_build_profile
+    from .profile_root import PROFILE_FILENAME as ROOT_PROFILE
+    from .profile_root import person_name
+    from .variant_selection import resolve_variant_selection
+
+    person_file = person_file.resolve()
+    name = person_name(person_file)
+    assert name is not None
+    repo_root = person_file.parent.parent
+    if (repo_root / ROOT_PROFILE).is_file():
+        refuse_pending_upgrade(repo_root)
+    try:
+        variant = resolve_variant_selection(repo_root)
+        overlays = (variant.path,) if variant.path is not None else ()
+        build_profile, _profile_dir = resolve_build_profile(
+            repo_root / ROOT_PROFILE, None, overlays
+        )
+        roster_errors = roster_lint_errors(
+            build_profile, repo_root, groups=_render_groups(repo_root, overlays)
+        )
+        errors = [
+            *roster_errors,
+            *person_file_errors(
+                repo_root,
+                build_profile.config,
+                overlays,
+                files={name: person_file},
+                roster_errors=roster_errors,
+            ),
+        ]
+    except BuildProfileError as e:
+        raise click.UsageError(str(e)) from e
+    if errors:
+        raise click.UsageError("Profile validation failed:\n  - " + "\n  - ".join(errors))
+    report(f"✓ Person file is valid: {person_file}", style=Styles.SUCCESS)
+
+
+def _render_groups(repo_root: Path, overlays: tuple[Path, ...]) -> tuple[RenderGroup, ...]:
+    """The render groups a build of *repo_root* makes, or the refusal that stops them.
+
+    A tier file the build refuses cannot be grouped. That refusal is reported
+    as every other tier refusal is, under the ``Profile validation failed``
+    header and in the build's words, rather than as a bare error.
+
+    Raises:
+        click.UsageError: With the tier refusals, when a tier file is refused.
+        BuildProfileError: Any other reason the groups cannot be derived.
+    """
+    from .build_profile_deploy import deployment_render_groups
+
+    try:
+        return tuple(deployment_render_groups(repo_root))
+    except BuildProfileError:
+        tier_errors = _tier_refusals(repo_root, overlays)
+        if not tier_errors:
+            raise
+        raise click.UsageError(
+            "Profile validation failed:\n  - " + "\n  - ".join(tier_errors)
+        ) from None
+
+
+def _deployment_around(profile_file: Path) -> Path | None:
+    """The deployment *profile_file* belongs to, read off where it lies; None when there is none.
+
+    A deployment holds its profiles at its root or one directory below it,
+    whatever release named that directory, so the file's own directory is asked
+    first and the one above it second.
+    """
     parent = profile_file.resolve().parent
-    in_layer_dir = parent.name in LAYER_DIR_KINDS or parent.name in RETIRED_LAYER_DIRS
-    root_dir = parent.parent if in_layer_dir else parent
-    if (root_dir / PROFILE_FILENAME).is_file():
-        refuse_retired_layout(root_dir)
+    return next(
+        (root for root in (parent, parent.parent) if (root / PROFILE_FILENAME).is_file()), None
+    )
 
 
 def check_profile_file(profile_file: Path) -> None:
@@ -157,14 +393,12 @@ def check_profile_file(profile_file: Path) -> None:
         click.UsageError: With every accumulated problem, so the caller exits 2.
         FacilityBuildError: When ``machine:`` names no usable machine root, the
             same stop ``osprey build`` raises.
-        RetiredRootRefused: When the deployment the file belongs to holds
-            anything at a retired root path, the same stop ``osprey build``
-            raises, before the profile is read.
-        RetiredLayoutRefused: When the facility tree holds a source at a
-            retired path, the same stop ``osprey build`` raises.
+        UpgradeRefused: When the deployment the file belongs to needs
+            ``osprey upgrade`` or a newer release first, the same stop
+            ``osprey build`` raises, before the profile is read.
     """
     from osprey.deployment.web_terminals.auth_credentials import retired_password_default_errors
-    from osprey.repo_retired import refuse_retired_layout
+    from osprey.upgrade.gate import refuse_pending_upgrade
 
     from .build_profile import resolve_build_profile
     from .build_profile_canopy import (
@@ -174,7 +408,6 @@ def check_profile_file(profile_file: Path) -> None:
         repo_screen_set_warnings,
     )
     from .build_profile_deploy import (
-        deploy_aware_config_errors,
         deploy_aware_config_warnings,
         limits_block_errors,
         profile_dispatch_tier,
@@ -184,25 +417,25 @@ def check_profile_file(profile_file: Path) -> None:
     from .build_profile_timezone import system_timezone_errors, system_timezone_reminders
     from .build_profile_updates import preset_update_note
     from .profile_root import resolve_profile_root
+    from .stale_names import import_warnings, tool_name_warnings
     from .variant_selection import VARIANT_DIRNAME, VariantSelection, resolve_variant_selection
 
     layer_refusal = bundled_layer_file_refusal(profile_file)
     if layer_refusal is not None:
         raise click.UsageError(layer_refusal)
+    # A deployment whose stamp rows stop this release stops here, before any of
+    # its profiles is read.
+    deployment_root = _deployment_around(profile_file)
+    if deployment_root is not None:
+        refuse_pending_upgrade(deployment_root)
 
     try:
         root_dir, kind = resolve_profile_root(profile_file)
     except BuildProfileError as e:
-        # A deployment at a retired root layout gets that refusal first, as
-        # every other command gives it: it is the wider stop.
-        _refuse_retired_layout_around(profile_file)
         raise click.UsageError(str(e)) from e
     # The file belongs to a deployment when its profile root holds the
-    # deployment's profile; a deployment holding anything at a retired path
-    # stops here, before any of its profiles is read.
+    # deployment's profile.
     deployment = (root_dir / PROFILE_FILENAME).is_file()
-    if deployment:
-        refuse_retired_layout(root_dir)
 
     variant = VariantSelection(name=None, path=None)
     try:
@@ -226,15 +459,8 @@ def check_profile_file(profile_file: Path) -> None:
 
     # Where the deployment reads its facility, checked exactly as the build
     # checks it: a `machine:` naming an empty submodule or overlapping the
-    # facility tree, or a facility tree holding sources at retired paths, stops
-    # here with the same facility stop the build would raise.
+    # facility tree stops here with the same facility stop the build would raise.
     facility_roots = build_profile.resolved_facility_roots(profile_dir)
-    if deployment:
-        refuse_retired_layout(root_dir, facility_roots)
-    else:
-        from osprey_facility.retired import refuse_retired
-
-        refuse_retired(facility_roots.machine, facility_roots.content)
 
     # The engine packages the machine declares, judged as the build judges them
     # before it runs any engine: the declaration's own refusals, a declared wheel
@@ -255,15 +481,20 @@ def check_profile_file(profile_file: Path) -> None:
     # valid.
     profile_root = profile_file.parent
     dispatch_tier = profile_dispatch_tier(build_profile)
-    web_errors = deploy_aware_config_errors(
-        build_profile.deploy,
-        build_profile.config,
-        profile_root=profile_root,
-        project_name=build_profile.project_name,
-        dispatch_tier=dispatch_tier,
-        agent_record=build_profile.agent_record,
-        mcp_servers=build_profile.mcp_servers,
+    # The renders a build of this deployment makes, grouped as the build groups
+    # them — this host's variant included — so the lint and the model-call view
+    # judge the catalog the build writes. Only the deployment's own profile.yml
+    # projects renders: a login file named directly is judged on its own, its
+    # directory holding no tier files of its own.
+    whole_deployment = (
+        deployment and profile_file.name == PROFILE_FILENAME and profile_root == root_dir
     )
+    try:
+        render_groups = _render_groups(root_dir, overlays) if whole_deployment else ()
+    except BuildProfileError as e:
+        raise click.UsageError(str(e)) from e
+    roster_errors = roster_lint_errors(build_profile, profile_root, groups=render_groups)
+    web_errors = list(roster_errors)
     # A sibling call, not a line inside `deploy_aware_config_errors`: that
     # function judges the multi-user web stack against the deploy block, and
     # `osprey build` runs it over the RENDERED config as well. A per-type
@@ -289,6 +520,19 @@ def check_profile_file(profile_file: Path) -> None:
             screen_set_warnings = profile_screen_set_warnings(build_profile, profile_dir)
     except BuildProfileError as e:
         raise click.UsageError(str(e)) from e
+    # Every access level and every person file, refused in the words the build
+    # refuses them with: a deployment-scoped key in a `tiers/` file, and a
+    # `users/` file that does not bind to its card or sets what a person may not.
+    if deployment and profile_file.name == PROFILE_FILENAME:
+        tier_errors = _tier_refusals(root_dir, overlays)
+        web_errors.extend(tier_errors)
+        web_errors.extend(
+            error
+            for error in person_file_errors(
+                root_dir, build_profile.config, overlays, roster_errors=roster_errors
+            )
+            if error not in tier_errors
+        )
     if web_errors:
         # "Profile validation failed", not "Build profile ...": the success line
         # below says "Profile is valid", and `BuildProfile.validate` already owns
@@ -303,6 +547,7 @@ def check_profile_file(profile_file: Path) -> None:
         *deploy_aware_config_warnings(
             build_profile.deploy,
             build_profile.config,
+            groups=render_groups,
             profile_root=profile_root,
             project_name=build_profile.project_name,
             dispatch_tier=dispatch_tier,
@@ -314,7 +559,10 @@ def check_profile_file(profile_file: Path) -> None:
         *screen_set_warnings,
         # The features that call a model themselves and have no API key: the
         # same sentences `osprey build` and `osprey web` print.
-        *_inner_call_key_warnings(build_profile, root_dir),
+        *_inner_call_key_warnings(build_profile, root_dir, groups=render_groups),
+        # Names the deployment's files take from OSPREY that this one does not have.
+        *(import_warnings(root_dir, apps=True) if whole_deployment else ()),
+        *(tool_name_warnings(root_dir, overlays) if whole_deployment else ()),
     ):
         note(f"⚠ {warning}")
 
@@ -362,7 +610,11 @@ def validate(target: Path | None, repo: Path | None) -> None:
 
     With no argument, validates the deployment repo enclosing the working
     directory. TARGET names a different profile to check instead — a login file
-    under tiers/, or a directory holding a profile.yml.
+    under tiers/, or a directory holding a profile.yml — or one person file under
+    users/, checked against the deployment it sits in.
+
+    A deployment's check covers every login file under tiers/ and every person
+    file under users/, refused in the words osprey build refuses them with.
 
     Resolves extends: chains and runs the full consistency check — convention
     directories, the data: tree, service templates, lifecycle steps, env vars —
@@ -384,6 +636,7 @@ def validate(target: Path | None, repo: Path | None) -> None:
     \b
       $ osprey validate
       $ osprey validate tiers/readonly.yml
+      $ osprey validate users/alice.yml
       $ osprey validate --repo ~/my-assistant
     """
     if target is not None and repo is not None:
@@ -393,6 +646,13 @@ def validate(target: Path | None, repo: Path | None) -> None:
         )
 
     if target is not None:
+        from .profile_root import person_name
+
+        # A person file is never a profile on its own: it is judged over its
+        # access level, against the deployment two directories up.
+        if target.is_file() and person_name(target) is not None:
+            check_person_file(target)
+            return
         profile_file = profile_file_at(target)
     else:
         # The resolver guarantees the marker is a file at the root it returns,

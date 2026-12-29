@@ -39,7 +39,7 @@ from osprey_connectors.simulation.archive import (
     waveform_document,
 )
 from osprey_connectors.simulation.texture import TextureModel
-from osprey_connectors.simulation.view import SEEDS_FILE, VARIABLES_FILE
+from osprey_connectors.simulation.view import BEHAVIOURS_FILE, VARIABLES_FILE
 from tests._container_support import require_container_runtime
 
 if TYPE_CHECKING:
@@ -93,7 +93,7 @@ def demo_view(built_demo: BuiltProject, tmp_path_factory) -> Path:
 def live_texture(view: Path, clock) -> TextureModel:
     """The texture model the virtual accelerator serves SEK from, on ``clock``."""
     variables = json.loads((view / VARIABLES_FILE).read_text())
-    seeds = json.loads((view / SEEDS_FILE).read_text())
+    seeds = json.loads((view / BEHAVIOURS_FILE).read_text())
     return TextureModel(variables, seeds, clock=clock)
 
 
@@ -105,7 +105,7 @@ def live_trace(texture: TextureModel) -> np.ndarray:
 @pytest.fixture(scope="module")
 def seeded(demo_view: Path):
     """The archive composite of the example facility, nominal active, anchored at T."""
-    return build(demo_view, [], anchor_s=T.timestamp())
+    return build(demo_view, [], applied_at_s=T.timestamp())
 
 
 # ---------------------------------------------------------------------------
@@ -115,7 +115,7 @@ def seeded(demo_view: Path):
 
 def test_the_built_facility_serves_sek_as_a_pulse_of_its_setpoint_and_on_state(demo_view):
     """The premise: the build carries SEK as a pulsed waveform of driver and enable."""
-    seeds = json.loads((demo_view / SEEDS_FILE).read_text())["seeds"]
+    seeds = json.loads((demo_view / BEHAVIOURS_FILE).read_text())["behaviours"]
     variables = json.loads((demo_view / VARIABLES_FILE).read_text())
     (channel,) = [c for c in variables["channels"] if c["address"] == SEK]
 

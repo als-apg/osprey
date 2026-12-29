@@ -59,7 +59,7 @@ is read-only" is a statement about two machines rather than about one machine
 addressed twice, and so that every switch below is a switch between real
 endpoints — a fresh connector-host child, a fresh generation, a real Channel
 Access connection. Neither carries a seeded readout error: telling the two
-machines apart by their *readings* is ``test_live_standin.py``'s subject, and
+machines apart by their *readings* is ``test_standin.py``'s subject, and
 this module tells them apart by which one a write reaches.
 
 One root, stamped
@@ -253,7 +253,7 @@ def raw_config(*, va_port: int, standin_port: int, project_root: Path) -> dict:
 
     ``control_system.type`` is ``virtual_accelerator``, so ``va`` is the
     baseline and ``standin`` resolves through the target table to the
-    ``live_standin`` block. Those two are the ones with a container behind them
+    ``standin`` block. Those two are the ones with a container behind them
     and the ones every leg below writes to.
 
     **The facility's own machine is configured and never written to**: the
@@ -304,18 +304,18 @@ def raw_config(*, va_port: int, standin_port: int, project_root: Path) -> dict:
             },
             "connector": {
                 "epics": {"gateways": gateways(UNSERVED_PORT)},
-                "live_standin": block(standin_port),
+                "standin": block(standin_port),
                 "virtual_accelerator": block(va_port),
             },
         },
-        # Both instance keys: ``services.live_standin`` is the single conjunct
+        # Both instance keys: ``services.standin`` is the single conjunct
         # that makes the ``standin`` slot the deployment's own stand-in rather
         # than an unreachable live machine wearing a soft label.
         "services": {
             "virtual_accelerator": {"path": "./services/virtual_accelerator", "port": va_port},
-            "live_standin": {"path": "./services/virtual_accelerator", "port": standin_port},
+            "standin": {"path": "./services/virtual_accelerator", "port": standin_port},
         },
-        "deployed_services": ["virtual_accelerator", "live_standin"],
+        "deployed_services": ["virtual_accelerator", "standin"],
         # Not the mock: pointing a session at a machine the deployment stands up
         # for itself while the archiver synthesises history is the pairing
         # eligibility refuses. Nothing in this module builds an archiver.
@@ -1160,7 +1160,7 @@ class TestTheGatewayRealignsOnceNothingIsRunning:
 
         assert sorted(rows) == sorted([TARGET_LIVE, TARGET_VA, TARGET_STANDIN])
         assert rows[TARGET_LIVE]["writes_permitted"] is False
-        assert rows[TARGET_LIVE]["real_machine"] is True
+        assert rows[TARGET_LIVE]["target_kind"] == "real"
 
     def test_a_switch_to_the_narrowed_target_still_verifies(self, session) -> None:
         """Read-only is a posture, not an unreachable machine.
@@ -1210,11 +1210,9 @@ class TestThePublishedIdentityFollowsTheGateway:
         after = session["targets_after_realign"][TARGET_STANDIN]
 
         assert before["selected_role"] == session["standin_role_before"] == "write_access"
-        assert before["endpoint"] == configured_endpoint(
-            config_path, "live_standin", "write_access"
-        )
+        assert before["endpoint"] == configured_endpoint(config_path, "standin", "write_access")
         assert after["selected_role"] == "read_only"
-        assert after["endpoint"] == configured_endpoint(config_path, "live_standin", "read_only")
+        assert after["endpoint"] == configured_endpoint(config_path, "standin", "read_only")
 
     def test_the_block_names_the_gateway_the_child_holds_while_the_realignment_waits(
         self, session, config_path
@@ -1238,7 +1236,7 @@ class TestThePublishedIdentityFollowsTheGateway:
         assert session["role_while_running"] == "write_access"
         assert slot["selected_role"] == session["role_while_running"]
         assert slot["endpoint"] == configured_endpoint(
-            config_path, "live_standin", slot["selected_role"]
+            config_path, "standin", slot["selected_role"]
         )
 
     def test_the_get_and_the_state_file_agree_about_the_narrowed_target(self, session) -> None:
@@ -1378,7 +1376,7 @@ class TestARunLaunchedNarrowStaysNarrow:
     module. The pin is target-agnostic — ``write_verdict`` takes the target as
     an argument and the stamp names whichever one the run was placed on — and
     the virtual accelerator is the target a sandbox on this deployment can
-    build: ``osprey.registry.builtins`` does not list ``live_standin`` among the
+    build: ``osprey.registry.builtins`` does not list ``standin`` among the
     built-in control systems, so ``initialize_registry`` (which every sandbox
     runs before any agent code) leaves that type unregistered and a run stamped
     for the stand-in fails on ``Unknown control system type`` before reaching

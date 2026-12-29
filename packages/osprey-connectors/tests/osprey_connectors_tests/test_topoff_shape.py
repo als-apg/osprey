@@ -56,7 +56,7 @@ def _model(t_s: float = T0, seeds: dict[str, Any] | None = None) -> TextureModel
         "channels": [_channel(address) for address in sorted(seeds)],
     }
     clock = {"t": t_s}
-    model = TextureModel(variables, {"seeds": seeds}, clock=lambda: clock["t"])
+    model = TextureModel(variables, {"behaviours": seeds}, clock=lambda: clock["t"])
     model.clock = clock  # type: ignore[attr-defined]
     return model
 
@@ -217,7 +217,7 @@ def test_lifetime_is_a_held_constant():
 def test_lifetime_without_a_topoff_source_holds_nothing():
     assert topoff.held_value(SEEDS[LIFETIME]) is None
     assert topoff.held_value(SEEDS[LIFETIME], {}.get) is None
-    assert topoff.held_value({"nominal": 3.0}) is None
+    assert topoff.held_value({"start": 3.0}) is None
 
 
 # --- archive --------------------------------------------------------------------------

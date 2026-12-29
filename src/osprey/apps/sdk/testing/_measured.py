@@ -79,7 +79,7 @@ def _line_deck() -> Deck:
 
 
 def calibrated_setting(address: str, attribute: str, index: int, **where: Any) -> dict[str, Any]:
-    """A wiring row for a setpoint: the engine attribute it sets, through a linear calibration.
+    """A wiring record for a setpoint: the engine attribute it sets, through a linear calibration.
 
     Args:
         address: The setpoint's address.
@@ -88,15 +88,22 @@ def calibrated_setting(address: str, attribute: str, index: int, **where: Any) -
         where: Where on the deck: ``element=`` or ``slices=``.
     """
     return {
-        "address": address,
+        "inputs": [{"address": address}],
         **where,
         "engine": {"attribute": attribute, "index": index},
         "calibration": {"curve": {"linear": {"gain": 0.01, "offset": 0.0}}},
     }
 
 
+def _calibrated_reading(address: str, attribute: str, index: int, **where: Any) -> dict[str, Any]:
+    """:func:`calibrated_setting` for a channel that reads the attribute back."""
+    record = calibrated_setting(address, attribute, index, **where)
+    record["reads"] = record.pop("inputs")
+    return record
+
+
 def _monitor(address: str, element: str, axis: str) -> dict[str, Any]:
-    return {"address": address, "element": element, "engine": {"axis": axis}}
+    return {"reads": [{"address": address}], "element": element, "engine": {"axis": axis}}
 
 
 def measured_tree() -> dict[str, Any]:
@@ -146,12 +153,18 @@ def measured_tree() -> dict[str, Any]:
                         **calibrated_setting("QF:SP", "PolynomB", 1),
                         "slices": [{"element": "QFA"}, {"element": "QFB"}],
                     },
-                    calibrated_setting("QF:RB", "PolynomB", 1, slices=[{"element": "QFA"}]),
+                    _calibrated_reading("QF:RB", "PolynomB", 1, slices=[{"element": "QFA"}]),
                     calibrated_setting("QD:SP", "PolynomB", 1, element="QD"),
                     _monitor("BPM1:X", "BPM1", "x"),
                     _monitor("BPM1:Y", "BPM1", "y"),
-                    {"address": "SR:TUNE:X", "engine": {"attribute": "tune", "axis": "x"}},
-                    {"address": "SR:TUNE:Y", "engine": {"attribute": "tune", "axis": "y"}},
+                    {
+                        "reads": [{"address": "SR:TUNE:X"}],
+                        "engine": {"attribute": "tune", "axis": "x"},
+                    },
+                    {
+                        "reads": [{"address": "SR:TUNE:Y"}],
+                        "engine": {"attribute": "tune", "axis": "y"},
+                    },
                 ],
             },
             {
@@ -198,7 +211,7 @@ def with_rf(tree: dict[str, Any]) -> dict[str, Any]:
     )
     _sr(tree)["wiring"].append(
         {
-            "address": "RF:SP",
+            "inputs": [{"address": "RF:SP"}],
             "element": "CAV",
             "engine": {"attribute": "Frequency"},
             "calibration": {"curve": {"linear": {"gain": 1.0e6, "offset": 0.0}}},

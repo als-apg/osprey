@@ -1,0 +1,3 @@
+{% set line_decks = served_decks | default([]) | selectattr("periodic", "sameas", false) | list -%}
+{% for deck in served_decks %}- `{{ deck.model }}`: `{{ deck.path }}`{% if line_decks %} ({{ "single-pass" if deck.periodic is sameas false else "periodic" }}){% endif %}
+{% endfor -%}

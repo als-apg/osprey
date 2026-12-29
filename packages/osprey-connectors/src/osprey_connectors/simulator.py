@@ -22,7 +22,7 @@ simulator, and two readers decide from it:
   must never land in a synthesized past.
 
 The second predicate is the simulator's twin of
-:func:`osprey_connectors.standin.live_standin_active`, with the same three
+:func:`osprey_connectors.standin.standin_active`, with the same three
 conjuncts and the same fail-closed answers: the deployment built a simulator,
 the endpoint is on its port, and the endpoint is loopback. A ``va`` block whose
 gateways were moved off this host — to a simulator another host runs, or to

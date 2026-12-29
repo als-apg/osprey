@@ -1,0 +1,1 @@
+The CANOPY pins move to the current mirror tips: the panel builder's new `get_screen_record` tool reads what an open screen shows as a structured record, and a converted Phoebus screen names the `.bob` file it came from.

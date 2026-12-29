@@ -308,6 +308,13 @@ def test_other_tools_are_not_checked() -> None:
 def test_the_executor_reads_the_shared_markers() -> None:
     from osprey_connectors.refusals import STORE_PATH_MARKERS
 
-    for marker in STORE_PATH_MARKERS:
-        assert executor.names_store(f"x = '{marker}'")
-    assert not executor.names_store("x = 'CONTROL_TARGET'")
+    directory, record = STORE_PATH_MARKERS
+    assert executor.names_store(f"x = '{record}'")
+    assert executor.names_store(f"x = 'state/{directory}'")
+    assert executor.names_store(f"x = os.path.join(root, '{directory}')")
+    assert executor.names_store(f"x = '{directory}'")
+    assert executor.names_store(f"open('{directory}'")
+    assert not executor.names_store(f"x = {{'{directory}': 'va'}}")
+    assert not executor.names_store(f"x = result['{directory}']")
+    assert not executor.names_store(f"switch({directory}='va')")
+    assert not executor.names_store("x = 'CONTROL_TARGET/x'")

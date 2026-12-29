@@ -235,7 +235,7 @@ async def manage_window(
     """Manage a window — bring to front, move, or resize.
 
     Args:
-        app: Application name (e.g. "Phoebus", "Terminal").
+        app: Application name (e.g. "Terminal", "Google Chrome").
         action: One of "bring_to_front", "move", or "resize".
         x: X position (required for "move").
         y: Y position (required for "move").
@@ -303,7 +303,7 @@ async def manage_window(
         return make_error(
             "validation_error",
             str(exc),
-            ["Example: app='Phoebus' or app='Google Chrome'"],
+            ["Example: app='Terminal' or app='Google Chrome'"],
         )
     except ToolError:
         raise

@@ -1,0 +1,8 @@
+config:
+  control_system:
+    connector:
+      epics:
+        writes_enabled: false
+      virtual_accelerator:
+        writes_enabled: true
+        timeout_s: 3.0

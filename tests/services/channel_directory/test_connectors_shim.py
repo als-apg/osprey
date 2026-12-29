@@ -61,10 +61,10 @@ _OWN_STANDIN = {
     "control_system": {
         "type": "virtual_accelerator",
         "connector": {
-            "live_standin": {"gateways": {"read_only": {"address": "localhost", "port": 5094}}}
+            "standin": {"gateways": {"read_only": {"address": "localhost", "port": 5094}}}
         },
     },
-    "services": {"live_standin": {"port": 5094}},
+    "services": {"standin": {"port": 5094}},
 }
 
 

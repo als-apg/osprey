@@ -69,12 +69,13 @@ class TestSourcesLoad:
         (record,) = loaded.sources.records
         assert (record.layer, record.file) == ("mml", "imported/mml/devices.yaml")
 
-    def test_wiring_id_is_model_slash_address(self, tmp_path: Path) -> None:
-        models = [{"name": "lattice", "engine": "pyat", "wiring": [{"address": "A/B/C"}]}]
+    def test_wiring_id_is_model_node_and_quantity(self, tmp_path: Path) -> None:
+        record = {"inputs": [{"address": "A/B/C"}], "element": "Q"}
+        models = [{"name": "lattice", "engine": "pyat", "wiring": [record]}]
         loaded = load_sources(_write(tmp_path, {"simulation/models.yaml": models}))
         assert [(r.kind, r.id) for r in loaded.sources.records] == [
             ("model", "lattice"),
-            ("wiring", "lattice/A/B/C"),
+            ("wiring", "lattice/A/B/C/Q"),
         ]
 
     def test_parse_failure_is_source_invalid(self, tmp_path: Path) -> None:
@@ -83,11 +84,36 @@ class TestSourcesLoad:
         assert err.record_kind == "path"
         assert err.sources == ("records/devices.yaml",)
 
-    def test_unknown_key_is_source_invalid(self, tmp_path: Path) -> None:
-        rows = [{"id": "Q1", "colour": "red"}]
-        err = _one(_load_errors(tmp_path, {"records/devices.yaml": rows}))
-        assert (err.kind, err.record_kind, err.record_id) == ("source-invalid", "device", "Q1")
-        assert "unknown key `colour`" in err.detail
+    @pytest.mark.parametrize(
+        ("file", "rows", "named", "detail"),
+        [
+            pytest.param(
+                "records/devices.yaml",
+                [{"id": "Q1", "colour": "red"}],
+                ("source-invalid", "device", "Q1"),
+                "unknown key `colour`",
+                id="unknown_key_is_source_invalid",
+            ),
+            pytest.param(
+                "imported/csv/channels.yaml",
+                [{"id": "SR:X", "on": {"device": "Q1", "place": "SR"}}],
+                ("source-invalid", "channel", "SR:X"),
+                "both a device and a place",
+                id="on_naming_both_kinds_is_source_invalid",
+            ),
+            pytest.param(
+                "imported/mml/devices.yaml",
+                [{"id": "Q1"}, {"id": "Q1", "class": "Quad"}],
+                ("layer-duplicate", "device", "Q1"),
+                "layer mml",
+                id="id_twice_in_one_layer_is_layer_duplicate",
+            ),
+        ],
+    )
+    def test_a_refused_row_is_named(self, tmp_path: Path, file, rows, named, detail) -> None:
+        err = _one(_load_errors(tmp_path, {file: rows}))
+        assert (err.kind, err.record_kind, err.record_id) == named
+        assert detail in err.detail
 
     @pytest.mark.parametrize("slot", ["ordinalInPlace", "ordinalInModel", "groups"])
     def test_computed_device_slot_is_source_invalid(self, tmp_path: Path, slot: str) -> None:
@@ -98,19 +124,16 @@ class TestSourcesLoad:
 
     @pytest.mark.parametrize("slot", ["direction", "unit", "default", "value_range"])
     def test_computed_wiring_slot_is_source_invalid(self, tmp_path: Path, slot: str) -> None:
-        models = [{"name": "lattice", "wiring": [{"address": "SR:Q1", slot: 1}]}]
+        entry: dict[str, Any] = {"address": "SR:Q1"}
+        record: dict[str, Any] = {"inputs": [entry], "element": "Q"}
+        (entry if slot in ("unit", "default") else record)[slot] = 1
+        models = [{"name": "lattice", "wiring": [record]}]
         err = _one(_load_errors(tmp_path, {"simulation/models.yaml": models}))
         assert (err.kind, err.record_kind, err.record_id) == (
             "source-invalid",
             "wiring",
-            "lattice/SR:Q1",
+            "lattice/SR:Q1/Q",
         )
-
-    def test_on_naming_both_kinds_is_source_invalid(self, tmp_path: Path) -> None:
-        rows = [{"id": "SR:X", "on": {"device": "Q1", "place": "SR"}}]
-        err = _one(_load_errors(tmp_path, {"imported/csv/channels.yaml": rows}))
-        assert (err.kind, err.record_kind, err.record_id) == ("source-invalid", "channel", "SR:X")
-        assert "both a device and a place" in err.detail
 
     def test_model_name_outside_pn_local_is_source_invalid(self, tmp_path: Path) -> None:
         err = _one(
@@ -160,12 +183,6 @@ class TestSourcesLoad:
             },
         )
         assert [e.format_message() for e in errors] == []
-
-    def test_id_twice_in_one_layer_is_layer_duplicate(self, tmp_path: Path) -> None:
-        rows = [{"id": "Q1"}, {"id": "Q1", "class": "Quad"}]
-        err = _one(_load_errors(tmp_path, {"imported/mml/devices.yaml": rows}))
-        assert (err.kind, err.record_kind, err.record_id) == ("layer-duplicate", "device", "Q1")
-        assert "layer mml" in err.detail
 
     @pytest.mark.parametrize(
         "files",
@@ -239,13 +256,29 @@ class TestLayerMerge:
         assert err.detail == "`unit` differs: authored=mm; mml=m"
         assert err.sources == ("imported/mml/channels.yaml", "records/channels.yaml")
 
-    def test_a_boolean_never_equals_a_number(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        ("name", "authored", "imported"),
+        [
+            pytest.param(
+                "devices",
+                {"id": "Q1", "properties": {"on": True}},
+                {"id": "Q1", "properties": {"on": 1}},
+                id="a_boolean_never_equals_a_number",
+            ),
+            pytest.param(
+                "channels",
+                {"id": "SR:X", "value_type": "enum", "options": ["b", "a"]},
+                {"id": "SR:X", "value_type": "enum", "options": ["a", "b"]},
+                id="ordered_lists_compare_in_source_order",
+            ),
+        ],
+    )
+    def test_values_that_only_look_equal_are_layer_conflict(
+        self, tmp_path: Path, name, authored, imported
+    ) -> None:
         result = _build(
             tmp_path,
-            {
-                "records/devices.yaml": [{"id": "Q1", "properties": {"on": True}}],
-                "imported/mml/devices.yaml": [{"id": "Q1", "properties": {"on": 1}}],
-            },
+            {f"records/{name}.yaml": [authored], f"imported/mml/{name}.yaml": [imported]},
         )
         assert _one(result.errors).kind == "layer-conflict"
 
@@ -269,14 +302,14 @@ class TestLayerMerge:
         result = _build(
             tmp_path,
             {
-                "simulation/seeds.yaml": {"SR:X": {"nominal": 1.5, "noise": {"absolute": 0.1}}},
+                "simulation/behaviours.yaml": {"SR:X": {"start": 1.5, "noise": {"absolute": 0.1}}},
                 "imported/pairs/channels.yaml": [{"id": "SR:X", "simulation": {"follows": "none"}}],
             },
         )
         assert result.errors == []
         channel = _record(result, "channels", "SR:X")
         assert channel["simulation"] == {
-            "nominal": 1.5,
+            "start": 1.5,
             "noise": {"absolute": 0.1},
             "follows": "none",
         }
@@ -287,7 +320,7 @@ class TestLayerMerge:
         result = _build(
             tmp_path,
             {
-                "simulation/seeds.yaml": {"SR:X": {"nominal": 1.5, "follows": "none"}},
+                "simulation/behaviours.yaml": {"SR:X": {"start": 1.5, "follows": "none"}},
                 "imported/pairs/channels.yaml": [{"id": "SR:X", "simulation": {"follows": "SR:S"}}],
             },
         )
@@ -299,15 +332,15 @@ class TestLayerMerge:
         result = _build(
             tmp_path,
             {
-                "simulation/seeds.yaml": {"SR:X": {"nominal": 1.5, "noise": {"absolute": 0.1}}},
+                "simulation/behaviours.yaml": {"SR:X": {"start": 1.5, "noise": {"absolute": 0.1}}},
                 "imported/pairs/channels.yaml": [
-                    {"id": "SR:X", "simulation": {"nominal": 1.5, "follows": "none"}}
+                    {"id": "SR:X", "simulation": {"start": 1.5, "follows": "none"}}
                 ],
             },
         )
         assert result.errors == []
         assert _record(result, "channels", "SR:X")["simulation"] == {
-            "nominal": 1.5,
+            "start": 1.5,
             "noise": {"absolute": 0.1},
             "follows": "none",
         }
@@ -363,14 +396,19 @@ class TestLayerMerge:
                 "simulation/models.yaml": [
                     {
                         "name": "lattice",
-                        "wiring": [{"address": "SR:Q1", "slices": [{"element": "Q1"}]}],
+                        "wiring": [
+                            {"reads": [{"address": "SR:Q1"}], "slices": [{"element": "Q1"}]}
+                        ],
                     }
                 ],
                 "imported/mml/models.yaml": [
                     {
                         "name": "lattice",
                         "wiring": [
-                            {"address": "SR:Q1", "slices": [{"element": "Q1", "weight": 1}]}
+                            {
+                                "reads": [{"address": "SR:Q1"}],
+                                "slices": [{"element": "Q1", "weight": 1}],
+                            }
                         ],
                     }
                 ],
@@ -387,7 +425,10 @@ class TestLayerMerge:
             {
                 "records/channels.yaml": [{"id": "SR:Q:SP", "on": {"device": "Q"}}],
                 "simulation/models.yaml": [
-                    {"name": "lattice", "wiring": [{"address": "SR:Q:SP", "slices": slices}]}
+                    {
+                        "name": "lattice",
+                        "wiring": [{"inputs": [{"address": "SR:Q:SP"}], "slices": slices}],
+                    }
                 ],
             },
         )
@@ -397,7 +438,7 @@ class TestLayerMerge:
             {"element": "B", "weight": 2, "device": "Q"},
             {"element": "A", "weight": 1, "device": "Q"},
         ]
-        assert wiring["provenance"]["defaults"] == ["slices.device", "slices.weight"]
+        assert wiring["provenance"]["defaults"] == ["on", "slices.device", "slices.weight"]
 
     @pytest.mark.parametrize(
         ("field", "authored", "imported", "merged"),
@@ -419,20 +460,6 @@ class TestLayerMerge:
         assert result.errors == []
         assert _record(result, "channels", "SR:X")[field] == merged
 
-    def test_ordered_lists_compare_in_source_order(self, tmp_path: Path) -> None:
-        result = _build(
-            tmp_path,
-            {
-                "records/channels.yaml": [
-                    {"id": "SR:X", "value_type": "enum", "options": ["b", "a"]}
-                ],
-                "imported/mml/channels.yaml": [
-                    {"id": "SR:X", "value_type": "enum", "options": ["a", "b"]}
-                ],
-            },
-        )
-        assert _one(result.errors).kind == "layer-conflict"
-
     def test_bool_options_default(self, tmp_path: Path) -> None:
         result = _build(
             tmp_path, {"records/channels.yaml": [{"id": "SR:ON", "value_type": "bool"}]}
@@ -446,14 +473,14 @@ class TestLayerMerge:
             tmp_path,
             {
                 "imported/mml/channels.yaml": [{"id": "SR:X"}],
-                "simulation/seeds.yaml": {"SR:X": {"nominal": 0.5}},
+                "simulation/behaviours.yaml": {"SR:X": {"start": 0.5}},
             },
         )
         channel = _record(result, "channels", "SR:X")
-        assert channel["simulation"] == {"nominal": 0.5}
+        assert channel["simulation"] == {"start": 0.5}
         assert {
             "layer": "authored",
-            "file": "simulation/seeds.yaml",
+            "file": "simulation/behaviours.yaml",
             "fields": ["simulation"],
         } in channel["provenance"]["sources"]
 
@@ -464,7 +491,13 @@ class TestLayerMerge:
                 "records/devices.yaml": [{"id": "Q2"}, {"id": "Q1"}],
                 "simulation/models.yaml": [
                     {"name": "texture"},
-                    {"name": "lattice", "wiring": [{"address": "Z"}, {"address": "A"}]},
+                    {
+                        "name": "lattice",
+                        "wiring": [
+                            {"reads": [{"address": "Z"}], "element": "Z1"},
+                            {"reads": [{"address": "A"}], "element": "A1"},
+                        ],
+                    },
                     {"name": "booster"},
                 ],
                 "vocabulary/classes.yaml": [{"class": "Quad"}, {"class": "BPM"}],
@@ -474,7 +507,7 @@ class TestLayerMerge:
         assert [d["id"] for d in document["devices"]] == ["Q1", "Q2"]
         assert [m["name"] for m in document["models"]] == ["booster", "lattice", "texture"]
         lattice = _record(result, "models", "lattice")
-        assert [w["id"] for w in lattice["wiring"]] == ["lattice/A", "lattice/Z"]
+        assert [w["id"] for w in lattice["wiring"]] == ["lattice/A/A1", "lattice/Z/Z1"]
         assert list(lattice)[-2:] == ["wiring", "provenance"]
         assert [c["class"] for c in document["classes"]] == ["BPM", "Quad"]
 

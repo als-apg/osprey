@@ -114,6 +114,18 @@
  *     WITHOUT persisting: an in-progress, never-released drag was never a
  *     deliberate choice of width, and persisting it would silently corrupt the
  *     next restore.
+ *   - Own width (opt-in via `width-key="<storage key>"`, alongside
+ *     `resizable`): the host remembers its width under its own key and never
+ *     reads or writes `osprey-drawer-width`, so its width never leaks into
+ *     another drawer's or back. Its bounds come from three CSS custom
+ *     properties the host sets on the drawer, each a `px` or `vw` length:
+ *     `--osprey-drawer-width-min`, `--osprey-drawer-width-max` and
+ *     `--osprey-drawer-width-collapsed` (the width the handle's collapse
+ *     gesture snaps to). Any one left unset takes the shared default (320px,
+ *     90vw, the minimum). With nothing stored under its key the host opens at
+ *     its stylesheet width. The key goes through `scopedStorageKey` like the
+ *     shared one; an empty value remembers nothing. A drawer without the
+ *     attribute behaves exactly as described in the bullet above.
  *   - Tabbed panels: switching updates `.drawer-tab`/`.drawer-tab-panel`
  *     `.active` classes exactly as old web_terminal/drawer.js did (own CSS
  *     is unaffected — no attribute-based selectors introduced for this).
@@ -160,6 +172,17 @@ const _inertedByUs = new Set();
 const DRAWER_WIDTH_STORAGE_KEY = 'osprey-drawer-width';
 const DRAWER_WIDTH_MIN_PX = 320;
 const DRAWER_WIDTH_MAX_VIEWPORT_FRACTION = 0.9;
+
+// `width-key` hosts: their own storage key, and their bounds read from these
+// custom properties on the drawer, re-read on every clamp.
+const OWN_WIDTH_ATTRIBUTE = 'width-key';
+const OWN_WIDTH_MIN_PROPERTY = '--osprey-drawer-width-min';
+const OWN_WIDTH_MAX_PROPERTY = '--osprey-drawer-width-max';
+const OWN_WIDTH_COLLAPSED_PROPERTY = '--osprey-drawer-width-collapsed';
+const CSS_WIDTH_PATTERN = /^(\d*\.?\d+)(px|vw)$/;
+// Each bad custom-property value is reported once, not on every clamp of a drag.
+/** @type {Set<string>} */
+const _reportedWidthProblems = new Set();
 
 // Clamping now lives in the shared splitter, which resolves both bounds on
 // every clamp rather than capturing them — the 90vw ceiling moves with the
@@ -510,18 +533,68 @@ export class OspreyDrawer extends HTMLElement {
     this._splitter = initSplitter({
       handle,
       pane: this,
-      // Per-render on a multi-user mount: the drawer lives in the shell page,
-      // which shares one origin (and one localStorage) across every user.
-      storageKey: scopedStorageKey(DRAWER_WIDTH_STORAGE_KEY),
       axis: 'x',
       anchor: 'end',
       sizing: 'box',
-      min: () => DRAWER_WIDTH_MIN_PX,
-      max: () => window.innerWidth * DRAWER_WIDTH_MAX_VIEWPORT_FRACTION,
-      // A drawer already has a close button, so "collapse" here means snap
-      // back to the narrowest useful width rather than vanish.
-      collapsedSize: DRAWER_WIDTH_MIN_PX,
+      ...this._widthOptions(),
     });
+  }
+
+  /**
+   * Storage key and bounds for the splitter. Without `width-key` these are
+   * the shared ones every drawer has always used; with it, the host's own key
+   * and the bounds its CSS custom properties name.
+   *
+   * @returns {{storageKey: string|null, min: () => number, max: () => number, collapsedSize: number}}
+   */
+  _widthOptions() {
+    const sharedMin = () => DRAWER_WIDTH_MIN_PX;
+    const sharedMax = () => window.innerWidth * DRAWER_WIDTH_MAX_VIEWPORT_FRACTION;
+    if (!this.hasAttribute(OWN_WIDTH_ATTRIBUTE)) {
+      return {
+        // Per-render on a multi-user mount: the drawer lives in the shell page,
+        // which shares one origin (and one localStorage) across every user.
+        storageKey: scopedStorageKey(DRAWER_WIDTH_STORAGE_KEY),
+        min: sharedMin,
+        max: sharedMax,
+        // A drawer already has a close button, so "collapse" here means snap
+        // back to the narrowest useful width rather than vanish.
+        collapsedSize: DRAWER_WIDTH_MIN_PX,
+      };
+    }
+    const key = (this.getAttribute(OWN_WIDTH_ATTRIBUTE) ?? '').trim();
+    const min = () => this._hostWidth(OWN_WIDTH_MIN_PROPERTY) ?? sharedMin();
+    const max = () => this._hostWidth(OWN_WIDTH_MAX_PROPERTY) ?? sharedMax();
+    return {
+      storageKey: key ? scopedStorageKey(key) : null,
+      min,
+      max,
+      collapsedSize: Math.round(this._hostWidth(OWN_WIDTH_COLLAPSED_PROPERTY) ?? min()),
+    };
+  }
+
+  /**
+   * One of the host's width custom properties, in px; null when the host
+   * leaves it unset or sets something other than a `px`/`vw` length (which
+   * is reported, since the host asked for a bound it is not getting).
+   *
+   * @param {string} property
+   * @returns {number|null}
+   */
+  _hostWidth(property) {
+    const raw = getComputedStyle(this).getPropertyValue(property).trim();
+    if (!raw) return null;
+    const match = CSS_WIDTH_PATTERN.exec(raw);
+    if (!match) {
+      const report = `osprey-drawer: ${property} must be a px or vw length, got "${raw}"`;
+      if (!_reportedWidthProblems.has(report)) {
+        _reportedWidthProblems.add(report);
+        console.warn(report);
+      }
+      return null;
+    }
+    const value = Number(match[1]);
+    return match[2] === 'vw' ? (window.innerWidth * value) / 100 : value;
   }
 
   /**
@@ -560,6 +633,10 @@ export class OspreyDrawer extends HTMLElement {
     // idempotent, so this only ever does work when an earlier attempt
     // found nothing yet.
     this._ensureStaticAria();
+    // A `width-key` host's collapsed width is read from its stylesheet when
+    // the splitter is built, and the splitter built at connect may predate
+    // that stylesheet; build it afresh so each open reads the current value.
+    if (this.hasAttribute(OWN_WIDTH_ATTRIBUTE)) this._unwireResizable();
     this._wireResizable();
     this._restorePersistedWidth();
     _syncGlobalOpenState();

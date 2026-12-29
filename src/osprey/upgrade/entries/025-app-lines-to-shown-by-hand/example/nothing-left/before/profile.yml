@@ -1,0 +1,16 @@
+name: Carried
+apps:
+  trim:
+    shown: [host, tier:readwrite]  # the operators
+    panel_hidden:
+      host: true
+    access: {tier:readwrite: [self]}
+  viewer:
+config:
+  modules.web_terminals:
+    enabled: true
+    users:
+      - {name: alice, index: 0, tier: readwrite}
+      - {name: bob, index: 1, tier: readonly}
+    shared:
+      - logbook

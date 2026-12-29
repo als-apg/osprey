@@ -32,7 +32,7 @@ from osprey.interfaces._serving import authorize_browser_context, run_app_server
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from playwright.sync_api import Browser
+    from playwright.sync_api import Browser, Playwright
 
 __all__ = [
     "BROWSER_ENGINES",
@@ -476,38 +476,45 @@ def _install_auth_seam(browser: Browser) -> None:
     browser.new_page = new_page
 
 
+@pytest.fixture(scope="module")
+def _playwright() -> Iterator[Playwright]:
+    """The module's one Playwright driver; a second cannot start while it is up.
+
+    sync_playwright().start() spins up an asyncio loop on the main thread. It
+    MUST be stopped on every exit path: leaking it makes every later
+    asyncio.run()/pytest-asyncio test in the session raise "Runner.run() cannot
+    be called from a running event loop".
+    """
+    if not _PLAYWRIGHT_AVAILABLE:
+        pytest.skip("playwright package not installed")
+    pw = sync_playwright().start()
+    try:
+        yield pw
+    finally:
+        pw.stop()
+
+
 @contextmanager
-def _launched_browser(engine: str) -> Iterator[Browser]:
+def _launched_browser(pw: Playwright, engine: str) -> Iterator[Browser]:
     """Launch one Playwright engine headless, pre-authorized against the auth gate.
 
     Skips if the engine's binary is absent. The yielded browser's
     ``new_context``/``new_page`` are wrapped by :func:`_install_auth_seam`.
 
     Args:
+        pw: The running Playwright driver.
         engine: A name from :data:`BROWSER_ENGINES`.
     """
-    if not _PLAYWRIGHT_AVAILABLE:
-        pytest.skip("playwright package not installed")
-
-    # sync_playwright().start() spins up an asyncio loop on the main thread.  It
-    # MUST be stopped on every exit path — including the skip taken when the
-    # chromium binary is absent (the usual CI condition) and a failing test body.
-    # Leaking it makes every later asyncio.run()/pytest-asyncio test in the
-    # session raise "Runner.run() cannot be called from a running event loop".
-    pw = sync_playwright().start()
     try:
         browser = getattr(pw, engine).launch(headless=True)
     except Exception as exc:  # pragma: no cover
-        pw.stop()
         pytest.skip(f"{engine} binary not available: {exc}")
-        return  # unreachable — present only to satisfy type checkers
 
     _install_auth_seam(browser)
     try:
         yield browser
     finally:
         browser.close()
-        pw.stop()
 
 
 #: Per process, each engine's skip reason (``None`` when it launches), probed once.
@@ -574,27 +581,55 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
                 break
 
 
-@pytest.fixture
-def chromium_browser() -> Iterator[Browser]:
-    """Function-scoped Playwright browser, pre-authorized against the auth gate.
+@contextmanager
+def _own_contexts(browser: Browser) -> Iterator[Browser]:
+    """*browser* for one test, whose contexts are closed when the test ends.
 
-    Skips if the chromium binary is absent. The yielded browser's
-    ``new_context``/``new_page`` are wrapped by :func:`_install_auth_seam` so
-    every page opened from it carries a valid operator session cookie for the
-    in-process interface servers these suites drive.
+    A context holds its own cookies, storage, workers and pages, so the next
+    test sees nothing of this one.
     """
-    with _launched_browser("chromium") as browser:
+    try:
+        yield browser
+    finally:
+        for context in browser.contexts:
+            context.close()
+
+
+@pytest.fixture(scope="module")
+def _module_chromium(_playwright: Playwright) -> Iterator[Browser]:
+    with _launched_browser(_playwright, "chromium") as browser:
+        yield browser
+
+
+@pytest.fixture(scope="module")
+def _module_webkit(_playwright: Playwright) -> Iterator[Browser]:
+    with _launched_browser(_playwright, "webkit") as browser:
         yield browser
 
 
 @pytest.fixture
-def webkit_browser() -> Iterator[Browser]:
-    """Function-scoped WebKit browser, pre-authorized against the auth gate.
+def chromium_browser(_module_chromium: Browser) -> Iterator[Browser]:
+    """The module's Playwright browser, pre-authorized against the auth gate.
+
+    Launched once per module, never longer: Playwright's loop runs on the main
+    thread while it is up, and an asyncio test cannot run beside it. Skips if
+    the chromium binary is absent. The yielded browser's
+    ``new_context``/``new_page`` are wrapped by :func:`_install_auth_seam` so
+    every page opened from it carries a valid operator session cookie for the
+    in-process interface servers these suites drive.
+    """
+    with _own_contexts(_module_chromium) as browser:
+        yield browser
+
+
+@pytest.fixture
+def webkit_browser(_module_webkit: Browser) -> Iterator[Browser]:
+    """The module's WebKit browser, pre-authorized against the auth gate.
 
     WebKit is Safari's engine; this fixture exists so code built on pointer
     gestures gets proof in that engine as well as in Chromium. Skips if the
     webkit binary is absent, and wraps ``new_context``/``new_page`` exactly as
     :func:`chromium_browser` does.
     """
-    with _launched_browser("webkit") as browser:
+    with _own_contexts(_module_webkit) as browser:
         yield browser

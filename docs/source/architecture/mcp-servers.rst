@@ -9,11 +9,11 @@ with every tool each one can register. The **10 core servers** are the ones a
 deployment normally renders: ``control_system``, the four channel-finder
 variants, ``workspace``, ``python_executor``, ``ariel``,
 ``osprey_facility_knowledge`` and ``graph``. ``channel-directory`` renders only
-when the config has a ``channel_directory`` section. Four more ship in-tree but are
-off by default: ``phoebus``, ``optimizer``, ``bluesky`` and ``health``. A profile
+when the config has a ``channel_directory`` section. Three more ship in-tree but are
+off by default: ``optimizer``, ``bluesky`` and ``health``. A profile
 enables one with ``claude_code.servers.<name>.enabled: true``. The
-``demo`` preset enables ``bluesky`` and ``health``; ``phoebus`` and
-``optimizer`` stay off in every preset. Build profiles can inject additional servers beyond
+``demo`` preset enables ``bluesky`` and ``health``; ``optimizer`` stays off in
+every preset. Build profiles can inject additional servers beyond
 these.
 
 .. raw:: html
@@ -66,7 +66,7 @@ safety-limits enforcement on all write operations.
   login moves too (requires human approval).
 
 An application's write tools take the same path: they enter the gate as their server's
-``writes:`` list, the switch's position decides each call, and no per-tool approval policy exists
+``writes:`` list, the write switch's position decides each call, and no per-tool approval policy exists
 for them. See :doc:`/how-to/apps/index`.
 
 
@@ -302,7 +302,7 @@ never names it.
 - ``session_log`` -- Retrieve the structured session activity log.
 - ``submit_response`` -- Submit a formatted response to the web terminal.
 - ``facility_description`` -- Get the hand-written facility description and the build's generated facts page (places with device counts, device classes with their groups, models, and the signals and roles the channels use).
-- ``prior_answer_read`` -- Read the full text of an earlier answer a chat bridge replayed shortened (dispatched runs only).
+- ``prior_answer_read`` -- Read the full text of an earlier answer a chat bridge replayed shortened. Registered only in a dispatched run whose history replayed a shortened answer.
 - ``provenance_locator`` -- Return the telemetry coordinates (session id, service name, time
   window) that locate this session in the agent record, for a filed issue to carry.
 
@@ -310,6 +310,7 @@ never names it.
 
 - ``setup_inspect`` -- Inspect OSPREY agent configuration (config files, env vars, MCP state).
 - ``setup_patch`` -- Modify an OSPREY configuration file (config.yml or .mcp.json).
+- ``draft_setting_change`` -- Add one proposed settings change to this login's own proposed changes on the settings page, tagged as drafted by the assistant. It also drafts a change to an instruction text: called with a text's handle and no value it returns the text as written, and the value it then drafts is the whole new text. It writes no file and no setting and never sends; the person sends it (see :ref:`web-terminal-draft-change` and :ref:`web-terminal-text-change-requests`). Registered only where the login has proposed changes, which is every web-terminal login in a container.
 
 
 Python Executor
@@ -329,13 +330,19 @@ boundary with limits enforcement and timeout protection, not a sandbox; see
 - ``execute`` -- Execute Python code with safety checks, process isolation, and timeout.
 - ``execute_file`` -- Execute a Python file from the workspace with the same safety envelope as ``execute``.
 
-Two more tools are registered only when the render's facility facts record a pyAML view
+Five more tools are registered only when the render's facility facts record a pyAML view
 (see :doc:`/how-to/pyaml/index`):
 
 - ``pyaml_measure`` -- Measure a response matrix or the chromaticity with pyAML on the
   control target. It steps setpoints, so it is a write: see :ref:`A pyAML tool
   <architecture-safety-chain-pyaml-tool>`.
-- ``model_response_matrix`` -- Solve a served model's orbit response to its correctors on
+- ``pyaml_measure_preview`` -- Compute what a measurement would write to the shared
+  supplies of a magnet and store it as a record ``pyaml_measure`` takes. Read-only.
+- ``pyaml_correct`` -- Compute a tune or chromaticity correction and store it as a
+  record. Read-only.
+- ``pyaml_apply`` -- Write a stored correction to the control target. A write, gated
+  like ``pyaml_measure``.
+- ``model_response_matrix`` -- Solve a simulated model's orbit response to its correctors on
   the model alone. Read-only.
 
 
@@ -361,10 +368,11 @@ and entry creation with attachments.
 - ``sql_query`` -- Execute a read-only SQL query against the logbook database.
 - ``entry_get`` -- Get a single logbook entry by its ID.
 - ``entries_by_ids`` -- Get multiple logbook entries by their IDs in a single call.
+- ``entry_screen_record`` -- Read one of an entry's records in pages: the channels, values and writes of a logged screen, or the settings, channels and curves of a logged tool.
 - ``attachment_view`` -- Look at one viewable picture attached to an entry (hidden when ``ariel.attachments.view.enabled`` is off).
 - ``entry_open`` -- Show an entry, and optionally one of its pictures enlarged, in the ARIEL web panel.
 - ``attachment_to_artifact`` -- Copy one viewable picture into the artifact gallery and select it there (hidden when ``ariel.attachments.view.enabled`` is off).
-- ``entry_create`` -- Create a new logbook entry, optionally with file attachments.
+- ``entry_create`` -- Create a new logbook entry, optionally with file attachments, or add files to the open draft of logged screens and tools.
 - ``entry_publish`` -- Publish an existing ARIEL entry to the facility logbook.
 - ``capabilities`` -- Report available ARIEL search capabilities.
 - ``status`` -- Get ARIEL service health, database connectivity, and statistics.
@@ -419,45 +427,6 @@ refused before the store is dialed. See :doc:`/how-to/facility-knowledge/use-fac
 - ``capabilities`` -- Report the server description, tool list and operating notes.
 
 
-Phoebus
--------
-
-``phoebus``
-~~~~~~~~~~~
-
-Package: ``osprey.mcp_server.phoebus``
-
-Drives a running Phoebus product through its agent bridge, an HTTP server inside
-the Phoebus process: it opens displays, reads their widgets and live values,
-snapshots widgets, drives controls and opens Data Browser plots. It is off in
-every preset and switched on with ``claude_code.servers.phoebus.enabled: true``;
-a second Phoebus product is reached by a second instance declared with
-``claude_code.servers.<name>.extends: phoebus``. A drive is offered to the agent
-only under ``phoebus.agent_access: read_write``, and it writes through the
-Phoebus product, not a connector: see :ref:`A Phoebus drive
-<architecture-safety-chain-phoebus-drive>`. Configuration:
-:doc:`/how-to/control-systems/phoebus-bridge`.
-
-**Tools:**
-
-- ``phoebus_list_displays`` -- List the displays open in the Phoebus product, with
-  whether each is ready and which is focused.
-- ``phoebus_open_panel`` -- Open a display by its name in ``phoebus.panels``,
-  with the ``macros`` that panel declares for a parameterised display, and
-  return a handle later calls can address it by.
-- ``phoebus_panel_lookup`` -- Answer whether a display file is registered in this
-  terminal's ``phoebus.panels``, and under which name.
-- ``phoebus_perceive`` -- Walk a display's widget tree and report each widget with
-  its bounds and its channel's live value, severity and writability.
-- ``phoebus_perceive_region`` -- The same, for the widgets inside one on-screen
-  rectangle.
-- ``phoebus_snapshot`` -- Save a PNG of one widget as an artifact.
-- ``phoebus_drive`` -- Click a control or type a value into a widget; offered only
-  under ``phoebus.agent_access: read_write`` and asked for approval.
-- ``phoebus_open_databrowser`` -- Open a Data Browser plot of a channel list over a
-  time range, bound to the archiver when ``phoebus.archiver_url`` is set.
-
-
 Optimizer
 ---------
 
@@ -479,11 +448,17 @@ the agent drafts a run and a person starts it. A tool that reads a machine
 (``environment_status``, ``read_observables``, ``initial_bounds``) asks about
 the session's control target, as every app does, and a draft is always for
 that target: ``create_draft`` and ``update_draft`` refuse a config naming
-another.
+another. The service also refuses a draft with a knob the channel limits refuse.
+
+No tool creates, changes or deletes an environment. An admin does that in the
+OPTIMIZER panel (:doc:`/how-to/optimizer/environments`), and the panel's service
+refuses such a request from the agent in an admin's session too.
 
 **Tools:**
 
-- ``list_environments`` -- List the optimization environments the service offers.
+- ``list_environments`` -- List the optimization environments, with where each
+  comes from. One that cannot be used is listed with the reason. The list can
+  be empty.
 - ``get_environment`` -- Read one environment's variable and observable definitions.
 - ``environment_status`` -- Check whether an environment is reachable on a machine.
 - ``read_observables`` -- Read the current values of an environment's observables.
@@ -562,7 +537,7 @@ decides whether the operator is asked. See :doc:`/how-to/bluesky/queue`.
 - ``list_runs`` -- List the runs OSPREY queued, newest first.
 - ``get_run`` -- Read one run's lifecycle status.
 - ``get_run_data`` -- Read a bounded window of a run's data.
-- ``get_run_figure`` -- Read a run's figure, bounded to a fixed point budget.
+- ``get_run_figure`` -- Read a run's figure, bounded in points and in size.
 - ``stop_run`` -- Abort the running plan now. Data collected so far is kept. A device
   with a stop command is sent it; one without keeps moving to its target
   (requires human approval).

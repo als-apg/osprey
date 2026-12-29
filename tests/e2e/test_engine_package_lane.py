@@ -28,6 +28,12 @@ declared beside them), then proves, in order:
             the same lines in the image as in process; and the time from one
             write to the Gate-A model's most upstream writable element to the
             republish of its last BPM is reported, never failed on.
+  dt4acc:   a third machine, the dt4acc fixture, declares the dt4acc engine by
+            wheel and the ``dt4acc-lib`` pre-release by an exact pin. It builds
+            with both installed and pyAT unmoved; served, with its readings
+            still, a corrector write of the response matrix's step moves every
+            monitor by the matrix column fetched through the host SDK, within
+            1 % of the column's largest entry.
 
 The lane fails, never skips: a missing container runtime is a failure, and
 every case the script cannot run is a FATAL. One stack at a time holds the
@@ -62,7 +68,8 @@ PROJECT_NAME = "engine-lane"
 #: The lane's fixed ports are host-wide; one run holds them at a time.
 LOCK = Path(tempfile.gettempdir()) / "osprey-engine-package-lane.lock"
 
-#: A cold run compiles the VA image's native wheels, the engine kernel and PyORBIT3.
+#: A cold run compiles the VA image's native wheels, the engine kernel and PyORBIT3,
+#: and builds the dt4acc machine's image.
 TIMEOUT_S = 3 * 60 * 60
 
 
@@ -72,20 +79,32 @@ def test_the_engine_package_lane_passes(tmp_path: Path) -> None:
     env = dict(os.environ)
     env.setdefault("VENV_PY", sys.executable)
     env["ENGINE_LANE_WORKDIR"] = str(tmp_path / "lane")
-    with host_stack_lock(LOCK):
+    log = tmp_path / "lane.log"
+    # Through tee, so CI running with `-s` shows each case as it finishes; without it pytest
+    # captures the same output and shows it on failure.
+    with (
+        host_stack_lock(LOCK),
+        subprocess.Popen(["tee", str(log)], stdin=subprocess.PIPE) as tee,
+    ):
         done = subprocess.run(
             ["bash", str(SCRIPT)],
             cwd=REPO_ROOT,
             env=env,
-            capture_output=True,
-            text=True,
+            stdout=tee.stdin,
+            stderr=subprocess.STDOUT,
             timeout=TIMEOUT_S,
             check=False,
         )
-    output = f"--- stdout ---\n{done.stdout}\n--- stderr ---\n{done.stderr}"
+    output = log.read_text(encoding="utf-8", errors="replace")
     assert done.returncode == 0, f"the engine-package lane failed (rc={done.returncode})\n{output}"
-    assert "PASS: engine-package lane" in done.stdout, output
+    assert "PASS: engine-package lane" in output, output
     if "pyorbit" in env.get("ENGINE_LANE_CASES", "pyorbit").split():
         # The pyorbit case's proof lines, so a run that skipped them cannot pass.
-        assert "== 10b pyorbit: a corrector write moves a downstream BPM" in done.stdout, output
-        assert "TIMING: gate-A write to " in done.stdout, output
+        assert "== 10b pyorbit: a corrector write moves a downstream BPM" in output, output
+        assert "TIMING: gate-A write to " in output, output
+    if "dt4acc" in env.get("ENGINE_LANE_CASES", "dt4acc").split():
+        # The dt4acc case's proof lines, so a run that skipped them cannot pass.
+        assert "== 11a dt4acc: built " in output, output
+        assert (
+            "== 11b dt4acc: a corrector write moves every monitor by the response matrix" in output
+        ), output

@@ -47,6 +47,7 @@ from typing import TYPE_CHECKING
 
 from docs.screenshots import recipes
 
+from osprey.agent_runner.provider_env import LOGIN_CREDENTIAL_FILE, PERSONAL_LOGIN_KEY
 from osprey.cli.build_profile_resolve import preset_authored_config
 from osprey.interfaces._serving import (
     authorize_browser_context,
@@ -83,6 +84,10 @@ _TUTORIAL_PROJECT_NAME = "docshots-tutorial"
 # credentials belong to a provider other than the preset's default. Unset keeps
 # the preset's own provider.
 PROVIDER_ENV = "OSPREY_DOCSHOTS_PROVIDER"
+#: When set, a Claude login file (the ``.credentials.json`` a completed ``/login``
+#: leaves in its config dir) the live session runs on instead of a provider key.
+#: Its bytes are copied, never read or printed.
+LOGIN_ENV = "OSPREY_DOCSHOTS_LOGIN_FILE"
 #: When set, a directory each live session's transcripts are copied into before
 #: its config dir is removed, so a failed take can be read afterwards.
 KEEP_ENV = "OSPREY_DOCSHOTS_KEEP"
@@ -210,10 +215,16 @@ def stamp_manifest(name: str, kind: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _driver_start_failure(exc: AttributeError | OSError) -> str:
-    """Return the skip reason for a Playwright driver that did not start."""
+#: What Playwright raises, as a bare ``Exception``, when its driver exits before the handshake.
+_DRIVER_GONE = "Connection closed while reading from the driver"
+
+
+def _driver_start_failure(exc: Exception) -> str | None:
+    """Return the skip reason for a Playwright driver that did not start, else None."""
     if isinstance(exc, OSError):
         return f"playwright driver did not start: {exc}"
+    if str(exc) != _DRIVER_GONE:
+        return None
     reason = "playwright driver exited before its handshake"
     node_options = os.environ.get("NODE_OPTIONS")
     if node_options:
@@ -221,20 +232,6 @@ def _driver_start_failure(exc: AttributeError | OSError) -> str:
         # acts before any Playwright code runs, so it is the host setting worth naming.
         reason += f" (NODE_OPTIONS={node_options!r})"
     return reason
-
-
-def _retrieve_handshake_failure(manager: object) -> None:
-    """Read the failure of a dead driver's connection-init task, so asyncio never logs it.
-
-    A driver that exits before its handshake fails Playwright's connection-init task, and
-    stopping the manager does not read that failure. Left unread, asyncio logs "Task
-    exception was never retrieved" with its traceback whenever the garbage collector
-    reaches the task -- into whatever stream is current by then. The skip already reports
-    the dead driver.
-    """
-    task = getattr(getattr(manager, "_connection", None), "_init_task", None)
-    if task is not None and task.done() and not task.cancelled():
-        task.exception()
 
 
 @contextmanager
@@ -252,25 +249,21 @@ def chromium_context() -> Iterator[Browser]:
     except ImportError as exc:
         raise ScreenshotSkip("playwright is not installed") from exc
 
-    manager = sync_playwright()
     try:
-        pw = manager.start()
-    # The sync API reports a driver that exited before its handshake as a missing
-    # ``_playwright`` attribute and one it cannot spawn as an OSError; only those two are
-    # an absent browser stack. ``__exit__`` is best-effort: an unspawned driver has no pipe.
-    except (AttributeError, OSError) as exc:
-        if isinstance(exc, AttributeError) and exc.name != "_playwright":
+        pw = sync_playwright().start()
+    except Exception as exc:
+        reason = _driver_start_failure(exc)
+        if reason is None:
             raise
-        with suppress(Exception):
-            manager.__exit__(None, None, None)
-        _retrieve_handshake_failure(manager)
-        raise ScreenshotSkip(_driver_start_failure(exc)) from exc
+        raise ScreenshotSkip(reason) from exc
 
     try:
         browser = pw.chromium.launch(headless=True)
     except Exception as exc:
         pw.stop()
-        raise ScreenshotSkip(f"chromium binary not available: {exc}") from exc
+        # Playwright's message goes on with a boxed notice; a skip is one line.
+        reason = str(exc).partition("\n")[0]
+        raise ScreenshotSkip(f"chromium binary not available: {reason}") from exc
 
     try:
         yield browser
@@ -293,6 +286,7 @@ class _View:
     click_selector: str | None
     wait_selectors: tuple[str, ...]
     out: str
+    driver: str | None = None
 
 
 def _views(shot: DocShot) -> list[_View]:
@@ -306,9 +300,9 @@ def _views(shot: DocShot) -> list[_View]:
         if sv.anchor.startswith("#"):
             hash_frag, click = sv.anchor, None
         else:
-            hash_frag, click = "", sv.anchor
+            hash_frag, click = "", sv.anchor or None
         waits = tuple(s for s in (shot.wait_selector, sv.wait_selector) if s)
-        views.append(_View(shot.path, hash_frag, click, waits, sv.out))
+        views.append(_View(shot.path, hash_frag, click, waits, sv.out, sv.driver))
     return views
 
 
@@ -372,6 +366,8 @@ def capture_shot(browser: Browser, base_url: str, shot: DocShot) -> list[Path]:
 
                 if view.click_selector:
                     page.locator(view.click_selector).click(timeout=15_000)
+                if view.driver:
+                    _resolve_app_factory(view.driver)(page)
 
                 for selector in view.wait_selectors:
                     expect(page.locator(selector)).to_be_attached(timeout=10_000)
@@ -538,6 +534,35 @@ def rendered_artifact_port(project_dir: Path) -> int:
     return port
 
 
+def personal_login_file() -> Path | None:
+    """The login file :data:`LOGIN_ENV` names, or ``None`` when it is not set.
+
+    Raises :class:`ScreenshotSkip` when it names no file, and when
+    :data:`PROVIDER_ENV` is set too: a login reaches Anthropic alone, so the two
+    name different routes to the model.
+    """
+    named = os.environ.get(LOGIN_ENV)
+    if not named:
+        return None
+    path = Path(named).expanduser()
+    if not path.is_file():
+        raise ScreenshotSkip(f"{LOGIN_ENV} names no file: {path}")
+    if os.environ.get(PROVIDER_ENV):
+        raise ScreenshotSkip(f"{LOGIN_ENV} and {PROVIDER_ENV} are both set; unset one")
+    return path
+
+
+def _login_sets() -> list[str]:
+    """The init values a personal login needs, or none without one.
+
+    The provider is the one the login reaches, so the pinned model and the
+    subagents' models are ids it serves.
+    """
+    if personal_login_file() is None:
+        return []
+    return ["provider=anthropic", f"config.{PERSONAL_LOGIN_KEY}=true"]
+
+
 def _opus_model_id(project_dir: Path) -> str:
     """The Opus model id the tutorial repo's provider serves.
 
@@ -592,7 +617,8 @@ def tutorial_stack(sets: Sequence[str] = ()) -> Iterator[Path]:
     on real time. The init pins the default scenario set to the preset's own
     minus ``demo-history`` (:func:`_default_scenarios_pin`): no docs capture
     lays down history. *sets* adds ``--set KEY=VALUE`` values to the init,
-    after the shared ones. Yields the deployment repo directory
+    after the shared ones, and a personal login (:data:`LOGIN_ENV`) adds its own.
+    Yields the deployment repo directory
     (``<build_root>/<name>``). The ``finally`` block always tears the deployment
     down with the repo-scoped ``osprey reset --yes --purge-audit`` — containers,
     volumes and built images carrying this repo's identity, so the next run's
@@ -600,6 +626,7 @@ def tutorial_stack(sets: Sequence[str] = ()) -> Iterator[Path]:
     agent record with them, so the next run's session list starts empty — and
     removes the build root. It never issues any prune or system-wide command.
     """
+    login_sets = _login_sets()
     try:
         build_root = Path(tempfile.mkdtemp(prefix="osprey-docshot-"))
     except OSError as exc:
@@ -634,6 +661,8 @@ def tutorial_stack(sets: Sequence[str] = ()) -> Iterator[Path]:
         provider = os.environ.get(PROVIDER_ENV)
         if provider:
             init_cmd += ["--set", f"provider={provider}"]
+        for pair in login_sets:
+            init_cmd += ["--set", pair]
         # A video's or a recipe's own deployment settings (its ``init_sets``).
         for pair in sets:
             init_cmd += ["--set", pair]
@@ -870,6 +899,48 @@ def _isolated_claude_config(project_dir: Path) -> Path:
     return config_dir
 
 
+def _place_login(config_dir: Path) -> None:
+    """Copy the file :data:`LOGIN_ENV` names into *config_dir*, for its owner alone.
+
+    The web terminal looks for it once, at its start, so it is placed before that.
+    """
+    source = personal_login_file()
+    if source is None:
+        return
+    target = config_dir / LOGIN_CREDENTIAL_FILE
+    try:
+        target.touch(mode=0o600, exist_ok=False)
+        shutil.copyfile(source, target)
+    except OSError as exc:
+        raise ScreenshotSkip(f"could not copy the login file: {exc}") from exc
+
+
+def _remove_config(config_dir: Path) -> None:
+    """Remove a session's config dir, its login first; say so if a login stays behind."""
+    login = config_dir / LOGIN_CREDENTIAL_FILE
+    with suppress(OSError):
+        login.unlink(missing_ok=True)
+    shutil.rmtree(config_dir, ignore_errors=True)
+    if login.exists():
+        print(f"WARNING: the copied login is still at {login}; remove it")
+
+
+def answering_models(config_dir: Path) -> set[str]:
+    """The model ids that answered in the sessions of *config_dir*, from their transcripts."""
+    models: set[str] = set()
+    for transcript in (config_dir / "projects").rglob("*.jsonl"):
+        for line in transcript.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            message = entry.get("message") if isinstance(entry, dict) else None
+            model = message.get("model") if isinstance(message, dict) else None
+            if isinstance(model, str) and not model.startswith("<"):
+                models.add(model)
+    return models
+
+
 def _web_server_pid(project_dir: Path) -> int | None:
     """The PID a detached ``osprey web`` recorded for *project_dir*, if any."""
     from osprey.cli.web_cmd import PID_FILE
@@ -965,6 +1036,11 @@ def web_terminal(project_dir: Path) -> Iterator[WebTerminal]:
     # terminal out of every application panel.
     operator_secret = _deployment_operator_secret(project_dir) or mint_secret()
     config_dir = _isolated_claude_config(project_dir)
+    try:
+        _place_login(config_dir)
+    except ScreenshotSkip:
+        _remove_config(config_dir)
+        raise
     # An application's tool server is the package in its apps/<name>/ folder. The
     # terminal images install it; this terminal runs on the host, where the
     # session's `python -m <package>.tools` finds it on PYTHONPATH or not at all.
@@ -999,7 +1075,7 @@ def web_terminal(project_dir: Path) -> Iterator[WebTerminal]:
             text=True,
         )
     except FileNotFoundError as exc:
-        shutil.rmtree(config_dir, ignore_errors=True)
+        _remove_config(config_dir)
         raise ScreenshotSkip(f"osprey CLI unavailable to launch web terminal: {exc}") from exc
 
     try:
@@ -1037,7 +1113,7 @@ def web_terminal(project_dir: Path) -> Iterator[WebTerminal]:
         if server_pid is not None:
             _reap_web_server(server_pid)
         _keep_session_record(config_dir)
-        shutil.rmtree(config_dir, ignore_errors=True)
+        _remove_config(config_dir)
         with suppress(OSError, ValueError):
             proc.terminate()
 
@@ -1236,12 +1312,16 @@ def _capture_web_terminal_panel(browser: Browser, project_dir: Path, shot: DocSh
 
     Logs in with ``?token=`` on a first visit, then opens
     ``/?open=<panel>``, the address a direct visit to a panel lands on. The
-    recipe's wait selectors and sub-view clicks run inside the panel's frame;
-    the shot is the whole viewport, once per theme and view.
+    recipe's wait selectors and sub-view clicks run inside the panel's frame,
+    and a sub-view's ``driver`` takes the terminal's page. The shot is the whole
+    viewport, or in element mode the recipe's ``element_selector`` inside the
+    panel's frame at 2x, once per theme and view.
     """
     from playwright.sync_api import expect
 
     frame_selector = f'iframe.panel-iframe[data-panel-id="{shot.panel}"]'
+    # Element crops render at 2x device scale, like capture_shot's.
+    device_scale = 2 if shot.capture_mode == "element" else 1
     with web_terminal(project_dir) as web:
         token = urllib.parse.quote(web.operator_secret, safe="")
         dest_dir = output_dir()
@@ -1253,6 +1333,7 @@ def _capture_web_terminal_panel(browser: Browser, project_dir: Path, shot: DocSh
             for view in _views(shot):
                 page = browser.new_page(
                     viewport={"width": shot.viewport[0], "height": shot.viewport[1]},
+                    device_scale_factor=device_scale,
                 )
                 try:
                     page.goto(
@@ -1268,13 +1349,19 @@ def _capture_web_terminal_panel(browser: Browser, project_dir: Path, shot: DocSh
                     frame = page.frame_locator(frame_selector)
                     if view.click_selector:
                         frame.locator(view.click_selector).click(timeout=30_000)
+                    if view.driver:
+                        _resolve_app_factory(view.driver)(page)
                     for selector in view.wait_selectors:
                         expect(frame.locator(selector)).to_be_attached(timeout=30_000)
                     page.wait_for_timeout(600)
                     reject_error_state(page, f"{shot.name} ({view.out}, {theme})")
 
                     dest = dest_dir / _output_filename(view.out, theme, n_themes)
-                    dest.write_bytes(page.screenshot())
+                    if shot.capture_mode == "element":
+                        png = frame.locator(shot.element_selector).screenshot()
+                    else:
+                        png = page.screenshot()
+                    dest.write_bytes(png)
                     written.append(dest)
                 finally:
                     page.close()

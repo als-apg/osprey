@@ -1,0 +1,2 @@
+- '`profile.yml` line 4 sets `channel_directory.display.server_health_suffixes`, which needs `uptime: null` there: without it, the build of `profile.yml` alone looks up other channels than before.'
+- '`profiles/night.yml` line 2 sets `channel_directory.display.server_health_suffixes`, which needs `uptime: null` there: without it, the build of `profiles/night.yml` looks up other channels than before.'

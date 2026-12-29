@@ -51,7 +51,9 @@ from tests.mcp_server.conftest import assert_raises_error
 
 VA_BUILD = {"type": "virtual_accelerator"}
 LIVE_BUILD = {"type": "epics"}
-FACILITY = {"type": "channelfinder", "settings": {"url": "http://cf.example", "timeout_s": 0.5}}
+#: The fakes answer at once and no test here waits for a deadline, so the bound is one
+#: no loaded host reaches: a short one failed a lookup that a busy runner had held up.
+FACILITY = {"type": "channelfinder", "settings": {"url": "http://cf.example", "timeout_s": 60.0}}
 PUT_LOG = {"type": "caputlog", "settings": {"url": "http://pl.example"}}
 PANEL = "/panel/channel-finder/#/"
 SIGNAL = SERVED_SIGNAL_PROPERTY
@@ -413,9 +415,9 @@ async def test_a_server_whose_curated_count_cannot_be_counted_says_why(tmp_path:
 async def test_the_va_server_names_its_engineer_channel(tmp_path: Path, record: _Record) -> None:
     record.move("va", 1)
     FakeDirectory.records = _records(
-        _record("ca:SIM:SR:HEARTBEAT", ioc="sim-SR", **{SIGNAL: HEARTBEAT}),
-        _record("ca:SIM:SR:UPTIME", ioc="sim-SR", **{SIGNAL: UPTIME}),
-        _record("ca:SIM:SR:ENGINEER", ioc="sim-SR", **{SIGNAL: ENGINEER}),
+        _record("erf:SIM:SR:HEARTBEAT", ioc="sim-SR", **{SIGNAL: HEARTBEAT}),
+        _record("erf:SIM:SR:UPTIME", ioc="sim-SR", **{SIGNAL: UPTIME}),
+        _record("erf:SIM:SR:ENGINEER", ioc="sim-SR", **{SIGNAL: ENGINEER}),
     )
     _install(tmp_path, VA_BUILD, {})
 
@@ -424,11 +426,11 @@ async def test_the_va_server_names_its_engineer_channel(tmp_path: Path, record: 
     assert facts["source"]["target"] == "va"
     assert facts["ports"] is None
     assert facts["engineer_source"] == "ENGINEER PV"
-    assert facts["engineer"] == "ca:SIM:SR:ENGINEER"
+    assert facts["engineer"] == "erf:SIM:SR:ENGINEER"
     assert facts["health_channels"] == [
-        {"name": "ca:SIM:SR:ENGINEER", "role": "engineer"},
-        {"name": "ca:SIM:SR:HEARTBEAT", "role": "heartbeat"},
-        {"name": "ca:SIM:SR:UPTIME", "role": "uptime"},
+        {"name": "erf:SIM:SR:ENGINEER", "role": "engineer"},
+        {"name": "erf:SIM:SR:HEARTBEAT", "role": "heartbeat"},
+        {"name": "erf:SIM:SR:UPTIME", "role": "uptime"},
     ]
 
 

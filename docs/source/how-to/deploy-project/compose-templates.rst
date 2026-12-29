@@ -157,7 +157,7 @@ Chat, Nextcloud, Teams and Slack bridges, the qmd sidecar and the virtual
 accelerator) each do while they run the image OSPREY builds. A service whose
 ``services.<name>.image`` names any other image renders without ``build:``, and
 that image is pulled and run as named. Where one template renders several
-containers off one image (the virtual accelerator and its live stand-in, the
+containers off one image (the virtual accelerator and its stand-in, the
 Bluesky lanes), the first of them that runs OSPREY's image carries the build,
 and none does when every one names another image.
 

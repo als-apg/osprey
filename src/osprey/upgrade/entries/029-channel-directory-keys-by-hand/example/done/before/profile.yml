@@ -1,0 +1,7 @@
+name: Demo Light Source
+config:
+  # `pv_directory` was the section's name until 2026.11.
+  channel_directory:
+    type: channelfinder
+    display:
+      server_health_suffixes: {heartbeat: HEARTBEAT}

@@ -18,10 +18,8 @@ links from an answer to a
 logbook entry (``ariel.entry_url_template``), the login the agent's SQL tool
 uses on a logbook database you run yourself (``ariel.database.readonly_uri``),
 how much of each logbook entry the agent reads (``ariel.entry_text``), whether
-the agent shows its thinking (``claude_code.thinking.display``), the Phoebus
-display bridge
-(``phoebus:``), where channel records, alarms and put history come from
-(``channel_directory:``), and the deployment keys that decide which container image each
+the agent shows its thinking (``claude_code.thinking.display``), where channel
+records, alarms and put history come from (``channel_directory:``), and the deployment keys that decide which container image each
 service runs and how ``${VAR}`` placeholders in the compose files are filled
 in. Settings that only
 ever arrive from the environment are in :doc:`environment-variables`. A closing
@@ -54,13 +52,15 @@ the dotted form; the reason is under "Configuration overrides" in
        ``simulation/models.yaml``. ``null`` or absent serves every model; ``[texture]``
        and ``[]`` serve no physics. Every shipped preset sets ``null``.
    * - ``simulation.tick_s``
-     - Seconds between the simulator's ticks; the served simulator counts a
-       tick from the end of one periodic pass to the start of the next. Absent
+     - Seconds between the simulator's periodic passes, in a container and in
+       process alike, counted from the end of one pass to the start of the
+       next. Absent
        means ``1.0``; every shipped preset sets ``1.0``. A value of ``0`` or
        less stops the build with a ``profile-invalid`` line naming the key.
    * - ``simulation.fast_tick_s``
-     - The served simulator's fast period: seconds between publications of
-       the readings a model serves faster than the tick, such as an
+     - The simulator's fast period, in a container and in process alike:
+       seconds between publications of the readings a model serves faster
+       than the tick, such as an
        injection chain's fast current. Absent means ``0.1``; no shipped
        preset sets it. A value of ``0`` or less stops the build with a
        ``profile-invalid`` line naming the key.
@@ -68,14 +68,13 @@ the dotted form; the reason is under "Configuration overrides" in
      - The scenarios a deployment that has never chosen a set starts in, by
        name from the facility's scenarios. ``osprey up`` activates them
        the way ``osprey sim apply`` would, before it seeds the archive and the
-       logbook, and only while no set has been chosen. Absent, the build
-       derives it from the scenarios marked ``start: true``; with no mark,
-       absent, ``null`` or ``[]`` starts in
+       logbook, and only while no set has been chosen. This key is the one
+       place a start set is stated, also for a deployment that mounts a
+       machine root. Absent, ``null`` or ``[]`` starts in
        ``nominal`` alone, which is the default. A list is the start set of
-       every simulator instance. A mapping, ``{va: [...], standin: [...]}``,
-       gives the simulator and the live stand-in each its own; an instance
-       it leaves out starts in ``nominal`` alone. The build derives the
-       mapping when a scenario is marked ``start_on``. The demo preset sets
+       every simulator target. A mapping, ``{va: [...], standin: [...]}``,
+       gives each its own; a target
+       it leaves out starts in ``nominal`` alone. The demo preset sets
        ``[rf-thermal, demo-history]`` (an existing deployment gets
        ``demo-history``'s sessions only from a fresh ``osprey init``); the other
        presets leave it out. A value that is neither a list of non-empty
@@ -786,10 +785,10 @@ The control-target picker
    web:
      control_target_picker: true
 
-The control-target block in the sidebar names the machine this terminal stands on
-and opens the popover that switches it. The default is ``true``. Set it to
-``false`` only for a terminal that reaches no machine: no control-system tool
-server and no JUPYTER panel. The bundled shared logins ``logbook``,
+The control-target block in the sidebar names the control target this
+terminal's login is on and opens the popover that switches it. The default is
+``true``. Set it to ``false`` only for a terminal that reaches no control
+system: no control-system tool server and no JUPYTER panel. The bundled shared logins ``logbook``,
 ``knowledge`` and ``channel-finder`` do.
 
 The setting changes what the page shows, not what the agent may do. With it
@@ -802,7 +801,7 @@ Offering the terminal
 ~~~~~~~~~~~~~~~~~~~~~
 
 A shell beside the agent reaches everything the container can, so the terminal
-counts as a deployment-editing surface, like the Config panel
+counts as a deployment-editing surface, like the agent's ``setup_patch`` tool
 (:doc:`/how-to/web-terminal/multi-user/tiers`). ``web.terminal: true``
 puts **Open terminal** in the Agent pane's session switcher; the ``admin`` tier
 and the ``hello-world`` preset set it. The default is ``false``: the entry is
@@ -850,7 +849,7 @@ watcher that can go blind without saying so.
 
 The SCREENS tab is the built-in CANOPY panel that each web terminal serves from
 two processes of its own, one CANOPY per user
-(:doc:`/how-to/web-terminal/canopy`).
+(:doc:`/how-to/canopy/set-up`).
 Besides the ``enabled`` switch every built-in panel has, its block carries the
 settings the terminal hands to those processes. The terminal reads them each
 time it starts the panel's processes, so an edit takes effect at the next
@@ -925,7 +924,7 @@ tools on or off, because those follow the panel.
 The panel's other properties are fixed in OSPREY's panel registry
 (``osprey.profiles.sidecar_panels``), not set in configuration: which of its
 agent tools run without a prompt and which ask on every call (see
-:doc:`/how-to/web-terminal/canopy`), the two library checks an image build runs,
+:doc:`/how-to/canopy/set-up`), the two library checks an image build runs,
 and the 34 s a stopping terminal gives a write already sent.
 
 .. _config-dangerously-allow-bash:
@@ -1002,9 +1001,12 @@ sign-in did not open grayed out; it needs ``auth.method`` ``password`` or
 ``modules.web_terminals.renders`` is the render catalog: one entry per file in
 ``tiers/``, keyed by that file's name, with its ``kind`` (``tier``, or
 ``shared`` for a login only ``shared:`` names), ``project`` and
-``project_path``. ``osprey build`` writes it into ``build/config.yml``; a
-profile that spells it is refused. Set a render's ``extra_mounts``,
-``seed_base`` or ``image`` at the top of its login file instead.
+``project_path``. A person file ``users/<name>.yml`` adds an entry keyed by the
+person's name, with ``kind`` ``person`` and the ``tier`` it is built from; its
+per-render keys are that tier's. ``osprey build`` writes the catalog into
+``build/config.yml``; a profile that spells it is refused. Set a render's
+``extra_mounts``, ``seed_base`` or ``image`` at the top of its login file
+instead.
 
 .. _config-artifact-server:
 
@@ -1062,7 +1064,8 @@ up to 200, and a configured value above 200 is capped there.
 
 ``python_executor.execution_timeout_seconds`` is the wall-clock ceiling on a
 single agent Python run. It defaults to ``600`` — ten minutes — and a run that
-reaches it is killed and reported as a **timeout**, which the response
+reaches it is interrupted, killed if still alive 30 seconds later, and
+reported as a **timeout**, which the response
 deliberately classes as the sandbox's decision rather than as a failure of the
 submitted script:
 
@@ -1228,65 +1231,6 @@ agent CLI to 2.1.228 or later under ``config:`` in ``profile.yml`` and run
 
 The key changes only how thinking is shown. Whether the model thinks, and how
 much, is unchanged.
-
-.. _config-phoebus:
-
-``phoebus:`` — the Phoebus display bridge
------------------------------------------
-
-These keys configure the ``phoebus`` MCP server, which is off until
-``claude_code.servers.phoebus.enabled`` is ``true``; setting it up is covered in
-:doc:`/how-to/control-systems/phoebus-bridge`.
-
-.. list-table::
-   :header-rows: 1
-   :widths: 30 70
-
-   * - Key
-     - What it does
-   * - ``phoebus.host``
-     - Host of the Phoebus agent bridge. Default ``127.0.0.1``.
-   * - ``phoebus.port``
-     - Port of the agent bridge. Default ``7979``; it must match the bridge's
-       own port.
-   * - ``phoebus.panels``
-     - Panel name to ``.bob`` path, one dotted line per display. A relative
-       path resolves against the directory of ``config.yml``. A parameterised
-       display is written in the long form instead:
-       ``phoebus.panels.<name>.file`` is the path and
-       ``phoebus.panels.<name>.macros`` the list of macro names
-       ``phoebus_open_panel`` may pass to it. A panel that lists none, and
-       every panel in the short form, takes no macros.
-   * - ``phoebus.require_handle``
-     - ``true`` refuses the implicit ``"active"`` display, so callers pass a
-       handle or a display name. A multi-user web-terminal deployment stamps
-       ``PHOEBUS_REQUIRE_HANDLE=1`` on every terminal whose project runs a
-       Phoebus server. Elsewhere the default is ``false``, turned on with
-       ``true`` or ``PHOEBUS_REQUIRE_HANDLE=1``. ``false`` keeps ``"active"``
-       in a multi-user deployment too.
-   * - ``phoebus.agent_access``
-     - What the agent may do through the Phoebus bridge. ``read`` (default)
-       offers the reading tools only: ``phoebus_drive`` is left out of the
-       agent's tool list and permissions, and the server refuses a drive.
-       ``read_write`` offers ``phoebus_drive``, which still asks for approval
-       and still stops where the write verdict refuses
-       (:ref:`write-safety-config`).
-       Any other value is refused by name. The switch is all or nothing: a
-       panel runs whatever its widgets are wired to, so finer control belongs
-       to the EPICS gateway or access security the Phoebus product connects
-       through.
-   * - ``phoebus.archiver_url``
-     - The archiver bound into generated Data Browser plots. Unset, plots show
-       live values only.
-   * - ``phoebus.plot_dir``
-     - Where Data Browser ``.plt`` files are written. Default ``plots/`` under
-       ``agent_data.base_dir``.
-   * - ``phoebus.snapshot_dir``
-     - Where PNG snapshots are written. Default ``screenshots/`` under
-       ``agent_data.base_dir``.
-
-``PHOEBUS_BRIDGE_URL``, ``PHOEBUS_REQUIRE_HANDLE`` and ``PHOEBUS_ARCHIVER_URL``
-outrank their keys; see :doc:`environment-variables`.
 
 .. _config-channel-directory:
 
@@ -1641,6 +1585,14 @@ default. One row per image:
      - ``OSPREY_OPTIMIZER_WEB_IMAGE``
      - ``services.optimizer_web.image``
      - ``<project>-optimizer-web``
+   * - change_proposals
+     - ``OSPREY_CHANGE_PROPOSALS_IMAGE``
+     - ``services.change_proposals.image``
+     - ``<project>-change-proposals``
+   * - live_switches
+     - ``OSPREY_LIVE_SWITCHES_IMAGE``
+     - ``services.live_switches.image``
+     - ``<project>-live-switches``
    * - virtual_accelerator
      - ``OSPREY_VA_IMAGE``
      - ``services.virtual_accelerator.image``
@@ -1828,16 +1780,22 @@ safety hooks, rules and skills, the limits and plan-device tables — and, insid
 ``config.yml``,
 the key families that gate writes and approval (``control_system.*``,
 ``approval.*``, ``hooks.*``, ``claude_code.*``, among others), and the keys
-that decide who gets a shell, where the terminal listens and who reaches the
-deployment-editing surfaces (``web_terminal.*`` except its port,
+that decide who gets a shell, where the terminal listens, which login is the
+admin's and what the panels let through (``web_terminal.*`` except its port,
 ``deployment.bind_address``, ``web.terminal``, ``web.config_panel.enabled``,
-``web.scaffold_gallery.write_enabled``, ``web.allow_runtime_panels`` and each
-panel's ``access``, ``agent_routes`` and ``confirm_routes``). These artifacts
+``web.allow_runtime_panels`` and each panel's ``access``, ``agent_routes`` and ``confirm_routes``). These artifacts
 are owned by the build profile: edit them in the profile and run
 ``osprey build``. Every refused attempt names the owning channel and is
 recorded in :ref:`the audit trail <reference-audit-trail>`, under
 an ``audit`` entry filed under the acting identity, whose ``surface`` names
 the surface that refused it.
+
+.. note:: **For maintainers**
+
+   The protected ``config.yml`` keys are derived from the setting families in
+   ``src/osprey/profiles/config_key_manifest.yml``: every key of a family with
+   ``agent_may_change: false`` is protected. The file's header comment is the
+   field reference.
 
 .. seealso::
 

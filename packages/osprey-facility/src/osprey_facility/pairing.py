@@ -35,20 +35,20 @@ READ_WORDS = ("readback", "status")
 
 _SAME_SLOTS = ("value_type", "options", "shape", "element_type")
 
-#: Whether the simulation follows a pair: by default, by the readback's seed, or not.
+#: Whether the simulation follows a pair: by default, by the readback's behaviour, or not.
 FOLLOWED_DEFAULT = "default"
-FOLLOWED_SEED = "seed"
+FOLLOWED_BEHAVIOUR = "behaviour"
 NOT_FOLLOWED = "not followed"
-FOLLOWS = (FOLLOWED_DEFAULT, FOLLOWED_SEED, NOT_FOLLOWED)
-#: The seed word ``follows`` takes to say the simulation follows the readback from no setpoint.
+FOLLOWS = (FOLLOWED_DEFAULT, FOLLOWED_BEHAVIOUR, NOT_FOLLOWED)
+#: The behaviour word ``follows`` takes to say the simulation follows the readback from no setpoint.
 FOLLOWS_NONE = "none"
 
 _WHY_DEFAULT = "one setpoint names the readback and the two hold values of one type"
-_WHY_SEED = "the readback's seed follows this setpoint"
-_WHY_NONE = "the readback's seed follows none"
+_WHY_BEHAVIOUR = "the readback's behaviour follows this setpoint"
+_WHY_NONE = "the readback's behaviour follows none"
 _WHY_SHARED = "several setpoints name the readback"
 _WHY_TYPES = "the setpoint and the readback hold values of different types"
-_WHY_OTHER = "the readback's seed follows another setpoint"
+_WHY_OTHER = "the readback's behaviour follows another setpoint"
 _WHY_IDLE = "the readback states `idle`"
 
 #: The rule :func:`derive_pairs` applies, named where a derived pair is shown.
@@ -126,7 +126,7 @@ def must_agree(setpoint: Mapping[str, Any], readback: Mapping[str, Any]) -> bool
 COPY_VALUE = "value"
 COPY_INDEX = "index"
 
-_WHY_INDEX = "the readback's seed follows this setpoint; the state is copied by index"
+_WHY_INDEX = "the readback's behaviour follows this setpoint; the state is copied by index"
 _WHY_COUNTS = "the setpoint and the readback hold different numbers of labels"
 _WHY_NO_STATE = "the setpoint holds neither labels nor a number"
 
@@ -241,7 +241,9 @@ def pair_follows(channels: Mapping[str, Mapping[str, Any]]) -> list[Follow]:
                 found.append(Follow(setpoint, readback, NOT_FOLLOWED, _WHY_OTHER))
             elif same_type(channels[setpoint], channel):
                 word, why = (
-                    (FOLLOWED_SEED, _WHY_SEED) if follows else (FOLLOWED_DEFAULT, _WHY_DEFAULT)
+                    (FOLLOWED_BEHAVIOUR, _WHY_BEHAVIOUR)
+                    if follows
+                    else (FOLLOWED_DEFAULT, _WHY_DEFAULT)
                 )
                 found.append(Follow(setpoint, readback, word, why, COPY_VALUE))
             elif follows is None:
@@ -252,7 +254,9 @@ def pair_follows(channels: Mapping[str, Mapping[str, Any]]) -> list[Follow]:
                     found.append(Follow(setpoint, readback, NOT_FOLLOWED, refused or _WHY_TYPES))
                 else:
                     found.append(
-                        Follow(setpoint, readback, FOLLOWED_SEED, _WHY_INDEX, COPY_INDEX, labels)
+                        Follow(
+                            setpoint, readback, FOLLOWED_BEHAVIOUR, _WHY_INDEX, COPY_INDEX, labels
+                        )
                     )
     return found
 

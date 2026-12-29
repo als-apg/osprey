@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 import yaml
 
-from osprey_connectors.simulation.engines import Linear, Table
+from osprey_connectors.simulation.engines import Linear, Table, record_addresses, wired_channels
 from osprey_facility.errors import ImportStop
 from osprey_facility.layers.mml import decks
 from osprey_facility.layers.mml.importer import LAYER_DIR, import_mml
@@ -194,9 +194,15 @@ def test_the_spear3_energy_knob_drives_the_deck_energy_through_its_energy_table(
 
     wiring = _spear3_wiring(imports)
     knob = wiring["MS1-BD:CurrSetpt"]
-    assert set(knob) == {"address", "engine", "calibration"}
+    assert set(knob) == {"address", "direction", "inputs", "engine", "calibration"}
     assert knob["engine"] == {"attribute": "energy"}
-    assert wiring["MS1-BD:Curr"] == {**knob, "address": "MS1-BD:Curr"}
+    (record,) = [
+        record
+        for record in imports("spear3").models[STORAGE]["wiring"]
+        if "MS1-BD:CurrSetpt" in record_addresses(record)
+    ]
+    assert record_addresses(record) == ["MS1-BD:CurrSetpt", "MS1-BD:Curr"]
+    assert _physics(wiring["MS1-BD:Curr"]) == _physics(knob)
     va = json.loads((FIXTURES / "spear3" / "spear3.storagering.va.json").read_text("utf-8"))
     table = va["families"]["BEND"]["energy_table"]
     calibration = knob["calibration"]
@@ -215,11 +221,19 @@ def test_every_member_s_readback_of_a_shared_supply_follows_it(
     supply = wiring["11G-QSS1:CurrSetpt"]
     assert len(supply["slices"]) == 2
     for readback in ("11G-QSS1:Curr1", "11G-QSS2:Curr1"):
-        assert wiring[readback] == {**supply, "address": readback}
+        assert _physics(wiring[readback]) == _physics(supply)
+
+
+def _physics(channel: dict[str, Any]) -> dict[str, Any]:
+    """What a wired channel sets or reads: its element or slices, engine block and calibration."""
+    return {key: channel.get(key) for key in ("element", "slices", "engine", "calibration")}
 
 
 def _spear3_wiring(imports: Callable[[str], _Imported]) -> dict[str, dict[str, Any]]:
-    return {record["address"]: record for record in imports("spear3").models[STORAGE]["wiring"]}
+    return {
+        record["address"]: record
+        for record in wired_channels(imports("spear3").models[STORAGE]["wiring"])
+    }
 
 
 def test_a_series_member_follows_its_own_row_from_its_own_nominal(
@@ -276,9 +290,11 @@ def test_models_yaml_states_every_record_in_full(imported: _Imported) -> None:
 def test_every_wired_address_is_a_channel_record(imported: _Imported) -> None:
     channels = {row["id"] for row in imported.channel_rows}
     for entry in imported.models.values():
-        addresses = [record["address"] for record in entry["wiring"]]
-        assert addresses == sorted(set(addresses))
+        addresses = [record["address"] for record in wired_channels(entry["wiring"])]
+        assert len(addresses) == len(set(addresses))
         assert set(addresses) <= channels
+        firsts = [record_addresses(record)[0] for record in entry["wiring"]]
+        assert firsts == sorted(firsts)
 
 
 def test_every_device_of_a_shared_endpoint_is_named_by_a_slice(imported: _Imported) -> None:
@@ -287,7 +303,7 @@ def test_every_device_of_a_shared_endpoint_is_named_by_a_slice(imported: _Import
     }
     wired = 0
     for entry in imported.models.values():
-        for record in entry["wiring"]:
+        for record in wired_channels(entry["wiring"]):
             if record["address"] not in shared or not _names_element(record):
                 continue
             wired += 1
@@ -404,7 +420,7 @@ def test_a_one_way_family_with_no_nominal_is_wired_from_the_deck(
     sources = _unstated(tmp_path, "Q9S")
     facility = _facility(tmp_path, "spear3")
     import_mml(sources, facility)
-    wired = {record["address"] for record in _models(facility)[STORAGE]["wiring"]}
+    wired = {record["address"] for record in wired_channels(_models(facility)[STORAGE]["wiring"])}
     assert {"09S-QF1:CurrSetpt", "09S-QD1:CurrSetpt", "09S-QF2:CurrSetpt"} <= wired
     assert (
         "import mml: nominal not stated: StorageRing: family Q9S; start value from the deck"
@@ -565,7 +581,7 @@ def test_the_transfer_line_wires_its_correctors_quadrupoles_and_monitors(
             if name.strip()
         }
 
-    wired = {record["address"] for record in transfer["wiring"]}
+    wired = {record["address"] for record in wired_channels(transfer["wiring"])}
     assert len(addresses("BPMx")) == len(addresses("BPMy")) == 6
     assert wired == addresses("HCM", "VCM", "Q", "BPMx", "BPMy")
     assert not wired & addresses("BEND", "Screen")
@@ -573,7 +589,7 @@ def test_the_transfer_line_wires_its_correctors_quadrupoles_and_monitors(
         record["engine"]["axis"]
         if "axis" in record["engine"]
         else (record["engine"]["attribute"], record["engine"]["index"])
-        for record in transfer["wiring"]
+        for record in wired_channels(transfer["wiring"])
     )
     assert engines == {
         ("KickAngle", 0): 16,
@@ -609,7 +625,7 @@ def test_the_transfer_line_carries_the_calibrations_its_export_states(
 ) -> None:
     ao = json.loads((FIXTURES / "nsls2" / "nsls2.ltb.ao.json").read_text(encoding="utf-8"))
     va = json.loads((FIXTURES / "nsls2" / "nsls2.ltb.va.json").read_text(encoding="utf-8"))
-    wiring = {record["address"]: record for record in transfer["wiring"]}
+    wiring = {record["address"]: record for record in wired_channels(transfer["wiring"])}
     for family in ("HCM", "VCM", "Q"):
         facts = va["families"][family]
         stated = facts["Setpoint"]["calibration"]

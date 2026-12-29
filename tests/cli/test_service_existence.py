@@ -131,8 +131,8 @@ def test_an_undeployed_block_of_a_bundled_service_passes(tmp_path: Path) -> None
 
 def test_every_bundled_service_passes_by_name(tmp_path: Path) -> None:
     bundled = bundled_service_names()
-    # live_standin is a second instance of the bundled virtual accelerator.
-    assert {"qmd", "graphdb", "postgresql", "live_standin"} <= bundled
+    # standin is a second instance of the bundled virtual accelerator.
+    assert {"qmd", "graphdb", "postgresql", "standin"} <= bundled
     assert "openobserve" not in bundled
 
     config = {

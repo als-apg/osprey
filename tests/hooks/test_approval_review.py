@@ -33,6 +33,7 @@ NOT_RUN = "Not run: declined or interrupted at the prompt"
 
 HOOK_CONFIG = {
     "server_prefixes": ["mcp__python__"],
+    "framework_prefixes": ["mcp__python__"],
     "approval_prefixes": ["mcp__python__"],
 }
 

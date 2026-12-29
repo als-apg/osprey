@@ -44,8 +44,8 @@ stdin ──► Parse JSON
 
 ## Details
 
-Never blocks execution — only adds `additionalContext` pointing Claude to
-the error-handling protocol in `.claude/rules/error-handling.md`. Detects
+Never blocks execution — only adds `additionalContext` naming the error
+class and pointing at the `diagnose` skill; it restates no rules. Detects
 the standard OSPREY error envelope (`{"error": true, "error_type": ...}`)
 and falls back to keyword detection for non-JSON responses.
 """
@@ -58,7 +58,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from osprey_hook_log import get_hook_input, load_hook_config, log_hook
 
 # Map OSPREY error_type values to short human-readable classes.
-# Matches the taxonomy in .claude/rules/error-handling.md.
+# Matches the error classes of the `diagnose` skill.
 #
 # Every error_type an MCP tool can emit has to be a key here: a value that is
 # not falls through to "Internal" — "report verbatim, have an operator check
@@ -85,7 +85,6 @@ ERROR_CLASS_MAP = {
     "target_switch_failed": "Connection",
     "bluesky_bridge_unreachable": "Connection",
     "optimizer_unreachable": "Connection",
-    "phoebus_unreachable": "Connection",
     "gallery_unreachable": "Connection",
     "web_terminal_unreachable": "Connection",
     # The panel tools' workspace is not there to answer: no Web Terminal is
@@ -138,8 +137,6 @@ ERROR_CLASS_MAP = {
     "set_draft_no_argument": "Validation",
     "draft_conflict": "Validation",
     "plan_write_rejected": "Validation",
-    "phoebus_handle_required": "Validation",
-    "phoebus_rejected": "Validation",
     # These name the valid set in the message: pick from it.
     "unknown_category": "Validation",
     "unknown_panel": "Validation",
@@ -211,6 +208,9 @@ ERROR_CLASS_MAP = {
     # control system was touched. Wait for it to settle and re-issue; never
     # route around the gate.
     "switch_in_progress": "Safety",
+    # The login's own targets leave out where its record sits: it has no
+    # control target until its start lands. Never read from another target.
+    "no_control_target": "Safety",
     "lane_mismatch": "Safety",
     # The terminal, and a tile holding it, is never an agent drop source or
     # close target: move or close service panels instead, never route around.
@@ -221,6 +221,9 @@ ERROR_CLASS_MAP = {
     "browse_only_connector": "Safety",
     "unsupported_connector": "Safety",
     "not_supported": "Safety",
+    # A container image leaves its render root-owned: a setting changes in the
+    # deployment's own files and a rebuild, never through another tool.
+    "container_render": "Safety",
     # The session's target has no archive here: the deployment's archive holds
     # other machines' past, and showing it would answer from the wrong machine.
     "no_archive": "Safety",
@@ -255,8 +258,6 @@ ERROR_CLASS_MAP = {
     # details.detail say which. A 404, 409 or 422 is relayed as not_found,
     # optimizer_conflict or validation_error instead.
     "optimizer_error": "Internal",
-    "phoebus_error": "Internal",
-    "phoebus_open_failed": "Internal",
     "gallery_error": "Internal",
     # Bluesky bridge refusals that need an operator.
     "config_unreadable": "Internal",
@@ -342,10 +343,7 @@ def main():
     guidance = (
         f"ERROR DETECTED [{error_class}]: {error_message}\n"
         f"{app_line}\n"
-        "Follow the error-handling protocol (.claude/rules/error-handling.md):\n"
-        "- Report the error clearly to the user with actionable next steps.\n"
-        "- Do NOT debug infrastructure, write mock data, or work around the failure.\n"
-        "- Do NOT retry unless the error explicitly indicates a transient condition."
+        "In the main session open the `diagnose` skill; otherwise follow the error protocol."
     )
 
     log_hook("error-guidance", hook_input, status="error", detail=f"class={error_class}")

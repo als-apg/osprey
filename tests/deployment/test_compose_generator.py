@@ -220,7 +220,7 @@ def test_prepare_compose_files_names_a_shared_template_once(
 ) -> None:
     """A stand-in is a second instance of the VA, so one file describes both.
 
-    ``services.live_standin`` declares the same ``path`` as
+    ``services.standin`` declares the same ``path`` as
     ``services.virtual_accelerator``, and the render walks
     ``deployed_services``: without a first-seen dedupe it hands back that one
     compose file once per instance. Every caller passes the list on as-is, and
@@ -240,9 +240,9 @@ def test_prepare_compose_files_names_a_shared_template_once(
                         "path": "./services/virtual_accelerator",
                         "port": 5064,
                     },
-                    "live_standin": {"path": "./services/virtual_accelerator", "port": 5074},
+                    "standin": {"path": "./services/virtual_accelerator", "port": 5074},
                 },
-                "deployed_services": ["virtual_accelerator", "live_standin"],
+                "deployed_services": ["virtual_accelerator", "standin"],
             },
             handle,
         )
@@ -262,7 +262,7 @@ def test_prepare_compose_files_names_a_shared_template_once(
     # The one file still describes both containers; agent-record publishes its own.
     assert {binding.service for binding in bindings} == {
         "virtual-accelerator",
-        "live-standin",
+        "standin",
         "agent-record",
     }
 
@@ -296,14 +296,13 @@ def test_copy_service_templates_root_always_present_with_valid_pkg_services(
 #
 # The worker container runs a headless agent that needs the LLM provider key.
 # Its startup hook (``inject_provider_env``) resolves it from the process
-# environment, so the worker compose service declares ``env_file: ./.env``
-# — read by the compose CLI on the HOST (as the file's owner) and injected
-# into the container environment. This works even though the project ``.env``
-# is deliberately 0600 and the worker runs as non-root ``osprey``: the
-# container itself never opens the file, so a uid mismatch can't EACCES it
-# (unlike a bind mount, which the non-root process must open itself). Gated
-# on ``.env`` existence — an ``env_file:`` entry whose path is missing errors
-# ``compose up`` outright.
+# environment, so the worker compose service declares
+# ``env_file: .env.dispatch-worker`` — the allowlisted file ``osprey build``
+# and ``osprey up`` generate from the env chain, never a chain file itself.
+# The compose CLI reads it on the HOST (as the file's owner) and injects it
+# into the container environment, so the 0600 file works although the worker
+# runs as non-root ``osprey`` (unlike a bind mount, which the non-root process
+# must open itself).
 # ---------------------------------------------------------------------------
 
 # The worker container runs the full PROJECT image, whose layout bakes the
@@ -474,31 +473,15 @@ def test_worker_does_not_build_shared_image() -> None:
     )
 
 
-def test_worker_template_declares_env_file_when_present() -> None:
-    rendered = _render_worker_template(env_present=True)
-    assert "env_file:" in rendered and _ENV_FILE_LINE in rendered, (
-        "dispatch worker must declare env_file: ./.env so the agent can "
-        "authenticate to the LLM provider"
-    )
-    assert f"/app/{_WORKER_PROJECT_NAME}/.env" not in rendered, (
-        "the project .env must not be bind-mounted into the container — the "
-        "non-root worker can't open a 0600 file owned by a different uid"
-    )
-
-
+_WORKER_ENV_FILE = ".env.dispatch-worker"
 _RECORD_LOGIN = ".env.agent-record.login.dispatch-worker-1"
 
 
-def test_worker_template_omits_env_file_when_absent() -> None:
-    """No chain file is listed when the project has no .env.
+def _assert_worker_reads_no_chain_file(env_file: list[str]) -> None:
+    from osprey_connectors.dotenv import ENV_CHAIN_FILENAMES
 
-    An ``env_file:`` entry pointing at a missing path errors ``compose up``.
-    The worker's agent-record login is the one entry left: ``osprey build``
-    writes it before the file is rendered.
-    """
-    rendered = _render_worker_template(env_present=False)
-    assert _ENV_FILE_LINE not in rendered
-    assert _worker_service(rendered)["env_file"] == [_RECORD_LOGIN]
+    names = {Path(entry).name for entry in env_file}
+    assert not names & set(ENV_CHAIN_FILENAMES), env_file
 
 
 def test_inject_project_metadata_flags_env_presence(
@@ -1129,9 +1112,9 @@ def test_each_va_instance_mounts_the_state_dir_its_own_set_is_written_to(
         "project_root": str(tmp_path),
         "services": {
             "virtual_accelerator": {"port": 5064},
-            "live_standin": {"path": "./services/virtual_accelerator", "port": 5074},
+            "standin": {"path": "./services/virtual_accelerator", "port": 5074},
         },
-        "deployed_services": ["virtual_accelerator", "live_standin"],
+        "deployed_services": ["virtual_accelerator", "standin"],
         **relocation,
     }
     rendered = _render_va_template(config)
@@ -1687,31 +1670,27 @@ def test_render_carries_no_deploy_timestamp() -> None:
     assert "deployed_at" not in injected["osprey_labels"]
 
 
-def test_worker_env_file_lists_the_whole_chain_in_precedence_order() -> None:
-    """Both chain files are delivered, lowest precedence first.
+@pytest.mark.parametrize(
+    ("env_present", "env_chain"),
+    [(True, _ENV_CHAIN_BOTH), (False, ["./.env.shared"]), (True, ["./.env"]), (False, [])],
+    ids=["shared-and-local", "shared-only", "local-only", "empty"],
+)
+def test_worker_env_file_is_the_same_whatever_chain_the_repo_carries(
+    env_present: bool, env_chain: list[str]
+) -> None:
+    """No chain member reaches the worker, whichever members exist.
 
-    Compose lets a later ``env_file:`` entry win on any key an earlier one also
-    sets, so the order IS the precedence — reversing it would let a committed
-    default overwrite the local secret it exists to be overridden by.
+    The worker's environment is the generated ``.env.dispatch-worker`` (built
+    from the chain by allowlist) and its agent-record login, nothing more.
     """
-    rendered = _render_worker_template(env_present=True, env_chain=_ENV_CHAIN_BOTH)
-    assert _worker_service(rendered)["env_file"] == [*_ENV_CHAIN_BOTH, _RECORD_LOGIN]
-    assert "env_file:\n      - ./.env.shared\n      - ./.env\n" in rendered
-
-
-def test_worker_env_file_lists_only_the_chain_files_that_exist() -> None:
-    """A shared-only chain lists exactly that file.
-
-    The list can only name files present at render time: an ``env_file:`` entry
-    whose path is missing errors ``compose up`` outright.
-    """
-    rendered = _render_worker_template(env_present=False, env_chain=["./.env.shared"])
-    assert _worker_service(rendered)["env_file"] == ["./.env.shared", _RECORD_LOGIN]
-
-
-def test_worker_env_file_block_is_absent_for_an_empty_chain() -> None:
-    rendered = _render_worker_template(env_present=False, env_chain=[])
-    assert _worker_service(rendered)["env_file"] == [_RECORD_LOGIN]
+    rendered = _render_worker_template(env_present=env_present, env_chain=env_chain)
+    env_file = _worker_service(rendered)["env_file"]
+    assert env_file == [_WORKER_ENV_FILE, _RECORD_LOGIN]
+    _assert_worker_reads_no_chain_file(env_file)
+    assert _ENV_FILE_LINE not in rendered
+    # No env file is bind-mounted: the non-root worker cannot open a 0600 file
+    # owned by a different uid.
+    assert f"/app/{_WORKER_PROJECT_NAME}/.env" not in rendered
 
 
 def test_dev_wheel_build_uses_sys_executable(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -3293,10 +3272,10 @@ def _render_service_template(rel_path: str, project_name: str, **overrides: obje
         "control_system": {},
         "osprey_simulator_log_sources": simulator_log_mount_sources(),
         # Computed per config by the generator; spelled here as the default
-        # layout's answer, one source per simulator instance.
+        # layout's answer, one source per simulator target.
         "osprey_state_mount_sources": {
             "virtual_accelerator": f"./{DEFAULT_AGENT_DATA_BASE_DIR}/simulation",
-            "live_standin": f"./{DEFAULT_AGENT_DATA_BASE_DIR}/simulation/standin",
+            "standin": f"./{DEFAULT_AGENT_DATA_BASE_DIR}/simulation/standin",
         },
         **queueserver_context(project_name),
     }

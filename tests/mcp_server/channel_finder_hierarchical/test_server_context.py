@@ -78,7 +78,7 @@ def test_registry_loads_the_index_the_build_writes(tmp_path, monkeypatch):
             ),
             rendered_config={},
             facility_dir=tmp_path,
-            served=[],
+            simulated=[],
         ),
     )
     config = textwrap.dedent(f"""\

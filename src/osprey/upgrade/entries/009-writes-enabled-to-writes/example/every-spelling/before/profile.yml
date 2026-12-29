@@ -1,0 +1,10 @@
+name: Demo
+extends: base.yml
+config:
+    control_system:   # four spaces, kept
+        # the live machine stays off
+        writes_enabled: false  # night
+        connector:
+            virtual_accelerator:
+                writes_enabled: true
+                timeout_s: 3.0

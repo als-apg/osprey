@@ -1,0 +1,2 @@
+- id: BR:DIAG:BPM:02:POSITION:X
+  on: {device: BR/BPM02}

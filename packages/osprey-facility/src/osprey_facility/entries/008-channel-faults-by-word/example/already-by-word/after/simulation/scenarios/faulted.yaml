@@ -1,0 +1,5 @@
+summary: Already keyed by word
+channel_faults:
+  stuck: [SR:MAG:HCM:01:CURRENT:SP]  # flow lists stay
+  unreachable:
+    - {place: BTS, signal: current_setpoint}

@@ -42,10 +42,12 @@ from osprey.deployment.compose_generator import (
     REPO_ID_LABEL,
     _copy_local_framework_for_override,
     _dedupe_compose_files,
+    archiver_store_deployed,
     claude_projects_volumes,
     compose_base_cmd,
     compose_provider_env,
     configured_ariel_mirror_path,
+    provision_live_switches,
     render_shares_scenario_state,
     rendered_checkout,
     repo_identity,
@@ -102,6 +104,7 @@ from osprey.deployment.host_ports import (
     read_host_network_ports,
     write_host_network_ports,
 )
+from osprey.deployment.image_pull import run_pulling
 from osprey.deployment.proxy_env import PROXY_ENV_NAMES
 from osprey.deployment.qmd_service import preflight_qmd_corpora, preflight_qmd_models_dir
 from osprey.deployment.runtime_helper import (
@@ -237,6 +240,12 @@ _SERVICE_TOKEN_VARS: dict[str, tuple[str, ...]] = {
     # refuses startup instead of minting a value nothing outside the container
     # can learn — the mint here is what makes the deployed panel reachable.
     "bluesky_web": ("OSPREY_TERMINAL_SECRET",),
+    # The same operator credential for the two settings services' web gates.
+    # Both declare OSPREY_TERMINAL_BIND_HOST, and on a roster deployment no
+    # single-user operator supplies the variable, so without the mint the
+    # container refuses startup and restarts forever.
+    "change_proposals": ("OSPREY_TERMINAL_SECRET",),
+    "live_switches": ("OSPREY_TERMINAL_SECRET",),
     # The gate on the optimizer's routes that move hardware. The service
     # refuses those routes while it is empty, so the mint is what arms them.
     "optimizer": ("OPTIMIZER_LAUNCH_TOKEN",),
@@ -813,10 +822,9 @@ def _ensure_service_tokens(
     #     source for the compose DOCUMENT, so every `environment: - X=${X}`
     #     entry — how most services here receive their secrets — resolves
     #     through it;
-    #   * the dispatch worker additionally gets the file entire, via
-    #     `env_file: ./.env` in its compose template — resolved against the
-    #     pinned compose project directory, which IS the repo root, so it is
-    #     this same file and not a copy inside the render.
+    #   * services that list the chain read it via `env_file:`, and the
+    #     dispatch worker reads `.env.dispatch-worker`, generated from the
+    #     chain's values, so a `$` here reaches the worker on that route too.
     #
     # Measured on Docker Compose v2.34: `h0rse$battery` substitutes to `h0rse`,
     # and `secret$HOME` to the deploy host's home path with NO warning at all.
@@ -843,8 +851,9 @@ def _ensure_service_tokens(
             raise ComposeInterpolationError(offenders, env_path)
 
     # The rest of the chain rides the SAME two routes: `.env.shared` is one of
-    # the `--env-file` fragments on the docker shape and a member of the
-    # worker's `env_file:` list, so a `$` there is mangled exactly like one in
+    # the `--env-file` fragments on the docker shape, a member of the
+    # `env_file:` list of every service that lists the chain, and a source of
+    # `.env.dispatch-worker`, so a `$` there is mangled exactly like one in
     # `.env`. The podman shape re-scans the chain in
     # _write_env_merged_for_compose, but that runs only on the podman branch —
     # this scan is the one every provider gets. (`.env` is re-scanned as a
@@ -1280,6 +1289,23 @@ def _stale_store_report(
     return "\n".join(lines)
 
 
+def _refuse_retired_scenario_state(config: dict, repo_root: Path | str) -> None:
+    """Abort a start whose active-scenario file no simulator of this OSPREY reads.
+
+    The simulator container reads the file as it starts and would stop on it;
+    here the refusal comes before a container is touched, with the line to change.
+
+    :param config: The render's config.
+    :param repo_root: The deployment repo root.
+    :raises RuntimeError: if a simulator target's file states a retired key.
+    """
+    from osprey.simulation.targets import scenario_state_refusal
+
+    refusal = scenario_state_refusal(config, Path(repo_root))
+    if refusal is not None:
+        raise RuntimeError(f"The active scenarios cannot be read: {refusal}")
+
+
 def _refuse_invented_history(config: dict) -> None:
     """Abort a deploy that would stand up a machine with a fabricated past.
 
@@ -1301,12 +1327,12 @@ def _refuse_invented_history(config: dict) -> None:
     The refused machine is *named* in the message rather than assumed: the
     pairing covers every type in
     :data:`~osprey_connectors.types.INVENTED_HISTORY_TYPES`, so a deployment
-    baselined on the live stand-in must be told about the stand-in and not about
+    baselined on the stand-in must be told about the stand-in and not about
     a virtual accelerator it does not run.
 
     :param config: Raw deploy config (the rendered project's ``config.yml``).
     :raises RuntimeError: if the config pairs a machine this deployment stands up
-        for itself — a virtual accelerator or the live stand-in — with the mock
+        for itself — a virtual accelerator or the stand-in — with the mock
         archiver, an unset ``archiver.type`` included.
     """
     from osprey_connectors.honesty import VA_MOCK_ARCHIVER_WHY, pairing_in_rendered_config
@@ -2333,7 +2359,7 @@ def _check_engine_images(
     A deployment that declares engine packages runs them in the virtual
     accelerator's image alone, and its build records the engines in
     ``build/engine-packages.json``. Every service whose rendered ``image:`` reads
-    ``OSPREY_VA_IMAGE`` — the virtual accelerator and live stand-in instances, the
+    ``OSPREY_VA_IMAGE`` — the virtual accelerator and stand-in instances, the
     archiver recorder, ``model_solver`` — runs that image or an override of it,
     resolved here as compose resolves it: the start environment first, then the
     ``.env`` chain, an empty value counting as unset.
@@ -3846,8 +3872,9 @@ def _preflight_env_chain_drift(compose_files: list[str], repo_root: Path | str) 
     """Refuse the deploy when the chain on disk is not the chain that was rendered.
 
     Membership is a **build-time** decision. The rendered documents name the
-    chain files that existed when the project was built — in the worker's
-    ``env_file:`` list, and in what the interpolation delivery was shaped for —
+    chain files that existed when the project was built — in the ``env_file:``
+    list of every service that lists the chain, and in what the interpolation
+    delivery was shaped for —
     so a file added or removed afterwards changes nothing about what the stack
     reads. Adding ``.env.shared`` to a repo built without one does not put its
     values into the containers; removing it from a repo built with one points a
@@ -4789,7 +4816,7 @@ _MONGO_AUTHENTICATION_FAILED = 18
 # healthcheck's start_period and this has to move with it.
 _ARCHIVER_AUTH_GRACE_S = 45.0
 
-# Minimum gap between seed progress lines. A base seed writes thousands of
+# Minimum gap between progress lines. Generating the history writes thousands of
 # chunks; reporting each one would bury the deploy log, and reporting none would
 # leave a multi-minute step looking like a hang.
 _ARCHIVER_PROGRESS_INTERVAL_S = 15.0
@@ -4802,8 +4829,12 @@ def _archiver_store_deployed(config: dict) -> bool:
     below: a project that reads a store someone *else* runs (an attached
     facility project, which sets ``va_archiver.host``) must never have its
     history seeded or reseeded by a local deploy.
+
+    A deployment that states it keeps no history (``archiver.type:
+    no_archiver``) has no archiver store: a ``mongodb`` service it deploys is
+    there for another database, and is started with the stack and never seeded.
     """
-    return _ARCHIVER_STORE_SERVICE in (config.get("deployed_services") or [])
+    return bool(archiver_store_deployed(config))
 
 
 def _preflight_archiver_pymongo(config: dict) -> None:
@@ -4848,12 +4879,12 @@ def _preflight_archiver_pymongo(config: dict) -> None:
 def _archive_seed_state(
     config: dict, project_dir: Path
 ) -> tuple[list[str], list[str], float | None]:
-    """What a base seed is decided and requested from, read without a model.
+    """What generating the history is decided and requested from, read without a model.
 
     The channel set is the render's simulator view's, the same view the Virtual
-    Accelerator serves, so the seeded history covers precisely the channels the
+    Accelerator serves, so the generated history covers precisely the channels the
     live half serves; it is the set the archive composite archives, read here
-    from the view alone. The active set and anchor are the ones the scenario
+    from the view alone. The active set and apply time are the ones the scenario
     state file records. That file lives outside the render the archive job
     reads, so they are resolved here and stated in the job's request.
 
@@ -4862,26 +4893,32 @@ def _archive_seed_state(
     history.
 
     :returns: The archived channel addresses, sorted; the active scenario
-        names; and the anchor in epoch seconds, ``None`` when no set was ever
+        names; and the apply time in epoch seconds, ``None`` when no set was ever
         activated.
     :raises RuntimeError: The render carries no simulator view.
     :raises ViewSchemaError: The render's view is from an older build.
     """
-    from osprey.simulation.apply import persisted_scenario_anchor
+    from osprey.simulation.apply import persisted_apply_time
     from osprey.simulation.targets import HISTORY_TARGET, target_state_dir
     from osprey_connectors.simulation.state import read_active_state
-    from osprey_connectors.simulation.view import SimulatorView
+    from osprey_connectors.simulation.view import BEHAVIOURS_FILE, SimulatorView
 
     view = SimulatorView.find(project_dir)
     if view is None:
         raise RuntimeError(
-            "The archiver seed has no channel set to build from: no simulator view in "
+            "The archive has no channel set to generate history for: no simulator view in "
             f"{SimulatorView.path_for_project(project_dir)}. "
-            "Run `osprey build`; the seed never invents a namespace."
+            "Run `osprey build`; no channel is ever invented."
         )
     names, _ = read_active_state(target_state_dir(config, project_dir, HISTORY_TARGET))
-    anchor = persisted_scenario_anchor(config, project_dir)
-    return sorted(view.channels()), list(names), None if anchor is None else anchor.timestamp()
+    applied_at = persisted_apply_time(config, project_dir)
+    # The archive composite leaves out a channel whose behaviour states `counts`:
+    # the posts it counts are of the running simulation, not of its history.
+    seeds = view.document(BEHAVIOURS_FILE)["behaviours"]
+    addresses = sorted(
+        address for address in view.channels() if "counts" not in (seeds.get(address) or {})
+    )
+    return addresses, list(names), None if applied_at is None else applied_at.timestamp()
 
 
 def _va_image_build_services(
@@ -5165,12 +5202,14 @@ def _reapply_active_scenarios(
     back up claiming a fault is active while its history showed a clean machine —
     precisely the divergence the stored archiver exists to remove.
 
-    The set is the one the scenario state file records, re-applied at the anchor
+    The set is the one the scenario state file records, re-applied at the apply time
     it records. A render with no simulator view has no scenarios to re-apply.
 
-    The logbook is deliberately left alone: a knob change rebuilds the archive,
-    not the narrative, and purging ARIEL's entries here would destroy history
-    this deploy was never asked to touch.
+    The base was just rebuilt here, so only the set's event windows are
+    rewritten onto it. The logbook and the past sessions are deliberately left
+    alone: a knob change rebuilds the archive, not the narrative, and purging
+    ARIEL's entries here would destroy history this deploy was never asked to
+    touch.
 
     A failure here is not recoverable by retrying the deploy, and the error says
     so. By this point the seeder has written the manifest, so the next
@@ -5185,7 +5224,7 @@ def _reapply_active_scenarios(
     """
     from osprey.simulation.apply import (
         apply_scenarios,
-        persisted_scenario_anchor,
+        persisted_apply_time,
         view_scenarios,
     )
     from osprey.simulation.targets import HISTORY_TARGET, target_state_dir
@@ -5198,16 +5237,18 @@ def _reapply_active_scenarios(
     names = resolve_active_scenarios(
         read_active_state(target_state_dir(config, project_dir, HISTORY_TARGET))[0]
     )
-    # The anchor the running world is already on: re-anchoring here would slide
+    # The apply time the running world is already on: a new one here would slide
     # the live VA's events, the logbook and the archive's windows to a T0 nobody
     # asked for, as a side effect of a deploy meant to rebuild only the store.
-    anchor = persisted_scenario_anchor(config, project_dir)
+    applied_at = persisted_apply_time(config, project_dir)
     try:
         result = apply_scenarios(
             project_dir,
             names,
             seed_logbook=False,
-            now=anchor,
+            seed_sessions=False,
+            rebuild=False,
+            now=applied_at,
             store_deadline_s=_ARIEL_STORE_DEADLINE_S,
             archive_job=archive_job,
         )
@@ -5312,7 +5353,7 @@ def _wait_for_archiver_store(
 
 
 def _seed_progress_reporter():
-    """A callback for the progress events of the archive job's base seed.
+    """A callback for the progress events of the archive job's history run.
 
     Each firing becomes a step line under the verb's open phase, so a first
     deploy's multi-minute seed reports as it goes instead of stalling silently.
@@ -5330,7 +5371,7 @@ def _seed_progress_reporter():
             return
         last[0] = now
         _report_step(
-            f"seeding archive: {int(event['documents']):,} documents written "
+            f"generating history: {int(event['documents']):,} documents written "
             f"across {int(event['channels']):,} channels"
         )
 
@@ -5428,7 +5469,7 @@ def _stage_archiver_store(
     :raises RuntimeError: if the store cannot be reached or authenticated, the
         render holds no archive job, or the job fails.
     """
-    from osprey.simulation.apply import archiver_collection
+    from osprey.simulation.apply import archive_compression, archiver_collection
     from osprey.simulation.archive_job import seed_base_request
     from osprey_connectors.simulation.archive import (
         SeedKnobs,
@@ -5462,9 +5503,8 @@ def _stage_archiver_store(
         )
 
     knobs = SeedKnobs.from_config(config)
-    services = config.get("services") or {}
-    compression = str((services.get(_ARCHIVER_STORE_SERVICE) or {}).get("compression") or "zstd")
-    addresses, names, anchor_s = _archive_seed_state(config, project_dir)
+    compression = archive_compression(config)
+    addresses, names, applied_at_s = _archive_seed_state(config, project_dir)
     fingerprint = seed_fingerprint(knobs, addresses, compression=compression)
 
     run_env = runtime_env(config, {**env, **compose_provider_env(provider, project_dir)})
@@ -5486,8 +5526,16 @@ def _stage_archiver_store(
     up_cmd = base_cmd + ["up", "-d", _ARCHIVER_STORE_SERVICE]
     logger.debug(f"Running command:\n    {' '.join(up_cmd)}")
     with watched_compose_up(up_cmd, config=config, env=run_env) as bounds:
-        run_captured(
-            up_cmd, env=run_env, spool_name="archiver-store-up", repo_root=project_dir, **bounds
+        run_pulling(
+            up_cmd,
+            functools.partial(
+                run_captured,
+                env=run_env,
+                spool_name="archiver-store-up",
+                repo_root=project_dir,
+                **bounds,
+            ),
+            timeout=bounds.get("timeout"),
         )
     _report_step("archiver store started")
 
@@ -5499,7 +5547,7 @@ def _stage_archiver_store(
         comparison = compare_fingerprint(collection, fingerprint)
 
     if comparison.state is SeedState.MATCH:
-        _report_step("archive already seeded, skipping the base seed")
+        _report_step("archive history already generated, skipping it")
         if scenarios_activated:
             _reapply_active_scenarios(config, project_dir, archive_job)
         return
@@ -5508,13 +5556,13 @@ def _stage_archiver_store(
         _report_knob_diff(comparison)
         if keep_base:
             logger.warning(
-                "Keeping the existing base (--keep-archiver-base). The stored history "
+                "Keeping the existing history (--keep-archiver-base). The stored history "
                 "still describes the OLD knobs, so archiver reads will not match what "
                 "this profile declares."
             )
             return
         _report_fact(
-            "Rebuilding the base series. Recorded history is discarded with it. The "
+            "Rebuilding the generated history. Recorded history is discarded with it. The "
             "recorder's samples share the collection being dropped. Pass "
             "--keep-archiver-base to skip this."
         )
@@ -5543,13 +5591,13 @@ def _stage_archiver_store(
                 f"Could not stop `{_ARCHIVER_RECORDER_SERVICE}` (exit "
                 f"{quiesce.returncode}). If it is still running it may write "
                 "samples into the collection being rebuilt; check "
-                "`osprey status` if the reseeded archive looks wrong."
+                "`osprey status` if the rebuilt archive looks wrong."
             )
 
     # Before the work, not after it: this is the only warning an operator
     # gets that the next thing to happen is measured in minutes.
     _report_step(
-        f"seeding the archive base: {len(addresses):,} channels over "
+        f"generating the archive history: {len(addresses):,} channels over "
         f"{knobs.retention_days} days (minutes on a first deploy)"
     )
     # Still inside the quiesce: the job drops both collections, the samples and
@@ -5557,7 +5605,7 @@ def _stage_archiver_store(
     seeded = archive_job(
         seed_base_request(
             names,
-            anchor_s,
+            applied_at_s,
             t0=datetime.now(UTC),
             knobs=dataclasses.asdict(knobs),
             compression=compression,
@@ -5572,7 +5620,7 @@ def _stage_archiver_store(
         elapsed_s=float(seeded["elapsed_s"]),
         chunks=int(seeded["chunks"]),
     )
-    _report_step(f"archive base: {report.describe()}")
+    _report_step(f"archive history: {report.describe()}")
 
     _reapply_active_scenarios(config, project_dir, archive_job)
 
@@ -5758,8 +5806,16 @@ def _stage_ariel_store(
     up_cmd = base_cmd + ["up", "-d", _ARIEL_STORE_SERVICE]
     logger.debug(f"Running command:\n    {' '.join(up_cmd)}")
     with watched_compose_up(up_cmd, config=config, env=run_env) as bounds:
-        run_captured(
-            up_cmd, env=run_env, spool_name="ariel-store-up", repo_root=project_dir, **bounds
+        run_pulling(
+            up_cmd,
+            functools.partial(
+                run_captured,
+                env=run_env,
+                spool_name="ariel-store-up",
+                repo_root=project_dir,
+                **bounds,
+            ),
+            timeout=bounds.get("timeout"),
         )
     _report_step("ARIEL store started")
 
@@ -5824,7 +5880,7 @@ def _activate_default_scenarios(
     """Activate ``simulation.default_scenarios`` when the deployment never chose a set.
 
     Run before the archiver and ARIEL stages, which then seed the history and the
-    narrative of the set written here. A second simulator instance the
+    narrative of the set written here. A second simulator target the
     deployment runs is given its own start set after it
     (:func:`_activate_instance_scenarios`). A deployment whose defaults cannot be
     activated still comes up on ``nominal``, and the warning names the command
@@ -5890,8 +5946,8 @@ def _activate_default_scenarios(
         if shared:
             _report_step(
                 f"{target} follows the {HISTORY_TARGET} scenario set: this render mounts one "
-                "scenario state into both simulator instances. Run `osprey build`, then "
-                "`osprey up`, to give each instance a set of its own"
+                "scenario state into both simulator targets. Run `osprey build`, then "
+                "`osprey up`, to give each a set of its own"
             )
             continue
         ran_before = _instance_ran_before(project_dir, target)
@@ -5900,7 +5956,7 @@ def _activate_default_scenarios(
 
 
 def _instance_ran_before(project_dir: Path, target: str) -> bool:
-    """Whether a second simulator instance has served on this deployment before.
+    """Whether a second simulator target has served on this deployment before.
 
     The record is the instance's own model-log directory: its container
     appends a log per model there, and nothing else writes to it. An instance
@@ -5921,9 +5977,9 @@ def _instance_ran_before(project_dir: Path, target: str) -> bool:
 def _activate_instance_scenarios(
     config: dict, project_dir: Path, target: str, followed: list[str] | None
 ) -> None:
-    """Give a second simulator instance its own start set when it holds no set yet.
+    """Give a second simulator target its own start set when it holds no set yet.
 
-    Each simulator instance has an active scenario set of its own. An instance
+    Each simulator target has an active scenario set of its own. An instance
     with no state file starts in the set ``simulation.default_scenarios`` names
     for it, telemetry only: the stored data follows the history target. On a
     deployment that was already running, the instance read the history target's
@@ -6294,12 +6350,16 @@ def _stage_agent_record_clickhouse(
     up_cmd = base_cmd + ["up", "-d", CLICKHOUSE_SERVICE]
     logger.debug(f"Running command:\n    {' '.join(up_cmd)}")
     with watched_compose_up(up_cmd, config=config, env=run_env) as bounds:
-        run_captured(
+        run_pulling(
             up_cmd,
-            env=run_env,
-            spool_name="agent-record-clickhouse-up",
-            repo_root=project_dir,
-            **bounds,
+            functools.partial(
+                run_captured,
+                env=run_env,
+                spool_name="agent-record-clickhouse-up",
+                repo_root=project_dir,
+                **bounds,
+            ),
+            timeout=bounds.get("timeout"),
         )
     _report_step("agent record store started")
     clickhouse_stage.stage(clickhouse_stage.compose_executor(base_cmd, run_env), password)
@@ -6361,8 +6421,16 @@ def _stage_graphdb_store(
     up_cmd = base_cmd + ["up", "-d", GRAPHDB_SERVICE_NAME]
     logger.debug(f"Running command:\n    {' '.join(up_cmd)}")
     with watched_compose_up(up_cmd, config=config, env=run_env) as bounds:
-        run_captured(
-            up_cmd, env=run_env, spool_name="graphdb-store-up", repo_root=project_dir, **bounds
+        run_pulling(
+            up_cmd,
+            functools.partial(
+                run_captured,
+                env=run_env,
+                spool_name="graphdb-store-up",
+                repo_root=project_dir,
+                **bounds,
+            ),
+            timeout=bounds.get("timeout"),
         )
     _report_step("graph store started")
 
@@ -6560,6 +6628,22 @@ def _ensure_dispatch_bus_keys(config: dict, repo_root: Path | str) -> None:
         _report_fact(f"dispatch bus key files updated: {', '.join(rewritten)}")
     if report.removed:
         _report_fact(f"dispatch bus key files removed: {', '.join(report.removed)}")
+
+
+def _ensure_dispatch_worker_env(config: dict, repo_root: Path | str) -> None:
+    """Regenerate ``.env.dispatch-worker`` from the env chain, and say when it changed.
+
+    A no-op without dispatch workers.
+
+    Raises:
+        DispatchWorkerEnvError: No chain and no file, or (local image-source
+            mode) a referenced variable the chain does not set.
+    """
+    from osprey.deployment.dispatch_worker_env import ensure_dispatch_worker_env
+
+    report = ensure_dispatch_worker_env(config, repo_root, require_file=True)
+    if report.written and report.path is not None:
+        _report_fact(f"dispatch worker env file updated: {report.path.name}")
 
 
 def _collect_unmet_preconditions(
@@ -6914,7 +6998,20 @@ def _start_stack_record(
     cmd = [*base_cmd, "up", "-d", "--no-build", RECORD_SERVICE]
     logger.debug(f"Running command:\n    {' '.join(cmd)}")
     with _stack_takes_over_host_record(config, repo_root):
-        run_captured(cmd, env=run_env, spool_name="compose-up-agent-record", repo_root=repo_root)
+        # Run again inside the lock when the registry failed the worker image's
+        # pull in passing: nothing was started, the host-local agent-record is
+        # already stopped, and a start that failed here would leave the record
+        # with no process at all until the next ensure. A host session's ensure
+        # waits on the lock for at most the two delays longer.
+        run_pulling(
+            cmd,
+            functools.partial(
+                run_captured,
+                env=run_env,
+                spool_name="compose-up-agent-record",
+                repo_root=repo_root,
+            ),
+        )
     _report_step("agent-record started; the stack holds the record")
 
 
@@ -7176,6 +7273,17 @@ def _start_stack(
     # credential files and for the same reasons: a provisioning step, files
     # each container's own env_file names, digests that recreate their owner.
     _ensure_dispatch_bus_keys(config, repo_root)
+
+    # The live-switch store the live-switches service binds read-write, and
+    # each admin's directory in it, made again on every start: an up-only host
+    # never meets a bind source the container runtime creates root-owned.
+    provision_live_switches(config, repo_root)
+
+    # The dispatch workers' env file, regenerated from the chain on every start
+    # so a rotated value reaches them, ahead of the web-terminal branch: the
+    # file is keyed to the workers, not to the terminals or their image source.
+    # A host with no chain and no file never ran `osprey build`; that refuses.
+    _ensure_dispatch_worker_env(config, repo_root)
 
     # Refuse a chain that is not the one this project was rendered against:
     # membership is fixed at build time, so a file added or removed since then
@@ -7577,8 +7685,16 @@ def _start_stack(
         logger.debug(f"Running command:\n    {' '.join(cmd)}")
         if detached:
             with watched_compose_up(cmd, config=config, env=run_env) as bounds:
-                run_captured(
-                    cmd, env=run_env, spool_name="compose-up", repo_root=repo_root, **bounds
+                run_pulling(
+                    cmd,
+                    functools.partial(
+                        run_captured,
+                        env=run_env,
+                        spool_name="compose-up",
+                        repo_root=repo_root,
+                        **bounds,
+                    ),
+                    timeout=bounds.get("timeout"),
                 )
             _report_step("containers started")
             log_endpoint_summary(config, compose_files)
@@ -8084,6 +8200,7 @@ def _resolve_as_built_inputs(repo_root: Path, *, dev_mode: bool) -> tuple[dict, 
     # both callers — `osprey up` and `osprey restart` — refuse identically,
     # before the restart's `down` has stopped anything.
     _refuse_invented_history(config)
+    _refuse_retired_scenario_state(config, repo_root)
 
     compose_files = as_built_compose_files(config, repo_root)
 

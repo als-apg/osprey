@@ -6,7 +6,10 @@ from typing import Any, NoReturn
 
 import httpx
 
-from osprey.mcp_server.control_system.target_banner import resolve_target_situation
+from osprey.mcp_server.control_system.target_banner import (
+    refuse_without_a_target,
+    resolve_target_situation,
+)
 from osprey.mcp_server.errors import make_error
 from osprey.optimizer_connection import OPTIMIZER_TIMEOUT_S, OPTIMIZER_URL_ENV_VAR, optimizer_url
 from osprey_connectors.workspace import load_osprey_config
@@ -20,8 +23,16 @@ _UNREACHABLE_HINTS = [
 
 
 def control_target() -> str:
-    """The session's control target (va, standin or live): the machine every read describes."""
-    return resolve_target_situation().control_target
+    """The session's control target (va, standin or live): the machine every read describes.
+
+    Raises the ``no_control_target`` envelope while the login has no control
+    target, so nothing is read or drafted for the deployment's default.
+    """
+    situation = resolve_target_situation()
+    refuse_without_a_target(situation, subject="The optimizer call")
+    if situation.control_target is None:  # pragma: no cover - refused above
+        raise RuntimeError("no control target")
+    return situation.control_target
 
 
 def _detail(resp: httpx.Response) -> Any:

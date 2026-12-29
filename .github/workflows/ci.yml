@@ -178,6 +178,14 @@ jobs:
       timeout-minutes: 15
       run: uv run python scripts/check.py run readonly-warmups-py314
 
+    - name: Collect macOS crash reports
+      # The native stack behind a crashed xdist worker: the job log holds only its Python frames. Tests that
+      # abort a child on purpose leave reports here too.
+      if: always() && runner.os == 'macOS'
+      run: |
+        mkdir -p ci-diag/crash-reports
+        find "$HOME/Library/Logs/DiagnosticReports" -name '*.ips' -exec cp {} ci-diag/crash-reports/ \; || true
+
     - name: Summarise lane diagnostics
       if: always()
       # `python3`, not `uv run`: it still reports when the install failed.
@@ -582,8 +590,73 @@ jobs:
 
     - *capture-diagnostics
 
+  osprey-dt4acc:
+    # The engine package with dt4acc-lib and without the framework: its suite, where every test that
+    # solves must find the library, then the machine fixture's cases with the framework beside it.
+    # The package is not published; its wheel is an artifact.
+    name: dt4acc Engine Package Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # A test that needs dt4acc-lib fails instead of skipping when the library is absent.
+      OSPREY_DT4ACC_REQUIRE_LIB: "1"
+    steps:
+    - *checkout-full-history
+
+    - *install-uv
+
+    - name: Install the engine package alone with its library
+      # `lib` is a dependency group, not an extra: the GPL library never enters the wheel's metadata.
+      run: uv sync --locked --package osprey-dt4acc --group lib
+
+    - name: Refuse an environment that holds the framework
+      # The connectors and the facility package are the engine's dependencies; the framework is not.
+      run: >-
+        uv run --no-sync python -c "import importlib.metadata as m, importlib.util as u, sys;
+        held = [n for n in ('osprey',) if u.find_spec(n)]
+        + [d.name for d in m.distributions()
+        if d.name.lower() in ('osprey', 'osprey-framework')];
+        sys.exit(f'installed: {held}' if held else 0)"
+
+    - name: Run the engine suite
+      # `-c` makes the package the rootdir, so the framework's conftest never loads.
+      run: >-
+        uv run --no-sync pytest -c packages/osprey-dt4acc/pyproject.toml
+        packages/osprey-dt4acc/tests -n 4 --dist loadgroup
+        --timeout=600 --timeout-method=signal
+
+    - name: Build and check the engine distributions
+      # The sdist, then the wheel from it; the only place they are built.
+      run: |
+        uv build --package osprey-dt4acc --out-dir dist/
+        wheels=(dist/osprey_dt4acc-*.whl) sdists=(dist/osprey_dt4acc-*.tar.gz)
+        [ "${#wheels[@]}" -eq 1 ] && [ -f "${wheels[0]}" ] || { echo "want one wheel: ${wheels[*]}"; exit 1; }
+        [ "${#sdists[@]}" -eq 1 ] && [ -f "${sdists[0]}" ] || { echo "want one sdist: ${sdists[*]}"; exit 1; }
+        uvx twine check "${sdists[0]}" "${wheels[0]}"
+
+    - name: Upload the engine wheel
+      # What a deployment's engine declaration names as its `wheel:`.
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      with:
+        name: osprey-dt4acc-wheel
+        path: dist/osprey_dt4acc-*.whl
+        if-no-files-found: error
+        retention-days: 7
+
+    - name: Install every package with the library
+      run: uv sync --locked --all-packages --group lib --extra dev
+
+    - name: Run the machine fixture's cases
+      # Building the fixture's facility solves its ring with dt4acc-lib, under the repository's config.
+      run: >-
+        uv run --locked --all-packages --group lib --extra dev
+        pytest tests/facility/test_dt4acc_machine_fixture.py
+        --timeout=600 --timeout-method=signal
+
+    - *capture-diagnostics
+
   # Lane A holds HEAD connectors to every supported framework release; Lane B holds HEAD framework to
-  # its connectors floor. Both stand down until data lifts them (scripts/ci/compat_matrix.py).
+  # its connectors floor. Each stands down while its data says it does not apply (scripts/ci/compat_matrix.py).
   connectors-compat-plan:
     name: Plan the connectors compatibility lanes
     runs-on: ubuntu-latest
@@ -662,7 +735,7 @@ jobs:
     timeout-minutes: 60
     env:
       # scripts/check_connectors_v1_freeze.py V1_CONTRACT_TAG.
-      CONTRACT_TAG: osprey-connectors-v2026.12.2
+      CONTRACT_TAG: osprey-connectors-v2026.12.4
       # The tag's checkout, beside HEAD's rather than inside it.
       CONTRACT_DIR: contract
     steps:
@@ -760,8 +833,8 @@ jobs:
         --timeout=600 --timeout-method=signal
 
   # Lane A holds HEAD facility to every supported framework release; Lane B holds HEAD framework to its
-  # facility floor. Both stand down green until data lifts them: the window is empty, and the root lists
-  # osprey-facility with no floor (scripts/ci/compat_matrix.py --package facility).
+  # facility floor. Lane A stands down green while the window is empty (scripts/ci/compat_matrix.py
+  # --package facility).
   facility-compat-plan:
     name: Plan the facility compatibility lanes
     runs-on: ubuntu-latest
@@ -911,7 +984,7 @@ jobs:
 
     - name: Run ruff, import boundaries, tracked-ignored, mypy and actionlint
       # One call: check.py runs every check it names, whatever the earlier ones did.
-      run: uv run python scripts/check.py run ruff ruff-format import-contracts private-imports tracked-ignored mypy actionlint facility-public-names panels-public-names pyorbit-public-names
+      run: uv run python scripts/check.py run ruff ruff-format import-contracts private-imports tracked-ignored ledger retired-names breaking-changes released-entries mypy actionlint facility-public-names panels-public-names pyorbit-public-names dt4acc-public-names
 
     - name: Run changelog-fragment guard
       # `!cancelled()` here and below: an earlier failure must not hide this one. The base reaches the
@@ -919,7 +992,7 @@ jobs:
       if: ${{ !cancelled() && github.event_name == 'pull_request' }}
       env:
         BASE: ${{ format('origin/{0}', github.event.pull_request.base.ref) }}
-      run: python3 scripts/check.py run changelog --base "$BASE"
+      run: python3 scripts/check.py run changelog upgrade-snapshots --base "$BASE"
 
     - name: Run plugin version-bump gate
       # On a push the base is the first parent. No fetch here: a shallow fetch would break the merge base.
@@ -1024,7 +1097,7 @@ jobs:
       run: uv run pytest tests/integration/test_preset_static.py tests/integration/test_preset_build.py -v --tb=short
 
     - name: Set up Node
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
       with:
         node-version-file: .nvmrc
 
@@ -1275,7 +1348,7 @@ jobs:
 
     - name: Commit new/updated Linux baselines back to the PR branch
       if: steps.head.outputs.current == 'true'
-      uses: stefanzweifel/git-auto-commit-action@d0b01107b5db882071f96de5dd4b54961ea93f4c  # v7.2.1
+      uses: stefanzweifel/git-auto-commit-action@ba8f12b1ba51822476f48735ae8e6308bd9f8be6  # v7.3.1
       with:
         commit_message: "chore(visual): update Linux-rendered theming baseline(s) [skip ci]"
         file_pattern: 'tests/interfaces/design_system/baselines/*.png'
@@ -1292,7 +1365,7 @@ jobs:
     - *checkout-full-history
 
     - name: Set up Node
-      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
       with:
         node-version-file: .nvmrc
         cache: 'npm'
@@ -1333,11 +1406,11 @@ jobs:
         claude plugin marketplace add "$GITHUB_WORKSPACE"
         claude plugin install osprey@osprey
 
-    - name: Check the plugin exposes all twelve skills
+    - name: Check the plugin exposes all thirteen skills
       run: |
         claude plugin details osprey@osprey | tee /tmp/details.txt
-        grep -q 'Skills (12)' /tmp/details.txt
-        for s in build-app contribute design-philosophy doc-sync facility-review housekeeping panel pre-commit release setup test-audit upstream-scout; do grep -q "$s" /tmp/details.txt; done
+        grep -q 'Skills (13)' /tmp/details.txt
+        for s in build-app contribute design-philosophy doc-sync facility-review housekeeping panel pre-commit release setup test-audit upgrade upstream-scout; do grep -q "$s" /tmp/details.txt; done
 
   stop-on-failed-cheap-lane:
     # A deterministic cheap lane failed, so the run cannot pass: cancel the rest. A job of its own, so the
@@ -1707,9 +1780,10 @@ jobs:
     # cold: deploy-cache-warmup writes no tag for the engine-lane recipe. The young-pin and release cases
     # reach the lane's own package index by a public wildcard-DNS name (<gateway>.sslip.io), since pip
     # verifies TLS by name; ENGINE_LANE_INDEX_NAME names another resolvable name where that DNS is barred.
+    # `-s` streams the script's output, so the job log times each case.
     - name: Engine package lane
       timeout-minutes: 75
-      run: uv run pytest tests/e2e/test_engine_package_lane.py -v --tb=short
+      run: uv run pytest tests/e2e/test_engine_package_lane.py -v --tb=short -s
 
     # A killed lane step never runs the script's EXIT trap; remove its stack and images by exact name.
     - name: Clean up any stranded engine-lane resources
@@ -1920,6 +1994,16 @@ jobs:
           module: tests/e2e/test_optimizer_deploy.py
           timeout: 60
           step_timeout: 55
+        # Three deployments, one after the other; each builds the project image.
+        - lane: optimizer-environments-e2e
+          name: Optimizer Environments
+          module: tests/e2e/test_optimizer_environments.py
+          cleanup: >-
+            --image osprey-e2e-optimizer-roster*:local --image osprey-e2e-optimizer-single*:local
+            --image osprey-e2e-optimizer-published*:local
+            osprey-e2e-optimizer-roster osprey-e2e-optimizer-single osprey-e2e-optimizer-published
+          timeout: 75
+          step_timeout: 70
         # Above the test's BUILD_TIMEOUT (1200 s), so the test kills a slow build and prints its log.
         - lane: execution-environment-parity-e2e
           name: Execution Environment Parity
@@ -2727,7 +2811,7 @@ jobs:
         - group: target-switch
           suites: >-
             tests/va/e2e/test_target_switch.py tests/va/e2e/test_bench_ioc_live.py
-            tests/va/e2e/test_live_standin.py tests/va/e2e/test_per_target_posture.py
+            tests/va/e2e/test_standin.py tests/va/e2e/test_per_target_posture.py
             tests/va/e2e/test_model_status_va.py tests/va/e2e/test_ca_loop_exit.py
             tests/va/e2e/test_instance_scenarios.py
           als_lane: false
@@ -2940,7 +3024,7 @@ jobs:
   all-checks-passed:
     name: All CI Checks Passed
     # qmd-cache-warmup stays out: it runs on main pushes only, whose own run it already turns red.
-    needs: [test, serial-suites, dependency-floor, connectors-standalone, osprey-facility-standalone, osprey-panels-standalone, osprey-pyorbit, connectors-compat-plan, connectors-compat, connectors-v1-contract, framework-at-connectors-floor, facility-compat-plan, facility-compat, framework-at-facility-floor, optimizer, lint, docs, package, static-checks, visual-theming, visual-theming-agent, visual-baselines-push, frontend-js, build-boot-smoke, e2e-tests, e2e-no-model, agent-record-e2e, deploy-e2e, dispatch-stack-e2e, stack-e2e, orm-roundtrip-e2e, nextcloud-talk-bridge-e2e, gchat-bridge-e2e, teams-slack-bridge-e2e, dockerfile-e2e, dockerfile-agent-e2e, privilege-split-e2e, agentic-per-preset, multi-user-deploy-lifecycle-e2e, full-chain-auth-e2e, two-shape-boot-e2e, qmd-sidecar-e2e, target-switch-agentic-e2e, va-live-e2e, plugin-smoke, canopy-contract]
+    needs: [test, serial-suites, dependency-floor, connectors-standalone, osprey-facility-standalone, osprey-panels-standalone, osprey-pyorbit, osprey-dt4acc, connectors-compat-plan, connectors-compat, connectors-v1-contract, framework-at-connectors-floor, facility-compat-plan, facility-compat, framework-at-facility-floor, optimizer, lint, docs, package, static-checks, visual-theming, visual-theming-agent, visual-baselines-push, frontend-js, build-boot-smoke, e2e-tests, e2e-no-model, agent-record-e2e, deploy-e2e, dispatch-stack-e2e, stack-e2e, orm-roundtrip-e2e, nextcloud-talk-bridge-e2e, gchat-bridge-e2e, teams-slack-bridge-e2e, dockerfile-e2e, dockerfile-agent-e2e, privilege-split-e2e, agentic-per-preset, multi-user-deploy-lifecycle-e2e, full-chain-auth-e2e, two-shape-boot-e2e, qmd-sidecar-e2e, target-switch-agentic-e2e, va-live-e2e, plugin-smoke, canopy-contract]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Not on cancel: a superseded run must not leave a red gate on the same sha.

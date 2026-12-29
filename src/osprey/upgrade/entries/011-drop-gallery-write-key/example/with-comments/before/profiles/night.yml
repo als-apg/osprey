@@ -1,0 +1,3 @@
+config:
+  web.scaffold_gallery.write_enabled: true
+description: Night shift

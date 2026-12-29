@@ -22,6 +22,7 @@ from collections.abc import AsyncIterator
 from osprey.agent_runner.clean_env import build_base_child_env
 from osprey.deployment import subprocess_capture
 from osprey.interfaces.web_terminal import process_tree
+from osprey.interfaces.web_terminal.signed_in import SIGNED_IN_ENV
 from osprey_connectors.logger import get_logger
 
 logger = get_logger("pty_manager")
@@ -118,10 +119,17 @@ def build_pty_env(extra_env: dict[str, str] | None = None) -> dict[str, str]:
 #: * ``OTEL_RESOURCE_ATTRIBUTES`` — rewritten on the same spawn to carry that
 #:   session as ``terminal.session``; otherwise the process's own value.
 #:
+#: * ``OSPREY_SIGNED_IN`` — on a shared login, the roster person whose request
+#:   reached the pool key. Two people can continue one
+#:   session there, and the agent is told only who started it; fingerprinting
+#:   the name would let the second person's connection kill the first one's
+#:   running agent. It grants nothing, so a stale value costs no privilege.
+#:
 #: Fingerprinting any of these would make a mere reconnect or tab-switch kill a
 #: running agent session, which is the liveness half of this contract.
 POOL_FINGERPRINT_EXCLUDED_ENV = frozenset(
     {
+        SIGNED_IN_ENV,
         "OSPREY_SESSION_ID",
         "OSPREY_TELEMETRY_SESSION_ID",
         "OSPREY_TELEMETRY_SESSION_START",

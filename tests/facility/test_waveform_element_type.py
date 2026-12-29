@@ -13,9 +13,9 @@ from typing import Any
 
 import pytest
 
+from osprey_facility.behaviour_files import ELEMENT_BYTES, element_type
 from osprey_facility.build import build_facility
 from osprey_facility.errors import FacilityBuildError
-from osprey_facility.seed_files import ELEMENT_BYTES, element_type
 from osprey_facility.validate import check_records
 from tests._builds import FRAMEWORK_CHECKS
 from tests.facility._synthetic_trees import plain_tree, write_tree

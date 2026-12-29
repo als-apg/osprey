@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from osprey_connectors.simulation.view import SEEDS_FILE, SimulatorView
+from osprey_connectors.simulation.view import BEHAVIOURS_FILE, SimulatorView
 from osprey_facility.build import build_facility
 from tests._builds import FRAMEWORK_CHECKS
 from tests.facility._pyaml_trees import built_document, measured_tree
@@ -105,17 +105,6 @@ def test_a_stated_value_is_no_default(tmp_path: Path) -> None:
     assert "simulation.responds.value" not in status["provenance"]["defaults"]
 
 
-def test_a_three_label_status_states_its_value(tmp_path: Path) -> None:
-    tree = _tree(
-        **{
-            COMMAND: THREE,
-            STATUS: {**THREE, "idle": "IDLE", "simulation": _responds(value="RAMPING")},
-        }
-    )
-
-    assert _seed(_build(tmp_path, tree))["responds"]["value"] == "RAMPING"
-
-
 def test_an_int_status_states_its_value(tmp_path: Path) -> None:
     status = {"value_type": "int", "options": None, "idle": 0, "simulation": _responds(value=1)}
 
@@ -158,13 +147,17 @@ def test_a_gated_status_may_respond(tmp_path: Path) -> None:
     gate = {"inputs": {COMMAND: "ON"}, "gated": "OFF"}
     tree = _tree(**{STATUS: {"simulation": {**_responds(), "gate": gate}}})
 
-    assert _seed(_build(tmp_path, tree))["gate"] == gate
+    seed = _seed(_build(tmp_path, tree))
+    assert seed["gate"] == gate
+    assert seed["responds"] == {"to": COMMAND, "for_s": FOR_S, "value": "ON"}
 
 
 def test_follows_none_beside_responds_builds(tmp_path: Path) -> None:
     tree = _tree(**{STATUS: {"simulation": {**_responds(), "follows": "none"}}})
 
-    assert _seed(_build(tmp_path, tree))["follows"] == "none"
+    seed = _seed(_build(tmp_path, tree))
+    assert seed["follows"] == "none"
+    assert seed["responds"] == {"to": COMMAND, "for_s": FOR_S, "value": "ON"}
 
 
 # --- the view the simulator serves ---------------------------------------------------
@@ -205,13 +198,13 @@ def test_the_released_reader_opens_a_responding_view(tmp_path: Path) -> None:
 
     A two-label status acts with its other label; a stated value is written as stated.
     """
-    seeds = SimulatorView(_served(tmp_path)).document(SEEDS_FILE)["seeds"]
+    seeds = SimulatorView(_served(tmp_path)).document(BEHAVIOURS_FILE)["behaviours"]
 
     assert seeds[SWITCH_STATUS] == {
-        "nominal": "OFF",
+        "start": "OFF",
         "responds": {"to": SWITCH_COMMAND, "for_s": SERVED_FOR_S, "value": "ON"},
     }
     assert seeds[MODE_STATUS] == {
-        "nominal": "IDLE",
+        "start": "IDLE",
         "responds": {"to": MODE_COMMAND, "for_s": SERVED_FOR_S, "value": "RAMPING"},
     }

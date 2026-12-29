@@ -1,0 +1,9 @@
+row: deployment
+format: 28
+kind: guided
+refuse_from: "2026.12"
+files: ["tiers/*.yml"]
+note: >-
+  What `tier-type-to-start` leaves to you: a login file whose
+  `control_system.type` it could not rewrite, such as one that also sets a
+  start, or one whose type names no machine a login can start on.

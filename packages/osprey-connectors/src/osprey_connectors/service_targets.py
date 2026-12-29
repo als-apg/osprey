@@ -1,10 +1,10 @@
 """Which source answers each directory section on each control target, in one place.
 
-A deployment carries **one** ``channel_directory:`` block and a session can be pointed
-at up to three machines. A section answers only from the machine the session is
+A deployment carries **one** ``channel_directory:`` block and a login can be on one
+of up to three control targets. A section answers only from the target the login is
 on, so :func:`service_targets` says which source that is per target, and a
 reader holding ``None`` says "not available for this target": never another
-machine's data under the selected machine's name.
+target's data under the selected target's name.
 
 ================ ================================ ==========================
 row              ``va``                           ``live`` and ``standin``

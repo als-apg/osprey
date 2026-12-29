@@ -492,12 +492,11 @@ def test_session_lifetime_defaults_when_nothing_configures_it() -> None:
 @pytest.mark.parametrize(
     ("configured", "expected"),
     [
-        # The launcher resolves env > config > default and publishes it here.
+        # The launcher resolves env > config > default and publishes it here;
+        # the value reaches the process's own holder.
         pytest.param("3600", 3600, id="read-from-the-environment"),
         # A value out of a ``.env`` may carry surrounding whitespace.
         pytest.param(" 60 ", 60, id="stripped"),
-        # End to end: the environment value reaches the process's own holder.
-        pytest.param("3600", 3600, id="a-populated-holder-carries-it"),
     ],
 )
 def test_session_lifetime_is_read_from_the_environment(
@@ -1146,13 +1145,6 @@ def test_the_deadline_is_wall_clock() -> None:
     assert abs(deadline - (time.time() + 1000)) < 5
 
 
-def test_an_explicit_ttl_overrides_the_configured_one(credentials: WebCredentials) -> None:
-    """The argument is still there for tests that need a deadline they control."""
-    session_id = credentials.create_session(ttl_seconds=1000)
-
-    assert credentials.sessions[_digest(session_id)] <= time.time() + 1000
-
-
 def test_the_holder_default_is_the_module_default(credentials: WebCredentials) -> None:
     """A directly-constructed holder is not a second opinion on the lifetime."""
     assert credentials.session_ttl_seconds == DEFAULT_SESSION_LIFETIME
@@ -1176,10 +1168,10 @@ def test_expired_session_is_refused(credentials: WebCredentials) -> None:
 
 
 def test_expired_sessions_are_purged(credentials: WebCredentials) -> None:
-    """The map must not grow without bound as tabs come and go."""
-    credentials.create_session(ttl_seconds=0)
-    credentials.create_session(ttl_seconds=0)
+    """The map must not grow without bound as tabs come and go: a verify purges too."""
     live = credentials.create_session()
+    credentials.create_session(ttl_seconds=0)
+    assert len(credentials.sessions) == 2
 
     assert credentials.verify_session(live) is True
     assert list(credentials.sessions) == [_digest(live)]
@@ -1720,7 +1712,8 @@ def test_session_lifetime_default_is_defined_exactly_once() -> None:
 #: Every ``(method, path)`` the table is expected to place in the panel tier
 #: unconditionally. Spelled out here rather than imported from the module so a
 #: widening of :data:`web_auth.PANEL_TIER_ROUTES` fails this file instead of
-#: agreeing with itself.
+#: agreeing with itself. ``PANEL_REGISTER_ROUTE`` is conditional and must stay out:
+#: in the flat table, every registration, URL-backed included, would clear the tier.
 _EXPECTED_PANEL_ROUTES = {
     ("GET", "/api/panels"),
     ("POST", "/api/panel-visibility"),
@@ -1737,9 +1730,18 @@ _EXPECTED_PANEL_ROUTES = {
     # The trigger hook's door. Reading and answering flags stay operator tier.
     ("POST", "/api/watchdog/prompt"),
     ("POST", "/api/focus"),
+    # The draft tool's two ways in: stage one judged line in its own login's
+    # tray, and list the rows that login may propose. Everything else under the
+    # settings-changes prefix stays operator tier.
+    ("POST", "/api/settings-changes/draft-line"),
+    ("GET", "/api/settings-changes/draftable"),
     # The proxy hop to the event dispatcher's MCP transport — the one entry
-    # that is not panel arrangement. Its own properties are pinned below;
-    # listing it here keeps this set an exhaustive statement of the tier.
+    # that is not panel arrangement. A POST carries a call, a GET opens the
+    # event stream, a DELETE ends the transport's session: one conversation, so
+    # granting fewer than three would leave the agent able to start work it
+    # cannot read back or close. The proxy holds the dispatcher's own bearer and
+    # never hands it on, and the job it fires is attributed to the session's
+    # user and bounded by that user's chip.
     ("GET", "/panel/events/mcp"),
     ("POST", "/panel/events/mcp"),
     ("DELETE", "/panel/events/mcp"),
@@ -1753,6 +1755,10 @@ _EXPECTED_PANEL_HOP_ROUTES = {
     ("POST", "/panel/canopy/mcp"),
     ("DELETE", "/panel/canopy/mcp"),
 }
+
+#: A note handle and a topic-note handle in the form the note routes take.
+_NOTE_HANDLE = "0" * 64 + ":0"
+_TOPIC_NOTE_HANDLE = "topic:" + "0" * 64
 
 #: Routes that must stay operator-only. Each is a real route in the tree (see
 #: ``web_terminal/routes/`` and ``artifacts/app.py``) picked because a panel
@@ -1770,8 +1776,9 @@ _EXPECTED_OPERATOR_ROUTES = [
     ("POST", "/api/scaffold/untracked/register"),
     ("GET", "/api/claude-memory"),
     ("POST", "/api/claude-memory"),
-    ("PUT", "/api/claude-memory/CLAUDE.md"),
-    ("DELETE", "/api/claude-memory/CLAUDE.md"),
+    ("PUT", f"/api/claude-memory/{_NOTE_HANDLE}"),
+    ("DELETE", f"/api/claude-memory/{_NOTE_HANDLE}"),
+    ("DELETE", f"/api/claude-memory/{_TOPIC_NOTE_HANDLE}"),
     ("POST", "/api/chat"),
     ("POST", "/api/terminal/posture"),
     ("GET", "/api/terminal/posture"),
@@ -1812,6 +1819,19 @@ _EXPECTED_OPERATOR_ROUTES = [
     ("GET", "/ws/operator"),
     ("DELETE", "/api/artifacts/abc"),
     ("GET", "/api/artifacts"),
+    # The person's own tray acts: listing and removing a staged line, sending,
+    # withdrawing, the sent requests and clearing finished lines. The draft
+    # tool stages and discovers only; it never sends or withdraws.
+    ("GET", "/api/settings-changes/draft"),
+    ("DELETE", "/api/settings-changes/draft/approval.tools.channel_read"),
+    ("POST", "/api/settings-changes/send"),
+    ("POST", "/api/settings-changes/withdraw"),
+    ("GET", "/api/settings-changes/mine"),
+    ("POST", "/api/settings-changes/clear-finished"),
+    # Exact match: no other spelling under the prefix is opened.
+    ("POST", "/api/settings-changes/draft-line/"),
+    ("PUT", "/api/settings-changes/draft-line"),
+    ("POST", "/api/settings-changes/draftable"),
 ]
 
 
@@ -1886,15 +1906,6 @@ def test_panel_register_is_panel_tier_only_without_a_url() -> None:
     assert web_auth.classify("POST", "/api/panels/register", False) is web_auth.Tier.PANEL
     assert web_auth.classify("POST", "/api/panels/register", True) is web_auth.Tier.OPERATOR
     assert web_auth.PANEL_REGISTER_ROUTE == ("POST", "/api/panels/register")
-
-
-def test_panel_register_route_is_not_in_the_unconditional_set() -> None:
-    """The conditional route must not also sit in the flat table.
-
-    If it did, the ``body_has_url`` branch would be dead and every
-    registration — URL-backed included — would clear the panel tier.
-    """
-    assert web_auth.PANEL_REGISTER_ROUTE not in web_auth.PANEL_TIER_ROUTES
 
 
 #: A configured application panel's declared read route, composed exactly as
@@ -2031,22 +2042,6 @@ def test_tier_members_are_distinct_and_named() -> None:
 #: The proxy hop to the event dispatcher's MCP transport — the one panel-tier
 #: path that is not panel arrangement.
 _DISPATCHER_MCP_PATH = "/panel/events/mcp"
-
-
-@pytest.mark.parametrize("method", ["GET", "POST", "DELETE"])
-def test_dispatcher_mcp_route_is_panel_tier(method: str) -> None:
-    """The three streamable-HTTP methods reach the dispatcher on the panel token.
-
-    A POST carries a call, a GET opens the event stream, a DELETE ends the
-    transport's session — all three are one conversation, so granting fewer
-    than three would leave the agent able to start work it cannot read back or
-    close. The grant is narrow in the other direction instead: the request
-    reaches a proxy that holds the dispatcher's own bearer and never hands it
-    on, and the job it fires is attributed to the session's user and bounded by
-    that user's chip.
-    """
-    assert web_auth.classify(method, _DISPATCHER_MCP_PATH, False) is web_auth.Tier.PANEL
-    assert (method, _DISPATCHER_MCP_PATH) in web_auth.PANEL_TIER_ROUTES
 
 
 @pytest.mark.parametrize("method", ["PUT", "PATCH", "HEAD", "OPTIONS", "TRACE"])
@@ -2535,6 +2530,34 @@ class TestAnnouncedOriginFollowsTheConfiguredOne:
 
     def test_unset_falls_back_to_the_bind(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(common_middleware.EXTERNAL_ORIGIN_ENV, raising=False)
+
+        url = web_auth.mint_and_announce("127.0.0.1", 8765)
+
+        assert url.startswith("http://127.0.0.1:8765/?token=")
+
+    def test_the_declared_origin_carries_the_mount_prefix(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Behind a stripping front door the browser's URL includes the mount.
+
+        ``jupyter-server-proxy`` serves this app at
+        ``<JUPYTERHUB_SERVICE_PREFIX>proxy/<port>/``; a link to the origin's
+        root would land on the hub, not on this app.
+        """
+        monkeypatch.delenv(common_middleware.TERMINAL_USER_ENV, raising=False)
+        monkeypatch.setenv(common_middleware.EXTERNAL_ORIGIN_ENV, "https://hub.example.org")
+        monkeypatch.setenv(common_middleware.URL_PREFIX_ENV, "/jupyter/user/alice/proxy/8765/")
+
+        url = web_auth.mint_and_announce("127.0.0.1", 8765)
+
+        assert url.startswith("https://hub.example.org/jupyter/user/alice/proxy/8765/?token=")
+
+    def test_the_bind_url_never_carries_the_mount_prefix(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The bind address reaches the app directly, where nothing strips a prefix."""
+        monkeypatch.delenv(common_middleware.EXTERNAL_ORIGIN_ENV, raising=False)
+        monkeypatch.setenv(common_middleware.URL_PREFIX_ENV, "/jupyter/user/alice/proxy/8765")
 
         url = web_auth.mint_and_announce("127.0.0.1", 8765)
 

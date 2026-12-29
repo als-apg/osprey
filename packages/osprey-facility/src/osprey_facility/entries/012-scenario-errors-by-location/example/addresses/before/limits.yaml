@@ -1,0 +1,2 @@
+records:
+- {address: SR:DIAG:BPM:17:POSITION:Y, writable: false}

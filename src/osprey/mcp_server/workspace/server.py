@@ -7,6 +7,8 @@ Usage:
 """
 
 import logging
+import os
+from collections.abc import Mapping
 
 from fastmcp import FastMCP
 
@@ -52,7 +54,6 @@ def create_server() -> FastMCP:
             facility_description,
             focus_tools,
             panel_tools,
-            prior_answer,
             provenance_locator,
             screen_capture,
             session_log,
@@ -60,5 +61,39 @@ def create_server() -> FastMCP:
             submit_response,
         )
 
+    register_optional_tools(mcp, os.environ)
+
     logger.info("Workspace MCP server initialised with all tools registered")
     return mcp
+
+
+def register_optional_tools(server: FastMCP, environ: Mapping[str, str]) -> None:
+    """Register the tools this process's runtime brings, on ``server``.
+
+    ``draft_setting_change`` exists only where this login has a tray: a terminal
+    login and a request store on disk. A host run and a dispatch worker have
+    neither, so the tool is absent there even when the render allows it.
+    ``prior_answer_read`` exists only in a dispatched run whose history replayed
+    a shortened answer: everywhere else no run is readable, so the tool could
+    only refuse.
+
+    Args:
+        server: The server to register on.
+        environ: The process environment the runtime facts are read from.
+    """
+    from osprey.settings_changes.store import tray_available
+
+    if tray_available(environ, environ.get("OSPREY_TERMINAL_USER")):
+        from osprey.mcp_server.workspace.tools import settings_draft
+
+        settings_draft.register(server)
+
+    from osprey.mcp_server.dispatch_worker.prior_answers import (
+        PRIOR_ANSWER_RUNS_ENV,
+        parse_run_ids,
+    )
+
+    if parse_run_ids(environ.get(PRIOR_ANSWER_RUNS_ENV)):
+        from osprey.mcp_server.workspace.tools import prior_answer
+
+        prior_answer.register(server)

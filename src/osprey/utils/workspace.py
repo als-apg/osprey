@@ -30,12 +30,11 @@ from types import MappingProxyType
 from typing import Final
 
 from osprey.repo_layout import (
+    PROTECTED_FORMER_NAMES,
     Zone,
     child_display_path,
     entry,
     layer_rows,
-    moved_from_top_level_names,
-    retired_paths,
     rows_in_zone,
     top_level_names,
 )
@@ -43,7 +42,6 @@ from osprey_connectors.dotenv import ENV_CHAIN_FILENAMES
 from osprey_connectors.workspace import (
     BUILD_DIR_NAME,
     DEFAULT_AGENT_DATA_BASE_DIR,
-    SIMULATION_STATE_DIR_CONFIG_KEY,
     anchored_path,
     repo_root_for_config,
 )
@@ -61,25 +59,27 @@ __all__ = [
     "NO_PROTECTED_PATHS_CONSEQUENCE",
     "PROTECTED_PATHS_CONFIG_KEY",
     "RECORD_DIR_RELPATH",
-    "RETIRED_LAYER_DIRS",
     "RUNTIME_DIR_RELPATH",
-    "RUNTIME_WRITE_PATH_KEYS",
     "SIMULATOR_STANDIN_LOG_SUBDIR",
     "SPOOL_DIR_RELPATH",
     "STATE_DIR_NAME",
     "STATE_DIR_RELPATH",
     "STATE_ZONE_DIRS",
     "TIERS_DIRNAME",
+    "USERS_DIRNAME",
+    "CLAUDE_PROJECTS_DIRNAME",
     "AnchoredEntry",
     "ProtectedPathsReading",
     "ProtectedPathsState",
     "anchor_protected_entry",
+    "claude_projects_root",
     "container_image_context",
     "deployment_env_chain",
     "layer_dir_kind",
     "load_protected_paths",
     "permitted_write_roots",
     "protected_roots_from_entries",
+    "protected_write_paths",
     "protected_write_roots",
     "read_protected_paths",
     "repo_root_for_agent_data",
@@ -99,6 +99,11 @@ PROFILE_FILENAME = entry("profile.yml").path
 #: logins: one file per login of the deployment's agent.
 TIERS_DIRNAME: Final = entry("tiers").path
 
+#: Directory beside ``profile.yml`` holding the person files, one
+#: ``users/<name>.yml`` each. Not a layer directory: a person file is laid over
+#: its person's login by the build, never read as a login itself.
+USERS_DIRNAME: Final = entry("users").path
+
 #: Directory beside ``profile.yml`` holding the applications, one
 #: ``apps/<name>/`` directory each. Not a layer directory: no file in it is a
 #: login.
@@ -117,25 +122,17 @@ LAYER_DIR_KINDS: Mapping[str, str] = MappingProxyType(
     {row.path: row.layer_kind for row in layer_rows() if row.layer_kind is not None}
 )
 
-#: Each retired layer directory -> the live directory its files are read as,
-#: with one warning naming the move. Closing the deprecation window is deleting
-#: the retired path from its row.
-RETIRED_LAYER_DIRS: Mapping[str, str] = MappingProxyType(
-    {retired: row.path for row in layer_rows() for retired in row.retired_paths}
-)
-
-#: Every directory beside ``profile.yml`` whose files are layers: the live ones
-#: in listing order, then the retired ones.
-LAYER_DIRNAMES: tuple[str, ...] = (*LAYER_DIR_KINDS, *RETIRED_LAYER_DIRS)
+#: Every directory beside ``profile.yml`` whose files are layers, in listing
+#: order.
+LAYER_DIRNAMES: tuple[str, ...] = tuple(LAYER_DIR_KINDS)
 
 
 def layer_dir_kind(dirname: str) -> str | None:
     """The kind word (``"tier"``) a layer directory's files are read as.
 
-    A retired directory answers with its successor's kind; any other name is
-    not a layer directory and answers ``None``.
+    Any other name is not a layer directory and answers ``None``.
     """
-    return LAYER_DIR_KINDS.get(RETIRED_LAYER_DIRS.get(dirname, dirname))
+    return LAYER_DIR_KINDS.get(dirname)
 
 
 #: Where the build stages the container-destined copy of a project, under the
@@ -206,19 +203,10 @@ STATE_ZONE_DIRS: tuple[str, ...] = (DEFAULT_AGENT_DATA_BASE_DIR,)
 #: that directory. Spelled once so the store and the rule cannot name two places.
 CHAT_UPLOADS_SUBDIR = "uploads"
 
-#: Config keys whose value names a path something writes to *at run time*.
-#: These must stay out of ``data/``: that tree is build-owned and checksummed by
-#: :func:`osprey.cli.templates.manifest.calculate_file_checksums`, so a runtime
-#: write landing there reads as project drift and is erased by the next
-#: ``osprey build``. The protected-key table unpacks this tuple. The connector
-#: package warns about the same keys when it loads a config, from its own
-#: private copy; a test holds the two equal.
-RUNTIME_WRITE_PATH_KEYS = (SIMULATION_STATE_DIR_CONFIG_KEY,)
-
 #: The rendered config key carrying the paths the profile names: every input
 #: the deployment's agent reads its instructions, code or data from. It is the
-#: opposite of :data:`RUNTIME_WRITE_PATH_KEYS` — nothing writes these at run
-#: time, so the python executor adds them to the roots agent code may not
+#: opposite of the settings registry's runtime-write keys — nothing writes these
+#: at run time, so the python executor adds them to the roots agent code may not
 #: write. The value is a list of strings, each absolute or relative to the
 #: rendered ``project_root``; ``~`` and ``${VAR}`` placeholders are written
 #: verbatim and expanded by :func:`anchor_protected_entry`, because the build's
@@ -451,16 +439,53 @@ def protected_roots_from_entries(
 
 
 def source_zone_entries() -> tuple[str, ...]:
-    """The profile source zone, as repo-root-relative names.
+    """The profile source zone, as repo-root-relative names, once each.
 
     The top-level name each source-zone row of :mod:`osprey.repo_layout`
-    occupies at the deployment root, then every retired path, then the
-    top-level name of every path a row has moved from, in declaration order.
-    Everything a build reads to produce a render: a write there changes what
-    the next render allows.
+    occupies at the deployment root, in declaration order, then the names
+    earlier releases kept sources under
+    (:data:`~osprey.repo_layout.PROTECTED_FORMER_NAMES`). Everything a build
+    reads to produce a render, now or once ``osprey upgrade`` has moved it: a
+    write there changes what the next render allows.
     """
-    rows = rows_in_zone(Zone.SOURCE)
-    return (*top_level_names(rows), *retired_paths(rows), *moved_from_top_level_names(rows))
+    live = top_level_names(rows_in_zone(Zone.SOURCE))
+    return tuple(dict.fromkeys((*live, *PROTECTED_FORMER_NAMES)))
+
+
+#: The directory under Claude Code's state root that holds every project's
+#: state: the transcripts, each project's ``memory/`` notebook, and beside it the
+#: notes attribution sidecar and the pending agent-write keys.
+CLAUDE_PROJECTS_DIRNAME: Final = "projects"
+
+
+def claude_projects_root() -> Path:
+    """Every project's Claude Code state, ``<config-dir>/projects``, resolved.
+
+    ``<config-dir>`` is this process's ``$CLAUDE_CONFIG_DIR``, else ``~/.claude``
+    (:func:`osprey.agent_runner.project_paths.claude_config_dir`). Resolved in
+    the process that asks, so it needs no session working directory: the
+    session runs in the render directory, not the repo root the executor
+    anchors on, and the tree covers every encoded project either way.
+    """
+    from osprey.agent_runner.project_paths import claude_config_dir
+
+    return (claude_config_dir() / CLAUDE_PROJECTS_DIRNAME).resolve()
+
+
+def protected_write_paths() -> tuple[Path, ...]:
+    """Locations executed code may not write even inside a permitted root.
+
+    A protected root loses to an enclosing permitted root; these do not. The
+    Claude projects tree is one: the assistant's notebook is saved only once the
+    person approves it, and in the dispatch worker ``CLAUDE_CONFIG_DIR`` sits
+    under the permitted agent-data root. Keyed by resolved location, because a
+    bare name like ``memory`` is too common to refuse by name. Refusing them is
+    defence in depth, not a boundary: code built to evade the guard still can.
+
+    Returns:
+        Absolute, resolved paths.
+    """
+    return (claude_projects_root(),)
 
 
 def protected_write_roots(
@@ -477,7 +502,8 @@ def protected_write_roots(
     (:func:`osprey.mcp_server.python_executor.executor.resolve_protected_roots`,
     which documents each group), and the ``edit-guard`` hook refuses the
     ``Edit`` tool the same paths. Both call this, so the two cannot name
-    different sets.
+    different sets. Every root here is anchored on the repo; the locations
+    refused regardless of root are :func:`protected_write_paths`.
 
     Args:
         project_root: The deployment repo root.

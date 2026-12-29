@@ -485,3 +485,28 @@ async def test_closed_runtime_refuses_without_waiting_on_the_lock(
         runtime._lock.release()
 
     assert construct_calls == []
+
+
+async def test_a_login_without_targets_of_its_own_reads_no_config_for_its_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Handed its project config, a run for a login that lists no targets resolves nothing more.
+
+    Such a login is never without a target, so the run must not read the
+    working directory's config or the target record to find that out.
+    """
+    from osprey.mcp_server.control_system import target_banner
+
+    def _must_not_resolve() -> None:
+        raise AssertionError("the run resolved the login's target situation")
+
+    monkeypatch.setattr(target_banner, "resolve_target_situation", _must_not_resolve)
+    spy = SpyConnector()
+    _patch_factory(monkeypatch, spy, [], [])
+    section = {
+        "type": "virtual_accelerator",
+        "connector": {"virtual_accelerator": {"serving": "in_process"}},
+    }
+
+    async with HealthRuntime(section, config={"control_system": section}) as runtime:
+        assert await runtime.get_connector() is spy

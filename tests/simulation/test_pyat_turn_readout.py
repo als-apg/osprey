@@ -236,20 +236,20 @@ def test_the_output_is_identical_in_a_second_python_process() -> None:
     assert here == first
 
 
-def test_the_monitors_faults_act_on_the_beam_position_before_floor_and_tone() -> None:
-    def faults(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def test_the_monitors_errors_act_on_the_beam_position_before_floor_and_tone() -> None:
+    def errors(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         return 2.0 * x + 1e-4, y - 3e-4
 
     alive = np.ones(TURNS)
     alive[30:] = 0.0
     readout = quiet(position_noise=1e-5, floor_noise=1e-3, tone_amplitude=1.0)
     plain = arrays(readout, alive=alive, tone_on=True)
-    read = arrays(readout, alive=alive, tone_on=True, faults=faults)
+    read = arrays(readout, alive=alive, tone_on=True, errors=errors)
     beam = np.zeros(TRIGGER + TURNS, dtype=bool)
     beam[TRIGGER : TRIGGER + 30] = True
     tone = np.arange(TRIGGER + TURNS) % 10 == 0
     seen = beam & ~tone
-    # The position noise is on the beam position the faults read.
+    # The position noise is on the beam position the errors read.
     np.testing.assert_allclose(read[0][seen], 2.0 * plain[0][seen] + 1e-4, atol=1e-15)
     np.testing.assert_allclose(read[1][seen], plain[1][seen] - 3e-4, atol=1e-15)
     # With no beam there is nothing to read: the floor noise, untouched.
@@ -258,10 +258,10 @@ def test_the_monitors_faults_act_on_the_beam_position_before_floor_and_tone() ->
     np.testing.assert_array_equal(read[2], plain[2])
 
 
-def test_without_faults_the_arrays_are_the_ones_of_a_perfect_monitor() -> None:
+def test_without_errors_the_arrays_are_the_ones_of_a_perfect_monitor() -> None:
     readout = quiet(position_noise=1e-5, floor_noise=1e-3, tone_amplitude=1.0)
     plain = arrays(readout, tone_on=True)
-    same = arrays(readout, tone_on=True, faults=lambda x, y: (x, y))
+    same = arrays(readout, tone_on=True, errors=lambda x, y: (x, y))
     for one, other in zip(plain, same, strict=True):
         np.testing.assert_array_equal(one, other)
 
@@ -477,15 +477,15 @@ def test_the_sum_gain_scales_a_pickups_sum_and_leaves_its_positions() -> None:
     np.testing.assert_allclose(gained[2], 0.8 * plain[2], rtol=1e-14)
 
 
-def test_the_monitors_faults_act_on_what_the_pickup_reads() -> None:
-    def faults(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+def test_the_monitors_errors_act_on_what_the_pickup_reads() -> None:
+    def errors(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         return 1.1 * x + 1e-4, -y
 
     plain = arrays(quiet(), pickup=pickup())
-    faulted = arrays(quiet(), pickup=pickup(), faults=faults)
-    np.testing.assert_allclose(faulted[0][TRIGGER:], 1.1 * plain[0][TRIGGER:] + 1e-4, rtol=1e-14)
-    np.testing.assert_allclose(faulted[1][TRIGGER:], -plain[1][TRIGGER:], rtol=1e-14)
-    np.testing.assert_array_equal(faulted[2], plain[2])
+    changed = arrays(quiet(), pickup=pickup(), errors=errors)
+    np.testing.assert_allclose(changed[0][TRIGGER:], 1.1 * plain[0][TRIGGER:] + 1e-4, rtol=1e-14)
+    np.testing.assert_allclose(changed[1][TRIGGER:], -plain[1][TRIGGER:], rtol=1e-14)
+    np.testing.assert_array_equal(changed[2], plain[2])
 
 
 def test_position_noise_is_added_to_a_pickups_reading_where_beam_is_seen() -> None:

@@ -45,7 +45,7 @@ FALLBACK_FORM = "data"
 """The form of an entry nothing else claims: :func:`form_of` is total."""
 
 _TREND_TOOLS = frozenset({"archiver_read", "channel_read"})
-_IMAGE_TOOLS = frozenset({"screenshot_capture", "phoebus_snapshot"})
+_IMAGE_TOOLS = frozenset({"screenshot_capture"})
 _VIZ_TOOLS = frozenset({"create_static_plot", "create_interactive_plot"})
 
 _FORM_BY_TYPE: dict[str, str] = {

@@ -2,7 +2,7 @@
 
 The agent harness sends an id with every MCP ``tools/call`` (the ``_meta`` key
 :data:`TOOL_USE_ID_META_KEY`, verified in harness builds 2.1.267, 2.1.294,
-2.1.300 and 2.1.322) and stamps the conversation id on every stdio MCP child it
+2.1.300, 2.1.322 and 2.1.355) and stamps the conversation id on every stdio MCP child it
 spawns (``CLAUDE_CODE_SESSION_ID``). The MCP audit middleware reads both once
 per call and opens a :func:`call_scope`; every audit record filed inside that
 scope — the middleware's own, an inner recorder's through
@@ -54,8 +54,8 @@ __all__ = [
 ]
 
 #: The ``_meta`` key the agent harness sends the tool-use id under on every
-#: MCP ``tools/call`` (verified in harness builds 2.1.267, 2.1.294, 2.1.300 and
-#: 2.1.322).
+#: MCP ``tools/call`` (verified in harness builds 2.1.267, 2.1.294, 2.1.300,
+#: 2.1.322 and 2.1.355).
 TOOL_USE_ID_META_KEY = "claudecode/toolUseId"
 
 #: The shape a tool-use id is accepted in. The id names a stamp file, so it

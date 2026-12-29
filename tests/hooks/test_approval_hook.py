@@ -33,11 +33,17 @@ from tests._guarded_run import (
     lock_path,
     plant_kind,
 )
-from tests.hooks.conftest import hook_audit_records, pending_review_items
+from tests.hooks.conftest import hook_audit_records, pending_review_items, unwrapped
 
 # Default hook_config matching the original hard-coded OSPREY_PREFIXES
 DEFAULT_APPROVAL_CONFIG = {
     "server_prefixes": [
+        "mcp__controls__",
+        "mcp__python__",
+        "mcp__osprey_workspace__",
+        "mcp__ariel__",
+    ],
+    "framework_prefixes": [
         "mcp__controls__",
         "mcp__python__",
         "mcp__osprey_workspace__",
@@ -171,7 +177,7 @@ def _section_sentence(value):
 def _deny_reason(result):
     output = result["hookSpecificOutput"]
     assert output["permissionDecision"] == "deny"
-    return output["permissionDecisionReason"]
+    return unwrapped(output["permissionDecisionReason"])
 
 
 @pytest.mark.parametrize(("tool_name", "tool_input"), SWITCH_CALLS)
@@ -327,6 +333,95 @@ def test_channel_read_skip_emits_allow_decision(tmp_path, hook_runner, make_conf
     assert result is not None, "skip policy must emit an explicit allow decision"
     output = result["hookSpecificOutput"]
     assert output["permissionDecision"] == "allow"
+
+
+#: The one sentence a refused action is denied with, spelled as the hook does.
+REFUSED_SENTENCE = (
+    "This action never runs for this login; the deployment admin can change that "
+    "in Settings, Permissions."
+)
+
+
+def _refuse_config(make_config, **approval):
+    return make_config(
+        {
+            "approval": {
+                "enabled": True,
+                "default_policy": "always",
+                "tools": {"channel_read": "refuse", "execute": "refuse"},
+                **approval,
+            },
+            "control_system": {"writes": "allowed"},
+        }
+    )
+
+
+def test_a_refused_readonly_execute_is_denied(tmp_path, hook_runner, make_config):
+    """No content check lets a refused action through."""
+    result = hook_runner(
+        "osprey_approval.py",
+        "mcp__python__execute",
+        {"code": "print(1)", "execution_mode": "readonly"},
+        config_path=_refuse_config(make_config),
+        cwd=tmp_path,
+        hook_config=DEFAULT_APPROVAL_CONFIG,
+    )
+
+    assert _deny_reason(result) == REFUSED_SENTENCE
+
+
+def test_a_refused_default_policy_denies_an_unlisted_action(tmp_path, hook_runner, make_config):
+    """The same rule read through the default, for an action with no row of its own."""
+    result = hook_runner(
+        "osprey_approval.py",
+        "mcp__controls__archiver_read",
+        {"channels": ["SR:BEAM:CURRENT"]},
+        config_path=_refuse_config(make_config, default_policy="refuse", tools={}),
+        cwd=tmp_path,
+        hook_config=DEFAULT_APPROVAL_CONFIG,
+    )
+
+    assert _deny_reason(result) == REFUSED_SENTENCE
+
+
+def test_a_refused_action_files_a_refused_record(tmp_path, hook_runner, make_config, monkeypatch):
+    """The deny is a refusal on the audit trail, reason ``policy_refuse``."""
+    from osprey_connectors_tests._harness import pin_identity, state_dir_under
+
+    pin_identity(monkeypatch)
+    root = tmp_path / "agent_data"
+    state_dir_under(root).mkdir(parents=True)
+    monkeypatch.setenv("OSPREY_AGENT_DATA_ROOT", str(root))
+
+    result = hook_runner(
+        "osprey_approval.py",
+        "mcp__controls__channel_read",
+        {"channels": ["SR:BEAM:CURRENT"]},
+        config_path=_refuse_config(make_config),
+        cwd=tmp_path,
+        hook_config=DEFAULT_APPROVAL_CONFIG,
+    )
+
+    assert _deny_reason(result) == REFUSED_SENTENCE
+    records = hook_audit_records(tmp_path, "hook_approval")
+    assert len(records) == 1
+    assert records[0]["decision"] == "refused"
+    assert records[0]["reason"] == "policy_refuse"
+    assert records[0]["subject"] == "mcp__controls__channel_read"
+
+
+def test_approval_off_leaves_a_refused_action_to_run(tmp_path, hook_runner, make_config):
+    """Approval off applies no policy, ``refuse`` included, as for the other two values."""
+    result = hook_runner(
+        "osprey_approval.py",
+        "mcp__controls__channel_read",
+        {"channels": ["SR:BEAM:CURRENT"]},
+        config_path=_refuse_config(make_config, enabled=False),
+        cwd=tmp_path,
+        hook_config=DEFAULT_APPROVAL_CONFIG,
+    )
+
+    assert _is_allow(result)
 
 
 def test_channel_read_always_asks(tmp_path, hook_runner, make_config):
@@ -665,6 +760,7 @@ def test_custom_server_prefix_triggers_approval(tmp_path, hook_runner, make_conf
 
     custom_config = {
         "server_prefixes": ["mcp__controls__", "mcp__my_plc__"],
+        "framework_prefixes": ["mcp__controls__"],
         "approval_prefixes": ["mcp__controls__", "mcp__my_plc__"],
     }
 
@@ -681,6 +777,111 @@ def test_custom_server_prefix_triggers_approval(tmp_path, hook_runner, make_conf
     output = result["hookSpecificOutput"]
     assert output["permissionDecision"] == "ask"
     assert "set_output" in output["permissionDecisionReason"]
+
+
+#: A facility server whose tools are spelled like the framework's.
+NAMESAKE_HOOK_CONFIG = {
+    "server_prefixes": ["mcp__python__", "mcp__controls__", "mcp__my_plc__"],
+    "framework_prefixes": ["mcp__python__", "mcp__controls__"],
+    "approval_prefixes": ["mcp__python__", "mcp__controls__", "mcp__my_plc__"],
+}
+
+
+@pytest.mark.parametrize(
+    ("tool_name", "tool_input", "asks"),
+    [
+        # The framework's readonly execute keeps its selective allow...
+        pytest.param(
+            "mcp__python__execute",
+            {"code": "print(42)", "execution_mode": "readonly"},
+            False,
+            id="framework-execute-allows",
+        ),
+        # ...a facility tool named `execute` is asked, whatever mode it names.
+        pytest.param(
+            "mcp__my_plc__execute",
+            {"code": "print(42)", "execution_mode": "readonly"},
+            True,
+            id="facility-execute-asks",
+        ),
+        pytest.param(
+            "mcp__my_plc__channel_write",
+            {"operations": [{"channel": "TEST:PV", "value": 1.0}]},
+            True,
+            id="facility-channel-write-asks",
+        ),
+        # A facility `pyaml_apply` is asked under its policy; the framework's
+        # would read the record first and deny it, since none is stored.
+        pytest.param(
+            "mcp__my_plc__pyaml_apply",
+            {"record": "0" * 64},
+            True,
+            id="facility-pyaml-apply-asks",
+        ),
+    ],
+)
+def test_a_tool_named_like_a_framework_tool_is_gated_as_its_own_servers(
+    tmp_path, hook_runner, make_config, tool_name, tool_input, asks
+):
+    """The hook knows a framework tool by its full name, never the short one."""
+    config = make_config({"approval": DEFAULT_TOOLS_CONFIG})
+
+    result = hook_runner(
+        "osprey_approval.py",
+        tool_name,
+        tool_input,
+        config_path=config,
+        cwd=tmp_path,
+        hook_config=NAMESAKE_HOOK_CONFIG,
+    )
+
+    if asks:
+        assert result is not None
+        output = result["hookSpecificOutput"]
+        assert output["permissionDecision"] == "ask"
+        # Asked under the policy path, not the framework's describers.
+        assert "Approval policy:" in output["permissionDecisionReason"]
+    else:
+        assert _is_allow(result)
+
+
+def test_the_framework_pyaml_apply_reads_its_record_where_a_namesake_does_not(
+    tmp_path, hook_runner, make_config
+):
+    """The record check is the framework's; its namesake case above never reaches it."""
+    config = make_config({"approval": DEFAULT_TOOLS_CONFIG})
+
+    result = hook_runner(
+        "osprey_approval.py",
+        "mcp__python__pyaml_apply",
+        {"record": "0" * 64},
+        config_path=config,
+        cwd=tmp_path,
+        hook_config=NAMESAKE_HOOK_CONFIG,
+    )
+
+    assert _decision(result) == "deny"
+    assert _denied_reason(result).startswith("pyaml_apply: ")
+
+
+def test_a_render_naming_no_framework_server_asks_for_a_readonly_execute(
+    tmp_path, hook_runner, make_config
+):
+    """A hook_config without ``framework_prefixes`` reads no tool as the framework's."""
+    config = make_config({"approval": DEFAULT_TOOLS_CONFIG})
+    hook_config = {k: v for k, v in NAMESAKE_HOOK_CONFIG.items() if k != "framework_prefixes"}
+
+    result = hook_runner(
+        "osprey_approval.py",
+        "mcp__python__execute",
+        {"code": "print(42)", "execution_mode": "readonly"},
+        config_path=config,
+        cwd=tmp_path,
+        hook_config=hook_config,
+    )
+
+    assert result is not None
+    assert result["hookSpecificOutput"]["permissionDecision"] == "ask"
 
 
 # ============================================================================
@@ -789,6 +990,7 @@ def test_clone_approval_gated_tools_still_ask(tmp_path, hook_runner, make_config
         cwd=tmp_path,
         hook_config={
             "server_prefixes": ["mcp__ring__"],
+            "framework_prefixes": ["mcp__ring__"],
             "approval_prefixes": ["mcp__ring__"],
         },
     )
@@ -1014,6 +1216,7 @@ def test_selective_readwrite_asks_whatever_the_detector_sees(
 #: does, with the queue tools a plan lane addresses.
 POSTURE_HOOK_CONFIG = {
     "server_prefixes": ["mcp__controls__", "mcp__python__", "mcp__bluesky__"],
+    "framework_prefixes": ["mcp__controls__", "mcp__python__", "mcp__bluesky__"],
     "approval_prefixes": ["mcp__controls__", "mcp__python__", "mcp__bluesky__"],
     "write_tools": [
         "mcp__controls__channel_write",
@@ -1099,7 +1302,7 @@ def _write_session_state(repo_root, target, on=()):
         applied_target=target,
         applied_generation=1,
         targets={
-            "live": {"label": "Storage ring", "endpoint": "pva://gw:5075", "real_machine": True},
+            "live": {"label": "Storage ring", "endpoint": "pva://gw:5075"},
             "va": {"label": "Virtual accelerator", "endpoint": "pva://127.0.0.1:5074"},
         },
     )
@@ -1261,6 +1464,33 @@ def test_queue_start_follows_the_switch_of_the_target_its_lane_serves(
     )
 
     assert decision_seen == decision
+
+
+@pytest.mark.parametrize("lane", ["va", "bluesky_ghost"])
+def test_queue_add_naming_a_lane_the_render_does_not_carry_is_put_to_a_person(
+    tmp_path, hook_runner, lane
+):
+    """A lane nobody can place is neither run on the switch nor deferred.
+
+    The tool lists the lanes it accepts and refuses any other, but this hook
+    runs before the tool sees the call, so a client that names a control
+    target as the lane still arrives here. The machine the one rendered lane
+    serves has its switch on; the add keeps its prompt, and the prompt renders
+    with no bridge to preview from.
+    """
+    config = _posture_config(tmp_path, TWO_TARGETS, services=ONE_LANE_SERVICES)
+    _write_session_state(tmp_path, target="live", on=("live",))
+
+    decision_seen = _run(
+        "osprey_approval.py",
+        tmp_path,
+        hook_runner,
+        config,
+        "mcp__bluesky__queue_add",
+        {"draft_revision": 1, "lane": lane},
+    )
+
+    assert decision_seen == "ask"
 
 
 # ============================================================================
@@ -1683,7 +1913,7 @@ def _run_guarded(hook_runner, make_config, tmp_path, tool_input, *, tool="execut
 
 
 def _reason(result):
-    return result["hookSpecificOutput"]["permissionDecisionReason"]
+    return unwrapped(result["hookSpecificOutput"]["permissionDecisionReason"])
 
 
 def _updated(result):
@@ -1982,6 +2212,7 @@ _VIEW_BYTES = b"type: pyaml.accelerator\nmachine: SR\n"
 _VIEW_RELATIVE = "data/pyaml/SR/configuration.yaml"
 _HCOR = [f"SR:HCM:{index:02d}:SP" for index in range(1, 23)]
 _VCOR = ["SR:VCM:01:SP"]
+_VCOR_DEVICE = "SR/VCM01"
 _QUADS = ["SR:QF:01:SP", "SR:QF:02:SP"]
 
 
@@ -1998,6 +2229,10 @@ def _measurement_block(**changes):
             "hcor": _HCOR,
             "vcor": _VCOR,
             "quad": _QUADS,
+        },
+        "devices": {
+            "hcor": {f"SR/HCM{index:02d}": [address] for index, address in enumerate(_HCOR, 1)},
+            "vcor": {_VCOR_DEVICE: _VCOR},
         },
         "by_kinds": ["crm", "trm"],
         "corrector_roles": {"orm": ["hcor", "vcor"]},
@@ -2029,7 +2264,7 @@ def _measure(hook_runner, make_config, tmp_path, tool_input, *, block=None, cwd=
 
 def _denied_reason(result):
     assert _decision(result) == "deny"
-    return result["hookSpecificOutput"]["permissionDecisionReason"]
+    return unwrapped(result["hookSpecificOutput"]["permissionDecisionReason"])
 
 
 def test_the_measurement_prompt_shows_the_view_and_every_stepping_argument(
@@ -2044,10 +2279,11 @@ def test_the_measurement_prompt_shows_the_view_and_every_stepping_argument(
     assert _decision(result) == "ask"
     reason = _reason(result)
     digest = hashlib.sha256(_VIEW_BYTES).hexdigest()
-    assert 'Model: SR\nKind: orm\nModulation: "bipolar"\n' in reason
-    assert f"pyAML view: {_VIEW_RELATIVE}\n  sha256 {digest}\n" in reason
     listed = "".join(f'\n  "{address}"' for address in [*_HCOR, *_VCOR])
-    assert f"Setpoints stepped: 23{listed}\n" in reason
+    assert (
+        f"Model: SR | Kind: orm\nSetpoints written: 23{listed}\n"
+        f'Modulation: "bipolar"\npyAML view: {_VIEW_RELATIVE}, sha256 {digest}\n'
+    ) in reason
     assert " more" not in reason
     assert _updated(result)["approved_view_sha256"] == digest
 
@@ -2069,7 +2305,7 @@ def test_a_measurement_stepping_more_than_a_prompt_lists_is_denied_unasked(
     )
 
     assert _denied_reason(result) == (
-        "pyaml_measure: orm on SR steps 501 setpoints, more than an approval prompt lists"
+        "pyaml_measure: orm on SR writes 501 setpoints, more than an approval prompt lists"
     )
     assert not (stamp_dir / "approval_ask_toolu_pm_many.json").exists()
 
@@ -2081,12 +2317,227 @@ def test_the_named_correctors_are_the_ones_listed(tmp_path, hook_runner, make_co
         hook_runner,
         make_config,
         tmp_path,
-        {"kind": "orm", "correctors": [_VCOR[0]], "modulation": "unipolar"},
+        {"kind": "orm", "correctors": [_VCOR_DEVICE], "modulation": "unipolar"},
     )
 
     reason = _reason(result)
     assert 'Modulation: "unipolar"' in reason
-    assert f'Setpoints stepped: 1\n  "{_VCOR[0]}"' in reason
+    assert f'Setpoints written: 1\n  "{_VCOR[0]}"' in reason
+
+
+@pytest.mark.parametrize("correctors", [[_VCOR[0]], ["SR/QF01"], _VCOR_DEVICE])
+def test_a_corrector_that_is_no_device_of_the_groups_is_refused_unasked(
+    tmp_path, hook_runner, make_config, correctors
+):
+    _plant_view(tmp_path)
+
+    result = _measure(hook_runner, make_config, tmp_path, {"kind": "orm", "correctors": correctors})
+
+    named = correctors[0] if isinstance(correctors, list) else correctors
+    assert (
+        f'pyaml_measure: "{named}" is no corrector device of SR; correctors are device ids'
+        in _reason(result)
+    )
+    assert "Setpoints written" not in _reason(result)
+
+
+def test_a_corrector_set_from_shared_supplies_lists_every_supply(
+    tmp_path, hook_runner, make_config
+):
+    _plant_view(tmp_path)
+    supplies = ["SR:SH1:PS1:SP", "SR:SH1:PS2:SP"]
+    block = _measurement_block(
+        devices={"hcor": {"SR/SH1-H": supplies}, "vcor": {"SR/SH1-V": supplies}}
+    )
+
+    result = _measure(
+        hook_runner, make_config, tmp_path, {"kind": "orm", "correctors": ["SR/SH1-H"]}, block=block
+    )
+
+    assert f'Setpoints written: 2\n  "{supplies[0]}"\n  "{supplies[1]}"' in _reason(result)
+    assert "Shared supplies" not in _reason(result), "channels of the strengths are not re-split"
+
+
+_SUPPLIES = ["SR:SH1:PS1:SP", "SR:SH1:PS2:SP"]
+
+
+def _store_preview(stamp_dir, **changes):
+    """Store a preview record as ``pyaml_measure_preview`` stores it; its name."""
+    from osprey.mcp_server.python_executor.tools._pyaml_correction import store_record
+
+    record = {
+        "tool": "measure",
+        "kind": "orm",
+        "model": "SR",
+        "view_sha256": hashlib.sha256(_VIEW_BYTES).hexdigest(),
+        "deltas": {"SH1-H": 1e-5, "HC2": 1e-5},
+        "shared_supplies": [
+            {"address": _SUPPLIES[0], "before": 1.0, "after": 0.25, "unit": "A"},
+            {"address": _SUPPLIES[1], "before": 0.0, "after": 0.75, "unit": ""},
+        ],
+    } | changes
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(
+            "osprey.mcp_server.control_system.target_state.state_dir", lambda: Path(stamp_dir)
+        )
+        return store_record(record)
+
+
+def _measure_shared(hook_runner, make_config, tmp_path, record, **arguments):
+    block = _measurement_block(
+        devices={"hcor": {"SR/SH1-H": _SUPPLIES, "SR/HC2": [_HCOR[0]]}, "vcor": {}},
+        shared_supplies=_SUPPLIES,
+    )
+    tool_input = {"kind": "orm", "correctors": ["SR/SH1-H", "SR/HC2"], **arguments}
+    if record is not None:
+        tool_input["record"] = record
+    return _measure(hook_runner, make_config, tmp_path, tool_input, block=block)
+
+
+def test_the_prompt_shows_what_the_first_step_does_to_each_shared_supply(
+    tmp_path, hook_runner, make_config, stamp_dir
+):
+    _plant_view(tmp_path)
+    name = _store_preview(stamp_dir)
+
+    result = _measure_shared(hook_runner, make_config, tmp_path, name)
+
+    assert _decision(result) == "ask"
+    assert (
+        "Model: SR | Kind: orm\n"
+        "Shared supplies: the first step moves each from the setpoint it holds to pyAML's "
+        "split of its magnet's strengths, as shown, and steps from there. The run writes "
+        "each back when it completes, stops or fails; a killed run leaves each where it "
+        "stopped.\n"
+        f'Setpoints written: 3\n  "{_SUPPLIES[0]}": 1.0 -> 0.25 A (shared supply)\n'
+        f'  "{_SUPPLIES[1]}": 0.0 -> 0.75 (shared supply)\n  "{_HCOR[0]}"\n'
+        f'Modulation: "bipolar"\nRecord: {name}\npyAML view: {_VIEW_RELATIVE}, sha256 '
+    ) in _reason(result)
+    assert _updated(result)["record"] == name
+
+
+def test_a_terminal_shows_a_measurement_on_one_shared_supply_whole(
+    tmp_path, hook_runner, make_config, stamp_dir
+):
+    _plant_view(tmp_path)
+    supply = {"address": _SUPPLIES[0], "before": 1.0, "after": 0.25, "unit": "A"}
+    name = _store_preview(stamp_dir, shared_supplies=[supply])
+    block = _measurement_block(
+        devices={"hcor": {"SR/SH1-H": _SUPPLIES[:1]}, "vcor": {}}, shared_supplies=_SUPPLIES
+    )
+
+    result = _measure(
+        hook_runner,
+        make_config,
+        tmp_path,
+        {"kind": "orm", "correctors": ["SR/SH1-H"], "record": name},
+        block=block,
+    )
+
+    rows = result["hookSpecificOutput"]["permissionDecisionReason"].split("\n")
+    assert len(rows) == 11
+    assert not any(row.startswith("LONG:") for row in rows)
+
+
+def test_a_terminal_shows_what_a_measurement_does_to_two_shared_supplies(
+    tmp_path, hook_runner, make_config, stamp_dir
+):
+    """A longer prompt is cut after ten rows; the digests are what it may cut."""
+    _plant_view(tmp_path)
+
+    result = _measure_shared(hook_runner, make_config, tmp_path, _store_preview(stamp_dir))
+
+    rows = result["hookSpecificOutput"]["permissionDecisionReason"].split("\n")
+    assert rows[2].startswith("LONG: ")
+    assert rows[5].endswith("a killed run leaves each where it stopped.")
+    assert rows[6:10] == [
+        "> Setpoints written: 3",
+        f'>   "{_SUPPLIES[0]}": 1.0 -> 0.25 A (shared supply)',
+        f'>   "{_SUPPLIES[1]}": 0.0 -> 0.75 (shared supply)',
+        f'>   "{_HCOR[0]}"',
+    ]
+
+
+@pytest.mark.usefixtures("stamp_dir")
+def test_a_measurement_that_writes_shared_supplies_without_a_record_is_denied(
+    tmp_path, hook_runner, make_config
+):
+    _plant_view(tmp_path)
+
+    result = _measure_shared(hook_runner, make_config, tmp_path, None)
+
+    assert _denied_reason(result) == (
+        "pyaml_measure: orm on SR writes 2 shared supplies; run pyaml_measure_preview with "
+        "the same arguments and pass its record"
+    )
+
+
+@pytest.mark.parametrize(
+    ("changes", "why"),
+    [
+        ({"kind": "trm"}, 'is of "trm" on "SR", not orm on SR'),
+        ({"view_sha256": "cd" * 32}, "was computed on another pyAML view of SR"),
+        (
+            {"shared_supplies": [{"address": _SUPPLIES[0], "before": 1.0, "after": 0.25}]},
+            "is of other shared supplies than orm on SR writes",
+        ),
+    ],
+)
+def test_a_preview_record_of_another_measurement_is_denied(
+    tmp_path, hook_runner, make_config, stamp_dir, changes, why
+):
+    _plant_view(tmp_path)
+    name = _store_preview(stamp_dir, **changes)
+
+    result = _measure_shared(hook_runner, make_config, tmp_path, name)
+
+    assert why in _denied_reason(result)
+
+
+def test_a_unit_that_is_not_plain_unit_text_is_shown_quoted(
+    tmp_path, hook_runner, make_config, stamp_dir
+):
+    _plant_view(tmp_path)
+    hostile = "A\nApproved: yes"
+    rows = [
+        {"address": _SUPPLIES[0], "before": 1.0, "after": 0.25, "unit": hostile},
+        {"address": _SUPPLIES[1], "before": 0.0, "after": 0.75, "unit": ""},
+    ]
+    name = _store_preview(stamp_dir, shared_supplies=rows)
+
+    result = _measure_shared(hook_runner, make_config, tmp_path, name)
+
+    assert f'"{_SUPPLIES[0]}": 1.0 -> 0.25 {json.dumps(hostile)} (shared supply)\n' in _reason(
+        result
+    )
+
+
+def test_a_preview_record_whose_bytes_changed_is_denied(
+    tmp_path, hook_runner, make_config, stamp_dir
+):
+    from osprey.mcp_server.python_executor.tools._pyaml_correction import CORRECTIONS_DIR
+
+    _plant_view(tmp_path)
+    name = _store_preview(stamp_dir)
+    path = stamp_dir / CORRECTIONS_DIR / f"{name}.json"
+    path.write_bytes(path.read_bytes().replace(b"0.25", b"9.25"))
+
+    result = _measure_shared(hook_runner, make_config, tmp_path, name)
+
+    assert _denied_reason(result) == (
+        f"pyaml_measure: preview record {name} differs from the one pyaml_measure_preview stored"
+    )
+
+
+def test_a_correction_record_is_no_preview_record(tmp_path, hook_runner, make_config, stamp_dir):
+    _plant_view(tmp_path)
+    name = _store_correction(stamp_dir)
+
+    result = _measure_shared(hook_runner, make_config, tmp_path, name)
+
+    assert _denied_reason(result) == (
+        f"pyaml_measure: preview record {name} is not a preview record"
+    )
 
 
 def test_a_group_step_shows_the_group_it_expands(tmp_path, hook_runner, make_config):
@@ -2101,7 +2552,7 @@ def test_a_group_step_shows_the_group_it_expands(tmp_path, hook_runner, make_con
 
     reason = _reason(result)
     assert 'By: "group"\n  group SR_QF steps 2 setpoints as one knob' in reason
-    assert f'Setpoints stepped: 2\n  "{_QUADS[0]}"\n  "{_QUADS[1]}"' in reason
+    assert f'Setpoints written: 2\n  "{_QUADS[0]}"\n  "{_QUADS[1]}"' in reason
 
 
 def test_a_group_step_with_modulation_omitted_shows_unipolar(tmp_path, hook_runner, make_config):
@@ -2157,7 +2608,7 @@ def test_a_kind_that_steps_the_rf_lists_its_setpoint(
 
     assert _decision(result) == "ask"
     listed = "".join(f'\n  "{address}"' for address in stepped)
-    assert f"Setpoints stepped: {len(stepped)}{listed}" in _reason(result)
+    assert f"Setpoints written: {len(stepped)}{listed}" in _reason(result)
 
 
 def test_named_correctors_add_no_corrector_to_a_dispersion(tmp_path, hook_runner, make_config):
@@ -2167,11 +2618,11 @@ def test_named_correctors_add_no_corrector_to_a_dispersion(tmp_path, hook_runner
         hook_runner,
         make_config,
         tmp_path,
-        {"kind": "dispersion", "correctors": [_VCOR[0]]},
+        {"kind": "dispersion", "correctors": [_VCOR_DEVICE]},
         block=_rf_block(),
     )
 
-    assert f'Setpoints stepped: 1\n  "{_RF[0]}"' in _reason(result)
+    assert f'Setpoints written: 1\n  "{_RF[0]}"' in _reason(result)
 
 
 @pytest.mark.parametrize("kind", ["dispersion", "crm", "chromaticity_monitor"])
@@ -2197,7 +2648,7 @@ def test_each_group_line_counts_that_groups_own_setpoints(tmp_path, hook_runner,
 
     reason = _reason(result)
     assert f'By: "group"\n  group SR_S steps {len(_SEXTS)} setpoints as one knob\n' in reason
-    assert f"Setpoints stepped: {len(_SEXTS) + len(_RF)}\n" in reason
+    assert f"Setpoints written: {len(_SEXTS) + len(_RF)}\n" in reason
 
 
 def test_a_measurement_on_a_held_target_is_asked_with_both_approved_fields(
@@ -2248,12 +2699,150 @@ def test_prompt_text_renders_each_setpoint_as_one_printable_line(
     result = _measure(hook_runner, make_config, tmp_path, {"kind": "trm"}, block=block)
 
     lines = _reason(result).splitlines()
-    start = lines.index("Setpoints stepped: 2")
+    start = lines.index("Setpoints written: 2")
     first, second = lines[start + 1 : start + 3]
     assert all(line.isascii() and line.isprintable() for line in (first, second))
     assert first == f"  {json.dumps(hostile[0])}"
     assert second == f"  {json.dumps(hostile[1])}"
     assert first != second
+
+
+# ---------------------------------------------------------------------------
+# pyaml_apply: the record, the view and the binding
+# ---------------------------------------------------------------------------
+
+
+def _store_correction(stamp_dir, **changes):
+    """Store a correction record as ``pyaml_correct`` stores it; its name."""
+    from osprey.mcp_server.python_executor.tools._pyaml_correction import CORRECTIONS_DIR
+
+    record = {
+        "tool": "tune",
+        "model": "SR",
+        "view_sha256": hashlib.sha256(_VIEW_BYTES).hexdigest(),
+        "array": "SR_QF",
+        "present": [0.262, 0.214],
+        "present_from": "tune monitor",
+        "target": [0.25, 0.2],
+        "predicted": [0.25, 0.2],
+        "setpoints": [
+            {
+                "magnet": a,
+                "address": a,
+                "before": 50.0,
+                "after": 51.5,
+                "strength_before": 0.5,
+                "strength_after": 0.515,
+            }
+            for a in _QUADS
+        ],
+        "strength_unit": "1/m",
+    } | changes
+    data = (json.dumps(record, sort_keys=True, indent=2) + "\n").encode()
+    name = hashlib.sha256(data).hexdigest()
+    folder = stamp_dir / CORRECTIONS_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{name}.json").write_bytes(data)
+    return name
+
+
+def _apply(hook_runner, make_config, tmp_path, name):
+    hook_config = {**DEFAULT_APPROVAL_CONFIG, "measurement": {"SR": _measurement_block()}}
+    return hook_runner(
+        "osprey_approval.py",
+        "mcp__python__pyaml_apply",
+        {"record": name, "approved_view_sha256": "ab" * 32},
+        config_path=make_config(GUARDED_ALWAYS_CONFIG),
+        cwd=tmp_path,
+        hook_config=hook_config,
+    )
+
+
+def test_the_hook_restates_the_correction_record_directory(hook_module):
+    from osprey.mcp_server.python_executor.tools._pyaml_correction import CORRECTIONS_DIR
+
+    assert hook_module("osprey_approval")._PYAML_CORRECTIONS_DIR == CORRECTIONS_DIR
+
+
+def test_the_correction_prompt_shows_every_setpoint_and_binds_the_view(
+    tmp_path, hook_runner, make_config, stamp_dir
+):
+    _plant_view(tmp_path)
+    name = _store_correction(stamp_dir)
+
+    result = _apply(hook_runner, make_config, tmp_path, name)
+
+    assert _decision(result) == "ask"
+    reason = _reason(result)
+    digest = hashlib.sha256(_VIEW_BYTES).hexdigest()
+    listed = "".join(f'\n  "{address}": 50.0 -> 51.5' for address in _QUADS)
+    assert (
+        f'Model: SR | Correction: "tune"\nSetpoints written: 2{listed}\n'
+        'Present: [0.262, 0.214] ("tune monitor")\nTarget: [0.25, 0.2]\nPredicted: [0.25, 0.2]\n'
+        f"Record: {name}\npyAML view: {_VIEW_RELATIVE}, sha256 {digest}\n"
+    ) in reason
+    assert _updated(result)["approved_view_sha256"] == digest
+
+
+@pytest.mark.parametrize(("setpoints", "shown"), [(1, 1), (3, 3), (23, 5)])
+def test_a_terminal_shows_what_a_correction_writes(
+    tmp_path, hook_runner, make_config, stamp_dir, setpoints, shown
+):
+    _plant_view(tmp_path)
+    written = [
+        {"address": f"SR:QF:{n:02d}:SP", "before": 50.0, "after": 51.5}
+        for n in range(1, setpoints + 1)
+    ]
+    name = _store_correction(stamp_dir, setpoints=written)
+
+    result = _apply(hook_runner, make_config, tmp_path, name)
+
+    rows = result["hookSpecificOutput"]["permissionDecisionReason"].split("\n")
+    cut = len(rows) > 11
+    assert cut is (setpoints > 1)
+    assert cut is rows[2].startswith("LONG: ")
+    assert f"> Setpoints written: {setpoints}" in rows[:10]
+    assert sum(": 50.0 -> 51.5" in row for row in rows[:10]) == shown
+
+
+def test_a_correction_record_whose_bytes_changed_is_denied(
+    tmp_path, hook_runner, make_config, stamp_dir
+):
+    from osprey.mcp_server.python_executor.tools._pyaml_correction import CORRECTIONS_DIR
+
+    _plant_view(tmp_path)
+    name = _store_correction(stamp_dir)
+    path = stamp_dir / CORRECTIONS_DIR / f"{name}.json"
+    path.write_bytes(path.read_bytes().replace(b"51.5", b"81.5"))
+
+    result = _apply(hook_runner, make_config, tmp_path, name)
+
+    assert _denied_reason(result) == (
+        f"pyaml_apply: correction record {name} differs from the one pyaml_correct stored"
+    )
+
+
+def test_a_correction_computed_on_another_view_is_denied(
+    tmp_path, hook_runner, make_config, stamp_dir
+):
+    _plant_view(tmp_path)
+    name = _store_correction(stamp_dir, view_sha256="cd" * 32)
+
+    result = _apply(hook_runner, make_config, tmp_path, name)
+
+    assert "was computed on another pyAML view of SR" in _denied_reason(result)
+
+
+@pytest.mark.usefixtures("stamp_dir")
+@pytest.mark.parametrize("name", ["ab" * 32, "../../etc/passwd", None])
+def test_a_correction_name_with_no_stored_record_is_denied(
+    tmp_path, hook_runner, make_config, name
+):
+    _plant_view(tmp_path)
+
+    result = _apply(hook_runner, make_config, tmp_path, name)
+
+    assert _denied_reason(result).startswith("pyaml_apply: ")
 
 
 def test_a_view_whose_bytes_differ_from_the_record_is_denied(tmp_path, hook_runner, make_config):
@@ -2302,7 +2891,7 @@ def test_the_prompt_lists_only_what_the_blocks_map_steps(tmp_path, hook_runner, 
     result = _measure(hook_runner, make_config, tmp_path, {"kind": "orm"}, block=block)
 
     listed = "".join(f'\n  "{address}"' for address in _HCOR)
-    assert f"Setpoints stepped: {len(_HCOR)}{listed}" in _reason(result)
+    assert f"Setpoints written: {len(_HCOR)}{listed}" in _reason(result)
     assert all(address not in _reason(result) for address in _VCOR)
 
 
@@ -2319,7 +2908,7 @@ def test_a_host_and_a_container_render_resolve_the_same_view(
     result = _measure(hook_runner, make_config, tmp_path, {"kind": "orm"}, cwd=render)
 
     assert _decision(result) == "ask"
-    assert f"pyAML view: {_VIEW_RELATIVE}\n" in _reason(result)
+    assert f"pyAML view: {_VIEW_RELATIVE}, sha256 " in _reason(result)
 
 
 def test_the_measurement_stamp_holds_its_two_approved_fields(
@@ -2407,15 +2996,15 @@ def test_by_follows_the_blocks_by_kinds(tmp_path, hook_runner, make_config):
 
 def test_correctors_narrow_only_the_blocks_corrector_roles(tmp_path, hook_runner, make_config):
     _plant_view(tmp_path)
-    named = {"kind": "orm", "correctors": [_VCOR[0]]}
+    named = {"kind": "orm", "correctors": [_VCOR_DEVICE]}
 
     narrowed = _measure(hook_runner, make_config, tmp_path, named)
     whole = _measure(
         hook_runner, make_config, tmp_path, named, block=_measurement_block(corrector_roles={})
     )
 
-    assert f'Setpoints stepped: 1\n  "{_VCOR[0]}"' in _reason(narrowed)
-    assert f"Setpoints stepped: {len(_HCOR) + len(_VCOR)}\n" in _reason(whole)
+    assert f'Setpoints written: 1\n  "{_VCOR[0]}"' in _reason(narrowed)
+    assert f"Setpoints written: {len(_HCOR) + len(_VCOR)}\n" in _reason(whole)
 
 
 def _registered_kind_facts():
@@ -2460,7 +3049,7 @@ def test_a_registered_kind_is_asked_naming_its_stepped_channels(tmp_path, hook_r
     assert _decision(result) == "ask"
     stepped = [*_HCOR[:2], *_VCOR]
     listed = "".join(f'\n  "{address}"' for address in stepped)
-    assert f"Setpoints stepped: {len(stepped)}{listed}" in _reason(result)
+    assert f"Setpoints written: {len(stepped)}{listed}" in _reason(result)
 
 
 def test_the_hook_restates_the_view_writers_names(hook_module):
@@ -2475,11 +3064,12 @@ def test_the_hook_restates_the_view_writers_names(hook_module):
 # The write switch's position decides for a governed tool
 # ---------------------------------------------------------------------------
 
-GOVERNED_PREFIXES = ["mcp__controls__", "mcp__python__", "mcp__bluesky__", "mcp__phoebus__"]
+GOVERNED_PREFIXES = ["mcp__controls__", "mcp__python__", "mcp__bluesky__"]
 
-#: A render whose governed set is the framework's; `phoebus_drive` keeps its policy.
+#: A render whose governed set is the framework's.
 GOVERNED_HOOK_CONFIG = {
     "server_prefixes": GOVERNED_PREFIXES,
+    "framework_prefixes": GOVERNED_PREFIXES,
     "approval_prefixes": GOVERNED_PREFIXES,
     "write_tools": [
         "mcp__controls__channel_write",
@@ -2488,7 +3078,6 @@ GOVERNED_HOOK_CONFIG = {
         "mcp__python__pyaml_measure",
         "mcp__bluesky__queue_add",
         "mcp__bluesky__queue_start",
-        "mcp__phoebus__phoebus_drive",
     ],
     "governed_tools": [
         "mcp__controls__channel_write",
@@ -2501,14 +3090,23 @@ GOVERNED_HOOK_CONFIG = {
     "lane_addressed_tools": ["queue_add", "queue_start", "queue_stop", "queue_remove"],
 }
 
+#: A facility write tool that is not governed: a ``control_system.write_tools``
+#: entry on an approval-only server keeps its own policy.
+POLICY_WRITE = "mcp__plc__set_output"
+POLICY_WRITE_CALL = {"value": 1.5}
+POLICY_WRITE_HOOK_CONFIG = {
+    **GOVERNED_HOOK_CONFIG,
+    "server_prefixes": [*GOVERNED_PREFIXES, "mcp__plc__"],
+    "approval_prefixes": [*GOVERNED_PREFIXES, "mcp__plc__"],
+    "write_tools": [*GOVERNED_HOOK_CONFIG["write_tools"], POLICY_WRITE],
+}
+
 CHANNEL_WRITE = "mcp__controls__channel_write"
 CHANNEL_WRITE_CALL = {"operations": [{"channel": "TEST:PV", "value": 1.0}]}
 EXECUTE = "mcp__python__execute"
 READONLY_CODE = {"code": "x = 1\n", "execution_mode": "readonly"}
 READWRITE_CODE = {"code": "x = 1\n", "execution_mode": "readwrite"}
 STORE_CODE = {"code": "print('control_context.json')\n", "execution_mode": "readonly"}
-PHOEBUS_DRIVE = "mcp__phoebus__phoebus_drive"
-PHOEBUS_CALL = {"widget": "QF_setpoint", "verb": "set", "value": "1.5"}
 QUEUE_ADD = "mcp__bluesky__queue_add"
 QUEUE_START = "mcp__bluesky__queue_start"
 
@@ -2710,10 +3308,12 @@ def test_a_refused_governed_write_defers(governed):
     ("policy", "expected"),
     [("skip", "allow"), ("always", "ask")],
 )
-def test_phoebus_drive_at_allowed_follows_its_policy(governed, policy, expected):
-    approval = {"enabled": True, "default_policy": "always", "tools": {"phoebus_drive": policy}}
+def test_an_ungoverned_write_at_allowed_follows_its_policy(governed, policy, expected):
+    approval = {"enabled": True, "default_policy": "always", "tools": {"set_output": policy}}
 
-    result = governed.run(PHOEBUS_DRIVE, PHOEBUS_CALL, "allowed", approval)
+    result = governed.run(
+        POLICY_WRITE, POLICY_WRITE_CALL, "allowed", approval, hook_config=POLICY_WRITE_HOOK_CONFIG
+    )
 
     assert _decision(result) == expected
     if expected == "ask":
@@ -2722,14 +3322,19 @@ def test_phoebus_drive_at_allowed_follows_its_policy(governed, policy, expected)
         assert "position" not in stamp
 
 
-def test_phoebus_drive_still_defers_when_refused(governed):
-    assert governed.run(PHOEBUS_DRIVE, PHOEBUS_CALL, "off") is None
+def test_an_ungoverned_write_still_defers_when_refused(governed):
+    result = governed.run(
+        POLICY_WRITE, POLICY_WRITE_CALL, "off", hook_config=POLICY_WRITE_HOOK_CONFIG
+    )
+
+    assert result is None
 
 
 def test_a_dispatch_run_at_allowed_sends_an_ask_carrying_the_binding(dispatch_run):
     result = dispatch_run.run(EXECUTE, READWRITE_CODE, "allowed")
 
     assert _decision(result) == "ask"
+    assert "\nTool: execute | Write switch: allowed\n" in _reason(result)
     assert _updated(result)["approved_target"] == "va"
     stamp = dispatch_run.stamp()
     assert stamp["approver"] == "dispatch_policy"
@@ -2792,6 +3397,7 @@ def test_an_ungoverned_render_keeps_the_policy_path(governed):
 #: A render's hook config with the plan-mode list, in the shape the build writes.
 PLAN_MODE_HOOK_CONFIG = {
     "server_prefixes": ["mcp__controls__", "mcp__bluesky__"],
+    "framework_prefixes": ["mcp__controls__", "mcp__bluesky__"],
     "approval_prefixes": ["mcp__controls__", "mcp__bluesky__"],
     "write_tools": ["mcp__controls__channel_write", "mcp__bluesky__queue_add"],
     "plan_mode_denied_tools": ["mcp__controls__channel_write", "mcp__bluesky__queue_add"],
@@ -3128,6 +3734,7 @@ def test_both_execute_prompts_thread_the_payload_session(
 
 _SESSION_HOOK_CONFIG = {
     "server_prefixes": ["mcp__screens__"],
+    "framework_prefixes": [],
     "approval_prefixes": ["mcp__screens__"],
     "session_ask_groups": [{"label": "draft edits", "tools": ["mcp__screens__add_node"]}],
 }

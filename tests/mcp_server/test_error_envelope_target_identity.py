@@ -56,7 +56,6 @@ def _slot(endpoint: str = "localhost:5064", role: str = "write_access") -> dict:
         "display_name": "Live",
         "endpoint": endpoint,
         "selected_role": role,
-        "real_machine": True,
         "probe_channel": "",
     }
 

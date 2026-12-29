@@ -33,6 +33,7 @@ from collections.abc import Awaitable, Callable, Coroutine, Iterable, Mapping
 from pathlib import Path
 from typing import Any, TypeVar
 
+from osprey.mcp_server.control_system.login_start import NO_TARGET_WORD
 from osprey.services.channel_directory._connectors import (
     NO_SOURCE_REASON,
     SERVED_FIELD,
@@ -62,7 +63,7 @@ from osprey_connectors.archive_targets import archive_targets
 from osprey_connectors.factory import ConnectorFactory
 from osprey_connectors.types import default_target, resolve_archiver_type
 
-__all__ = ["DirectoryService"]
+__all__ = ["DirectoryService", "Listing"]
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +102,10 @@ _ROW_FACETS = ("server", "record_type")
 _CONTRACT_FIELD = {served: field for field, served in SERVED_FIELD.items()}
 
 
+#: The no-source reason of every section while the login has no control target.
+NO_TARGET_REASON = "this login has no control target"
+
+
 @dataclasses.dataclass(frozen=True)
 class _FullSet:
     """Every row of a search, and the request that fetched them."""
@@ -114,6 +119,21 @@ class _TooMany:
 
     def __init__(self, total: int) -> None:
         self.reason = f"too many results to filter ({total}); narrow the search"
+
+
+@dataclasses.dataclass(frozen=True)
+class Listing:
+    """Whether the directory lists a name, and the listed names that end with it.
+
+    Attributes:
+        listed: The directory holds a channel called exactly the name.
+        ending: Listed names that end with the name, at most the limit asked for.
+        more: More listed names end with it than ``ending`` holds.
+    """
+
+    listed: bool
+    ending: tuple[str, ...] = ()
+    more: bool = False
 
 
 class DirectoryService:
@@ -307,6 +327,37 @@ class DirectoryService:
             "record": record,
         }
 
+    async def listing(self, name: str, *, limit: int) -> Listing | None:
+        """Whether the current target's directory lists *name*, and which listed names end with it.
+
+        Args:
+            name: A channel name, compared exactly as typed.
+            limit: The most names ``ending`` holds.
+
+        Returns:
+            The listing, or ``None`` when the directory cannot say: the target
+            has none, or it did not answer. A name that is listed, or one that
+            holds whitespace or a glob character, is answered without ``ending``.
+        """
+        await self._sync()
+        backend, _source, _reason = await self._resolve("channel_directory")
+        if backend is None:
+            return None
+        deadline = self._timeout()
+        described = await self._bounded(backend.describe(name, deadline), deadline)
+        if isinstance(described, Unavailable):
+            return None
+        if described != Outcome.NOT_LISTED:
+            return Listing(listed=True)
+        if not name or any(char.isspace() or char in "*?=" for char in name):
+            return Listing(listed=False)
+        query = DirectoryQuery(name=f"*{name}", page_size=limit + 1)
+        page = await self._bounded(backend.search(query, deadline), deadline)
+        if isinstance(page, Unavailable) or page.outcome == Outcome.UNAVAILABLE:
+            return Listing(listed=False)
+        ending = [row.name for row in page.rows if row.name.endswith(name) and row.name != name]
+        return Listing(listed=False, ending=tuple(ending[:limit]), more=len(ending) > limit)
+
     async def backend(self, kind: str) -> tuple[Any, Any, str | None]:
         """``(backend, source, None)`` for the current target, ``(None, None, reason)`` when none."""
         await self._sync()
@@ -390,9 +441,10 @@ class DirectoryService:
     # -- target and backends ---------------------------------------------
 
     def _position(self) -> tuple[str, int]:
+        """``(target, generation)`` of the record, ``none`` for a login with no target."""
         record = control_context.read_record()
         if record is not None:
-            return record.target, record.generation
+            return record.target or NO_TARGET_WORD, record.generation
         return default_target(self._config.get("control_system")), 0
 
     async def _sync(self) -> str:
@@ -431,6 +483,10 @@ class DirectoryService:
         return built
 
     async def _build(self, kind: str, target: str) -> tuple[Any, Any, str | None]:
+        if target == NO_TARGET_WORD:
+            # No control target: every section answers its no-source form, and
+            # nothing of the default target's alarms or archive is shown.
+            return None, None, NO_TARGET_REASON
         table = service_targets(self._config)
         spec: Any = table[_TARGETS_ROW.get(kind, kind)][target]
         if spec is None:

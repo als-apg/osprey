@@ -197,6 +197,72 @@ export function facilityWallClock(value) {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** `YYYY-MM-DD HH:MM[:SS[.mmm]]`, a `T` allowed for the space. */
+const WALL_CLOCK = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/;
+
+/**
+ * The wall-clock digits of *wall* read as if they were UTC, in epoch ms, or
+ * `NaN` when *wall* is not a valid wall-clock reading.
+ * @param {string} wall
+ * @returns {number}
+ */
+function wallAsUtc(wall) {
+  const m = WALL_CLOCK.exec(wall);
+  if (!m) return Number.NaN;
+  const [year, month, day, hour, minute] = m.slice(1, 6).map(Number);
+  const second = Number(m[6] ?? 0);
+  const ms = Number((m[7] ?? '0').padEnd(3, '0'));
+  if (month < 1 || month > 12 || day < 1 || hour > 23 || minute > 59 || second > 59) {
+    return Number.NaN;
+  }
+  const utc = Date.UTC(year, month - 1, day, hour, minute, second, ms);
+  // Date.UTC rolls 2026-02-30 over into March; a rolled date is not a reading.
+  return utcDay(utc) === `${m[1]}-${m[2]}-${m[3]}` ? utc : Number.NaN;
+}
+
+/**
+ * The `YYYY-MM-DD` digits of epoch ms *utc* read in UTC.
+ * @param {number} utc
+ * @returns {string}
+ */
+function utcDay(utc) {
+  return new Date(utc).toISOString().slice(0, 10);
+}
+
+/**
+ * How far the resolved zone's clock is ahead of UTC at the instant *at*, in ms.
+ * @param {number} at  Epoch ms.
+ * @returns {number}
+ */
+function offsetAt(at) {
+  return wallAsUtc(facilityWallClock(at)) - at;
+}
+
+/**
+ * The instant the resolved zone's clock reads *wall*, as epoch ms: the
+ * inverse of {@link facilityWallClock}, for a page that holds facility
+ * wall-clock readings (`2026-12-20 11:47:00`, the form the backend speaks) and
+ * needs the instant one names.
+ *
+ * A reading the clock shows twice (the hour a zone falls back) is the earlier
+ * instant. A reading it skips (the hour a zone springs forward) is the instant
+ * the same distance past the jump, so `02:30` on such a day is `03:30`.
+ *
+ * @param {string} wall  `YYYY-MM-DD HH:MM[:SS[.mmm]]`; a `T` may stand for the space.
+ * @returns {number} Epoch ms, or `NaN` for a malformed or impossible reading.
+ */
+export function facilityInstant(wall) {
+  const target = wallAsUtc(String(wall ?? '').trim());
+  if (Number.isNaN(target)) return Number.NaN;
+  // The offsets a day either side bound every offset the reading can have.
+  const before = offsetAt(target - DAY_MS);
+  const after = offsetAt(target + DAY_MS);
+  const candidates = [target - before, target - after].filter(
+    (at) => wallAsUtc(facilityWallClock(at)) === target
+  );
+  return candidates.length ? Math.min(...candidates) : target - before;
+}
+
 /**
  * The time of day of *date* in the resolved zone, in ms since its midnight.
  * @param {Date} date

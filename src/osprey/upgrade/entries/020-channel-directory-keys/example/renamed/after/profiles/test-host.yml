@@ -1,0 +1,7 @@
+name: Test host
+extends: ../profile.yml
+exclude:
+  config:
+    channel_directory.display.hidden_properties: [owner]
+config:
+  channel_directory: null

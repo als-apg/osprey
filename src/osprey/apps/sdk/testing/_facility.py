@@ -24,6 +24,8 @@ from typing import Any
 import yaml
 
 from osprey_facility import source_tree
+from osprey_facility.format_stamp import current_facility_format, write_facility_stamp
+from osprey_facility.roots import holds_machine_facts
 
 __all__ = [
     "BPM",
@@ -166,12 +168,20 @@ def deck_tree() -> dict[str, Any]:
                 "deck": _SR_DECK,
                 "wiring": [
                     {
-                        "address": "QF:SP",
+                        "inputs": [{"address": "QF:SP"}],
                         "slices": [{"element": "QFA"}, {"element": "QFB"}],
                         "engine": dict(SETTING),
                     },
-                    {"address": "QD:SP", "element": "QD", "engine": dict(SETTING)},
-                    {"address": "BPM1:X", "element": "BPM1", "engine": dict(READING)},
+                    {
+                        "inputs": [{"address": "QD:SP"}],
+                        "element": "QD",
+                        "engine": dict(SETTING),
+                    },
+                    {
+                        "reads": [{"address": "BPM1:X"}],
+                        "element": "BPM1",
+                        "engine": dict(READING),
+                    },
                 ],
             },
             {
@@ -179,7 +189,9 @@ def deck_tree() -> dict[str, Any]:
                 "engine": "pyat",
                 "deck": _LINE_DECK,
                 "settings": {"pyat": {"solve": "single_pass", "twiss_in": dict(LINE_TWISS)}},
-                "wiring": [{"address": "LQ:SP", "element": "Q1", "engine": dict(SETTING)}],
+                "wiring": [
+                    {"inputs": [{"address": "LQ:SP"}], "element": "Q1", "engine": dict(SETTING)}
+                ],
             },
         ],
         _SR_DECK: sr_deck(),
@@ -204,6 +216,10 @@ def model(tree: Mapping[str, Any], name: str, file: str = _MODELS) -> dict[str, 
 def write_tree(root: Path, tree: Mapping[str, Any]) -> Path:
     """Write a tree under ``root``.
 
+    A ``root`` this call creates is stamped at the current facility format
+    when the written tree holds machine facts, as ``osprey init`` stamps the
+    tree it makes. A ``root`` that already existed is never stamped.
+
     Args:
         root: The ``facility/`` directory to create.
         tree: Path to content.
@@ -211,6 +227,7 @@ def write_tree(root: Path, tree: Mapping[str, Any]) -> Path:
     Returns:
         ``root``.
     """
+    created = not root.exists()
     for rel, data in tree.items():
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -221,4 +238,6 @@ def write_tree(root: Path, tree: Mapping[str, Any]) -> Path:
         else:
             path.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
     root.mkdir(parents=True, exist_ok=True)
+    if created and holds_machine_facts(root):
+        write_facility_stamp(root, current_facility_format())
     return root

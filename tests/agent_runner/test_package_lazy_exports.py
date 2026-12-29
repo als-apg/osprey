@@ -74,7 +74,6 @@ def test_importing_the_package_loads_no_module_of_it_and_no_agent_sdk():
         "osprey.cli.templates.claude_code",
         "osprey.cli.scaffold_cmd",
         "osprey.cli.templates.manifest",
-        "osprey.interfaces.web_terminal.scaffold_gallery_service",
     ],
 )
 def test_the_build_artifact_catalog_costs_no_agent_sdk(module: str) -> None:

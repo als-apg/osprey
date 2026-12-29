@@ -1,7 +1,8 @@
 """The faults of a simulated channel itself, applied by the composite's channel layer.
 
-A scenario's ``channel_faults`` maps an address to one word of
-:data:`CHANNEL_FAULTS`. A fault acts on the channel whether a physics model
+A scenario of the simulator view maps each faulted address to one word of
+:data:`CHANNEL_FAULTS` under ``channel_faults``; the build resolves the
+scenario file's block, keyed by word, to that map. A fault acts on the channel whether a physics model
 wires it or the texture holds it, while its scenario is active:
 
 * ``stuck`` faults a setpoint. A write is accepted and held, and forwarded to
@@ -17,11 +18,15 @@ wires it or the texture holds it, while its scenario is active:
   setpoint holds its writes as ``stuck`` does and reads its demand; its
   readback is the disconnected reading. A setpoint with no readback of its
   own reads its demand and reports the condition itself.
+* ``unreachable`` faults any channel, and is the one fault that withholds a
+  reply: the channel gives no answer while its scenario is active, and
+  answers again, with its current value, once it is not. The in-process
+  connector raises :class:`~osprey_connectors.errors.ChannelUnreachableError`
+  for a read, fails a write with nothing sent and tells its subscriptions the
+  channel disconnected; the served virtual accelerator withholds the channel,
+  so a client's read times out and its write is never sent.
 
-No fault withholds a reply: a read always answers. The one exception is a
-scenario's ``stopped_servers`` (:mod:`~osprey_connectors.simulation.servers`):
-every channel of a stopped server gives no answer while the scenario is
-active, and answers again, with its current value, once it is not.
+Every other fault leaves a read answered.
 
 The module imports only the standard library, so the build's validator and
 the composite share one table.
@@ -51,6 +56,9 @@ _FROZEN = "frozen"
 #: Reads not-a-number, or the activation value, with the ``udf`` condition.
 _DISCONNECTED = "disconnected"
 
+#: Gives no answer.
+_UNREACHABLE = "unreachable"
+
 _NONE = "none"
 _FLOAT = "float"
 _UNDEFINED = "udf"
@@ -77,12 +85,15 @@ class ChannelFault:
             value it served when the fault became active; ``None`` when the
             fault changes no reading.
         severity: The condition a faulted reading reports, or ``None``.
+        answers: False when the faulted channel gives no answer at all, to a
+            read or a write.
     """
 
     roles: frozenset[str]
     write: bool
     read: Callable[[str, object], object] | None
     severity: str | None
+    answers: bool = True
 
 
 #: Every channel fault, by its word.
@@ -97,6 +108,13 @@ CHANNEL_FAULTS: Mapping[str, ChannelFault] = MappingProxyType(
             write=True,
             read=_not_a_number,
             severity=_UNDEFINED,
+        ),
+        _UNREACHABLE: ChannelFault(
+            roles=frozenset({SETPOINT, READBACK, _NONE}),
+            write=False,
+            read=None,
+            severity=None,
+            answers=False,
         ),
     }
 )

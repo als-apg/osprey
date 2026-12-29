@@ -4,8 +4,9 @@
  * and the helpers every writer of it goes through. No DOM, no imports.
  *
  * A filter is `{"<dim>": ["v", ...], ..., "time": {start, end}}`: OR within a
- * dimension, AND across dimensions. `time` is a window, not a facet, so it is
- * never a dimension name and every helper here keeps it. The store's `filters`
+ * dimension, AND across dimensions. `time` is a window and `channel` the exact
+ * channel names of an entry's screen records; neither is a facet, so neither is
+ * ever a dimension name and every helper here keeps them. The store's `filters`
  * key holds only the per-mode tuning knobs; `splitFilters` / `joinFilters`
  * translate between the flat Filters & Options values and the two keys.
  */
@@ -19,6 +20,9 @@
 
 /** The reserved window key. */
 export const TIME = 'time';
+
+/** The reserved key of the screen-record channel names, matched case-sensitively. */
+export const CHANNEL = 'channel';
 
 /** Flat Filters & Options names that are dimensions, with their filter key. */
 const FLAT_DIMENSIONS = /** @type {const} */ (['author', 'source_system']);
@@ -51,20 +55,32 @@ function normalizeTime(raw) {
 }
 
 /**
- * A dimension's values: non-blank strings, deduplicated ignoring case (the
- * first spelling wins), sorted ignoring case. A lone string counts as a list
- * of one.
+ * What two values of `dim` are compared by: the value ignoring case, or the
+ * exact name for `channel`.
+ * @param {string} dim
+ * @param {string} value
+ * @returns {string}
+ */
+export function valueKey(dim, value) {
+  return dim === CHANNEL ? value : value.toLowerCase();
+}
+
+/**
+ * A dimension's values: non-blank strings, deduplicated by `valueKey` (the
+ * first spelling wins) and sorted by it. A lone string counts as a list of one.
+ * @param {string} dim
  * @param {unknown} raw
  * @returns {string[]}
  */
-function normalizeValues(raw) {
+function normalizeValues(dim, raw) {
   const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? [raw] : [];
   /** @type {Map<string, string>} */
   const seen = new Map();
   for (const v of list) {
     if (typeof v !== 'string') continue;
     const s = v.trim();
-    if (s && !seen.has(s.toLowerCase())) seen.set(s.toLowerCase(), s);
+    const key = valueKey(dim, s);
+    if (s && !seen.has(key)) seen.set(key, s);
   }
   return [...seen.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, s]) => s);
 }
@@ -86,7 +102,7 @@ export function normalizeFilter(f) {
       if (time) out[TIME] = time;
       continue;
     }
-    const values = normalizeValues(raw[key]);
+    const values = normalizeValues(key, raw[key]);
     if (values.length) out[key] = values;
   }
   return out;
@@ -109,7 +125,8 @@ export function requestFilter(state) {
 }
 
 /**
- * Drop the dimensions the deployment does not declare. `time` is always kept.
+ * Drop the dimensions the deployment does not declare. `time` and `channel`
+ * are always kept.
  * With no capabilities (null dimensions) the filter is returned unchanged and
  * the API's 422 reports any problem.
  * @param {unknown} f
@@ -123,7 +140,7 @@ export function sanitizeFilter(f, dimensions) {
   /** @type {string[]} */
   const dropped = [];
   for (const key of Object.keys(filter)) {
-    if (key !== TIME && !known.has(key)) {
+    if (key !== TIME && key !== CHANNEL && !known.has(key)) {
       dropped.push(key);
       delete filter[key];
     }
@@ -132,7 +149,7 @@ export function sanitizeFilter(f, dimensions) {
 }
 
 /**
- * Select `value` in `dim` when it is not selected (ignoring case), else
+ * Select `value` in `dim` when it is not selected (by `valueKey`), else
  * deselect it.
  * @param {unknown} filter
  * @param {string} dim
@@ -142,9 +159,9 @@ export function sanitizeFilter(f, dimensions) {
 export function toggleValue(filter, dim, value) {
   const f = normalizeFilter(filter);
   const current = /** @type {string[]} */ (f[dim] ?? []);
-  const lower = value.trim().toLowerCase();
-  const next = current.some((v) => v.toLowerCase() === lower)
-    ? current.filter((v) => v.toLowerCase() !== lower)
+  const wanted = valueKey(dim, value.trim());
+  const next = current.some((v) => valueKey(dim, v) === wanted)
+    ? current.filter((v) => valueKey(dim, v) !== wanted)
     : [...current, value];
   return normalizeFilter({ ...f, [dim]: next });
 }

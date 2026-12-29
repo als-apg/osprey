@@ -1,0 +1,5 @@
+{% set line_decks = served_decks | default([]) | selectattr("periodic", "sameas", false) | list -%}
+{% for deck in line_decks %}- `{{ deck.model }}` (`{{ deck.path }}`): `twiss_in` = beta `{{ deck.twiss_in.beta }}`,
+  alpha `{{ deck.twiss_in.alpha }}`, dispersion `{{ deck.twiss_in.dispersion }}`,
+  closed_orbit `{{ deck.twiss_in.closed_orbit }}`
+{% endfor -%}

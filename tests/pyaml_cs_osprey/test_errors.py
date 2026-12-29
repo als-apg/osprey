@@ -42,9 +42,9 @@ def test_mapped_classes_are_pyaml_exceptions(cls: type) -> None:
 
 def test_a_refusal_is_also_the_runtimes_readonly_refusal() -> None:
     """One ``except`` catches an adapter refusal and the refusal a read-only run's lock raises."""
-    from osprey.runtime import guarded_run
+    from osprey_connectors import run_lock
 
-    assert issubclass(OspreyWriteRefused, guarded_run.OspreyWriteRefused)
+    assert issubclass(OspreyWriteRefused, run_lock.OspreyWriteRefused)
     refused = OspreyWriteRefused("posture is read-only", "Q:SP")
     assert (refused.reason, refused.channel_address) == ("posture is read-only", "Q:SP")
 

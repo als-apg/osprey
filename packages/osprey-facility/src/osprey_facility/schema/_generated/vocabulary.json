@@ -128,6 +128,18 @@
     },
     {
       "abstract": false,
+      "aliases": [
+        "combined-function magnet",
+        "combined function magnet",
+        "multi-function magnet"
+      ],
+      "description": "One magnet whose windings give the beam several strengths. Each strength is a device of its own class and part of this one.",
+      "iri": "https://narad.example.org/schema/shared_semantics/CombinedFunctionMagnet",
+      "name": "CombinedFunctionMagnet",
+      "parent": "Magnet"
+    },
+    {
+      "abstract": false,
       "aliases": [],
       "description": "A control application or controller that commands devices.",
       "iri": "https://narad.example.org/schema/shared_semantics/ControlApplication",
@@ -399,6 +411,39 @@
       "iri": "https://narad.example.org/schema/shared_semantics/Sextupole",
       "name": "Sextupole",
       "parent": "Magnet"
+    },
+    {
+      "abstract": false,
+      "aliases": [
+        "skew octupole"
+      ],
+      "description": "Skew octupole magnet, an octupole turned by 22.5 degrees.",
+      "iri": "https://narad.example.org/schema/shared_semantics/SkewOctupole",
+      "name": "SkewOctupole",
+      "parent": "Octupole"
+    },
+    {
+      "abstract": false,
+      "aliases": [
+        "skew quadrupole",
+        "skew quad",
+        "coupling corrector"
+      ],
+      "description": "Skew quadrupole magnet, a quadrupole turned by 45 degrees, used for coupling correction.",
+      "iri": "https://narad.example.org/schema/shared_semantics/SkewQuadrupole",
+      "name": "SkewQuadrupole",
+      "parent": "Quadrupole"
+    },
+    {
+      "abstract": false,
+      "aliases": [
+        "skew sextupole",
+        "skew sext"
+      ],
+      "description": "Skew sextupole magnet, a sextupole turned by 30 degrees.",
+      "iri": "https://narad.example.org/schema/shared_semantics/SkewSextupole",
+      "name": "SkewSextupole",
+      "parent": "Sextupole"
     },
     {
       "abstract": false,

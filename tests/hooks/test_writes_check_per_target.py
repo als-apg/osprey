@@ -63,6 +63,7 @@ HOOK_CONFIG = {
         "mcp__orbit__",
         "mcp__plc__",
     ],
+    "framework_prefixes": ["mcp__controls__", "mcp__python__", "mcp__bluesky__"],
     "write_tools": [
         "mcp__controls__channel_write",
         "mcp__bluesky__queue_add",
@@ -321,10 +322,9 @@ def classify(tmp_path, monkeypatch):
     path.write_text(json.dumps(HOOK_CONFIG))
     monkeypatch.setenv("OSPREY_HOOK_CONFIG", str(path))
 
-    def run(config, tool, tool_input=None, short=None):
+    def run(config, tool, tool_input=None):
         hook_input = {"tool_name": tool, "tool_input": tool_input or {}, "cwd": str(tmp_path)}
-        short = short or tool.split("__", 2)[-1]
-        return twin.hook_write_target(config, tool, short, hook_input)
+        return twin.hook_write_target(config, tool, hook_input)
 
     return run
 
@@ -422,6 +422,7 @@ def test_the_hook_never_denies_a_lane_tool_with_the_real_machine_off(
         cwd=tmp_path,
         hook_config={
             "server_prefixes": ["mcp__bluesky__"],
+            "framework_prefixes": ["mcp__bluesky__"],
             "write_tools": ["mcp__bluesky__queue_add", "mcp__bluesky__queue_start"],
             "lane_addressed_tools": ["queue_add", "queue_start"],
         },

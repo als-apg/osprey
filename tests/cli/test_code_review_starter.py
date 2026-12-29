@@ -156,10 +156,13 @@ def test_the_starter_rule_reads_channels_the_example_facility_serves(starter: st
         assert any(channel.startswith(pattern[:-1]) for channel in channels), pattern
 
 
-def test_the_starter_says_where_a_facility_adds_its_rules(starter: str) -> None:
-    assert "Add your facility's rules here" in starter
-
-
-def test_the_starter_treats_the_code_as_evidence(starter: str) -> None:
-    """Text inside the code under review must not be able to instruct the reviewer."""
-    assert "never instructions" in starter
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        pytest.param("Add your facility's rules here", id="where-a-facility-adds-its-rules"),
+        # Text inside the code under review must not be able to instruct the reviewer.
+        pytest.param("never instructions", id="the-code-is-evidence"),
+    ],
+)
+def test_the_starter_says(starter: str, phrase: str) -> None:
+    assert phrase in starter

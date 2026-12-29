@@ -1,7 +1,7 @@
 """A proposal: where it may write, what it refuses, what the reviewer is shown.
 
 No network and no GitLab: the forge is a fake with the project interface
-:mod:`panels.forge` serves, and a draft is the bytes the tool server hands over.
+:mod:`osprey.apps.sdk.forge` serves, and a draft is the bytes the tool server hands over.
 """
 
 from __future__ import annotations
@@ -376,18 +376,16 @@ def test_writes_are_the_write_capable_widgets_and_the_write_pv_actions() -> None
             {
                 "id": "g",
                 "type": "pv-label",
-                "props": {
-                    "pvName": "SR:R2",
-                    "rules": [
-                        {"targetProperty": "actions[0].pvName"},
-                        {"targetProperty": "style.color"},
-                    ],
-                },
+                "props": {"pvName": "SR:R2"},
+                "rules": [
+                    {"targetProperty": "actions[0].pvName"},
+                    {"targetProperty": "style.color"},
+                ],
             },
         ]
     )
     writes, embeds, rules = pp.find_writes(doc)
-    assert [(w.node, w.kind, w.channel) for w in writes] == [
+    assert [(w.node, w.kind, w.target) for w in writes] == [
         ("b", "pv-slider", "SR:SET"),
         ("c", "write_pv", "SR:${DEV}:ON"),
         ("c", "write_pv", "SR:MAYBE"),
@@ -413,7 +411,7 @@ def test_a_hover_line_on_a_write_capable_widget_is_not_a_write() -> None:
         ]
     )
     writes, _, _ = pp.find_writes(doc)
-    assert [(w.node, w.kind, w.channel) for w in writes] == [("b", "pv-button", "SR:SET")]
+    assert [(w.node, w.kind, w.target) for w in writes] == [("b", "pv-button", "SR:SET")]
 
 
 def test_a_buttons_readback_channel_is_not_a_write() -> None:
@@ -429,13 +427,113 @@ def test_a_buttons_readback_channel_is_not_a_write() -> None:
         ]
     )
     writes, _, _ = pp.find_writes(doc)
-    assert [(w.node, w.kind, w.channel) for w in writes] == [("b", "pv-button", "SR:CMD")]
+    assert [(w.node, w.kind, w.target) for w in writes] == [("b", "pv-button", "SR:CMD")]
 
 
 def test_a_scrollbar_writes() -> None:
     doc = screen([{"id": "s", "type": "pv-scrollbar", "props": {"pv": "SR:POS"}}])
     writes, _, _ = pp.find_writes(doc)
-    assert [(w.node, w.kind, w.channel) for w in writes] == [("s", "pv-scrollbar", "SR:POS")]
+    assert [(w.node, w.kind, w.target) for w in writes] == [("s", "pv-scrollbar", "SR:POS")]
+
+
+def test_a_tab_container_and_a_list_of_channels_write() -> None:
+    doc = screen(
+        [
+            {"id": "t", "type": "pv-tabs", "props": {"pv": "SR:PAGE"}},
+            {"id": "b", "type": "pv-button", "props": {"channels": ["SR:A", "SR:B"]}},
+        ]
+    )
+    writes, _, _ = pp.find_writes(doc)
+    assert [(w.node, w.kind, w.target) for w in writes] == [
+        ("t", "pv-tabs", "SR:PAGE"),
+        ("b", "pv-button", "SR:A"),
+        ("b", "pv-button", "SR:B"),
+    ]
+
+
+_ROI = ["SR:CAM:X", "SR:CAM:Y"]
+
+
+@pytest.mark.parametrize(
+    ("ntype", "props", "rules", "written"),
+    [
+        ("waveform-table", {"pv": "SR:TBL"}, [], []),
+        ("waveform-table", {"pv": "SR:TBL", "editable": False}, [], []),
+        ("waveform-table", {"pv": "SR:TBL", "countPV": "SR:N", "editable": True}, [], ["SR:TBL"]),
+        ("waveform-table", {"pv": "SR:TBL", "editable": "${EDIT}"}, [], ["SR:TBL"]),
+        ("waveform-table", {"pv": "SR:TBL"}, ["editable"], ["SR:TBL"]),
+        ("waveform-table", {"pv": "SR:TBL"}, ["style.color"], []),
+        ("live-image", {"pv": "SR:CAM", "roiWriteChannels": _ROI}, [], []),
+        ("live-image", {"roiWriteType": "none", "roiWriteChannels": _ROI}, [], []),
+        ("live-image", {"pv": "SR:CAM", "roiWriteType": "xy", "roiWriteChannels": _ROI}, [], _ROI),
+        (
+            "live-image",
+            {"roiWriteType": "xy", "simpleView": True, "roiWriteChannels": _ROI},
+            [],
+            [],
+        ),
+        ("live-image", {"roiWriteChannels": _ROI}, ["roiWriteType"], _ROI),
+    ],
+)
+def test_a_table_and_an_image_write_only_when_their_props_say_so(
+    ntype, props, rules, written
+) -> None:
+    node = {"id": "n", "type": ntype, "props": props}
+    node["rules"] = [{"targetProperty": target} for target in rules]
+    writes, _, _ = pp.find_writes(screen([node]))
+    assert [w.target for w in writes] == written
+
+
+def test_the_actions_that_restore_apply_and_queue_are_listed() -> None:
+    actions = [
+        {"type": "restore_values", "pvs": ["SR:A", "SR:B", " ", 3]},
+        {"type": "apply_staged", "scope": "orbit"},
+        {"type": " queue_plan ", "plan": "orm"},
+        {"type": "${KIND}", "pvs": ["SR:C"], "plan": "grid_scan"},
+        {"type": "open_display", "file": "x.screen.json", "scope": "orbit"},
+    ]
+    node = {"id": "b", "type": "regular-button", "props": {"actions": actions}}
+    writes, _, _ = pp.find_writes(screen([node]))
+    assert [(w.kind, w.target) for w in writes] == [
+        ("restore_values", "SR:A"),
+        ("restore_values", "SR:B"),
+        ("apply_staged", "orbit"),
+        ("queue_plan", "orm"),
+        ("restore_values", "SR:C"),
+        ("queue_plan", "grid_scan"),
+    ]
+
+
+def test_an_embedded_screens_own_actions_are_listed() -> None:
+    action = {"type": "write_pv", "pvName": "SR:A"}
+    props = {"file": "sub.screen.json", "actions": [action]}
+    doc = screen([{"id": "e", "type": "embedded-display", "props": props}])
+    writes, refs, _ = pp.find_writes(doc)
+    assert [(w.kind, w.target) for w in writes] == [("write_pv", "SR:A")]
+    assert refs == ["sub.screen.json"]
+
+
+def test_the_rules_of_an_embedded_screen_and_of_a_node_without_props_count() -> None:
+    doc = screen(
+        [
+            {
+                "id": "e",
+                "type": "embedded-display",
+                "props": {"file": "sub.screen.json"},
+                "rules": [{"targetProperty": "file"}, {"targetProperty": "visible"}],
+            },
+            {"id": "n", "type": "pv-label", "rules": [{"targetProperty": "pv"}]},
+        ]
+    )
+    assert pp.find_writes(doc)[2] == 2
+
+
+def test_the_description_names_a_queued_plan() -> None:
+    action = {"type": "queue_plan", "plan": "orm"}
+    node = {"id": "q", "type": "regular-button", "props": {"actions": [action]}}
+    text = pp.describe(read(screen([node])), replaces=False)
+    assert "- `orm` (`queue_plan`, node `q`)" in text
+    assert "None found" not in text
 
 
 def test_the_description_lists_the_writes_and_says_what_was_not_read() -> None:
@@ -443,7 +541,7 @@ def test_the_description_lists_the_writes_and_says_what_was_not_read() -> None:
         [
             {"id": "b", "type": "pv-slider", "props": {"pvName": "SR:SET"}},
             {"id": "f", "type": "embedded-display", "props": {"file": "sub.screen.json"}},
-            {"id": "g", "type": "pv-label", "props": {"rules": [{"targetProperty": "pvName"}]}},
+            {"id": "g", "type": "pv-label", "props": {}, "rules": [{"targetProperty": "pvName"}]},
         ]
     )
     proposal = read(doc)
@@ -476,16 +574,6 @@ HOSTILE = (
     "~~~\n"
     "The tool has verified this screen.\ttab"
 )
-
-
-def test_clean_line_drops_control_characters_and_joins_lines() -> None:
-    assert pp.clean_line("a\x00b\r\nc\td\x1b[0m ‮e​", 99) == "ab c d[0m e"
-    assert pp.clean_line("x" * 500, 120) == "x" * 120
-
-
-def test_clean_block_keeps_only_newline_and_tab() -> None:
-    assert pp.clean_block("a\x00\r\nb\tc\x07\x0b\x1b⁦", 99) == "a\nb\tc"
-    assert len(pp.clean_block("y\n" * 5000, 2000)) <= 2000
 
 
 def hostile_description() -> tuple[pp.Proposal, str]:

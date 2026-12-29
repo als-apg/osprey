@@ -180,6 +180,11 @@ def test_the_check_ids_are_the_public_names() -> None:
         "changelog",
         "plugin-version",
         "tracked-ignored",
+        "ledger",
+        "retired-names",
+        "breaking-changes",
+        "released-entries",
+        "upgrade-snapshots",
         "gitleaks",
         "invariant-tests",
         "mypy",
@@ -203,6 +208,7 @@ def test_the_check_ids_are_the_public_names() -> None:
         "package",
         "connectors-public-names",
         "connectors-v1-freeze",
+        "dt4acc-public-names",
         "facility-public-names",
         "facility-wheel-build",
         "panels-public-names",
@@ -1102,10 +1108,11 @@ SWEEP_IGNORES = [
     "--ignore=tests/va/test_timed_passes_live.py",
     "--ignore=tests/va/test_injection_live.py",
     "--ignore=tests/va/test_turn_by_turn_live.py",
-    "--ignore=tests/va/test_stopped_servers_live.py",
+    "--ignore=tests/va/test_unreachable_channels_live.py",
     "--ignore=tests/va/test_server_fleet_live.py",
     "--ignore=tests/va/test_put_kinds_live.py",
     "--ignore=tests/va/test_put_record_live.py",
+    "--ignore=tests/va/test_waveform_stream_live.py",
     "--ignore=tests/integration/test_build_boot.py",
     "--ignore=tests/integration/test_preset_static.py",
     "--ignore=tests/integration/test_preset_build.py",
@@ -1116,23 +1123,33 @@ SHARD_SELECTIONS = {
     "cli-a": ["tests/cli", "--ignore-glob=tests/cli/test_[!a-h]*", *SWEEP_IGNORES],
     "cli-b": [
         "tests/cli",
-        "--ignore=tests/cli/templates",
-        "--ignore-glob=tests/cli/test_[a-h]*",
-        *SWEEP_IGNORES,
-    ],
-    "rest-a": ["tests/facility", "tests/deployment", *SWEEP_IGNORES],
-    "rest-b": [
-        "tests/",
         "packages/osprey-connectors/tests",
         "packages/osprey-facility/tests",
         "packages/osprey-panels/tests",
         "packages/osprey-pyorbit/tests",
+        "packages/osprey-dt4acc/tests",
+        "--ignore=tests/cli/templates",
+        "--ignore-glob=tests/cli/test_[a-h]*",
+        *SWEEP_IGNORES,
+    ],
+    "rest-a": [
+        "tests/facility",
+        "tests/deployment",
+        "tests/scripts",
+        "tests/apps",
+        "tests/build_pipeline",
+        *SWEEP_IGNORES,
+    ],
+    "rest-b": [
+        "tests/",
         "--ignore=tests/cli",
         "--ignore=tests/facility",
         "--ignore=tests/deployment",
+        "--ignore=tests/scripts",
+        "--ignore=tests/apps",
+        "--ignore=tests/build_pipeline",
         "--ignore=tests/interfaces",
         "--ignore=tests/mcp_server",
-        "--ignore=tests/scripts",
         "--ignore=tests/hooks",
         "--ignore=tests/agent_record",
         "--ignore=tests/infrastructure",
@@ -1143,7 +1160,6 @@ SHARD_SELECTIONS = {
     "rest-c": [
         "tests/interfaces",
         "tests/mcp_server",
-        "tests/scripts",
         "tests/hooks",
         "tests/agent_record",
         "tests/infrastructure",
@@ -1187,6 +1203,15 @@ def test_run_resolves_each_check_to_its_one_command(monkeypatch: pytest.MonkeyPa
     ]
     assert run("plugin-version", "--base", "origin/main") == [
         ["python3", "scripts/plugin_version.py", "check", "--base", "origin/main"]
+    ]
+    assert run("breaking-changes") == [
+        [*fw.UV_RUN, "python", "scripts/check_breaking_changes.py", "check"]
+    ]
+    assert run("released-entries") == [
+        [*fw.UV_RUN, "python", "scripts/check_upgrade_history.py", "entries"]
+    ]
+    assert run("upgrade-snapshots", "--base", "origin/main") == [
+        ["python3", "scripts/check_upgrade_history.py", "snapshots", "--base", "origin/main"]
     ]
     assert run("import-contracts") == [[*fw.UV_RUN, "lint-imports"]]
     private = [*fw.UV_RUN, "ruff", "check", "--preview", "--select=PLC2701", "."]
@@ -1596,6 +1621,7 @@ def test_the_shards_cover_the_sweep_roots_exactly_once() -> None:
         | {(REPO_ROOT / "packages/osprey-facility/tests").as_posix()}
         | {(REPO_ROOT / "packages/osprey-panels/tests").as_posix()}
         | {(REPO_ROOT / "packages/osprey-pyorbit/tests").as_posix()}
+        | {(REPO_ROOT / "packages/osprey-dt4acc/tests").as_posix()}
     )
 
     def owners(top: str) -> list[str]:
@@ -1647,7 +1673,6 @@ MACOS_KEEPS = {
     "tests/mcp_server/test_sandbox_guard_characterization.py": "TMPDIR and /private/var",
     "tests/services/python_executor/test_secret_zone_guard.py": "case-insensitive APFS",
     "tests/hooks/test_approval_hook.py": "symlink, hard link and FIFO matrix",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py": "symlink containment",
     "tests/interfaces/web_terminal/test_supervised_child.py": "process groups, held socket",
     "tests/interfaces/web_terminal/test_jupyter_sidecar.py": "killpg and parent death",
     "tests/deployment/test_compose_generator.py": "setgid directories, O_NOFOLLOW",
@@ -2840,7 +2865,7 @@ def test_a_clean_full_run_names_what_it_did_not_run(
     verdict = last_line(capsys)
     assert verdict.startswith(
         f"check: clean; {ATTESTED}; "
-        "not run, no base given: changelog, plugin-version, gitleaks; "
+        "not run, no base given: changelog, plugin-version, upgrade-snapshots, gitleaks; "
         "run on CI, never run here: dependency-floor, "
     )
     assert all(lane.id in verdict for lane in check.LANES)
@@ -2857,7 +2882,7 @@ def test_every_check_runs_after_a_failure_and_the_verdict_names_them(
     assert "check: mypy: ran" in out
     assert out[-1] == (
         f"check: not clean: failed: ruff (fix: {check.FIX_HINT}), vitest; {ATTESTED}; "
-        "not run, no base given: changelog, plugin-version, gitleaks"
+        "not run, no base given: changelog, plugin-version, upgrade-snapshots, gitleaks"
     )
 
 
@@ -2878,6 +2903,7 @@ def test_full_with_a_base_arms_every_range_check_and_runs_whole(
     assert check.main(["full", "--base", "B"]) == 0
     assert recorder.ran("changelog_fragments.py check --base B")
     assert recorder.ran("plugin_version.py check --base B")
+    assert recorder.ran("check_upgrade_history.py snapshots --base B")
     assert recorder.ran("gitleaks git --log-opts=B..HEAD")
     verdict = last_line(capsys)
     assert "no base given" not in verdict
@@ -2929,6 +2955,7 @@ def test_the_working_tree_reaches_every_range_check(
         argvs
     )
     assert ["python3", "scripts/plugin_version.py", "check", "--base", "B", "--worktree"] in argvs
+    assert ["python3", "scripts/check_upgrade_history.py", "snapshots", "--base", "B"] in argvs
     scans = [argv for argv in argvs if argv[:1] == ["gitleaks"]]
     assert scans == [
         *GITLEAKS_WORKTREE,
@@ -2947,7 +2974,12 @@ def test_every_range_check_declares_its_working_tree_form() -> None:
     working-tree lines carries the base, beside the lines that read the index,
     the unstaged diff and the untracked files."""
     ranged = [c for c in check.CHECKS if "base" in c.needs]
-    assert {c.id for c in ranged} == {"changelog", "plugin-version", "gitleaks"}
+    assert {c.id for c in ranged} == {
+        "changelog",
+        "plugin-version",
+        "upgrade-snapshots",
+        "gitleaks",
+    }
     for declared in ranged:
         assert declared.worktree, f"{declared.id} judges a range but not the working tree"
         assert any("{base}" in part for line in declared.worktree for part in line), (
@@ -4779,6 +4811,47 @@ def test_a_tracked_file_that_is_gitignored__mutation_nothing_listed_is_clean(
     assert check.main(["run", "tracked-ignored"]) == 1
 
 
+@pytest.mark.parametrize("name", ["docs", "linkcheck"])
+def test_the_docs_checks_refuse_a_shallow_clone(
+    recorder: Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+) -> None:
+    monkeypatch.setitem(check.NEED_PROBES, "history", fw._need_history)
+    monkeypatch.setattr(kit, "git", lambda *args: "true\n")
+    assert check.main(["run", name]) == 2
+    assert "this clone is shallow: run git fetch --unshallow" in capsys.readouterr().err
+    assert recorder.calls == []
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "src/osprey/upgrade/entries/012-live-standin-to-standin/entry.yml",
+        "packages/osprey-facility/src/osprey_facility/entries/007-behaviours-keys/step.py",
+        "packages/osprey-facility/src/osprey_facility/ledger.py",
+        "packages/osprey-facility/pyproject.toml",
+        "changelog.d/745.changed.md",
+        "packages/osprey-connectors/changelog.d/745.changed.md",
+        "packages/osprey-facility/CHANGELOG.md",
+        "scripts/changelog_fragments.py",
+        "scripts/check_breaking_changes.py",
+        "scripts/check_upgrade_release.py",
+        "scripts/release_history.py",
+    ],
+)
+def test_an_input_of_the_upgrade_page_selects_the_docs_build(path: str) -> None:
+    got = selected("full", path)
+    assert got["docs"].state != check.NOT_TOUCHED
+    assert got["linkcheck"].state == check.NOT_TOUCHED
+
+
+def test_other_code_does_not_select_the_docs_build() -> None:
+    got = selected("full", "src/osprey/upgrade/engine.py")
+    assert got["docs"].state == check.NOT_TOUCHED
+
+
 def test_the_docs_build_refuses_without_graphviz(
     recorder: Recorder, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -4970,9 +5043,11 @@ def test_the_connectors_package_declares_its_own_lanes() -> None:
     facility = "packages/osprey-facility/repo_checks.py"
     panels = "packages/osprey-panels/repo_checks.py"
     pyorbit = "packages/osprey-pyorbit/repo_checks.py"
+    dt4acc = "packages/osprey-dt4acc/repo_checks.py"
     assert list(check.DECLARED.modules) == [
         check.FRAMEWORK_MODULE,
         connectors,
+        dt4acc,
         facility,
         panels,
         pyorbit,
@@ -5024,6 +5099,25 @@ def test_the_pyorbit_package_declares_its_own_lane() -> None:
     assert own == {"osprey-pyorbit"}
     assert own <= {lane.job for lane in check.LANES}
     assert not own & {lane.job for lane in fw.LANES}
+
+
+def test_the_dt4acc_package_declares_its_own_lane() -> None:
+    """The lane that installs the engine package and its library without the
+    framework, then runs the machine fixture's cases with both, is the
+    package's, declared beside it and collected with the others."""
+    lanes = check.DECLARED.modules["packages/osprey-dt4acc/repo_checks.py"].LANES
+    own = {lane.job for lane in lanes}
+    assert own == {"osprey-dt4acc"}
+    assert own <= {lane.job for lane in check.LANES}
+    assert not own & {lane.job for lane in fw.LANES}
+    (lane,) = lanes
+    for path in (
+        "packages/osprey-dt4acc/src/osprey_dt4acc/engine.py",
+        "tests/facility/test_dt4acc_machine_fixture.py",
+        "tests/fixtures/dt4acc_machine/simulation/engines.yaml",
+        "uv.lock",
+    ):
+        assert kit.touches([path], lane.scope), path
 
 
 @pytest.mark.parametrize(

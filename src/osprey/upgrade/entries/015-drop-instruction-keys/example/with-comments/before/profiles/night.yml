@@ -1,0 +1,3 @@
+name: Night shift
+extends: ../profile.yml
+claude_md_template: CLAUDE.night.md.j2

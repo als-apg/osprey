@@ -21,6 +21,7 @@ import yaml
 from osprey.cli.build_persistence import _persist_mcp_servers
 from osprey.cli.build_profile_load import _parse_profile
 from osprey.cli.build_profile_schema import McpServerDef
+from osprey.registry.mcp import facility_write_tools, framework_server_prefixes, resolve_servers
 from osprey_connectors.errors import BuildProfileError
 
 _LOADER_LOGGER = "osprey.cli.build_profile_load"
@@ -93,23 +94,20 @@ def test_malformed_writes_is_a_build_error_naming_the_server(writes, fragment):
 
 
 @pytest.mark.parametrize(
-    ("server", "fragment"),
+    ("server", "tool"),
     [
-        (_server(writes=["set_magnet", "execute"]), "writes entry 'execute'"),
-        (_server(writes=["queue_start"]), "writes entry 'queue_start'"),
-        (
-            _server(writes=["set_magnet"], permissions={"ask": ["pyaml_measure"]}),
-            "permissions entry 'pyaml_measure'",
-        ),
+        (_server(writes=["set_magnet", "execute"]), "execute"),
+        (_server(writes=["queue_start"]), "queue_start"),
+        (_server(writes=["set_magnet"], permissions={"ask": ["pyaml_measure"]}), "pyaml_measure"),
     ],
 )
-def test_a_write_tool_with_a_reserved_name_is_a_build_error(server, fragment):
-    with pytest.raises(BuildProfileError) as excinfo:
-        _parse_profile(_raw(server))
-    message = str(excinfo.value)
-    assert "'facility'" in message
-    assert fragment in message
-    assert "reserves" in message
+def test_a_write_tool_named_like_a_framework_tool_is_gated_as_the_servers_own(server, tool):
+    """The hooks know a framework tool by its full name, so the name builds and the
+    tool is gated as one of this server's writes, never as the framework's."""
+    _parse_profile(_raw(server))
+    servers = resolve_servers({"servers": {"facility": server}}, {})
+    assert f"mcp__facility__{tool}" in facility_write_tools(servers)
+    assert "mcp__facility__" not in framework_server_prefixes(servers)
 
 
 @pytest.mark.parametrize(

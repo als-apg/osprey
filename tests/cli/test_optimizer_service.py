@@ -50,7 +50,7 @@ _CONTROL_SYSTEM: dict[str, Any] = {
     "writes": "allowed",
     "connector": {
         "virtual_accelerator": {},
-        "live_standin": {"host": "live-standin", "port": 5070},
+        "standin": {"host": "standin", "port": 5070},
     },
 }
 
@@ -224,9 +224,19 @@ def test_a_writing_tier_brings_the_limits_database_and_the_control_tree() -> Non
     assert any(m.endswith(f":{tree}:ro") for m in mounts)
 
 
-def test_a_read_only_tier_mounts_neither() -> None:
+@pytest.mark.parametrize("control_system", [_CONTROL_SYSTEM, _READ_ONLY_CONTROL_SYSTEM])
+def test_the_limits_database_is_mounted_whenever_the_deployment_has_one(
+    control_system: dict[str, Any],
+) -> None:
+    """With the writes off too: the service tells each knob's limits from the file."""
+    mount = f"{_LIMITS_MOUNT['source']}:{_LIMITS_MOUNT['target']}:ro"
+    for deployed in (True, False):
+        optimizer = _render(limits=deployed, control_system=control_system)["services"]["optimizer"]
+        assert [m for m in optimizer["volumes"] if "channel_limits" in m] == [mount] * deployed
+
+
+def test_a_read_only_tier_mounts_neither_the_control_tree_nor_the_ledger() -> None:
     optimizer = _render(control_system=_READ_ONLY_CONTROL_SYSTEM)["services"]["optimizer"]
-    assert not any("channel_limits" in m for m in optimizer["volumes"])
     assert "OSPREY_CONTROL_CONTEXT_TREE" not in optimizer["environment"]
     assert "OSPREY_WRITE_LEDGER_DIR" not in optimizer["environment"]
     assert not any(write_ledger_relpath() in m for m in optimizer["volumes"])
@@ -318,10 +328,10 @@ def test_no_environments_dir_means_no_mount() -> None:
     ("deployed", "waits_on"),
     [
         pytest.param(("virtual_accelerator",), {"virtual-accelerator"}, id="va"),
-        pytest.param(("live_standin",), {"live-standin"}, id="standin"),
+        pytest.param(("standin",), {"standin"}, id="standin"),
         pytest.param(
-            ("virtual_accelerator", "live_standin"),
-            {"virtual-accelerator", "live-standin"},
+            ("virtual_accelerator", "standin"),
+            {"virtual-accelerator", "standin"},
             id="both",
         ),
         pytest.param((), set(), id="nothing_co_deployed"),

@@ -38,7 +38,12 @@ from osprey.audit.envelope import DECISION_ALLOWED, DECISION_REFUSED
 from osprey.audit.posture import OSPREY_AGENT_DATA_ROOT
 from osprey.mcp_server.control_system import target_state
 from osprey.mcp_server.python_executor import executor
-from osprey.runtime import ControlTargetChangedError, SwitchInProgressError, raw_put_block
+from osprey.runtime import (
+    ControlTargetChangedError,
+    NoControlTargetError,
+    SwitchInProgressError,
+    raw_put_block,
+)
 from osprey.services.python_executor.execution import wrapper
 from osprey_connectors import control_context, posture_store
 from osprey_connectors.errors import (
@@ -410,7 +415,7 @@ REFUSALS = {
 class TestInstallingTheHook:
     """What the shell is asked to trap, and where the asking happens."""
 
-    def test_the_four_refusal_classes_are_registered_as_a_tuple(self, shell):
+    def test_every_refusal_class_is_registered_as_a_tuple(self, shell):
         """``set_custom_exc`` rejects a list, and a subclass check needs a tuple."""
         jupyter_kernel.install_refusal_handler(shell)
 
@@ -420,6 +425,7 @@ class TestInstallingTheHook:
             ChannelWriteBlockedError,
             ChannelLimitsViolationError,
             ControlTargetChangedError,
+            NoControlTargetError,
             ClientLibraryRefusedError,
         }
         assert handler is jupyter_kernel._refusal_handler

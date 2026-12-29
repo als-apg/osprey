@@ -58,7 +58,7 @@ async function flush() {
   for (let i = 0; i < 5; i++) await Promise.resolve();
 }
 
-/** @param {{drawer?: 'status'|'settings'|null}} [opts] */
+/** @param {{drawer?: 'status'|null}} [opts] */
 async function boot({ drawer = null } = {}) {
   mountFixture();
   vi.resetModules();
@@ -118,15 +118,6 @@ describe('status drawer: open and close drive loading and refresh', () => {
     store.setState({ drawer: null });
     await vi.advanceTimersByTimeAsync(120000);
     expect(getStatus).toHaveBeenCalledTimes(2);
-  });
-
-  test('switching to the Settings drawer stops the refresh', async () => {
-    await boot();
-    store.setState({ drawer: 'status' });
-    await flush();
-    store.setState({ drawer: 'settings' });
-    await vi.advanceTimersByTimeAsync(120000);
-    expect(getStatus).toHaveBeenCalledTimes(1);
   });
 
   test('a drawer already open at init loads and refreshes', async () => {

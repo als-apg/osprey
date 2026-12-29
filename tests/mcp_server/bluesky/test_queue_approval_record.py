@@ -99,6 +99,7 @@ def _configure(
     config = {
         "control_system": _ALLOWED_SECTION,
         "approval": _ASKING if approval is None else approval,
+        "services": {"bluesky": {"target": "live"}},
     }
     if governed:
         config["claude_code"] = _GOVERNED

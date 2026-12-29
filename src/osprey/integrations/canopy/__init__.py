@@ -47,6 +47,11 @@ PERSONAL_SUBPATH = ("canopy", "drafts")
 #: one bundle per request, for an admin to review on the host.
 PUSH_SUBPATH = ("canopy", "push")
 
+#: Where a user's screen captures are kept, below the user's agent-data root:
+#: one directory per capture, holding its record and screenshot. The logbook
+#: tools read the same root, so a capture path can be attached to an entry.
+CAPTURES_SUBPATH = ("canopy", "captures")
+
 #: The deployment's screen library, below the deployment repo root (the source
 #: copy the image carries too): the read-only second root handed to the front
 #: process when the directory exists.
@@ -205,7 +210,7 @@ HOST_SECTIONS_ENV = "CANOPY_HOST_SECTIONS_FILE"
 #: screen that library holds (the home screen is configuration; unset, CANOPY
 #: opens its first screen) and ``CANOPY_FACILITY_COLLECTIONS_DIR`` only when
 #: the deployment has a facility collection store; the user's
-#: ``CANOPY_COLLECTIONS_DIR`` is always rendered. The four write names (the PUT
+#: ``CANOPY_COLLECTIONS_DIR`` and ``CANOPY_CAPTURES_DIR`` are always rendered. The four write names (the PUT
 #: relay, its timeout, the write key file and the confirm flag) are always
 #: rendered, and so are the three default queries, the channel catalog's path and the host stylesheets.
 EXPECTED_FRONT_CANOPY_VARS: frozenset[str] = frozenset(
@@ -221,6 +226,7 @@ EXPECTED_FRONT_CANOPY_VARS: frozenset[str] = frozenset(
         "CANOPY_HOME_SCREEN",
         "CANOPY_HOST_SECTIONS_FILE",
         "CANOPY_PUSH_DIR",
+        "CANOPY_CAPTURES_DIR",
         "CANOPY_CACHE_DIR",
         "CANOPY_VIEWS_DIR",
         "CANOPY_VIEWER_DIST",
@@ -262,6 +268,7 @@ __all__ = [
     "ACCESS_HEADER",
     "AUDIT_SURFACE",
     "BACKEND_PATH",
+    "CAPTURES_SUBPATH",
     "CHANNELS_FILE",
     "STAGED_CHANNELS",
     "COLLECTIONS_SUBPATH",

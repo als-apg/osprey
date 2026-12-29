@@ -57,8 +57,14 @@ export const DEFAULT_OBSERVABLE_DIRECTION = 'MAXIMIZE';
 /**
  * @typedef {{ min?: number|null, max?: number|null, step_size?: number|null }} VariableOverride
  * @typedef {{ type: string, value: number }} ConstraintSpec
+ * `environment_id`, `environment_revision`: the environment and its content the
+ * service made the draft from. `held_variables`: the setpoint of each knob the
+ * draft's model holds.
  * @typedef {{
  *   environment_name?: string|null,
+ *   environment_id?: string|null,
+ *   environment_revision?: string|null,
+ *   held_variables?: Record<string, number>|null,
  *   control_target?: string|null,
  *   execution_mode?: string|null,
  *   preset?: string|null,
@@ -78,11 +84,13 @@ export const DEFAULT_OBSERVABLE_DIRECTION = 'MAXIMIZE';
  * }} OptimizationConfig
  * @typedef {{
  *   min_value: number, max_value: number, units?: string, description?: string,
- *   step_size?: number, max_step?: number|null,
+ *   step_size?: number, max_step?: number|null, setpoint_pv?: string,
  * }} VariableMetadata
  * @typedef {{ kind?: string, display_name?: string, units?: string, direction?: string }} ObservableMetadata
  * @typedef {{
  *   name: string,
+ *   id?: string|null,
+ *   revision?: string|null,
  *   variables: Record<string, VariableMetadata>,
  *   observables: Record<string, ObservableMetadata>,
  *   default_objective?: string,
@@ -217,8 +225,46 @@ export function plannedEvaluations(config) {
 }
 
 /**
+ * The id of the environment a run or a draft was made from. One stored before
+ * environments had ids names none: it belongs to the file or plugin
+ * environment of its name, whose id is that name, and never to one made in
+ * the panel. The service's `GET results?environment_id=` holds the same rule.
+ *
+ * @param {string|null|undefined} id  as recorded
+ * @param {string|null|undefined} name  the environment's, as recorded
+ * @returns {string|null}
+ */
+export function recordedEnvironmentId(id, name) {
+  return id || name || null;
+}
+
+/**
+ * The id of the environment a run was made from, as its entry of the stored
+ * runs or its config records it; null while neither was read.
+ *
+ * @param {any} info  a `GET results` entry
+ * @param {OptimizationConfig|null} config
+ */
+export const runEnvironmentId = (info, config) =>
+  recordedEnvironmentId(info?.environment_id, info?.environment) ||
+  recordedEnvironmentId(config?.environment_id, config?.environment_name);
+
+/**
+ * Whether the draft was made from other content than the environment has in
+ * `env`. Not told for a plugin, whose content has no revision there.
+ *
+ * @param {OptimizationConfig|null} config
+ * @param {EnvironmentDetails|null|undefined} env
+ */
+export function environmentChanged(config, env) {
+  const made = config?.environment_revision;
+  return !!made && !!env?.revision && env.revision !== made;
+}
+
+/**
  * What the review's environment read depends on: the stored draft's
- * environment, target and tuned variables. Empty when there is nothing to read.
+ * environment with its revision, target and tuned variables. Empty when there
+ * is nothing to read.
  *
  * @param {OptimizationConfig|null} config
  * @returns {string}
@@ -226,7 +272,8 @@ export function plannedEvaluations(config) {
 export function approvalEnvKey(config) {
   if (!config?.environment_name) return '';
   const { environment_name: name, control_target: target, variables } = config;
-  return [name, target || '', ...(variables || [])].join('|');
+  const revision = config.environment_revision;
+  return [name, target || '', ...(variables || []), ...(revision ? [revision] : [])].join('|');
 }
 
 /**

@@ -81,6 +81,7 @@ export const TOOL_PHRASES = Object.freeze({
   // Workspace project setup and session record.
   setup_inspect: 'inspecting the project setup',
   setup_patch: 'changing the project setup',
+  draft_setting_change: 'drafting a settings change',
   session_log: 'writing to the session log',
 
   // Plan queue (bluesky).
@@ -98,15 +99,6 @@ export const TOOL_PHRASES = Object.freeze({
   get_run: 'reading a plan run',
   get_run_data: 'reading run data',
   get_run_figure: 'reading a run figure',
-
-  // Phoebus displays.
-  phoebus_open_panel: 'opening a Phoebus display',
-  phoebus_open_databrowser: 'opening the data browser',
-  phoebus_list_displays: 'listing Phoebus displays',
-  phoebus_perceive: 'reading a Phoebus display',
-  phoebus_perceive_region: 'reading part of a Phoebus display',
-  phoebus_snapshot: 'capturing a Phoebus display',
-  phoebus_drive: 'operating a Phoebus display',
 
   // CANOPY panels.
   list_collections: 'listing collections',

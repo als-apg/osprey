@@ -1,0 +1,9 @@
+name: operator
+config:
+  # control_system.target_switch.drain_timeout_s is set in profile.yml.
+  control_system.writes: asked
+  control_system.target_switch.start: live
+  control_system.limits_checking.enabled: true
+  simulation.models: [ring]
+  web.panels.artifacts: true
+  bluesky: {}

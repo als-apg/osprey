@@ -1,0 +1,3 @@
+extends: hello-world
+config:
+  channel_directory.type: channelfinder

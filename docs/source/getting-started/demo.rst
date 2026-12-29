@@ -84,7 +84,7 @@ The simulator serves four physics models: ``SR`` and the booster ``BR``, solved
 as periodic machines, and the transfer lines ``LTB`` and ``BTS``, solved
 single-pass.
 
-**The first deploy seeds the archive**, and it is the step that takes the
+**The first deploy generates the archive history**, and it is the step that takes the
 longest. It writes about a month of history for every channel the machine
 serves, reporting a step under the start phase every 15 seconds or so while it
 works. The duration at the end of each step is how long that slice took:
@@ -101,11 +101,11 @@ works. The duration at the end of each step is how long that slice took:
 .. code-block:: text
 
    → Starting osprey-demo
-     · seeding the archive base: 2,908 channels over 30 days (minutes on a first deploy)
-     · seeding archive: 8,960 documents written across 2,908 channels (17.4s)
-     · seeding archive: 17,920 documents written across 2,908 channels (15.0s)
+     · generating the archive history: 2,908 channels over 30 days (minutes on a first deploy)
+     · generating history: 8,960 documents written across 2,908 channels (17.4s)
+     · generating history: 17,920 documents written across 2,908 channels (15.0s)
      ...
-     · archive base: seeded 57,600 documents x 2,908 channels (2026-07-12 09:14 to 2026-08-11 09:14 UTC) in 96.3s (14.2s)
+     · archive history: wrote 57,600 documents x 2,908 channels (2026-07-12 09:14 to 2026-08-11 09:14 UTC) in 96.3s (14.2s)
 
 The counts and durations above are an example from an earlier run. Yours
 depend on how many channels your facility serves and on the retention
@@ -114,7 +114,7 @@ settings.
 Each of those documents holds one instant across every channel, which is why
 the count is in the tens of thousands rather than the millions. Expect a minute
 or two on a first deploy — it is writing, not hanging. Later deploys check what
-is already stored against the settings now in force and skip the seed when it
+is already stored against the settings now in force and write nothing when it
 already matches.
 
 .. note::
@@ -142,8 +142,8 @@ same safety hooks, then adds production capabilities. The most visible additions
      - ``logbook-search`` and ``logbook-deep-research`` query a seeded operations
        logbook for past events.
    * - **Archive + visualization**
-     - A store this project deploys serves historical data — seeded on the first
-       deploy, then recorded from the running machine; the ``data-visualizer``
+     - A store this project deploys serves historical data — generated on the first
+       deploy, then recorded from the running simulator; the ``data-visualizer``
        sub-agent turns it into interactive and publication-quality plots.
    * - **Operator skills**
      - ``/diagnose``, ``/session-report``, ``demo-gallery``, and ``demo-ui``
@@ -242,30 +242,14 @@ The agent **never fabricates PV names**: every address it returns is one the
 graph or the directory holds. For the other search strategies, see
 :doc:`../how-to/use-channel-finder`.
 
-**Stop a server.** When channels stop answering, the first question is which
-server went down. The preset's server fleet service reads the heartbeat of
-every simulated server every 10 s. The simulator uses the EPICS words, so its
-servers are IOCs, and the panel lists them in the **IOCs** view, each as
-``alive``. The ``bts-server-stopped`` scenario stops ``sim-BTS``, the IOC of the
-booster-to-storage transfer line. Add it to the active set:
-
-.. code-block:: bash
-
-   osprey sim apply rf-thermal demo-history bts-server-stopped
-
-Within two refresh periods ``sim-BTS`` turns ``silent`` and moves to the top
-of the IOCs view. Ask the agent *"which IOCs are down?"* and its
-``server_fleet`` tool names it. Everything the IOC serves goes quiet with it:
-the current setpoints and readbacks of the BTS correctors, quadrupoles and
-bends, the BTS BPM positions and the status and health channels of the IOC
-itself give no answer, so a BTS trajectory read or steering write fails. Only
-the IOC's answers stop: the other ``BTS:`` channels (magnet statuses, screens,
-BPM sum signals, the charge monitor) are served by ``sim-texture`` and keep
-answering, as do the storage ring, the booster and the LTB line, and injection
-and the stored beam are unchanged. To start the IOC again, run ``osprey sim apply rf-thermal
-demo-history``, and it returns to ``alive`` within two refresh periods. Both
-commands reseed the logbook and the archive windows of the active set
-(:doc:`/how-to/control-systems/use-virtual-accelerator`).
+**Which servers are running.** When channels stop answering, the first
+question is which server went down. The preset's server fleet service reads the
+heartbeat of every simulated server every 10 s. The simulator uses the EPICS
+words, so its servers are IOCs, and the panel lists them in the **IOCs** view,
+each as ``alive``. Ask the agent *"which IOCs are down?"* and its
+``server_fleet`` tool answers from the same snapshot. An IOC that stops
+answering turns ``silent`` within two refresh periods and moves to the top of
+the view.
 :ref:`channel-finder-server-fleet` explains the states.
 
 Step 4: Search the Electronic Logbook
@@ -305,7 +289,7 @@ search and stitches the entries into a single narrative.
 Step 5: Pull Historical Data and Plot It
 -----------------------------------------
 
-The archive Step 1 seeded is what answers history questions here — the agent
+The archive history Step 1 generated is what answers history questions here — the agent
 reads stored samples, not numbers made up when you ask. Ask for a trend:
 
 .. code-block:: text
@@ -414,19 +398,19 @@ described:
 
    # profile.yml
    va_archiver:
-     retention_days: 7        # a week is plenty for a demo, and seeds faster
+     retention_days: 7        # a week is plenty for a demo, and is written faster
      hot_span_hours: 24
 
 Rebuild and deploy after editing. The deploy notices the stored history no
-longer matches what the profile asks for, says what changed, and reseeds it
-(pass ``--keep-archiver-base`` to leave the old data alone instead). Do **not**
+longer matches what the profile asks for, says what changed, and generates it
+again (pass ``--keep-archiver-base`` to leave the old data alone instead). Do **not**
 copy these keys into the project's ``config.yml`` — the build writes that file
 from the block, and a second copy is free to disagree with the first.
 
-Size the host for the seed. At the defaults (about 4,700 channels over 30
-days) MongoDB reached 7.4 GB of memory while seeding, and a Docker VM with
-less OOM-kills it and the seed fails. Give the container engine that much
-memory, or lower ``retention_days``.
+Size the host for generating the history. At the defaults (about 4,700
+channels over 30 days) MongoDB reached 7.4 GB of memory while it was written,
+and a Docker VM with less OOM-kills it and the generation fails. Give the
+container engine that much memory, or lower ``retention_days``.
 
 **Switch to real hardware.** As in Hello World, moving to production is a
 configuration change, not a code change. Point the connectors at your facility

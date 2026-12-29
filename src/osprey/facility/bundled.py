@@ -107,9 +107,9 @@ class Classification:
 
 def _proves_nothing(relative: Path) -> bool:
     from osprey_facility.layers.mml.mapping import MAPPING_FILE
-    from osprey_facility.roots import is_vcs_metadata
+    from osprey_facility.roots import is_tree_metadata
 
-    if is_vcs_metadata(relative) or relative.as_posix() == MAPPING_FILE:
+    if is_tree_metadata(relative) or relative.as_posix() == MAPPING_FILE:
         return True
     return relative.is_relative_to(source_tree.path("knowledge")) and relative.name == "index.md"
 
@@ -117,7 +117,8 @@ def _proves_nothing(relative: Path) -> bool:
 def classify(facility_dir: Path, template_root: Path) -> Classification:
     """Sort every file under ``facility_dir`` by where it came from.
 
-    Version-control metadata (``.git`` at any depth) is no file of the tree.
+    Version-control metadata (``.git`` at any depth) and the facility stamp at
+    the tree root are no files of the tree.
 
     Args:
         facility_dir: The ``facility/`` directory; a missing one is empty.

@@ -280,6 +280,36 @@ def test_a_regen_over_a_real_render_changes_nothing(
     assert (render / ".mcp.json").read_text(encoding="utf-8") == before
 
 
+#: The settings-draft tool's allow row: offered in every container render, in no
+#: host render.
+_DRAFT_ROW = "mcp__osprey_workspace__draft_setting_change"
+
+
+@pytest.mark.parametrize("shape", ["host", "container"])
+def test_a_regen_keeps_the_draft_tool_exactly_where_the_build_offered_it(
+    shape, built_repo: Path, rehomed_container_repo: Path
+) -> None:
+    """A regen has no build arguments, so the draft decision rides in the manifest.
+
+    The container's entrypoint regenerates at every start. Without the build's
+    record of where the render runs, that regen decided "host" and stripped the
+    draft tool from every running container. A full regen — not the drift check,
+    which may skip the write — must leave the row in a container render and
+    never add it to a host render.
+    """
+    repo = built_repo if shape == "host" else rehomed_container_repo
+    render = repo / BUILD_DIR_NAME
+    manifest = json.loads((render / ".osprey-manifest.json").read_text(encoding="utf-8"))
+    recorded = manifest["creation"].get("settings_draft_offered")
+    assert recorded is (True if shape == "container" else None)
+
+    TemplateManager().regenerate_claude_code(render)
+
+    settings = json.loads((render / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    allowed = _DRAFT_ROW in settings["permissions"]["allow"]
+    assert allowed is (shape == "container"), f"{shape} render after regen: allowed={allowed}"
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("shape", ["host", "container"])
 def test_every_config_path_a_regen_declares_is_the_config_it_read(

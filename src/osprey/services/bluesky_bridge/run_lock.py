@@ -6,10 +6,10 @@ executes runs through it, whatever started it: the bridge, a panel or an armed
 queue. The preview walk calls the plan functions directly and never meets it.
 
 At the first message that writes (:func:`plan_writes.message_writes`) the plan
-takes :func:`osprey.runtime.guarded_run.lock` on the lane's target, as
-:data:`osprey.runtime.guarded_run.BLUESKY_PLAN_TOOL`, for the owner the plan
+takes :func:`osprey_connectors.run_lock.lock` on the lane's target, as
+:data:`osprey_connectors.run_lock.BLUESKY_PLAN_TOOL`, for the owner the plan
 wrapper bound. Another holder, a script or a pyAML measurement on that target,
-makes the plan fail with :class:`~osprey.runtime.guarded_run.OspreyRunBusy`
+makes the plan fail with :class:`~osprey_connectors.run_lock.OspreyRunBusy`
 before that message reaches the RunEngine, so nothing is written. The plan
 then keeps the lock until the RunEngine is done with it (:func:`attach`): a
 paused plan keeps it, and the RunEngine's return to idle after the plan's own
@@ -48,14 +48,14 @@ def _enter_lock(target: str, stack: contextlib.ExitStack) -> None:
         OspreyRunBusy: Another run holds the target.
         GuardedRunDirError: The guarded-run directory cannot be used.
     """
-    from osprey.runtime.guarded_run import (
+    from osprey_connectors.posture_store import current_owner
+    from osprey_connectors.run_lock import (
         BLUESKY_PLAN_TOOL,
         ActionContext,
         guarded_run_target,
         lock,
         target_limits_off,
     )
-    from osprey_connectors.posture_store import current_owner
 
     name = guarded_run_target(target)
     acting = current_owner()

@@ -364,7 +364,7 @@ def test_build_devices_builds_connector_mediated_devices_from_the_device_file(
 
 @pytest.mark.parametrize(
     ("control_system_type", "simulated"),
-    [("virtual_accelerator", True), ("epics", False), ("live_standin", False)],
+    [("virtual_accelerator", True), ("epics", False), ("standin", False)],
 )
 def test_the_worker_passes_its_lane_kind(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, control_system_type: str, simulated: bool
@@ -455,7 +455,7 @@ def test_control_system_type_falls_back_to_the_simulator_when_config_is_unreadab
     assert qserver_startup.resolve_control_system_type() == "virtual_accelerator"
 
 
-@pytest.mark.parametrize("control_system_type", ["virtual_accelerator", "epics", "live_standin"])
+@pytest.mark.parametrize("control_system_type", ["virtual_accelerator", "epics", "standin"])
 def test_epics_like_types_get_a_gateway_less_type_config(control_system_type: str) -> None:
     config = qserver_startup.build_connector_config(control_system_type, {"type": "epics"})
 
@@ -528,6 +528,7 @@ def _posture_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     values: dict[str, Any] = {
         "control_system": section,
         "control_system.limits_checking.database_path": str(database),
+        "services.bluesky.target": "va",
     }
 
     monkeypatch.setattr(
@@ -1709,11 +1710,15 @@ def test_a_worker_opened_from_the_staged_script_previews_catalog_and_session_pla
     (plans / "trajectory_scan.py").write_text(_trajectory_plan_source("trajectory_scan"))
     session_plan = tmp_path / "session_scan.py"
     session_plan.write_text(_trajectory_plan_source("session_scan"))
+    # The render's config, as far as the worker reads it: its lane's target.
+    config = tmp_path / "config.yml"
+    config.write_text("services:\n  bluesky:\n    target: va\n", encoding="utf-8")
     env = {
         **os.environ,
         **_stock_devices_env(tmp_path),
         _PLAN_DIRS_ENV: str(plans),
         "SESSION_PLAN_FILE": str(session_plan),
+        "OSPREY_CONFIG": str(config),
     }
 
     script = qserver_startup.stage_startup_script()
@@ -1955,12 +1960,12 @@ def test_preview_of_a_writing_plan_never_takes_the_run_lock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The lock is the RunEngine's preprocessor; the preview walks the plan function alone."""
-    from osprey.runtime import guarded_run
+    from osprey_connectors import run_lock
 
     def no_lock(*_args: Any, **_kwargs: Any) -> Any:
         raise AssertionError("a preview took the run lock")
 
-    monkeypatch.setattr(guarded_run, "lock", no_lock)
+    monkeypatch.setattr(run_lock, "lock", no_lock)
     namespace, _connector = _trajectory_namespace(tmp_path, monkeypatch)
 
     preview = qserver_startup.preview_plan_in_namespace(
@@ -2133,6 +2138,66 @@ def test_preview_reports_kwargs_the_params_schema_rejects_without_raising(
     assert preview["moves"] == []
     assert preview["total_moves"] == 0
     assert preview["truncated"] is False
+
+
+def test_preview_of_a_shipped_plan_that_locates_its_correctors_says_what_it_could_not_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``orm`` kicks each corrector about the setpoint it locates first.
+
+    A walk reads no device, so the plan gets nothing back for that locate. The
+    report names the message and the device, and carries the plan's own error
+    behind them rather than as the whole answer.
+    """
+    monkeypatch.delenv(_PLAN_DIRS_ENV, raising=False)
+    plans = dict(plan_loader.get_facility_plans().plans)
+    connector = FakeConnector()
+    devices = asyncio.run(
+        qserver_startup.build_devices(env=_stock_devices_env(tmp_path), connector=connector)
+    )
+    namespace: dict[str, Any] = dict(devices)
+    namespace.update(qserver_startup.build_plan_functions(devices, plans))
+
+    preview = qserver_startup.preview_plan_in_namespace(
+        "orm",
+        {"correctors": ["corrector_01"], "readbacks": ["bpm_01"], "span": 0.5, "num": 3},
+        namespace,
+    )
+
+    assert preview["ok"] is False
+    assert preview["error"] == (
+        "a pre-flight reads no device, so the plan's 'locate' of 'corrector_01' was "
+        "answered with nothing; the walk then ended with TypeError: 'NoneType' object "
+        "is not subscriptable"
+    )
+    assert preview["moves"] == []
+    assert preview["total_writes"] is None
+    assert connector.writes == []
+    assert json.loads(json.dumps(preview)) == preview
+
+
+def test_a_walk_keeps_a_plans_own_error_when_it_asked_no_device_anything() -> None:
+    from bluesky.utils import Msg
+
+    def plan():
+        yield Msg("checkpoint")
+        raise KeyError("unrelated")
+
+    with pytest.raises(KeyError, match="unrelated"):
+        qserver_startup.walk_launch(plan())
+
+
+def test_a_walk_passes_a_plan_that_takes_nothing_for_an_answer() -> None:
+    from bluesky.utils import Msg
+
+    def plan():
+        reading = yield Msg("read", None)
+        assert reading is None
+        yield Msg("checkpoint")
+
+    moves, total, writes, total_writes, stops = qserver_startup.walk_launch(plan())
+
+    assert (moves, total, writes, total_writes, stops) == ([], 0, [], 0, [])
 
 
 def test_preview_reports_a_device_this_worker_never_built(

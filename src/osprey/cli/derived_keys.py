@@ -6,7 +6,9 @@ of keys are NOT the operator's to state — the framework template
 (``templates/project/config.yml.j2``) writes them at build time from the
 project layout, the port layout, ``providers.yml``, or a profile FIELD
 (``project_name:``, ``provider:``, ``model:``, ``channel_finder_mode:``, ``default_panel:``,
-``panel_presets:``, ``hooks:``). Those are the *derived* keys. A few are
+``panel_presets:``, ``hooks:``). Those are the *derived* keys; the settings
+manifest marks each with ``derived_from:``, the phrase this module's refusal
+quotes. A few are
 written by the build itself rather than by the template — the python
 executor's protected-path set
 (:data:`~osprey.utils.workspace.PROTECTED_PATHS_CONFIG_KEY`), computed from the
@@ -43,48 +45,16 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping
 from typing import Any
 
-from osprey.utils.workspace import PROFILE_FILENAME, PROTECTED_PATHS_CONFIG_KEY
+from osprey.settings_registry import registry
+from osprey.utils.workspace import PROFILE_FILENAME
 
 __all__ = ["DERIVED_KEYS", "derived_key_errors", "is_derived_key"]
 
 
-#: What each derived key is rendered from, phrased as the fix. Every member of
+#: What each derived key is rendered from, phrased as the fix — the
+#: ``derived_from:`` field of the settings manifest. Every member of
 #: :data:`DERIVED_KEYS` has an entry; the mapping IS the key list.
-_DERIVED_KEY_SOURCES: dict[str, str] = {
-    # The deployment's name, a profile field of its own.
-    "project_name": "the top-level `project_name:` field sets it",
-    # Project layout — the build knows where it is writing.
-    "project_root": "the build takes it from the repository it renders into",
-    "build_dir": "the build takes it from the repository it renders into",
-    "file_paths": "the build derives these paths from the project layout",
-    "agent_data.base_dir": "the build derives it from the project layout",
-    # The python executor's protected roots, written by the build itself.
-    PROTECTED_PATHS_CONFIG_KEY: "the build derives it from the paths the profile names",
-    # The deployment's Python environment.
-    "execution.environment.python": "the build derives it from the deployment's Python environment",
-    "execution.environment.packages": (
-        "the build derives it from the deployment's Python environment"
-    ),
-    "execution.environment.inherit_exclude": (
-        "the build derives it from the deployment's Python environment"
-    ),
-    # The port layout.
-    "artifact_server.port": "the build derives it from `deployment.port_base`",
-    # Profile fields.
-    "claude_code.provider": "the top-level `provider:` field sets it",
-    "claude_code.default_model": "the top-level `model:` field sets it",
-    "logbook.composition.provider": "the top-level `provider:` field sets it",
-    "ariel.enhancement_modules.semantic_processor.provider": (
-        "the top-level `provider:` field sets it"
-    ),
-    "ariel.enhancement_modules.semantic_processor.model.model_id": (
-        "the top-level `model:` field sets it"
-    ),
-    "channel_finder.pipeline_mode": "the top-level `channel_finder_mode:` field sets it",
-    "channel_finder.pipelines": "the top-level `channel_finder_mode:` field sets it",
-    "web.default_panel": "the top-level `default_panel:` field sets it",
-    "web.presets": "the top-level `panel_presets:` field sets it",
-}
+_DERIVED_KEY_SOURCES: Mapping[str, str] = registry().derived_key_phrases()
 
 #: The dotted config keys the framework template owns. Each claims itself and
 #: every key beneath it (see :func:`is_derived_key`).

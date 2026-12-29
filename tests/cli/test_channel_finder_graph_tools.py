@@ -61,7 +61,7 @@ _DEMO_CHANNEL_DIRECTORY_TOOLS = [
 ]
 
 #: The one line of the terminology partial that no other paradigm's partial
-#: carries — proof that ``_terminology/graph.md.j2`` was included and not one of
+#: carries — proof that ``_pieces/channel-finder/terminology-graph.md`` was included and not one of
 #: its siblings.
 _GRAPH_TERMINOLOGY_MARKER = "This is a **graph** channel database"
 
@@ -227,7 +227,7 @@ def test_graph_paradigm_renders_the_four_channel_finder_tools(tmp_path):
 
 
 def test_graph_paradigm_renders_its_terminology_partial(tmp_path):
-    """The prompt arm and ``_terminology/graph.md.j2`` both reached the file.
+    """The prompt arm and ``terminology-graph.md`` both reached the file.
 
     Without the include the agent would still list the right tools and still
     have no idea what a ``ChannelBinding`` is — a render that looks complete and

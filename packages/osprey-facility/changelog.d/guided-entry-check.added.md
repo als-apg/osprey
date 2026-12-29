@@ -1,0 +1,1 @@
+A guided ledger entry carries `check.py`, which defines `remaining(root)`: one sentence per thing still to do by hand on the tree at `root`, and an empty list once the hand-made change is done. The ledger check requires the slot on every guided entry and runs it on the entry's example, where it lists work on `example/before/` and none on `example/after/`.

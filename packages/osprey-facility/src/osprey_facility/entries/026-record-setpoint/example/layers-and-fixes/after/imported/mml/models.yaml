@@ -1,0 +1,12 @@
+- name: SR
+  wiring:
+    - element: QD
+      engine: {attribute: PolynomB, index: 1}
+      inputs:
+        - address: QD:SP
+    - element: QF
+      engine: {attribute: PolynomB, index: 1}
+      inputs:
+        - address: PS1:SP
+        - address: PS2:SP
+      setpoint: PS1:SP

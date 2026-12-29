@@ -71,18 +71,15 @@ def _prompt() -> dict:
 
 # --- ended -----------------------------------------------------------------
 
-
-def test_thinking_then_text_end_turn_is_ended(tmp_path):
-    path = _write(
-        tmp_path,
+# Each case: the transcript, seconds past its mtime when checked, the state.
+_ENDED = [
+    pytest.param(
         [_prompt(), _assistant(THINKING, None, 5.0), _assistant(TEXT, "end_turn", 6.0)],
-    )
-    assert turn_state(path, SUBMITTED, now=_clock(MTIME + 5.0)) == "ended"
-
-
-def test_trailing_system_lines_are_skipped(tmp_path):
-    path = _write(
-        tmp_path,
+        5.0,
+        "ended",
+        id="thinking_then_text_end_turn_is_ended",
+    ),
+    pytest.param(
         [
             _prompt(),
             _assistant(TEXT, "end_turn", 6.0),
@@ -91,16 +88,17 @@ def test_trailing_system_lines_are_skipped(tmp_path):
             "",
             "{not json",
         ],
-    )
-    assert turn_state(path, SUBMITTED, now=_clock(MTIME + 5.0)) == "ended"
-
-
-def test_trailing_meta_user_entry_is_skipped(tmp_path):
-    path = _write(
-        tmp_path,
+        5.0,
+        "ended",
+        id="trailing_system_lines_are_skipped",
+    ),
+    pytest.param(
         [_prompt(), _assistant(TEXT, "end_turn", 6.0), _user("caveat", 7.0, isMeta=True)],
-    )
-    assert turn_state(path, SUBMITTED, now=_clock(MTIME + 5.0)) == "ended"
+        5.0,
+        "ended",
+        id="trailing_meta_user_entry_is_skipped",
+    ),
+]
 
 
 def test_ended_waits_for_stable_mtime(tmp_path):
@@ -151,19 +149,16 @@ def _notification(tool_use_id: str, offset_s: float, operation: str = "enqueue")
 
 
 WAITING = [{"type": "text", "text": "I'm waiting on channel-finder."}]
+FOREGROUND_AGENT = {"type": "tool_use", "id": "tu-f", "name": "Agent", "input": {"prompt": "go"}}
 
-
-def test_end_turn_while_a_launched_agent_runs_is_running(tmp_path):
-    path = _write(
-        tmp_path,
+_SUBAGENTS = [
+    pytest.param(
         [_prompt(), *_launch("tu-a", 2.0), _assistant(WAITING, "end_turn", 4.0)],
-    )
-    assert turn_state(path, SUBMITTED, now=_clock(MTIME + 5.0)) == "running"
-
-
-def test_end_turn_after_every_agent_reported_back_is_ended(tmp_path):
-    path = _write(
-        tmp_path,
+        5.0,
+        "running",
+        id="end_turn_while_a_launched_agent_runs_is_running",
+    ),
+    pytest.param(
         [
             _prompt(),
             *_launch("tu-a", 2.0),
@@ -175,28 +170,24 @@ def test_end_turn_after_every_agent_reported_back_is_ended(tmp_path):
             _dequeue(20.5),
             _assistant(TEXT, "end_turn", 22.0),
         ],
-    )
-    assert turn_state(path, SUBMITTED, now=_clock(MTIME + 5.0)) == "ended"
-
-
-def test_a_hand_back_not_yet_answered_keeps_the_turn_running(tmp_path):
+        5.0,
+        "ended",
+        id="end_turn_after_every_agent_reported_back_is_ended",
+    ),
     # The completion notice resumes the agent; until its next message lands,
     # the newest message is still the old "waiting" end_turn.
-    path = _write(
-        tmp_path,
+    pytest.param(
         [
             _prompt(),
             *_launch("tu-a", 2.0),
             _assistant(WAITING, "end_turn", 4.0),
             _notification("tu-a", 10.0),
         ],
-    )
-    assert turn_state(path, SUBMITTED, now=_clock(MTIME + 5.0)) == "running"
-
-
-def test_the_answer_after_the_last_hand_back_ends_the_turn(tmp_path):
-    path = _write(
-        tmp_path,
+        5.0,
+        "running",
+        id="a_hand_back_not_yet_answered_keeps_the_turn_running",
+    ),
+    pytest.param(
         [
             _prompt(),
             *_launch("tu-a", 2.0),
@@ -205,29 +196,25 @@ def test_the_answer_after_the_last_hand_back_ends_the_turn(tmp_path):
             _dequeue(10.1),
             _assistant(TEXT, "end_turn", 12.0),
         ],
-    )
-    assert turn_state(path, SUBMITTED, now=_clock(MTIME + 5.0)) == "ended"
-
-
-def test_a_report_queued_while_the_agent_was_still_writing_keeps_it_running(tmp_path):
+        5.0,
+        "ended",
+        id="the_answer_after_the_last_hand_back_ends_the_turn",
+    ),
     # Both reports land in the queue while the agent writes an interim reply;
     # the reply ends its turn, then the queue delivers the report and the
     # agent resumes. Until everything queued is delivered, it is not over.
-    path = _write(
-        tmp_path,
+    pytest.param(
         [
             _prompt(),
             *_launch("tu-a", 2.0),
             _notification("tu-a", 10.0),
             _assistant(WAITING, "end_turn", 12.0),
         ],
-    )
-    assert turn_state(path, SUBMITTED, now=_clock(MTIME + 5.0)) == "running"
-
-
-def test_a_report_delivered_after_the_reply_keeps_it_running(tmp_path):
-    path = _write(
-        tmp_path,
+        5.0,
+        "running",
+        id="a_report_queued_while_the_agent_was_still_writing_keeps_it_running",
+    ),
+    pytest.param(
         [
             _prompt(),
             *_launch("tu-a", 2.0),
@@ -235,13 +222,11 @@ def test_a_report_delivered_after_the_reply_keeps_it_running(tmp_path):
             _assistant(WAITING, "end_turn", 12.0),
             _dequeue(12.2),
         ],
-    )
-    assert turn_state(path, SUBMITTED, now=_clock(MTIME + 5.0)) == "running"
-
-
-def test_one_agent_still_owed_keeps_the_turn_running(tmp_path):
-    path = _write(
-        tmp_path,
+        5.0,
+        "running",
+        id="a_report_delivered_after_the_reply_keeps_it_running",
+    ),
+    pytest.param(
         [
             _prompt(),
             *_launch("tu-a", 2.0),
@@ -249,67 +234,68 @@ def test_one_agent_still_owed_keeps_the_turn_running(tmp_path):
             _notification("tu-a", 10.0),
             _assistant(TEXT, "end_turn", 12.0),
         ],
-    )
-    assert turn_state(path, SUBMITTED, now=_clock(MTIME + 5.0)) == "running"
-
-
-def test_a_foreground_agent_owes_no_notification(tmp_path):
-    use = {"type": "tool_use", "id": "tu-f", "name": "Agent", "input": {"prompt": "go"}}
-    result = {"type": "tool_result", "tool_use_id": "tu-f", "content": "found 3 BPMs"}
-    path = _write(
-        tmp_path,
+        5.0,
+        "running",
+        id="one_agent_still_owed_keeps_the_turn_running",
+    ),
+    pytest.param(
         [
             _prompt(),
-            _assistant([use], "tool_use", 2.0),
-            _user([result], 8.0),
+            _assistant([FOREGROUND_AGENT], "tool_use", 2.0),
+            _user([{"type": "tool_result", "tool_use_id": "tu-f", "content": "found 3 BPMs"}], 8.0),
             _assistant(TEXT, "end_turn", 9.0),
         ],
-    )
-    assert turn_state(path, SUBMITTED, now=_clock(MTIME + 5.0)) == "ended"
-
-
-def test_end_turn_before_submission_is_running(tmp_path):
-    """A previous turn's end_turn must not count for the prompt just submitted."""
-    path = _write(tmp_path, [_user("earlier", -20.0), _assistant(TEXT, "end_turn", -10.0)])
-    assert turn_state(path, SUBMITTED, now=_clock(MTIME + 5.0)) == "running"
-
-
-def test_end_turn_without_timestamp_is_running(tmp_path):
-    entry = _assistant(TEXT, "end_turn", 6.0)
-    del entry["timestamp"]
-    path = _write(tmp_path, [_prompt(), entry])
-    assert turn_state(path, SUBMITTED, now=_clock(MTIME + 5.0)) == "running"
+        5.0,
+        "ended",
+        id="a_foreground_agent_owes_no_notification",
+    ),
+    # A previous turn's end_turn must not count for the prompt just submitted.
+    pytest.param(
+        [_user("earlier", -20.0), _assistant(TEXT, "end_turn", -10.0)],
+        5.0,
+        "running",
+        id="end_turn_before_submission_is_running",
+    ),
+    pytest.param(
+        [
+            _prompt(),
+            {k: v for k, v in _assistant(TEXT, "end_turn", 6.0).items() if k != "timestamp"},
+        ],
+        5.0,
+        "running",
+        id="end_turn_without_timestamp_is_running",
+    ),
+]
 
 
 # --- running ---------------------------------------------------------------
 
-
-def test_tool_use_tail_is_running(tmp_path):
-    path = _write(tmp_path, [_prompt(), _assistant(TOOL_USE, "tool_use", 5.0)])
-    assert turn_state(path, SUBMITTED, now=_clock(MTIME + 60.0)) == "running"
-
-
-def test_tool_result_tail_is_running(tmp_path):
-    result = {
-        "type": "user",
-        "timestamp": _stamp(7.0),
-        "message": {
-            "role": "user",
-            "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}],
-        },
-    }
-    path = _write(tmp_path, [_prompt(), _assistant(TOOL_USE, "tool_use", 5.0), result])
-    assert turn_state(path, SUBMITTED, now=_clock(MTIME + 60.0)) == "running"
-
-
-def test_thinking_only_tail_is_running(tmp_path):
-    path = _write(tmp_path, [_prompt(), _assistant(THINKING, None, 5.0)])
-    assert turn_state(path, SUBMITTED, now=_clock(MTIME + 60.0)) == "running"
-
-
-def test_prompt_only_is_running(tmp_path):
-    path = _write(tmp_path, [_prompt()])
-    assert turn_state(path, SUBMITTED, now=_clock(MTIME + 60.0)) == "running"
+_RUNNING = [
+    pytest.param(
+        [_prompt(), _assistant(TOOL_USE, "tool_use", 5.0)],
+        60.0,
+        "running",
+        id="tool_use_tail_is_running",
+    ),
+    pytest.param(
+        [
+            _prompt(),
+            _assistant(TOOL_USE, "tool_use", 5.0),
+            _user([{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}], 7.0),
+        ],
+        60.0,
+        "running",
+        id="tool_result_tail_is_running",
+    ),
+    pytest.param(
+        [_prompt(), _assistant(THINKING, None, 5.0)],
+        60.0,
+        "running",
+        id="thinking_only_tail_is_running",
+    ),
+    pytest.param([_prompt()], 60.0, "running", id="prompt_only_is_running"),
+    pytest.param([], 60.0, "running", id="empty_file_is_running"),
+]
 
 
 def test_missing_file_is_running(tmp_path):
@@ -318,11 +304,6 @@ def test_missing_file_is_running(tmp_path):
 
 def test_none_path_is_running():
     assert turn_state(None, SUBMITTED) == "running"
-
-
-def test_empty_file_is_running(tmp_path):
-    path = _write(tmp_path, [])
-    assert turn_state(path, SUBMITTED, now=_clock(MTIME + 60.0)) == "running"
 
 
 # --- errored ---------------------------------------------------------------
@@ -337,27 +318,37 @@ def _synthetic(offset_s: float) -> dict:
     )
 
 
-def test_synthetic_tail_is_errored(tmp_path):
-    path = _write(tmp_path, [_prompt(), _synthetic(4.0), _system(4.5)])
-    assert turn_state(path, SUBMITTED, now=_clock(MTIME + 5.0)) == "errored"
-
-
-def test_synthetic_tail_is_errored_without_stable_mtime(tmp_path):
-    path = _write(tmp_path, [_prompt(), _synthetic(4.0)])
-    assert turn_state(path, SUBMITTED, now=_clock(MTIME)) == "errored"
-
-
-def test_synthetic_before_submission_is_running(tmp_path):
-    path = _write(tmp_path, [_user("earlier", -20.0), _synthetic(-10.0)])
-    assert turn_state(path, SUBMITTED, now=_clock(MTIME + 5.0)) == "running"
-
-
-def test_synthetic_then_retry_in_flight_is_running(tmp_path):
-    path = _write(
-        tmp_path,
+_ERRORED = [
+    pytest.param(
+        [_prompt(), _synthetic(4.0), _system(4.5)], 5.0, "errored", id="synthetic_tail_is_errored"
+    ),
+    pytest.param(
+        [_prompt(), _synthetic(4.0)],
+        0.0,
+        "errored",
+        id="synthetic_tail_is_errored_without_stable_mtime",
+    ),
+    pytest.param(
+        [_user("earlier", -20.0), _synthetic(-10.0)],
+        5.0,
+        "running",
+        id="synthetic_before_submission_is_running",
+    ),
+    pytest.param(
         [_prompt(), _synthetic(4.0), _assistant(TOOL_USE, "tool_use", 8.0)],
-    )
-    assert turn_state(path, SUBMITTED, now=_clock(MTIME + 5.0)) == "running"
+        5.0,
+        "running",
+        id="synthetic_then_retry_in_flight_is_running",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    "entries, checked_after_mtime_s, expected", _ENDED + _SUBAGENTS + _RUNNING + _ERRORED
+)
+def test_turn_state(tmp_path, entries, checked_after_mtime_s, expected):
+    path = _write(tmp_path, entries)
+    assert turn_state(path, SUBMITTED, now=_clock(MTIME + checked_after_mtime_s)) == expected
 
 
 # --- transcript_path -------------------------------------------------------

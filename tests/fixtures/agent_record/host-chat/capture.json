@@ -1,6 +1,6 @@
 {
- "captured_at": "2026-11-14T01:07:51.647696Z",
- "cli_version": "2.1.322",
+ "captured_at": "2026-12-22T11:54:24.087330Z",
+ "cli_version": "2.1.355",
  "command": "osprey chat --print",
  "holds": [
   "subagent",

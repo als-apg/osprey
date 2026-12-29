@@ -23,10 +23,11 @@
  * control-context record says where this deployment's control system points,
  * and nothing here subscribes to a session change. The one session-scoped field
  * is `held`: a page that has a session names it through {@link setSessionSource},
- * and a page without one reads the roster with no session id. That is also what lets this module load on a page that has no
- * terminal at all: THIS module imports only `control-target-facts.js`,
- * `api.js` and `activity-format.js` — the JupyterLab bar suite pins the
- * closure this module belongs to — and the JupyterLab bar mounts it by handing
+ * and a page without one reads the roster with no session id. That is also what
+ * lets this module load on a page that has no terminal at all: beside the
+ * design system, THIS module imports only `control-target-facts.js`, `api.js`
+ * and `activity-format.js` — the JupyterLab bar suite pins the closure this
+ * module belongs to — and the JupyterLab bar mounts it by handing
  * {@link initControlTargetChip} a `host` of its own. (The bar's own closure is
  * wider: it adds the popover, `confirm-skip.js` and `posture-confirm.js`.)
  *
@@ -48,6 +49,13 @@
  * - 500 ms while a switch request this browser wrote is outstanding, because
  *   an operator who just clicked Switch is watching the word `switching…`.
  *
+ * One read is out at a time, each with a deadline (bounded-read.js), so an
+ * answer slower than a tick is still used. A read that fails or passes its
+ * deadline leaves the last view on screen, marked with the time of the last
+ * good read (`unconfirmed_since`): the operator keeps every stop, and nothing
+ * that widens is offered until a read succeeds. A chip that never read a view
+ * stays hidden.
+ *
  * And one deadline that is ours alone: a deployment that has died answers
  * nothing at all, so no outcome for that `request_id` will ever be published.
  * After `REQUEST_TTL_S` the client SYNTHESISES `request_expired` locally
@@ -59,20 +67,22 @@
  * already handled.
  */
 
-import { createLatestRequest } from '/design-system/js/latest-request.js';
+import { createBoundedRead } from '/design-system/js/bounded-read.js';
 import {
   REASON_SWITCH_FAILED,
   STOP_NOT_TAKEN_SENTENCE,
   contextWritable,
   displayName,
   isPosition,
-  machineKind,
+  noTargetReading,
+  targetKind,
   programQualifier,
   reasonPhrase,
   resolvePendingSwitch,
   statePhrase,
   switchFailureNote,
   switchProgress,
+  unconfirmedWords,
 } from './control-target-facts.js';
 import { withPrefix, createEventSource, pageEventsUrl } from './api.js';
 import { AGENT_ACTIVITY_FRAME } from './activity-format.js';
@@ -84,15 +94,13 @@ import { AGENT_ACTIVITY_FRAME } from './activity-format.js';
  *   state key, never display text
  * @property {string} label  what the controls server calls that machine
  * @property {string} short_label  the chip's word: LIVE / REHEARSAL / VIRTUAL,
- *   derived server-side from `machine_kind`
- * @property {'real'|'rehearsal'|'virtual'} machine_kind  the write verdict's
+ *   derived server-side from `target_kind`
+ * @property {'real'|'rehearsal'|'virtual'} target_kind  the write verdict's
  *   kind the controls server publishes (C-KIND), or the configuration's
  *   where no server runs — a stand-in is `rehearsal` only where it is the
  *   deployment's own
  * @property {string} [display_name]  the deployment's configured name, or `''`
  * @property {string} endpoint
- * @property {boolean} real_machine  true when the kind is `real`, false for
- *   this deployment's own stand-in and for va. Nothing here keys on it: the kind is `machine_kind`'s
  * @property {boolean} active  the target the deployment stands on
  * @property {boolean} is_baseline
  * @property {boolean} available_now  whether a Switch is offered
@@ -158,6 +166,8 @@ import { AGENT_ACTIVITY_FRAME } from './activity-format.js';
  *             age_s: number|null}[]} execution_in_flight
  * @property {LastSwitch|null} last_switch
  * @property {{state: string, at?: string}|null} last_posture_realign
+ * @property {{start: string|null, start_refused: string|null, detail: string}|null} [no_target]
+ *   set while the login has no control target (its record is outside its own targets)
  * @property {string|null} switch_epoch  the login's switch epoch as read, a
  *   decimal string kept opaque (nanoseconds exceed a JS number's exact range);
  *   a turn-on carries it back unchanged so a stop that landed since refuses it
@@ -169,6 +179,9 @@ import { AGENT_ACTIVITY_FRAME } from './activity-format.js';
  * @property {{readonly_run?: boolean, tier?: string}} [locks]  the locks no
  *   chip gesture lifts
  * @property {TargetRow[]} targets
+ * @property {number} [unconfirmed_since]  set by this client, never by the
+ *   route: the last read failed, and this is when the view was last read
+ *   (epoch ms)
  */
 
 /**
@@ -250,10 +263,16 @@ let chip = null;
 let shortEl = null;
 /** @type {HTMLElement|null} */
 let stateEl = null;
+/** The words that mark a view the server no longer confirms. */
+/** @type {HTMLElement|null} */
+let unconfirmedEl = null;
 
 /** The last payload the route answered. Null = nothing known yet. */
 /** @type {PostureView|null} */
 let view = null;
+/** When {@link view} was read, and whether the last read succeeded. */
+let readAt = 0;
+let confirmed = true;
 
 /** @type {HTMLElement|null} */
 let progressEl = null;
@@ -284,21 +303,31 @@ let pending = null;
 let synthesized = null;
 
 /**
- * The roster reads: a newer read retires this one, so a slow one cannot
- * overwrite a newer answer.
+ * The roster reads, one at a time.
  *
- * A 5 s tick fires a GET, the operator confirms a switch, the POST's own
- * re-read lands — and the tick's older GET resolves afterwards carrying the
- * PRE-switch roster, repainting the chip as the machine the deployment just
- * left. Every read begins here and drops its answer once a later read has
- * begun.
+ * A gesture's re-read overtakes the one that is out: a 5 s tick fires a GET,
+ * the operator confirms a switch, the POST's own re-read lands — and the
+ * tick's older GET would resolve afterwards carrying the PRE-switch roster,
+ * repainting the chip as the machine the deployment just left.
  */
-const reads = createLatestRequest();
+const reads = createBoundedRead({
+  read: readRoster,
+  onAnswer: (data) => {
+    view = data;
+    readAt = Date.now();
+    confirmed = true;
+    reconcilePending();
+    render();
+  },
+  onFailure: (err) => {
+    console.error('osprey web_terminal: could not read the control-target roster', err);
+    confirmed = false;
+    render();
+  },
+});
 
 /** @type {ReturnType<typeof setInterval>|null} */
-let idleTimer = null;
-/** @type {ReturnType<typeof setInterval>|null} */
-let fastTimer = null;
+let pollTimer = null;
 /** @type {{stop: () => void}|null} */
 let sse = null;
 /** Who names the session `held` is read for; absent on a page with no session. */
@@ -356,12 +385,12 @@ export function setSessionSource(source) {
 }
 
 /**
- * Unmount the chip and release everything it holds: both timers, the event
- * subscription, the render subscribers and the DOM node.
+ * Unmount the chip and release everything it holds: the poll, the read that is
+ * out, the event subscription, the render subscribers and the DOM node.
  */
 export function teardownControlTargetChip() {
-  stopIdlePolling();
-  stopFastPolling();
+  stopPolling();
+  reads.cancel();
   if (sse) {
     sse.stop();
     sse = null;
@@ -373,8 +402,10 @@ export function teardownControlTargetChip() {
   chip = null;
   shortEl = null;
   stateEl = null;
+  unconfirmedEl = null;
   progressEl = null;
   view = null;
+  confirmed = true;
   pending = null;
   synthesized = null;
   listeners = [];
@@ -395,6 +426,8 @@ function buildChip() {
   const sep = span('ctc-sep');
   sep.textContent = '·';
   stateEl = span('ctc-state');
+  unconfirmedEl = span('ctc-unconfirmed');
+  unconfirmedEl.hidden = true;
   const caret = span('ctc-caret');
   caret.textContent = '▾';
   // The pending switch's bar along the chip's bottom edge. Decoration here:
@@ -405,7 +438,7 @@ function buildChip() {
     decoration.setAttribute('aria-hidden', 'true');
   }
 
-  el.append(dot, shortEl, sep, stateEl, caret, progressEl);
+  el.append(dot, shortEl, sep, stateEl, unconfirmedEl, caret, progressEl);
   el.addEventListener('click', onChipClick);
   return el;
 }
@@ -483,14 +516,14 @@ function onChipClick() {
  * could not say.
  *
  * @param {string} path
- * @param {{method?: string, json?: any}} [opts]
+ * @param {{method?: string, json?: any, signal?: AbortSignal}} [opts]
  * @returns {Promise<any>} the parsed body
  * @throws {TargetRequestError} on a non-OK response, carrying the server's own
  *   sentence, the status and the detail
  */
-export async function targetRequest(path, { method = 'GET', json } = {}) {
+export async function targetRequest(path, { method = 'GET', json, signal } = {}) {
   /** @type {RequestInit} */
-  const init = { method, cache: 'no-store' };
+  const init = { method, cache: 'no-store', signal };
   if (json !== undefined) {
     init.headers = { 'Content-Type': 'application/json' };
     init.body = JSON.stringify(json);
@@ -617,40 +650,28 @@ function refusalMessage(body, status) {
 }
 
 /**
- * Re-read the roster and repaint.
- *
- * The one refresh path: mount, the pushed frame, the activity hint, the idle
- * tick, the fast tick and every popover mutation all land here. One record
- * answers for the whole deployment; a session id only adds the `held` field.
+ * Re-read the roster now and repaint, in place of a read that is out: the
+ * mount, and what follows every gesture. The polls and the refetch hints wait
+ * for the read that is out instead.
  * @returns {Promise<void>}
  */
 export async function refetch() {
-  if (!chip) return;
-  if (!pending) startIdlePolling();
+  if (chip) await reads.now();
+}
 
-  const token = reads.begin();
-  try {
-    const session = sessionSource?.();
-    const data = await targetRequest(
-      session
-        ? `/api/terminal/posture?session_id=${encodeURIComponent(session)}`
-        : '/api/terminal/posture'
-    );
-    // A newer read has been issued since this one left — most importantly the
-    // re-read a mutation does — so this answer is already history.
-    if (!token.isCurrent()) return;
-    view = data;
-    reconcilePending();
-  } catch (err) {
-    // Same stale guard as the success path: a read a newer one superseded must
-    // not blank the chip.
-    if (!token.isCurrent()) return;
-    // Unknown beats wrong: a chip that cannot read the roster says nothing
-    // rather than naming a machine nobody confirmed.
-    console.error('osprey web_terminal: could not read the control-target roster', err);
-    view = null;
-  }
-  render();
+/**
+ * One read. One record answers for the whole deployment; a session id only
+ * adds the `held` field. An answer with no readable body is a failed read.
+ * @param {AbortSignal} signal
+ * @returns {Promise<PostureView>}
+ */
+async function readRoster(signal) {
+  if (pollTimer === null) startPolling(pending ? FAST_POLL_MS : IDLE_POLL_MS);
+  const session = sessionSource?.();
+  const query = session ? `?session_id=${encodeURIComponent(session)}` : '';
+  const data = await targetRequest(`/api/terminal/posture${query}`, { signal });
+  if (!data) throw new Error('the answer had no readable body');
+  return data;
 }
 
 /**
@@ -731,8 +752,7 @@ function dropOvertakenSynthesis() {
 /** Stop waiting: back to the idle cadence, and repaint without `switching…`. */
 function settlePending() {
   pending = null;
-  stopFastPolling();
-  startIdlePolling();
+  startPolling(IDLE_POLL_MS);
 }
 
 /**
@@ -769,68 +789,44 @@ function expireIfOverdue() {
 /* ---- polling ---- */
 
 /**
- * Start the idle re-read, if it is not already running.
+ * Poll every *ms*, in place of the running poll: {@link IDLE_POLL_MS} at rest,
+ * {@link FAST_POLL_MS} while a switch request is outstanding.
  *
- * The FALLBACK, not the normal path: the owning terminal pushes
- * {@link CONTROL_CONTEXT_FRAME} on any change, and this tick is what covers a
- * deployment served without a broadcaster and a stream that dropped without
- * anyone noticing.
- *
- * It stops itself once there is nothing left to paint — a chip no longer in
- * the document. Checking the DOM rather than trusting a teardown call means no
- * code path can leak a timer that outlives the chip.
+ * The idle poll is the FALLBACK, not the normal path: the owning terminal
+ * pushes {@link CONTROL_CONTEXT_FRAME} on any change, and this tick is what
+ * covers a deployment served without a broadcaster and a stream that dropped
+ * without anyone noticing.
+ * @param {number} ms
  */
-function startIdlePolling() {
-  if (idleTimer !== null) return;
-  idleTimer = setInterval(() => {
-    if (!chip || !chip.isConnected) {
-      stopIdlePolling();
-      return;
-    }
-    if (pending) return; // the fast poll owns this window
-    void refetch();
-  }, IDLE_POLL_MS);
+function startPolling(ms) {
+  stopPolling();
+  pollTimer = setInterval(onTick, ms);
 }
 
-/** Stop the idle re-read. Idempotent. */
-function stopIdlePolling() {
-  if (idleTimer === null) return;
-  clearInterval(idleTimer);
-  idleTimer = null;
+/** Stop the re-read. Idempotent. */
+function stopPolling() {
+  if (pollTimer !== null) clearInterval(pollTimer);
+  pollTimer = null;
 }
 
 /**
- * Start the fast re-read for the duration of one outstanding request.
+ * The poll stops itself once there is nothing left to paint — a chip no longer
+ * in the document. Checking the DOM rather than trusting a teardown call means
+ * no code path can leak a timer that outlives the chip.
  *
- * The deadline is checked BEFORE the read, so an expiry lands on time even
- * while every GET is failing — a dead controls server is exactly the case this
- * timer exists for, and it may well have taken the route down with it.
+ * The switch deadline is checked BEFORE the read, so an expiry lands on time
+ * even while every GET is failing — a dead controls server is exactly the case
+ * it exists for, and it may well have taken the route down with it.
  */
-function startFastPolling() {
-  if (fastTimer !== null) return;
-  fastTimer = setInterval(() => {
-    if (!chip || !chip.isConnected) {
-      stopFastPolling();
-      return;
-    }
-    if (!pending) {
-      stopFastPolling();
-      return;
-    }
-    expireIfOverdue();
-    if (!pending) {
-      render();
-      return;
-    }
-    void refetch();
-  }, FAST_POLL_MS);
-}
-
-/** Stop the fast re-read. Idempotent. */
-function stopFastPolling() {
-  if (fastTimer === null) return;
-  clearInterval(fastTimer);
-  fastTimer = null;
+function onTick() {
+  if (!chip?.isConnected) {
+    stopPolling();
+    return;
+  }
+  const waiting = isPending();
+  expireIfOverdue();
+  if (waiting && !isPending()) render();
+  else reads.tick();
 }
 
 /* ---- the refetch hints ---- */
@@ -861,8 +857,7 @@ function subscribeRefetchHints() {
   return createEventSource(pageEventsUrl(), {
     onMessage: (data) => {
       if (!data || typeof data !== 'object') return;
-      if (!isRefetchHint(data)) return;
-      void refetch();
+      if (chip && isRefetchHint(data)) reads.hint();
     },
   });
 }
@@ -886,7 +881,8 @@ export function isWatchdogFrame(frame) {
 /**
  * The roster as every renderer should read it: the route's answer, with a
  * locally synthesised outcome standing in for a `last_switch` that would
- * otherwise misdescribe what happened. Null until the first successful read.
+ * otherwise misdescribe what happened, and `unconfirmed_since` when the last
+ * read failed. Null until the first successful read.
  *
  * The overlay is unconditional because {@link dropOvertakenSynthesis} has
  * already removed any synthesis the route has overtaken — including the case
@@ -897,7 +893,8 @@ export function isWatchdogFrame(frame) {
  */
 export function getState() {
   if (!view) return null;
-  return synthesized ? { ...view, last_switch: synthesized } : view;
+  const state = synthesized ? { ...view, last_switch: synthesized } : view;
+  return confirmed ? state : { ...state, unconfirmed_since: readAt };
 }
 
 /**
@@ -935,8 +932,7 @@ export function markPending(requestId, target = null, generation = null) {
   if (!requestId) return;
   pending = { requestId, target, generation, startedAt: Date.now(), ratio: 0 };
   synthesized = null;
-  stopIdlePolling();
-  startFastPolling();
+  startPolling(FAST_POLL_MS);
   render();
 }
 
@@ -980,11 +976,13 @@ export function getChipElement() {
  * the deployment would stand on and is the route's own answer when
  * nothing has been published; the first row is a last resort for a roster whose
  * shape this module did not anticipate. Both are better than an empty chip,
- * which would read as "no control system here".
- * @param {PostureView} state
+ * which would read as "no control system here". A login with no control
+ * target stands on none of its rows, and no fallback is spoken for.
+ * @param {PostureView|null} state
  * @returns {TargetRow|null}
  */
 function activeRow(state) {
+  if (!state || state.no_target) return null;
   const rows = Array.isArray(state.targets) ? state.targets : [];
   if (!rows.length) return null;
   return (
@@ -996,13 +994,13 @@ function activeRow(state) {
 }
 
 /**
- * The `data-target-kind` value for one row: its `machine_kind`, exactly as GET
+ * The `data-target-kind` value for one row: its `target_kind`, exactly as GET
  * published it.
  *
  * The route already made this decision from the controls server's report
  * (C-KIND), or from the configuration where no server runs — never from the
  * target name or the label's shape — so a `standin` that is not the
- * deployment's own arrives as `real` and renders as the real machine. A row with no recognised `machine_kind` reads as `real` too: the
+ * deployment's own arrives as `real` and renders as the real machine. A row with no recognised `target_kind` reads as `real` too: the
  * loud answer is the direction this stack must fail in.
  *
  * Exported for the popover, which keys each ROW's dot and tints on the same
@@ -1012,7 +1010,7 @@ function activeRow(state) {
  * @returns {string}
  */
 export function kindAttr(row) {
-  return machineKind(row);
+  return targetKind(row);
 }
 
 /**
@@ -1060,9 +1058,7 @@ export function stateWord(row) {
  * @returns {string|null}
  */
 export function activeKind() {
-  const state = getState();
-  if (!state) return null;
-  const row = activeRow(state);
+  const row = activeRow(getState());
   return row ? kindAttr(row) : null;
 }
 
@@ -1076,8 +1072,8 @@ export function activeKind() {
  */
 export function targetReading() {
   const state = getState();
-  const row = state ? activeRow(state) : null;
-  if (!row) return null;
+  const row = activeRow(state);
+  if (!row) return state?.no_target ? noTargetReading(state.no_target) : null;
   const kind = kindAttr(row);
   const word = stateWord(row);
   return {
@@ -1098,10 +1094,10 @@ export function targetReading() {
  */
 function render() {
   const state = getState();
-  if (chip && shortEl && stateEl) {
+  if (chip && shortEl && stateEl && unconfirmedEl) {
     const reading = targetReading();
-    const row = state ? activeRow(state) : null;
-    if (!state || !row || !reading) {
+    const row = activeRow(state);
+    if (!state || !reading) {
       // The ANCHOR is what hides: hiding the chip alone would leave an empty
       // positioning context holding its host's layout open.
       if (anchor) anchor.hidden = true;
@@ -1112,7 +1108,7 @@ function render() {
       chip.hidden = false;
       chip.dataset.targetKind = reading.kind;
       chip.dataset.state = reading.word;
-      chip.dataset.program = String(row.program_hold === true);
+      chip.dataset.program = String(row?.program_hold === true);
       const held = state.held === true;
       chip.dataset.held = String(held);
       // A question about the CONTEXT, not about the switch: whether a target
@@ -1136,10 +1132,16 @@ function render() {
       // answered, whatever the switch says.
       const phrase = held ? 'held' : reading.state;
       paintState(stateEl, pending ? reading.state : phrase);
-      chip.title = row.label || row.target;
+      const unconfirmed = unconfirmedWords(state);
+      if (unconfirmed) chip.dataset.unconfirmed = 'true';
+      else chip.removeAttribute('data-unconfirmed');
+      unconfirmedEl.hidden = !unconfirmed;
+      unconfirmedEl.textContent = unconfirmed;
+      chip.title = row ? row.label || row.target : String(state.no_target?.detail ?? '');
       chip.setAttribute(
         'aria-label',
-        `Control target: ${reading.name} · ${pending ? 'switching' : phrase}`
+        `Control target: ${reading.name} · ${pending ? 'switching' : phrase}` +
+          (unconfirmed && ` · ${unconfirmed}`)
       );
     }
   }

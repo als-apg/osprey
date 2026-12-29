@@ -1,0 +1,16 @@
+{% set guide = canopy_screen_guide | default(none) -%}
+{% macro screen_entry(screen) -%}
+### {{ screen.title }} — `{{ screen.ref }}`
+{% if screen.summary -%}
+{{ screen.summary }}
+{% endif -%}
+{% if screen.opens -%}
+- Opens: {% for ref in screen.opens %}`{{ ref }}`{{ ", " if not loop.last }}{% endfor -%}
+{% endif -%}
+{% for group in screen.devices -%}
+- {{ group.system }}: {{ group.labels | join(", ") }}
+{% endfor -%}
+{%- endmacro %}
+{% for screen in guide.screens | rejectattr("sub_screen") %}
+{{ screen_entry(screen) }}
+{%- endfor %}

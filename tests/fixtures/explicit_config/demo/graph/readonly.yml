@@ -13,7 +13,7 @@ agent_record:
 api:
   providers:
   - als-apg
-  - amsc-i2
+  - amsc-mag
   - anthropic
   - argo
   - cborg
@@ -138,7 +138,7 @@ control_system:
   connector:
     epics:
       timeout_s: 5.0
-    live_standin:
+    standin:
       gateways:
         read_only:
           address: localhost
@@ -244,7 +244,7 @@ services:
   graphdb:
     port_host: 10802
     ttl_path: ./data/graph/facility.ttl
-  live_standin:
+  standin:
     port: 10090
   postgresql:
     database_name: ariel
@@ -292,6 +292,4 @@ web:
       enabled: true
     system-health:
       enabled: true
-  scaffold_gallery:
-    write_enabled: false
   theme: light

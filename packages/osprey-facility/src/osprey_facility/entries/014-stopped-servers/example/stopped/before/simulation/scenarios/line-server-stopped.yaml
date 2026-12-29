@@ -1,0 +1,5 @@
+description: The transfer line gives no answer.
+stopped_servers:
+- sim-LINE
+channel_faults:
+  stuck: [LINE:MAG:HCM:01:CURRENT:SP]

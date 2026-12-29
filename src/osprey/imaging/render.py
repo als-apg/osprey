@@ -22,6 +22,9 @@ once in a freshly spawned worker. The outcomes are:
   consecutive worker failures on two different ids -- :class:`RenderUnavailable`,
   an infrastructure failure for which no skip reason is recorded.
 
+Every worker failure, a retried one included, and every ``decoder_failed`` a
+worker answers is logged as a warning with its cause.
+
 The cached worker, its lock and its idle timer belong to one event loop; a call
 from another loop kills that worker and starts afresh. A worker is always reaped
 inside its loop: a render cancelled mid-task kills and awaits its worker, and a
@@ -39,6 +42,7 @@ import asyncio
 import contextlib
 import hashlib
 import json
+import logging
 import os
 import signal
 import struct
@@ -54,6 +58,8 @@ from osprey.imaging.formats import (
     RENDITION_MODES,
     sniff,
 )
+
+logger = logging.getLogger("osprey.imaging.render")
 
 WORKER_ARGV: tuple[str, ...] = (sys.executable, "-I", "-m", "osprey.imaging.render_worker")
 """Command line of the worker; ``-I`` with ``env={}`` blocks any path injection."""
@@ -201,7 +207,12 @@ class _Worker:
         if length > _reply_limit(max_bytes):
             raise _WorkerFailure(f"rendition of {length} bytes is out of range")
         body = await stdout.readexactly(length)
-        return _check_reply(header, body, max_bytes)
+        outcome = _check_reply(header, body, max_bytes)
+        if outcome.reason == "decoder_failed":
+            logger.warning(
+                "render worker could not decode the picture: %.400r", header.get("detail")
+            )
+        return outcome
 
     def kill(self) -> None:
         # A reaped worker's pid may already belong to another process.
@@ -414,8 +425,14 @@ class _Client:
                 self.worker = None
                 await worker.reap()
                 raise
-            except (TimeoutError, _WorkerFailure, OSError, EOFError, ValueError):
+            except (TimeoutError, _WorkerFailure, OSError, EOFError, ValueError) as exc:
                 exit_code = await self._discard(kill=True)
+                logger.warning(
+                    "render worker failed on picture %s: %r (exit code %s)",
+                    task_id,
+                    exc,
+                    exit_code,
+                )
                 if self.last_failure_id is not None and self.last_failure_id != task_id:
                     self.last_failure_id = None
                     raise RenderUnavailable(

@@ -155,7 +155,8 @@ def test_an_environment_evaluates_through_the_pool(project):
     assert out["knob_abs"].value == pytest.approx(0.25)
 
 
-def test_an_environment_wider_than_the_limits_database_is_narrowed_to_it(project):
+def test_an_environment_wider_than_the_limits_is_not_narrowed_and_the_write_is_refused(project):
+    """The environment's own range lets 6 through; the child that owns the channel does not."""
     project()
     spec = EnvironmentFile.model_validate(
         {
@@ -166,20 +167,26 @@ def test_an_environment_wider_than_the_limits_database_is_narrowed_to_it(project
     )
     env = ConnectorEnvironment({"spec": spec, "control_target": "live"})
     meta = env.variables["KNOB:POS:SP"]
-    assert (meta.min_value, meta.max_value) == (-5.0, 5.0)
+    assert (meta.min_value, meta.max_value) == (-50.0, 50.0)
+    before = env.get_setpoints(["KNOB:POS:SP"])["KNOB:POS:SP"].value
+    with pytest.raises(WriteRefusedError):
+        env.set_variables({"KNOB:POS:SP": 6.0})
+    assert env.get_setpoints(["KNOB:POS:SP"])["KNOB:POS:SP"].value == before
 
 
 def test_the_pool_kills_a_child_whose_write_timed_out(project, monkeypatch):
-    import osprey_connectors.ipc as ipc
+    # Patched where it is defined: the ipc package resolves the name on every
+    # access, and undoing a patch there would leave it bound for later tests.
+    from osprey_connectors.ipc import _pool
 
     built: list[dict] = []
 
-    class _Recording(ipc.ConnectorHostPool):
+    class _Recording(_pool.ConnectorHostPool):
         def __init__(self, *args, **kwargs):
             built.append(kwargs)
             super().__init__(*args, **kwargs)
 
-    monkeypatch.setattr(ipc, "ConnectorHostPool", _Recording)
+    monkeypatch.setattr(_pool, "ConnectorHostPool", _Recording)
     project()
     iface_module.get_bridge()
     assert [kwargs.get("kill_on_write_timeout") for kwargs in built] == [True]

@@ -1,7 +1,7 @@
 """The hooks' stdlib write helpers against the connector functions they restate.
 
 The PreToolUse hooks cannot import ``osprey_connectors`` (they run outside the
-osprey venv), so ``osprey_hook_log`` restates ``write_target``'s three tool-name
+osprey venv), so ``osprey_hook_log`` restates ``write_target``'s tool-name
 helpers and ``osprey_target_state`` restates ``posture_store``'s launch-pin term.
 The connector originals are private: nothing outside their own module calls
 them, and the hook copies are the only reason they are spelled twice. Two copies
@@ -9,8 +9,8 @@ of one rule drift silently, so each pair is driven here over one table of inputs
 and must give the same answer for every row.
 
 The signatures differ and stay different: the hook's ``is_write_call`` takes
-the full tool name and resolves a short name itself when the caller passes none;
-the connector's takes the short name its caller already resolved. Only the
+the full tool name and resolves the framework tool from its own render; the
+connector's takes the framework tool its caller already resolved. Only the
 answers are compared.
 """
 
@@ -27,6 +27,19 @@ from .conftest import import_hook
 
 PREFIXES = ["mcp__controls__", "mcp__controls_va__", "mcp__python__"]
 
+#: Renders the framework-tool lookup is driven over: a clone, a facility
+#: server spelled after a framework one, none named, and malformed lists.
+HOOK_CONFIGS = [
+    {
+        "server_prefixes": [*PREFIXES, "mcp__pyva__", "mcp__bluesky__", "mcp__plc__"],
+        "framework_prefixes": ["mcp__controls__", "mcp__python__", "mcp__pyva__", "mcp__bluesky__"],
+    },
+    {"server_prefixes": PREFIXES, "framework_prefixes": ["mcp__controls__"]},
+    {"server_prefixes": PREFIXES},
+    {"server_prefixes": None, "framework_prefixes": ["mcp__python__", 3, None]},
+    {},
+]
+
 WRITE_TOOLS = [
     "mcp__controls__channel_write",
     "mcp__python__execute",
@@ -41,6 +54,8 @@ TOOL_NAMES = [
     "mcp__controls_va__channel_write",
     "mcp__python__execute",
     "mcp__pyva__execute",
+    "mcp__plc__execute",
+    "mcp__python__execute_extra",
     "mcp__bluesky__queue_start",
     "mcp__bluesky__",
     "mcp__bluesky",
@@ -88,14 +103,6 @@ def hook_log():
     return import_hook("osprey_hook_log")
 
 
-@pytest.mark.parametrize("prefixes", [PREFIXES, [], None, ["mcp__controls__", 3]])
-@pytest.mark.parametrize("tool_name", TOOL_NAMES)
-def test_short_tool_name_agrees(hook_log, tool_name, prefixes):
-    assert hook_log.short_tool_name(tool_name, prefixes) == write_target._short_tool_name(
-        tool_name, prefixes
-    )
-
-
 @pytest.mark.parametrize("write_tools", [WRITE_TOOLS, [], None, ["mcp__python__.*"]])
 @pytest.mark.parametrize("tool_name", TOOL_NAMES)
 def test_is_write_tool_agrees(hook_log, tool_name, write_tools):
@@ -106,19 +113,21 @@ def test_is_write_tool_agrees(hook_log, tool_name, write_tools):
 
 @pytest.mark.parametrize("tool_input", TOOL_INPUTS, ids=repr)
 @pytest.mark.parametrize("tool_name", TOOL_NAMES)
-def test_is_write_call_agrees(hook_log, tool_name, tool_input):
-    short_name = write_target._short_tool_name(tool_name, PREFIXES)
-    expected = write_target._is_write_call(tool_input, short_name)
-    assert hook_log.is_write_call(tool_name, tool_input, short_name) is expected
-
-
-@pytest.mark.parametrize("tool_input", TOOL_INPUTS, ids=repr)
-@pytest.mark.parametrize("tool_name", TOOL_NAMES)
-def test_is_write_call_without_a_short_name_agrees_on_the_mcp_shape(
-    hook_log, tool_name, tool_input
-):
-    expected = write_target._is_write_call(tool_input, write_target._short_tool_name(tool_name, ()))
+@pytest.mark.parametrize("hook_config", HOOK_CONFIGS, ids=range(len(HOOK_CONFIGS)))
+def test_is_write_call_agrees(hook_log, monkeypatch, tool_name, tool_input, hook_config):
+    monkeypatch.setattr(hook_log, "load_hook_config", lambda: hook_config)
+    expected = write_target._is_write_call(
+        tool_input, write_target._builtin_tool_name(tool_name, hook_config)
+    )
     assert hook_log.is_write_call(tool_name, tool_input) is expected
+
+
+@pytest.mark.parametrize("hook_config", HOOK_CONFIGS, ids=range(len(HOOK_CONFIGS)))
+@pytest.mark.parametrize("tool_name", TOOL_NAMES)
+def test_builtin_tool_name_agrees(hook_log, tool_name, hook_config):
+    assert hook_log.builtin_tool_name(tool_name, hook_config) == write_target._builtin_tool_name(
+        tool_name, hook_config
+    )
 
 
 @pytest.mark.parametrize("target", TARGETS)

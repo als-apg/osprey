@@ -77,11 +77,12 @@ def test_a_float_value_on_a_card_is_printed_to_three_significant_digits(bpm_grap
         assert formula["expression"] == layout.precision_expression("{v}")
 
 
-def test_a_setpoint_input_keeps_the_channels_own_precision(bpm_graph) -> None:
-    doc = stub_render(device_card(bpm_graph, "XR01:BPM1"), bpm_graph)
-    for n in nodes(doc):
-        if n["type"] == "pv-text-input":
-            assert "precision" not in n["props"] and not _rules(doc, n)
+def test_a_new_value_field_states_no_precision(panel_graph) -> None:
+    doc = stub_render(device_card(panel_graph, "XR01:QF1"), panel_graph)
+    inputs = [n for n in nodes(doc) if n["type"] == "pv-text-input"]
+    assert inputs
+    for n in inputs:
+        assert "precision" not in n["props"] and not _rules(doc, n)
 
 
 def test_a_pickup_readout_prints_its_unit_once(bpm_graph) -> None:
@@ -151,7 +152,6 @@ def test_a_stated_precision_wins_and_needs_no_rule(tmp_path) -> None:
     numbers = [n for n in nodes(doc) if n["type"] == "pv-label"]
     stated = [n for n in numbers if n["props"]["precision"] == 4]
     assert len(stated) == 1 and not _rules(doc, stated[0])
-    assert PANELS_DIR != tables
 
 
 # -- the strip ---------------------------------------------------------------------
@@ -316,9 +316,13 @@ def test_values_in_card_columns_have_room_for_the_number_and_its_unit(tmp_path) 
     texts = [n["props"]["text"] for n in nodes(doc) if n["type"] == "text-label"]
     assert any("· ALL CHANNELS" in t for t in texts)  # in the grid's columns
     room = layout.value_width("mm", layout.TEXT_SIZE)
-    for n in nodes(doc):
-        if n["type"] == "pv-label" and n["props"]["pv"].startswith("XR01:BPM0:position"):
-            assert n["geometry"]["width"] >= room
+    values = [
+        n
+        for n in nodes(doc)
+        if n["type"] == "pv-label" and n["props"]["pv"].startswith("XR01:BPM0:position")
+    ]
+    assert values
+    assert all(n["geometry"]["width"] >= room for n in values)
 
 
 def test_every_formula_takes_min_and_max_over_one_tuple(bpm_graph, panel_graph) -> None:

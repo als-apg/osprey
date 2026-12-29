@@ -347,6 +347,39 @@ class TestRowContent:
         ]
         assert len(rows[7]["key"]) == workspace_activity.MAX_ROW_TEXT
 
+    def test_set_workspace_activity_open_tool_with_a_record_names_the_entry(self):
+        """An ``open_tool`` with a record says which record of which entry, and how it is shown."""
+
+        def row(**args):
+            [only], _ = command_rows([{"cmd": "open_tool", "args": {"tool": "waveform", **args}}])
+            return only
+
+        plain = {"cmd": "open_tool", "key": "waveform"}
+        entry = {"n": 2, "entry": "20261224-orbit"}
+        assert row() == plain
+        assert row(query="pv=A") == plain
+        assert row(record="2-20261224-orbit", show="live") == {
+            **plain,
+            "record": {**entry, "show": "live"},
+        }
+        assert row(record="2-20261224-orbit", show="recorded") == {
+            **plain,
+            "record": {**entry, "show": "recorded"},
+        }
+        # What CANOPY refuses is not named.
+        assert row(record="2-20261224-orbit", show="<b>") == {**plain, "record": entry}
+        for record in ("orbit", "0-orbit", "", 5, None, {"n": 1}, "9" * 5000):
+            assert row(record=record, show="live") == plain
+        long = row(record="1-" + "e" * 1000, show="live")["record"]["entry"]
+        assert long == "e" * (workspace_activity.MAX_ROW_TEXT - 2)
+
+    def test_set_workspace_activity_record_of_another_command_is_not_named(self):
+        args = {"key": "@waveform/1", "record": "2-e-1", "show": "live"}
+        assert command_rows([{"cmd": "focus", "args": args}]) == (
+            [{"cmd": "focus", "key": "@waveform/1"}],
+            0,
+        )
+
     def test_set_workspace_activity_long_batch_counts_the_rest(self):
         rows, more = command_rows([{"cmd": "close_all"}] * (MAX_ROW_COMMANDS + 3))
         assert len(rows) == MAX_ROW_COMMANDS

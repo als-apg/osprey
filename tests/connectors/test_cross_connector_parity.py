@@ -713,7 +713,11 @@ async def _stall_doocs(action: str) -> StalledRun:
         from osprey_connectors.control_system._doocs_connector import DOOCSConnector
 
         conn = DOOCSConnector()
-        await conn.connect({"timeout_s": 0.2})
+        # Connect under the default bound: the ENS probe runs in a thread, and a
+        # loaded host can take longer than 0.2s to schedule it. The stall is the
+        # call under test alone.
+        await conn.connect({})
+        conn._timeout_s = 0.2
         outcome = await _stalled_call(conn, "FAC/DEV/LOC/PROP", action)
         answered_first = not stall.returned
 

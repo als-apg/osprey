@@ -40,7 +40,7 @@ from typing import TYPE_CHECKING, overload
 from osprey_connectors.simulation.values import _real
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
-    from osprey_connectors.simulation.records import SeedRecord, TopoffRecord
+    from osprey_connectors.simulation.records import BehaviourRecord, TopoffRecord
 
 __all__ = [
     "SHAPE_VERSION",
@@ -80,7 +80,7 @@ SHAPE_VERSION = _shape_version()
 
 
 @overload
-def topoff_record(seed: SeedRecord | None) -> TopoffRecord | None: ...
+def topoff_record(seed: BehaviourRecord | None) -> TopoffRecord | None: ...
 @overload
 def topoff_record(seed: Mapping[str, object] | None) -> Mapping[str, object] | None: ...
 def topoff_record(seed: Mapping[str, object] | None) -> Mapping[str, object] | None:
@@ -134,7 +134,7 @@ def held_value(
 
     Args:
         seed: A channel's seed, or None.
-        lookup: Returns the seed of an address, or None; resolves the channel
+        lookup: Returns the behaviour of an address, or None; resolves the channel
             a ``topoff_lifetime`` names. Without one a ``topoff_lifetime``
             holds nothing.
 

@@ -97,12 +97,51 @@ A record file that exists but cannot be read at all still emits — with
 — because that is exactly the state the agent must not assume away. No record
 file at all stays silent: there is nothing to describe.
 
+## A login's start the switch refused
+
+A login file may name the target its sessions start on
+(``control_system.target_switch.start``); the record's owner asks for it with an
+ordinary switch request when it opens a record nobody has switched. When the
+switch refused it, the login is still on the deployment default, and one more
+line says so, right under the target line:
+
+```
+start: live  refused:operator_ack_missing
+```
+
+It appears only while all of these hold: the render names a start, the record
+is at generation 0 and not on it, and the record's ``last_switch`` is a refusal
+of that start. Any switch since (generation 1 or more) removes it. It is part of
+the remembered state, so a refusal that lands under a session marks the block.
+
+## A login with its own targets
+
+A login file may name the targets the login may be on at all
+(``control_system.target_switch.targets``). The block then carries a
+``targets`` line, and ``writes`` and ``machines`` name only those targets. While
+the record sits outside the list, the login has no control target: the target
+line reads ``none`` instead of naming the machine the record still holds, and
+the ``start`` line says where the start stands, at any generation:
+
+```
+target: none  gen: 0
+start: live  refused:target_unreachable
+targets: live
+```
+
+``start: live  asked`` while the start has not been answered yet.
+
+The record itself says when the login is on no target (schema 2, ``target``
+null), and the block is then read from it: the target line reads ``none``, the
+``start`` and ``targets`` lines come from the record, and every target's write
+word is ``refused:no_control_target``.
+
 ## The machine words
 
 ``machines`` names each target by the words the operator sees for it, keyed by
 the same raw key: ``"Live — writes move hardware"``, ``"Rehearsal —
 nothing moves"`` or ``"Virtual — nothing moves"``. The kind comes from the
-controls server's published report (``osprey_target_state.published_machine_kind``), so the
+controls server's published report (``osprey_target_state.published_target_kind``), so the
 stand-in reads ``Rehearsal — nothing moves`` only while this deployment has it
 stood up; a ``standin`` that is not reads as the real machine.
 
@@ -242,7 +281,7 @@ def _writes_word(verdict):
 def _machine_words(hook_input, target, kind):
     """The owner-facing words for *target*, from its published kind."""
     if kind not in MACHINE_WORDS:
-        kind = _target_state.published_machine_kind(target, hook_input=hook_input)
+        kind = _target_state.published_target_kind(target, hook_input=hook_input)
     return MACHINE_WORDS.get(kind, MACHINE_WORDS["real"])
 
 
@@ -255,8 +294,129 @@ def _record_unreadable(hook_input):
     return status == "unreadable"
 
 
+_START_LEAF = "start"
+
+
+def _login_start(section):
+    """The start a rendered ``control_system`` section names, or ``None``."""
+    block = section.get("target_switch") if isinstance(section, dict) else None
+    value = block.get(_START_LEAF) if isinstance(block, dict) else None
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _refused_start(hook_input, section, record):
+    """``"<start>  refused:<reason>"`` while the login's start was refused, else ``None``.
+
+    Read from the record's raw ``last_switch``, which the twin's parser does
+    not carry: only a refusal of this login's start, on a record nobody has
+    switched and that is not on the start, says the login is not where it starts.
+    """
+    start = _login_start(section)
+    if start is None or record is None:
+        return None
+    if record.get("generation") != 0 or record.get("target") == start:
+        return None
+    raw = _target_state.read_json_file(_target_state.record_path(hook_input) or "")
+    last = raw.get("last_switch") if isinstance(raw, dict) else None
+    if not isinstance(last, dict) or last.get("status") != WRITES_REFUSED:
+        return None
+    if last.get("target") != start:
+        return None
+    return f"{start}  {WRITES_REFUSED}:{last.get('reason') or UNKNOWN}"
+
+
+_TARGETS_LEAF = "targets"
+
+#: What the target line reads while the login has no control target.
+NO_TARGET = "none"
+
+#: The start's state while it has not been answered.
+START_ASKED = "asked"
+
+
+def _login_targets(section):
+    """The targets a rendered ``control_system`` section lets the login be on, or ``None``.
+
+    The stdlib copy of ``login_start.login_targets``: a value that is not a list
+    of words permits no target.
+    """
+    block = section.get("target_switch") if isinstance(section, dict) else None
+    value = block.get(_TARGETS_LEAF) if isinstance(block, dict) else None
+    if value is None:
+        return None
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        return ()
+    return tuple(dict.fromkeys(item.strip() for item in value if item.strip()))
+
+
+def _effective_start(section, targets):
+    """The login's stated start, else the one a one-entry list leaving the default out implies."""
+    start = _login_start(section)
+    if start is not None or not targets or len(targets) != 1:
+        return start
+    try:
+        home = _target_state._default_target(section)
+    except Exception:
+        return None
+    return None if home in targets else targets[0]
+
+
+def _no_target_start(hook_input, section, targets):
+    """``"<start>  refused:<reason>"`` or ``"<start>  asked"`` for a login with no target."""
+    start = _effective_start(section, targets)
+    if start is None:
+        return None
+    raw = _target_state.read_json_file(_target_state.record_path(hook_input) or "")
+    last = raw.get("last_switch") if isinstance(raw, dict) else None
+    if (
+        isinstance(last, dict)
+        and last.get("status") == WRITES_REFUSED
+        and last.get("target") == start
+    ):
+        return f"{start}  {WRITES_REFUSED}:{last.get('reason') or UNKNOWN}"
+    return f"{start}  {START_ASKED}"
+
+
+#: The write word for every target while the login has no control target.
+_NO_CONTROL_TARGET = "no_control_target"
+
+
+def _stated_start(stated):
+    """The start line for a record that states its login has no target, or ``None``."""
+    start = stated.get("start")
+    if not start:
+        return None
+    last = stated.get("last_switch") or {}
+    if last.get("status") == WRITES_REFUSED and last.get("target") == start:
+        return f"{start}  {WRITES_REFUSED}:{last.get('reason') or UNKNOWN}"
+    return f"{start}  {START_ASKED}"
+
+
+def _stated_no_target(hook_input, section, stated):
+    """The state of a login whose record says it has no control target.
+
+    Read from the record alone, so it holds whatever the render says: the
+    record names the login's own targets and its start, and no target of them
+    takes a write while the login is on none.
+    """
+    targets = _login_targets(section)
+    if targets is None:
+        targets = tuple(stated["targets"])
+    state = {
+        "target": NO_TARGET,
+        "generation": stated["generation"],
+        "writes": dict.fromkeys(targets, f"{WRITES_REFUSED}:{_NO_CONTROL_TARGET}"),
+        "machines": {t: _machine_words(hook_input, t, None) for t in targets},
+        "targets": " ".join(targets),
+    }
+    start = _stated_start(stated)
+    if start is not None:
+        state["start"] = start
+    return state
+
+
 def current_state(hook_input):
-    """``{target, generation, writes, machines}``, or ``None`` with no record.
+    """``{target, generation, writes, machines}`` (and ``start``), or ``None`` with no record.
 
     ``writes`` and ``machines`` are keyed by the raw target key. Each write
     word is the twin's verdict for this login; a record file that exists but
@@ -270,10 +430,16 @@ def current_state(hook_input):
         return None
     config = load_osprey_config(hook_input)
     section = config.get("control_system") if isinstance(config, dict) else None
+    stated = _target_state.read_no_target(hook_input) if record is None else None
+    if stated is not None:
+        return _stated_no_target(hook_input, section, stated)
     login = _target_state.acting_identity()
+    targets = _login_targets(section)
     writes = {}
     machines = {}
     for target in sorted(_target_state.session_types(section)):
+        if targets is not None and target not in targets:
+            continue
         verdict = _target_state.write_verdict(
             section, target, owner=login, hook_input=hook_input, config=config
         )
@@ -283,12 +449,22 @@ def current_state(hook_input):
         else:
             writes[target] = _writes_word(verdict)
         machines[target] = _machine_words(hook_input, target, verdict.kind)
-    return {
+    state = {
         "target": UNKNOWN if record is None else record.get("target"),
         "generation": UNKNOWN if record is None else record.get("generation"),
         "writes": writes,
         "machines": machines,
     }
+    if targets is not None:
+        state["targets"] = " ".join(targets)
+    if targets is not None and record is not None and record.get("target") not in targets:
+        state["target"] = NO_TARGET
+        start = _no_target_start(hook_input, section, targets)
+    else:
+        start = _refused_start(hook_input, section, record)
+    if start is not None:
+        state["start"] = start
+    return state
 
 
 def _remembered(session_id):
@@ -328,6 +504,10 @@ def render_block(state, previous=None):
     if changed and previous.get("target") != state["target"]:
         target_line += f"  (was {previous.get('target')})"
     lines.append(target_line)
+    if state.get("start"):
+        lines.append(f"start: {state['start']}")
+    if "targets" in state:
+        lines.append(f"targets: {state['targets'] or NO_TARGET}")
     words = []
     old_writes = previous.get("writes", {}) if changed else {}
     for target, word in state["writes"].items():

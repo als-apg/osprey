@@ -1,0 +1,12 @@
+# Every value in V2 is a Record, so the two other ways to declare one are refused.
+# A type that is not a Record on purpose says why on its import: `# noqa: TID251  # <reason>`.
+extend = "../../../../../pyproject.toml"
+
+# This table replaces the repository's, so the agent SDK entry is repeated here.
+[lint.flake8-tidy-imports.banned-api]
+"dataclasses.dataclass".msg = "a V2 value is a Record: subclass osprey_connectors.v2.record.Record"
+"pydantic.BaseModel".msg = "a V2 value is a Record: subclass osprey_connectors.v2.record.Record"
+"claude_agent_sdk".msg = "reach the agent through osprey.agent_runner, the one package that imports the SDK"
+
+[lint.per-file-ignores]
+"record.py" = ["TID251"]

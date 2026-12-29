@@ -859,15 +859,15 @@ class TestToolPrefix:
     async def test_a_write_free_server_passes_silently(self, project, monkeypatch, caplog):
         """No write tools is not a mismatch: it runs, and it says nothing."""
         project.write(
-            server_prefixes=["mcp__controls__", "mcp__phoebus__"],
+            server_prefixes=["mcp__controls__", "mcp__ariel__"],
             write_tools=[CONTROLS_WRITE],
             mixed=[],
         )
-        monkeypatch.setenv(am.TOOL_PREFIX_ENV, "phoebus")
+        monkeypatch.setenv(am.TOOL_PREFIX_ENV, "ariel")
         _sandbox(monkeypatch)
         with caplog.at_level(logging.WARNING, logger=am.logger.name):
-            _, seen = await _call(am.AuditMiddleware(), "open_display")
-        assert seen == ["open_display"]
+            _, seen = await _call(am.AuditMiddleware(), "status")
+        assert seen == ["status"]
         assert caplog.records == []
 
     async def test_the_floor_clamp_of_a_mismatched_prefix_excludes_mixed(

@@ -118,7 +118,7 @@ def import_tree(root: Path, tree: str) -> Path:
 
 
 def widen(facility: Path, edges: dict[str, tuple[str, float]]) -> None:
-    """Apply the ``seed-invalid`` remedy: widen each named limits record by hand."""
+    """Apply the ``behaviour-invalid`` remedy: widen each named limits record by hand."""
     path = facility / "limits.yaml"
     document = load_yaml(path)
     for row in document["records"]:

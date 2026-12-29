@@ -57,7 +57,7 @@ def _turn_settings(demo: dict[str, Any]) -> dict[str, Any]:
 def _switch_record(**extra: Any) -> dict[str, Any]:
     return {
         "id": "rf-switch",
-        "address": SWITCH,
+        "inputs": [{"address": SWITCH}],
         "engine": {"signal": "rf_switch"},
         "direction": "write",
         "default": 1.0,

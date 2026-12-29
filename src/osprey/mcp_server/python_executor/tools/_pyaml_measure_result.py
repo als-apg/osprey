@@ -10,11 +10,17 @@ one kind, told by the caller whether the kind's result is a response matrix
   digest of the pyAML view the script loaded, the ``modulation`` (and ``by``)
   the script ran, and ``moved``: ``[address, before]`` for every setpoint the
   call moved, in first-write order, with the value it held before the call (a
-  non-finite value spelled as Python spells it);
+  non-finite value spelled as Python spells it), and ``restored``: the
+  addresses of ``moved`` whose last write put that value back;
 * the steps: ``deltas`` by variable and ``delta_limited_by``, the setpoint
   whose ``max_step`` bounded a step; a group adds ``delta_basis``; an RF step
   adds ``rf_span_hz`` and ``rf_limited_by``, the chromaticity monitor
   ``e_delta_used``;
+* ``not_restored``, present when an address of ``moved`` is not in
+  ``restored``: each such address mapped to why, so the two cover ``moved``;
+* ``resplit``, where the kind steps magnets: ``[address, before, after]`` of
+  each power converter of a combined-function magnet the first step moved to
+  pyAML's split of the magnet's strengths; the run writes each back at its end;
 * a completed response-matrix kind: ``shape``,
   ``observables`` (``[name, plane]`` per row, the plane read as ``x`` or
   ``y``), ``variables`` (one name per column), the steps used and
@@ -170,6 +176,51 @@ def _moved(line: Mapping[str, Any]) -> list[list[Any]]:
     ]
 
 
+def _restored(line: Mapping[str, Any], moved: list[list[Any]]) -> list[str]:
+    """The addresses of ``moved`` the script says were written back."""
+    value = _require(line, "restored")
+    listed = {address for address, _before in moved}
+    if not isinstance(value, list) or not all(
+        isinstance(address, str) and address in listed for address in value
+    ):
+        raise MeasureResultError(f"'restored' is not a list of moved addresses: {value!r}")
+    return list(value)
+
+
+def _not_restored(
+    line: Mapping[str, Any], moved: list[list[Any]], restored: list[str]
+) -> dict[str, str]:
+    """Why each address of ``moved`` that is not in ``restored`` is not back.
+
+    The two cover ``moved``: a line that leaves one out, or names one that is
+    back or was never moved, is an error.
+    """
+    value = line.get("not_restored", {})
+    owed = [address for address, _before in moved if address not in restored]
+    if (
+        not isinstance(value, dict)
+        or sorted(value) != sorted(owed)
+        or not all(isinstance(why, str) and why for why in value.values())
+    ):
+        raise MeasureResultError(
+            f"'not_restored' does not say why each of {owed} is not back: {value!r}"
+        )
+    return {address: value[address] for address in owed}
+
+
+def _resplit(line: Mapping[str, Any]) -> list[list[Any]]:
+    """Each re-split power converter's ``[address, before, after]``."""
+    value = line["resplit"]
+    if not isinstance(value, list) or not all(
+        isinstance(item, list) and len(item) == 3 and isinstance(item[0], str) for item in value
+    ):
+        raise MeasureResultError(f"'resplit' is not a list of [address, before, after]: {value!r}")
+    return [
+        [address, _number(before, f"resplit.{address}"), _number(after, f"resplit.{address}")]
+        for address, before, after in value
+    ]
+
+
 def _steps(line: Mapping[str, Any]) -> dict[str, Any]:
     """The steps the script took, as it reported them: ``deltas`` by variable."""
     value = _require(line, "deltas")
@@ -242,6 +293,7 @@ def parse_measure_result(
         "completed": completed,
         "moved": _moved(line),
     }
+    result["restored"] = _restored(line, result["moved"])
     for name in _ECHOED:
         if name in line:
             result[name] = _string(line, name)
@@ -256,6 +308,11 @@ def parse_measure_result(
     for name in _RF_NUMBERS:
         if name in line:
             result[name] = _number(line[name], name)
+    if "resplit" in line:
+        result["resplit"] = _resplit(line)
+    left = _not_restored(line, result["moved"], result["restored"])
+    if left:
+        result["not_restored"] = left
 
     if completed:
         if matrix:
@@ -287,7 +344,10 @@ class MeasureLabels:
 
     Attributes:
         bpms: BPM name to ``{device, x, y}``, each plane's readback address.
-        magnets: Magnet name to ``{address, device}``.
+        magnets: Magnet name to ``{address, device, key}``: ``address`` is
+            ``None`` for a strength set from shared supplies, which has no
+            setpoint of its own; ``key`` is the device id, or the magnet name
+            for a device the view holds as two magnets, one per plane.
         arrays: Array name to the group ids of its role.
         rf: The RF plant's name and ``{address, device}``, or ``None``.
         tune: The tune monitor's name and ``{x, y}`` readback addresses, or
@@ -347,11 +407,17 @@ def measure_labels(render_root: Path, model: str, config_path: Path) -> MeasureL
             reference = section.get(f"{plane}_pos")
             entry[plane] = parse_reference(reference).address if reference else None
         bpms[name] = entry
-    magnets = {
-        name: {"address": address, "device": device_of.get(address)}
-        for name, address in sorted(_inverse(names.magnets).items())
+    held = [device for device, _ in names.magnets]
+    magnets: dict[str, dict[str, str | None]] = {
+        name: {
+            "address": address if address in device_of else None,
+            "device": device,
+            "key": device if held.count(device) == 1 else name,
+        }
+        for name, (device, address) in sorted(_inverse(names.magnets).items())
     }
     arrays = {name: names.groups[role] for role, name in names.arrays.items()}
+    arrays |= {name: (group,) for group, name in names.group_arrays.items()}
     rf = None
     if names.rf is not None:
         rf = (RF_PLANT_NAME, {"address": names.rf, "device": device_of.get(names.rf)})
@@ -370,7 +436,7 @@ def measure_labels(render_root: Path, model: str, config_path: Path) -> MeasureL
     )
 
 
-def _inverse(table: Mapping[str, str]) -> dict[str, str]:
+def _inverse(table: Mapping[Any, str]) -> dict[str, Any]:
     return {name: key for key, name in table.items()}
 
 
@@ -395,15 +461,18 @@ def _column(labels: MeasureLabels, name: str) -> dict[str, Any]:
 
 
 def label_result(result: Mapping[str, Any], labels: MeasureLabels) -> dict[str, Any]:
-    """``result`` with each row, column and step named by address and device id.
+    """``result`` with each row, column and step named by device id and address.
 
     A row is ``{name, plane, address, device}``: a BPM's readback in that plane
     and its device, a tune row's readback, or no address for a chromaticity
     row. A column is ``{name, address, device}`` for a magnet or the RF plant,
-    ``{name, groups}`` for a role's array stepped as one knob, ``groups`` the
-    group ids the role names. ``deltas`` and ``missing`` are keyed by the
-    same address where one exists, else by the array name or the kind. Each
-    ``moved`` entry is ``{address, device, before}``.
+    the address ``None`` for a magnet set from shared supplies, ``{name,
+    groups}`` for a role's array stepped as one knob, ``groups`` the group ids
+    the role names. ``deltas`` and ``missing`` are keyed by a magnet's device
+    id (its name, for a device the view holds as one magnet per plane), by the
+    RF plant's address, else by the array name or the kind. Each
+    ``moved`` entry is ``{address, device, before}``; ``restored`` stays a list
+    of addresses; each ``resplit`` entry is ``{address, device, before, after}``.
 
     Args:
         result: A result :func:`parse_measure_result` returned.
@@ -426,6 +495,16 @@ def label_result(result: Mapping[str, Any], labels: MeasureLabels) -> dict[str, 
             {"address": address, "device": labels.devices.get(address), "before": before}
             for address, before in result["moved"]
         ]
+    if "resplit" in result:
+        labelled["resplit"] = [
+            {
+                "address": address,
+                "device": labels.devices.get(address),
+                "before": before,
+                "after": after,
+            }
+            for address, before, after in result["resplit"]
+        ]
     if MISSING_KEY in result:
         labelled[MISSING_KEY] = {
             _key(labels, name): text for name, text in result[MISSING_KEY].items()
@@ -434,6 +513,9 @@ def label_result(result: Mapping[str, Any], labels: MeasureLabels) -> dict[str, 
 
 
 def _key(labels: MeasureLabels, name: str) -> str:
-    """The address a variable name stands for, else the name."""
+    """What a variable name is keyed by: a magnet's device, the RF address, else the name."""
+    magnet = labels.magnets.get(name)
+    if magnet is not None:
+        return str(magnet.get("key") or magnet.get("device") or name)
     column = _column(labels, name)
     return str(column.get("address") or name)

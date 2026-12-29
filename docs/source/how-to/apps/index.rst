@@ -67,7 +67,7 @@ instead, ``osprey app add <name>`` copies it into your deployment.
 
    **Prerequisites:** a deployment repository (``osprey init``) and the
    terms from :doc:`/how-to/web-terminal/multi-user/tiers`: a **login** opens
-   a terminal with a **tier**, and the operator's **write switch** per machine
+   a terminal with a **tier**, and the operator's **write switch** per control target
    decides whether a write is refused, asked or allowed.
 
 What the operator sees
@@ -261,7 +261,9 @@ An app is found in one of two places:
      [project.entry-points."osprey.apps"]
      corrector-trim = "corrector_trim"
 
-Either way an app runs only when the profile's ``apps:`` block lists it. An
+Either way an app runs only when the profile's ``apps:`` block lists it, and
+who sees it is the ``shown`` line of its entry there
+(:ref:`how-to-apps-logins`). An
 installed app's package must be one the project image installs, so its
 distribution goes in the profile's ``dependencies``. A directory under
 ``apps/`` may not take the name of an installed app, listed or not: the build

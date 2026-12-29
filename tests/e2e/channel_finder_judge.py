@@ -3,9 +3,9 @@
 The run asks for the addresses of the storage ring's horizontal beam position
 monitors. It passes when:
 
-- no tool erred, save a refusal of the agent's input that the agent corrected
-  (the shared check, :func:`tests.e2e.tool_errors.assert_no_tool_errors`): an
-  options request the finder refuses, followed by one it answers;
+- no tool call met a fault of the stack (the shared check,
+  :func:`tests.e2e.tool_errors.assert_no_tool_errors`); an options request the
+  finder refuses is counted and decides nothing;
 - the final answer names every address of the expected set and no other address
   of the facility file.
 

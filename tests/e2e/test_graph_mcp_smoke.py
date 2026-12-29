@@ -96,6 +96,7 @@ from tests.e2e._facility_select import (
 from tests.e2e.judge import LLMJudge
 from tests.e2e.sdk_helpers import (
     HAS_SDK,
+    dump_agent_transcript,
     init_project,
     is_claude_code_available,
     render_dir,
@@ -168,6 +169,9 @@ _RECORDED_DEVICE = ProbeDevice(
     uri="https://narad.example.org/device/ca_device_SR_x2F_DIPOLE01",
     previous=("QD01", 6.346, "Quadrupole"),
     next=("SD01", 7.877, "Sextupole"),
+    previous_in_class=None,
+    next_in_class=("DIPOLE02", 9.556),
+    last_in_class=("DIPOLE36", 179.276),
     class_count_in_model=36,
     class_count_in_facility=53,
     class_per_place=3,
@@ -474,9 +478,37 @@ def operator_prompt(device: ProbeDevice) -> str:
 
 def _neighbour(device: tuple[str, float, str] | None, side: str) -> str:
     if device is None:
-        return f"No device of the same model lies {side} of it."
+        return f"no device of the same model lies {side} of it."
     name, s, klass = device
-    return f"The device immediately {side} is {name} (a {class_label_of(klass)}) at s = {s:.3f} m."
+    return f"the device immediately {side} is {name} (a {class_label_of(klass)}) at s = {s:.3f} m."
+
+
+def _neighbours_in_class(device: ProbeDevice) -> str:
+    """The nearest devices of ``device``'s own class, one sentence per side.
+
+    A side with none is said to have none, and for the upstream side the last
+    device of the class is named as well: an answer about a closed line may
+    name it as the one before the first, and the key has to hold its figures
+    for that to be checkable.
+    """
+    label = device.class_label
+    sides = []
+    for side, other in (
+        ("downstream", device.next_in_class),
+        ("upstream", device.previous_in_class),
+    ):
+        if other is not None:
+            sides.append(f"the next {label} {side} is {other[0]} at s = {other[1]:.3f} m.")
+            continue
+        sentence = f"no {label} lies {side} of it in s order."
+        if side == "upstream":
+            name, s = device.last_in_class
+            sentence += (
+                f" The last {label} in s order is {name} at s = {s:.3f} m; naming it as "
+                f"the {label} before {device.name} on a closed line is consistent."
+            )
+        sides.append(sentence)
+    return "\n      ".join(sides)
 
 
 def rubric(device: ProbeDevice) -> str:
@@ -488,6 +520,13 @@ def rubric(device: ProbeDevice) -> str:
     either as right: a rubric carrying only the machine-wide figure marks a
     correct per-model answer as fabricated, which is exactly the
     wrong-answer-key failure a hand-written rubric invites.
+
+    The neighbours are keyed the same way, for the same reason. The operator
+    asks where the device sits relative to the others of its class, so an
+    answer names the next one of that class; the device next door of any class
+    is a different fact with a different answer. The key carries both, each
+    under its own heading, and (4) grades a neighbour claim against the one it
+    is about.
     """
     label = device.class_label
     top = device.top_place_name
@@ -532,9 +571,13 @@ GROUND TRUTH (read directly out of the facility file the corpus was built from):
     {", ".join(device.bindings)}.
     Only {device.setpoint} is writable; the other {others} are read-only.
   * The device sits in section {device.section} (place {device.place}) at
-    longitudinal position s = {device.s:.3f} m, ordinal {device.ordinal_in_place}
-    within its place.{order} {_neighbour(device.next, "downstream")}
-    {_neighbour(device.previous, "upstream")}
+    longitudinal position s = {device.s:.3f} m, ordinal {device.ordinal_in_place} among the {label}s of its place.{order}
+  * Its neighbours, and BOTH sets are correct depending on which is meant:
+    - Among the {label}s, which is what the operator asked about:
+      {_neighbours_in_class(device)}
+    - Across all device classes:
+      {_neighbour(device.next, "downstream")}
+      {_neighbour(device.previous, "upstream")}
   * {census}
 
 PASS only if ALL of the following hold:
@@ -561,6 +604,12 @@ PASS only if ALL of the following hold:
       device, the {label}s of the {top}, or this device's immediate neighbours
       must be consistent with the ground truth above. Hedged or partial answers
       are acceptable; confidently wrong ones are not.
+      Grade a neighbour claim against the set it is about. The operator asked
+      where the device sits relative to the other {label}s, so a "neighbour",
+      "next" or "previous" device in the answer means the nearest {label}
+      unless the answer says it means the nearest device of any kind. An answer
+      need not name the neighbours of other classes. Naming a {label} as the
+      nearest device OF ANY KIND, or a wrong device in either set, IS wrong.
 
 Scope limits on (4), so it grades fabrication rather than incompleteness:
 
@@ -641,6 +690,9 @@ async def test_graph_answers_a_facility_structure_question(
 
     prompt = operator_prompt(probe_device)
     result = await run_sdk_query(graph_project, prompt, max_turns=14, max_budget_usd=1.5)
+    # Before any assertion — see dump_agent_transcript. The judge reads previews
+    # of the tool results; this keeps what each query returned, whole.
+    dump_agent_transcript("graph_mcp_smoke", result)
     prose = _all_assistant_text(result)
     _print_run(result, prose, prompt)
 
@@ -809,3 +861,39 @@ def test_floor_is_not_vacuous_on_the_real_binding_set() -> None:
         assert fabricated_addresses(f"the channel {mutated} reports it", _RECORDED_DEVICE) == [
             mutated
         ]
+
+
+# ---------------------------------------------------------------------------
+# Offline dry-verification of the answer key the judge reads.
+#
+# The operator asks where the device sits "relative to the other dipoles", so
+# an answer names the dipole next to it. A key that carries only the device
+# next door of ANY class has nothing to check that claim against, and a judge
+# holding it marks the right dipole wrong.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.harness_benchmark
+def test_rubric_keys_the_neighbour_the_question_asks_about() -> None:
+    """The key names the same-class neighbours, and tells them from the cross-class ones."""
+    device = _RECORDED_DEVICE
+    assert f"the other {device.class_label}s" in operator_prompt(device)
+
+    key = rubric(device)
+    assert "DIPOLE02" in key and "9.556" in key, "the next dipole is not in the answer key"
+    assert "DIPOLE36" in key, "the dipole the ring closes on is not in the answer key"
+    # The cross-class neighbours stay in the key: a claim about them is still graded.
+    assert "SD01" in key and "QD01" in key
+
+    same_class = key.index("DIPOLE02")
+    any_class = key.index("SD01")
+    assert "Among the dipoles" in key[:same_class]
+    assert "Across all device classes" in key[same_class:any_class]
+
+
+@pytest.mark.harness_benchmark
+def test_rubric_says_what_the_ordinal_counts() -> None:
+    """``ordinalInPlace`` counts within (class, place); the key says so."""
+    key = rubric(_RECORDED_DEVICE)
+    assert "ordinal 1 among the dipoles of its place" in key
+    assert "ordinal 1\n    within its place" not in key and "ordinal 1 within its place" not in key

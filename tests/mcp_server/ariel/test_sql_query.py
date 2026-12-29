@@ -146,6 +146,37 @@ async def test_sql_query_valid(ariel_registry):
     assert data["rows"][0]["entry_id"] == "e1"
 
 
+async def test_sql_query_counts_screen_record_channels(ariel_registry):
+    """A metadata column shows counts for its records; an explicit projection keeps the names."""
+    ariel_registry(database=_DATABASE)
+    digests = [{"n": 1, "channels": ["SR:A", "SR:B"]}, {"n": 2, "channels": ["SR:B", "SR:C"]}]
+    mock_rows = [
+        {"metadata": {"logbook": "Operations", "screen_records": digests}},
+        {"metadata": {"logbook": "Operations"}},
+        {"records": digests},
+    ]
+    mock_service = AsyncMock()
+
+    with (
+        patch_ariel_service(mock_service),
+        patch(
+            "osprey.mcp_server.ariel.tools.sql_query.execute_sql_query",
+            new=AsyncMock(return_value=mock_rows),
+        ),
+    ):
+        result = await _get_sql_query()(sql="SELECT metadata FROM enhanced_entries")
+
+    data = extract_response_dict(result)
+    logged, plain, projected = data["rows"]
+    assert logged == {
+        "metadata": {"logbook": "Operations", "screen_records": [{"n": 1}, {"n": 2}]},
+        "record_count": 2,
+        "channel_count": 3,
+    }
+    assert plain == {"metadata": {"logbook": "Operations"}}
+    assert projected == {"records": digests}
+
+
 async def test_sql_query_rejected_dml():
     """DML queries return validation error without touching the database."""
     fn = _get_sql_query()

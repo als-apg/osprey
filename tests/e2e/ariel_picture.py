@@ -29,6 +29,9 @@ this process, the seeding.
 The second turn asks to open "that entry" in the logbook panel. The operator
 names the entry, not the picture, yet the conversation is about the plot, so
 ``entry_open`` must carry the plot's ``attachment_id`` as well as the entry id.
+An agent that already opened the entry in the first turn has done what the
+follow-up asks, and no panel runs here to confirm a second call, so the call
+counts in either turn.
 
 Prerequisites: a provider named by ``OSPREY_E2E_PROVIDER`` (resolved through
 ``tests/e2e/provider.py``) and Docker for the database container. Under
@@ -56,7 +59,7 @@ import yaml
 from tests._container_support import is_docker_available, start_or_fail, stop_quietly
 from tests.e2e.provider import e2e_provider
 from tests.e2e.sdk_helpers import init_project, render_dir, run_sdk_query
-from tests.e2e.tool_errors import corrected_refusals
+from tests.e2e.tool_errors import tool_answer
 
 #: The plot fixtures' directory.
 FIXTURES = Path(__file__).parent / "fixtures" / "ariel_picture"
@@ -318,17 +321,16 @@ def assert_viewed_in_logbook_turn(
 def assert_no_ariel_errors(traces: list[Any]) -> None:
     """Assert no ARIEL tool result carried an error envelope.
 
-    Two are excepted: an absent qmd sidecar, and a refusal of the agent's input
-    that the agent corrected (:func:`tests.e2e.tool_errors.corrected_refusals`).
+    Two are excepted: an absent qmd sidecar, and what a working tool answers to
+    the request it was handed (:func:`tests.e2e.tool_errors.tool_answer`).
     """
-    corrected = {id(t) for t in corrected_refusals(traces)}
     ariel_errors = [
         t
         for t in traces
         if t.name.startswith("mcp__ariel__")
         and (t.is_error or error_envelope(t.result))
         and not absent_qmd_sidecar(t)
-        and id(t) not in corrected
+        and not tool_answer(t)
     ]
     assert not ariel_errors, "ARIEL tool results carried errors: " + "; ".join(
         f"{t.name}: {(t.result or '')[:300]}" for t in ariel_errors
@@ -421,8 +423,11 @@ async def run_picture_case(
 
     assert follow.result is not None, "no ResultMessage received for the follow-up"
     assert not follow.result.is_error, f"the follow-up turn ended in error: {follow_final}"
-    opens = [t for t in follow.tool_traces if t.name == OPEN_TOOL]
-    assert opens, f"entry_open was never called on the follow-up. Tools: {follow.tool_names}"
+    opens = [t for t in [*traces, *follow.tool_traces] if t.name == OPEN_TOOL]
+    assert opens, (
+        "entry_open was never called, in the first turn or on the follow-up. "
+        f"Tools: {result.tool_names} then {follow.tool_names}"
+    )
     assert any(
         (t.input or {}).get("entry_id") == entry_id
         and (t.input or {}).get("attachment_id") == attachment_id

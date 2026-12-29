@@ -75,6 +75,7 @@ from osprey.agent_record.contract import (
     transcript_state_name,
 )
 from osprey.agent_record.ingest.transcripts import TRANSCRIPT_SUFFIX, parse_line, split_relpath
+from osprey.agent_record.threads import in_thread
 
 logger = logging.getLogger(__name__)
 
@@ -256,7 +257,7 @@ class TranscriptTailer:
         try:
             while True:
                 try:
-                    await asyncio.to_thread(self.poll_once)
+                    await in_thread(self.poll_once)
                 except Exception as exc:  # one failed poll never ends the loop
                     logger.exception("transcript poll failed")
                     for source in self.health.values():

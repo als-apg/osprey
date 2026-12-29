@@ -1532,11 +1532,12 @@ button.osprey-chip:focus-visible {
    §13): the button variants, field rows, the form switch, the segmented
    control's sizes, the run-state chips, the disclosure, the card's parts,
    the status strip, the banner, master-detail, the step list, the edge tab,
-   the machine map and device rows. They grow the osprey- family above and
-   never restate a control it already has. Their behaviour is in
-   js/components/segmented.js, js/components/disclosure.js and
-   js/components/osprey-machine-map.js. This section keeps its own `[hidden]`
-   list and reduced-motion block at its end. */
+   the machine map, device rows and the range picker. They grow the osprey-
+   family above and never restate a control it already has. Their behaviour
+   is in js/components/segmented.js, js/components/disclosure.js,
+   js/components/osprey-machine-map.js and js/components/range-picker.js.
+   This section keeps its own `[hidden]` list and reduced-motion block at its
+   end. */
 
 /* Button variants. `.ghost` has no border (Select all, prev / next, close),
    `.danger` is the error outline (Stop, Abort), `.sm` the dense size and
@@ -2606,6 +2607,340 @@ osprey-machine-map {
   font-size: var(--text-sm);
 }
 
+/* Range picker: a time window in one field. The trigger is an
+   `.osprey-field-input.osprey-range-trigger` button that reads
+   "Dec 14, 00:00 → Dec 17, 24:00   4 d"; it opens `.osprey-range`, a
+   `.osprey-popover` with the quick presets beside two months and a From / To
+   foot. js/components/range-picker.js builds both and draws the window with
+   `.is-start`, `.is-end`, `.is-band` (a day inside a window of two days or
+   more) and `.is-preview` (the band while the end is still being chosen). */
+.osprey-range-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: auto;
+  min-width: 300px;
+  font-family: var(--font-display);
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.osprey-range-trigger[aria-expanded="true"] {
+  border-color: var(--color-accent);
+}
+
+.osprey-range-arrow {
+  color: var(--text-muted);
+}
+
+.osprey-range-trigger .osprey-range-length {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.osprey-popover.osprey-range {
+  display: grid;
+  grid-template-columns: auto auto;
+  padding: 0;
+  min-width: 0;
+}
+
+.osprey-range-presets {
+  min-width: 132px;
+  padding: var(--space-2) var(--space-1);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  border-right: 1px solid var(--surface-hairline);
+}
+
+.osprey-range-presets .osprey-popover-item {
+  height: 28px;
+  font-size: var(--text-md);
+}
+
+.osprey-range-presets .osprey-popover-item[aria-pressed="true"] {
+  background: var(--surface-selected);
+  color: var(--color-accent);
+  font-weight: var(--weight-medium);
+}
+
+.osprey-range-body {
+  padding: var(--space-3) var(--space-3) 0;
+}
+
+.osprey-range-step {
+  min-height: 16px;
+  margin-bottom: var(--space-2);
+  font-size: var(--text-md);
+  color: var(--text-secondary);
+}
+
+.osprey-range-step b {
+  color: var(--color-accent);
+  font-weight: var(--weight-semibold);
+}
+
+.osprey-range-months {
+  display: flex;
+  gap: var(--space-5);
+}
+
+.osprey-range-month {
+  width: 224px;
+}
+
+.osprey-range-month-head {
+  height: 28px;
+  margin-bottom: var(--space-1);
+  display: flex;
+  align-items: center;
+}
+
+.osprey-range-month-name {
+  flex: 1;
+  text-align: center;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  color: var(--text-primary);
+}
+
+.osprey-range-month-head .osprey-icon-btn:disabled {
+  opacity: 0.3;
+  background: none;
+  cursor: default;
+}
+
+.osprey-range-nav-spacer {
+  width: 28px;
+  flex: none;
+}
+
+.osprey-range-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 32px);
+  row-gap: 2px;
+}
+
+.osprey-range-dow {
+  height: 20px;
+  overflow: hidden;
+  text-align: center;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.osprey-range-blank {
+  height: 30px;
+}
+
+.osprey-range-day {
+  height: 30px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.osprey-range-day > span {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-full);
+}
+
+.osprey-range-day:hover > span {
+  background: var(--surface-press);
+}
+
+.osprey-range-day:focus-visible {
+  outline: none;
+}
+
+.osprey-range-day:focus-visible > span {
+  box-shadow: inset 0 0 0 2px var(--color-accent);
+}
+
+.osprey-range-day.is-today > span {
+  box-shadow: inset 0 0 0 1px var(--text-muted);
+}
+
+.osprey-range-day:disabled {
+  color: var(--text-muted);
+  opacity: 0.4;
+  cursor: default;
+}
+
+.osprey-range-day:disabled:hover > span {
+  background: none;
+}
+
+.osprey-range-day.is-band {
+  background: var(--accent-tint-12);
+}
+
+.osprey-range-day.is-band.is-preview {
+  background: var(--accent-tint-08);
+}
+
+.osprey-range-day.is-band.is-start {
+  background: linear-gradient(90deg, transparent 50%, var(--accent-tint-12) 50%);
+}
+
+.osprey-range-day.is-band.is-end {
+  background: linear-gradient(90deg, var(--accent-tint-12) 50%, transparent 50%);
+}
+
+.osprey-range-day.is-band.is-preview.is-start {
+  background: linear-gradient(90deg, transparent 50%, var(--accent-tint-08) 50%);
+}
+
+.osprey-range-day.is-band.is-preview.is-end {
+  background: linear-gradient(90deg, var(--accent-tint-08) 50%, transparent 50%);
+}
+
+/* The band rounds off where a week row ends; the 7 weekday names lead the
+   grid, so the columns hold for nth-child (7n-6 is the first column). */
+.osprey-range-day.is-band:nth-child(7n-6):not(.is-start) {
+  border-radius: var(--radius-full) 0 0 var(--radius-full);
+}
+
+.osprey-range-day.is-band:nth-child(7n):not(.is-end) {
+  border-radius: 0 var(--radius-full) var(--radius-full) 0;
+}
+
+.osprey-range-day.is-start > span,
+.osprey-range-day.is-end > span {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-weight: var(--weight-semibold);
+}
+
+.osprey-range-day.is-end.is-preview > span {
+  background: var(--surface-focus);
+  color: var(--text-primary);
+}
+
+.osprey-range-foot {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border-top: 1px solid var(--surface-hairline);
+}
+
+.osprey-range-foot > .osprey-range-arrow,
+.osprey-range-now,
+.osprey-range-summary {
+  padding-bottom: 6px;
+}
+
+.osprey-range-when {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.osprey-range-date {
+  width: 104px;
+}
+
+.osprey-range-time {
+  width: 62px;
+}
+
+.osprey-range-foot .osprey-field.is-active .osprey-field-input:not(:disabled) {
+  border-color: var(--color-accent);
+}
+
+.osprey-range-foot .osprey-field-input[aria-invalid="true"] {
+  border-color: var(--color-error);
+}
+
+.osprey-range-now {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-md);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.osprey-range-now input {
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.osprey-range-summary {
+  min-width: 72px;
+  margin-left: auto;
+  text-align: right;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.osprey-range-summary.is-error {
+  color: var(--color-error);
+}
+
+.osprey-range-summary .osprey-range-length {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-medium);
+  color: var(--text-primary);
+}
+
+.osprey-range-actions {
+  display: flex;
+  gap: var(--space-2);
+  padding-left: var(--space-3);
+}
+
+.osprey-range-zone {
+  padding: 0 var(--space-3) var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+/* A window too narrow for the presets beside two months: the presets become
+   a row on top, the months and the foot wrap, and the popover scrolls rather
+   than leave the window. */
+@media (max-width: 840px) {
+  .osprey-popover.osprey-range {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: calc(100vw - 16px);
+    max-height: calc(100vh - 16px);
+    overflow: auto;
+  }
+
+  .osprey-range-presets {
+    flex-direction: row;
+    flex-wrap: wrap;
+    border-right: 0;
+    align-items: center;
+    border-bottom: 1px solid var(--surface-hairline);
+  }
+
+  .osprey-range-presets .osprey-popover-item {
+    width: auto;
+  }
+
+  .osprey-range-months,
+  .osprey-range-foot {
+    flex-wrap: wrap;
+  }
+}
+
 /* `hidden` wins over the display each panel component sets. */
 .osprey-form-grid[hidden],
 .osprey-field[hidden],
@@ -2634,7 +2969,10 @@ osprey-machine-map[hidden],
 .osprey-map-rows[hidden],
 .osprey-map-row[hidden],
 .osprey-dev-table[hidden],
-.osprey-dev-row[hidden] {
+.osprey-dev-row[hidden],
+.osprey-popover.osprey-range[hidden],
+.osprey-range-presets[hidden],
+.osprey-range-now[hidden] {
   display: none;
 }
 

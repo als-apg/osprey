@@ -100,9 +100,11 @@ examine file contents. Focus on:
 2. **Safety hooks** — Is the write hook chain intact (writes_check → limits → approval)?
 3. **MCP servers** — Do custom servers follow the framework permission model?
 4. **Convention directories** — A profile carries its artifacts in named \
-directories at its root, each with one fixed destination: `{display_path("rules")}/`, `{display_path("skills")}/`, \
+directories at its root, each with one fixed destination: `{display_path("rules")}/<name>.md` is an \
+instruction piece built into `CLAUDE.md`, a helper or a skill (a file named like a bundled piece replaces \
+that piece's text, so a safety piece can be displaced this way); `{display_path("skills")}/`, \
 `{display_path("agents")}/`, `{display_path("commands")}/`, `{display_path("output-styles")}/` land under `.claude/`; \
-`{display_path("web-terminal-context")}/<user>/` (plus its shared `base.md` baseline), \
+`{display_path("web-terminal-context")}/base.md` and each person's `<user>/extra.md` are built into `CLAUDE.md`; \
 `{display_path("mcp_servers")}/<name>/` and `{display_path("services")}/<name>/` land in their own trees; `{display_path("project")}/` mirrors verbatim onto the project root. \
 Does anything there shadow a safety-critical framework artifact? Does the \
 `{display_path("project")}/` mirror target a build-owned path — `config.yml`, `.mcp.json`, \

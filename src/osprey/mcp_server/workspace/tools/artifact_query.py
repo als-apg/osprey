@@ -196,16 +196,13 @@ async def artifact_list(
         )
 
 
-# Inline read cap. Above this, the file is too large to safely return in a
-# tool result (single MCP messages above ~1 MB break the Claude Agent SDK
-# stdio transport's JSON buffer, and even smaller payloads pollute the
-# model's context with bulk data that should be processed via `execute`).
+# Inline read cap. Above this, a file's content fills the model's context with
+# bulk data that should be processed via `execute`.
 _MAX_INLINE_SIZE = 100 * 1024
 
-# The image types returned as image content, and their cap. The bound is the
-# same transport buffer: base64 grows the bytes by a third, so 512 KiB stays
-# well inside ~1 MB with the metadata beside it. A figure the plot tools save
-# is far below it.
+# The image types returned as image content, and their cap. A figure the plot
+# tools save is far below it. The run's stream ceiling
+# (osprey.agent_runner.primitives.SDK_MESSAGE_MAX_BYTES) is sized to hold it.
 _IMAGE_MIMES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
 _MAX_IMAGE_SIZE = 512 * 1024
 

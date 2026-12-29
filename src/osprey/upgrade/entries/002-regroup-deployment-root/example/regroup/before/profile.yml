@@ -1,0 +1,20 @@
+extends: hello-world
+name: Example   # the deployment's name
+config:
+  code_review:   # the reviewer
+    prompt: ./data/code_review/reviewer.md   # its prompt
+  facility_knowledge.bundle_path: "data/facility/knowledge"
+lifecycle:
+  pre_build:
+    - run: sh run.sh   # beside the script
+      cwd: scripts
+  post_build:
+    - run: ls
+      cwd: data   # in the rendered tree
+
+# --- Facility data tree ------------------------------------------------------
+# Path (relative to this profile) of the data tree the build copies. `osprey
+# init` materializes it from the preset's packaged tree and sets this key; a
+# layer under tiers/ inherits it and resolves it against this
+# profile's directory. Full replacement, not a fallback.
+data: data

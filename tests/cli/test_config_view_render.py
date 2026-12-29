@@ -196,10 +196,6 @@ class TestTheDefaultsLedger:
 
         assert set(loaded) == set(config_cmd._load_key_manifest())
 
-    def test_a_literal_default_prints_as_yaml(self):
-        """``build_dir``'s reader falls back to ``./build``, so the ledger says so."""
-        assert "\nbuild_dir: ./build\n" in config_cmd._render_defaults_ledger()
-
     @pytest.mark.parametrize(
         "entry",
         [
@@ -210,8 +206,19 @@ class TestTheDefaultsLedger:
             # A leaf with no reader of its own points at the block that has one,
             # rather than dropping out of the ledger.
             "\ncontrol_system.connector.epics: <covered by control_system.connector>\n",
+            # ``build_dir``'s reader falls back to ``./build``, so the ledger says so.
+            "\nbuild_dir: ./build\n",
+            # The posture floor has no fallback. Inventing one for this view would be the
+            # same wrong answer the build itself refuses to make.
+            "\ncontrol_system.type: <required>\n",
         ],
-        ids=["expand-entries-off", "derived-key-note", "covered-leaf"],
+        ids=[
+            "expand-entries-off",
+            "derived-key-note",
+            "covered-leaf",
+            "literal-default",
+            "required-key",
+        ],
     )
     def test_the_ledger_prints_an_entry_the_way_the_manifest_declares_it(self, entry):
         ledger = config_cmd._render_defaults_ledger()
@@ -224,17 +231,25 @@ class TestTheDefaultsLedger:
 
         assert loaded["images.registry"] == ""
 
-    def test_a_required_key_is_marked_rather_than_given_a_value(self):
-        """The posture floor has no fallback. Inventing one for this view would
-        be the same wrong answer the build itself refuses to make."""
-        assert "\ncontrol_system.type: <required>\n" in config_cmd._render_defaults_ledger()
-
-    def test_a_covered_leaf_with_nothing_to_cite_says_so(self):
-        """The manifest's contract makes this unreachable today. It is still the
-        branch that must not print a key that is not in the ledger."""
-        marker = config_cmd._default_marker("orphan.leaf", {"default": "n/a"}, {})
-
-        assert marker == "<no separate default>"
+    @pytest.mark.parametrize(
+        ("key", "default", "marker"),
+        [
+            # The manifest's contract makes this unreachable today. It is still the branch
+            # that must not print a key that is not in the ledger.
+            pytest.param(
+                "orphan.leaf",
+                "n/a",
+                "<no separate default>",
+                id="covered-leaf-with-nothing-to-cite",
+            ),
+            # The column's vocabulary is closed and spelled exactly. A near miss prints as the
+            # literal string it is, which is visibly wrong, rather than quietly becoming one
+            # of the four markers.
+            pytest.param("some.key", "no_fallback", "no_fallback", id="near-miss-is-no-marker"),
+        ],
+    )
+    def test_the_marker_a_default_prints_as(self, key, default, marker):
+        assert config_cmd._default_marker(key, {"default": default}, {}) == marker
 
     def test_every_marker_is_explained_before_the_first_section(self):
         """A marker the header does not define is a word the reader guesses at."""
@@ -258,14 +273,6 @@ class TestTheDefaultsLedger:
         assert sections == list(
             dict.fromkeys(key.partition(".")[0] for key in config_cmd._load_key_manifest())
         )
-
-    def test_a_near_miss_sentinel_is_not_taken_for_a_marker(self):
-        """The column's vocabulary is closed and spelled exactly. A near miss
-        prints as the literal string it is, which is visibly wrong, rather than
-        quietly becoming one of the four markers."""
-        marker = config_cmd._default_marker("some.key", {"default": "no_fallback"}, {})
-
-        assert marker == "no_fallback"
 
     def test_a_missing_manifest_reports_a_broken_installation(self, monkeypatch, tmp_path):
         """It is not the operator's deployment that is wrong, and the message has

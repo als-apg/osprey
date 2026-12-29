@@ -161,7 +161,7 @@ export function toolCategory(rawName) {
 
 /**
  * The control calls that act on the machine, by {@link toolKey}: a channel
- * write, the plan queue's starts and stops, a Phoebus display driven. A write
+ * write, the plan queue's starts and stops. A write
  * reads heavier than a read and never folds into a run.
  */
 const CONTROL_WRITE_KEYS = new Set([
@@ -170,7 +170,6 @@ const CONTROL_WRITE_KEYS = new Set([
   'queuestart',
   'queuestop',
   'stoprun',
-  'phoebusdrive',
 ]);
 
 /**

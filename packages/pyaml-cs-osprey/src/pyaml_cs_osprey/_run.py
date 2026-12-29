@@ -4,7 +4,8 @@ A pyAML write is an ordinary checked connector write
 (``osprey.runtime.write_channel`` / ``write_channels``). :func:`write` is the
 one place it is admitted: only while a run is open in this process and the
 process holds its target's run lock under a context the executor admitted for
-``pyaml_measure`` (:data:`MEASURE_TOOL`). Anywhere else, ``execute`` included,
+one of :data:`ADMITTED_TOOLS`, ``pyaml_measure`` or ``pyaml_apply``. Anywhere
+else, ``execute`` included,
 it is refused as :data:`OUTSIDE_A_RUN` and nothing is read or written. The
 executor writes the admitted tool into the sandbox wrapper; the script does not
 choose it. Code in the sandbox shares this process, so the check keeps pyAML
@@ -15,8 +16,11 @@ A run is opened by :func:`opened` under the lock the process holds, on that
 lock's target; with no lock held there is no run. The run lists, in memory for
 the call's result, each address's value before its first write. An address is
 listed unless the runtime showed its write never went out (no attempt, or
-``refused``); a write whose outcome is unknown is listed. Nothing is written
-back.
+``refused``); a write whose outcome is unknown is listed. The run writes nothing
+back itself. A tool may: pyAML's own measurement tools put the setpoint they
+were stepping back when they stop or fail. So the run also
+keeps the value each listed address was last written, and :func:`restored`
+names the addresses whose last write put back the value before the call.
 
 The run belongs to the process, not to the thread that opened it: a
 ``run_tool`` on any thread joins the one run, and the last one to leave ends
@@ -29,21 +33,38 @@ A forked child starts with no run.
 from __future__ import annotations
 
 import contextlib
+import math
+import numbers
 import os
 import threading
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 import osprey.runtime
-from osprey.runtime.guarded_run import held_context
+from osprey_connectors.run_lock import held_context
 from pyaml_cs_osprey.errors import OspreyWriteRefused
 
-#: Why a device write outside a ``pyaml_measure`` run is refused.
-OUTSIDE_A_RUN = "pyAML writes run only inside pyaml_measure"
+#: Why a device write outside a ``pyaml_measure`` or ``pyaml_apply`` run is refused.
+OUTSIDE_A_RUN = "pyAML writes run only inside pyaml_measure or pyaml_apply"
 
-#: The executor tool whose run lock context admits a pyAML write.
+#: The executor tool that steps setpoints for a measurement.
 MEASURE_TOOL = "pyaml_measure"
+
+#: The executor tool that writes a computed correction.
+APPLY_TOOL = "pyaml_apply"
+
+#: The executor tools whose run lock context admits a pyAML write.
+ADMITTED_TOOLS: frozenset[str] = frozenset({MEASURE_TOOL, APPLY_TOOL})
+
+#: How close a written value is to the value before the call to count as that
+#: value written back: the rounding of one unit conversion there and back,
+#: relative to the value or to the furthest the run wrote the address from it,
+#: whichever is larger, so a setpoint that held zero has a band too.
+RESTORED_REL_TOL = 1e-9
+
+#: Stands for the last value of an address whose latest write has an unknown outcome.
+_UNKNOWN: Any = object()
 
 #: Held across one write's read, write and record, and over every change of
 #: :data:`_RUN`. Nothing taken under it takes it again.
@@ -59,12 +80,18 @@ class _PyamlRun:
         moved: Each address's value before its first write, in the order the
             writes were made. An address is listed unless the runtime showed
             its write never went out.
+        last: The value each listed address was last written, or
+            :data:`_UNKNOWN` when that write raised or its outcome is unknown.
+        reach: The furthest each listed address was written from its value
+            before the call, over the writes that went out as numbers.
         abort: A Ctrl-C asked every tool of the run to stop.
         depth: How many ``run_tool`` calls are inside the run.
     """
 
     target: str
     moved: dict[str, Any] = field(default_factory=dict)
+    last: dict[str, Any] = field(default_factory=dict)
+    reach: dict[str, float] = field(default_factory=dict)
     abort: threading.Event = field(default_factory=threading.Event)
     depth: int = 0
 
@@ -134,15 +161,55 @@ def moved() -> dict[str, Any]:
         return {} if run is None else dict(run.moved)
 
 
+def restored() -> tuple[str, ...]:
+    """The addresses of :func:`moved` whose last write put back the value before the call.
+
+    In the order of :func:`moved`. An address counts only when its last write
+    went out without raising and wrote a number within
+    :data:`RESTORED_REL_TOL` of the value read before its first write, taken
+    of that value or of the furthest the run wrote the address from it. Every
+    other address of :func:`moved` is where the run left it, or unknown.
+    """
+    with _GUARD:
+        run = _RUN
+        if run is None:
+            return ()
+        return tuple(
+            address
+            for address, before in run.moved.items()
+            if _same(run.last.get(address, _UNKNOWN), before, run.reach.get(address, 0.0))
+        )
+
+
+def _number(value: Any) -> bool:
+    return not isinstance(value, bool) and isinstance(value, numbers.Real)
+
+
+def _same(written: Any, before: Any, reach: float) -> bool:
+    """Whether ``written`` is the number ``before``, to within rounding.
+
+    ``reach`` is the furthest the run wrote the address from ``before``: the
+    rounding of a step and back is of the step's size, not of a value at zero.
+    """
+    if not (_number(written) and _number(before)):
+        return False
+    return math.isclose(
+        float(written),
+        float(before),
+        rel_tol=RESTORED_REL_TOL,
+        abs_tol=RESTORED_REL_TOL * reach,
+    )
+
+
 def write(
-    addresses: Sequence[str],
+    values: Mapping[str, Any],
     write: Callable[..., object],
     map_write: Callable[[Exception], Exception],
     *,
     map_read: Callable[[Exception, list[str]], Exception],
     confirm: bool | None,
 ) -> None:
-    """Write ``addresses`` inside a ``pyaml_measure`` run only, recording what moved.
+    """Write ``values`` inside an admitted run only, recording what moved.
 
     The addresses not yet listed are read in one ``read_channels`` call before
     the write and listed with that value before the write is called. Once the
@@ -151,10 +218,11 @@ def write(
     call raised. An escape anywhere after the read, the write still running or
     the list half pruned, leaves every address not yet taken off listed. An
     escape that is not an ``Exception`` propagates unchanged. An address
-    already listed keeps its first value.
+    already listed keeps its first value. Each address whose write may have
+    gone out also has its last written value kept, for :func:`restored`.
 
     Args:
-        addresses: Every address the write touches.
+        values: Every address the write touches, with the value it writes.
         write: The runtime write. It is called with ``confirm=confirm`` when
             ``confirm`` is given and with no keyword otherwise, so each channel
             resolves its own confirm default.
@@ -166,19 +234,20 @@ def write(
 
     Raises:
         OspreyWriteRefused: No run is open, or the process's run lock is not
-            held under a context admitted for :data:`MEASURE_TOOL` on the
-            run's target (:data:`OUTSIDE_A_RUN`, naming the first address);
+            held under a context admitted for one of :data:`ADMITTED_TOOLS`
+            on the run's target (:data:`OUTSIDE_A_RUN`, naming the first address);
             nothing was read or written.
         Exception: ``map_read``'s mapping of a read failure, with nothing
             written, or ``map_write``'s mapping of a write failure.
     """
+    addresses = list(values)
     context = held_context()
     with _GUARD:
         run = _RUN
         if (
             run is None
             or context is None
-            or context.tool != MEASURE_TOOL
+            or context.tool not in ADMITTED_TOOLS
             or context.target != run.target
         ):
             raise OspreyWriteRefused(OUTSIDE_A_RUN, addresses[0] if addresses else None)
@@ -201,9 +270,19 @@ def write(
                 raised = exc
                 raise
             finally:
-                for address in pending:
+                for address in addresses:
                     if not _moved(address, records, raised):
-                        del run.moved[address]
+                        if address in pending:
+                            del run.moved[address]
+                    elif raised is None and _went_out(address, records):
+                        run.last[address] = values[address]
+                        before = run.moved[address]
+                        if _number(values[address]) and _number(before):
+                            away = abs(float(values[address]) - float(before))
+                            if math.isfinite(away):
+                                run.reach[address] = max(run.reach.get(address, 0.0), away)
+                    else:
+                        run.last[address] = _UNKNOWN
 
 
 def _moved(address: str, records: Sequence[tuple[str, str]], raised: BaseException | None) -> bool:
@@ -218,12 +297,17 @@ def _moved(address: str, records: Sequence[tuple[str, str]], raised: BaseExcepti
     """
     if raised is not None and not isinstance(raised, Exception):
         return True
-    phases = {phase for recorded, phase in records if recorded == address}
-    if phases & {"sent", "landed"}:
+    if _went_out(address, records):
         return True
+    phases = {phase for recorded, phase in records if recorded == address}
     if "refused" in phases:
         return False
     return "attempt" in phases
+
+
+def _went_out(address: str, records: Sequence[tuple[str, str]]) -> bool:
+    """Whether the runtime reported ``address``'s write ``sent`` or ``landed``."""
+    return any(recorded == address and phase in {"sent", "landed"} for recorded, phase in records)
 
 
 def _reset() -> None:

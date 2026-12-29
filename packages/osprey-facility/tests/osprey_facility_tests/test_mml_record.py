@@ -307,7 +307,7 @@ class TestChar:
 
     def test_an_nd_char_lists_the_rows_of_each_page(self):
         assert _entry(VALUE_SET["char_nd"])["rows"] == ["ab", "cd"]
-        with pytest.raises(RecordError):
+        with pytest.raises(RecordError, match="needs 2 rows of 2 code units"):
             Char((1, 2, 2), ("ab",))
 
     def test_text_is_utf16_code_units(self):
@@ -454,7 +454,7 @@ class TestCredentialMarker:
             loads(text)
 
     def test_a_marker_names_a_site(self):
-        with pytest.raises(RecordError):
+        with pytest.raises(RecordError, match="names its site id"):
             Credential("")
 
 

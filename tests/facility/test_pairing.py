@@ -11,9 +11,10 @@ from typing import Any
 import pytest
 import yaml
 
+from osprey_connectors.simulation.engines import wired_channels
 from osprey_facility.pairing import (
+    FOLLOWED_BEHAVIOUR,
     FOLLOWED_DEFAULT,
-    FOLLOWED_SEED,
     NOT_FOLLOWED,
     derive_pairs,
     follow_totals,
@@ -163,14 +164,16 @@ def test_each_pair_says_whether_the_simulation_follows_it_and_why() -> None:
     }
     assert follow_totals(pair_follows(channels)) == {
         FOLLOWED_DEFAULT: 1,
-        FOLLOWED_SEED: 0,
+        FOLLOWED_BEHAVIOUR: 0,
         NOT_FOLLOWED: 3,
     }
 
 
 def test_a_readback_seed_follows_none_stops_a_followed_pair() -> None:
     channels = {**_sp("SP", pair="RB"), **_rb("RB", simulation={"follows": "none"})}
-    assert _follows(channels) == {("SP", "RB"): (NOT_FOLLOWED, "the readback's seed follows none")}
+    assert _follows(channels) == {
+        ("SP", "RB"): (NOT_FOLLOWED, "the readback's behaviour follows none")
+    }
     assert simulated_pairs(channels) == {}
 
 
@@ -180,7 +183,7 @@ def test_a_readback_seed_naming_its_setpoint_makes_the_pair_followed() -> None:
         **_rb("RB", simulation={"follows": "SP", "noise": {"absolute": 0.1}}),
     }
     assert _follows(channels) == {
-        ("SP", "RB"): (FOLLOWED_SEED, "the readback's seed follows this setpoint")
+        ("SP", "RB"): (FOLLOWED_BEHAVIOUR, "the readback's behaviour follows this setpoint")
     }
     assert simulated_pairs(channels) == {"RB": "SP"}
 
@@ -202,15 +205,17 @@ def _index_follow(setpoint: dict[str, Any]) -> Any:
 
 def test_a_seed_follows_a_labelled_setpoint_of_other_labels_by_index() -> None:
     follow, simulated = _index_follow({"value_type": "bool", "options": ["Clear", "Set"]})
-    assert (follow.follow, follow.copy) == (FOLLOWED_SEED, "index")
+    assert (follow.follow, follow.copy) == (FOLLOWED_BEHAVIOUR, "index")
     assert follow.labels == [["Clear", "Off"], ["Set", "On"]]
-    assert follow.why == "the readback's seed follows this setpoint; the state is copied by index"
+    assert (
+        follow.why == "the readback's behaviour follows this setpoint; the state is copied by index"
+    )
     assert simulated == {"STS": "CMD"}
 
 
 def test_a_seed_follows_a_number_setpoint_by_index() -> None:
     follow, simulated = _index_follow({"value_type": "float"})
-    assert (follow.follow, follow.copy) == (FOLLOWED_SEED, "index")
+    assert (follow.follow, follow.copy) == (FOLLOWED_BEHAVIOUR, "index")
     assert follow.labels == [[0, "Off"], [1, "On"]]
     assert simulated == {"STS": "CMD"}
 
@@ -419,8 +424,16 @@ def test_a_setpoint_with_no_readback_of_its_quantity_is_its_own_pair(tmp_path: P
 def test_a_derived_pair_stop_names_the_explicit_way_out(tmp_path: Path) -> None:
     files = _magnet()
     files["simulation/models.yaml"] = [
-        {"name": "one", "engine": "pyat", "wiring": [{"address": "Q1:SP", "element": "Q1"}]},
-        {"name": "two", "engine": "pyat", "wiring": [{"address": "Q1:RB", "element": "Q1"}]},
+        {
+            "name": "one",
+            "engine": "pyat",
+            "wiring": [{"inputs": [{"address": "Q1:SP"}], "element": "Q1"}],
+        },
+        {
+            "name": "two",
+            "engine": "pyat",
+            "wiring": [{"reads": [{"address": "Q1:RB"}], "element": "Q1"}],
+        },
     ]
     result = _run(tmp_path, files)
     assert result.failed == "records"
@@ -518,6 +531,6 @@ def test_view_reader_stamp_a1_holds(
         and channel["pair"] != channel["id"]
         and "pair" in channel["provenance"]["defaults"]
     }
-    named = [entry for entry in model.wiring if entry["address"] in derived]
+    named = [entry for entry in wired_channels(model.wiring) if entry["address"] in derived]
     assert named
     assert {(entry["direction"], entry["engine_role"]) for entry in named} == {("read", "readback")}

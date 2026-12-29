@@ -55,6 +55,9 @@ from tests.interfaces.bluesky_web._relay import (
 
 TOKEN = "s3cr3t-launch-token"
 
+#: A start as the panel sends it: the uid of the list on screen.
+START_BODY = {"expected_plan_queue_uid": "q-1"}
+
 
 _build_app = partial(build_router_app, queue_relay.router)
 
@@ -283,14 +286,44 @@ def test_remove_item_sends_no_body_and_no_content_type() -> None:
 
 
 def test_start_queue_relays_success() -> None:
-    app, seen, _ = _recording_app(200, {"started": True, "msg": ""})
+    app, seen, contents = _recording_app(200, {"started": True, "msg": ""})
 
     with TestClient(app) as client:
-        response = client.post("/queue/start")
+        response = client.post("/queue/start", json=START_BODY)
 
     assert response.status_code == 200
     assert response.json() == {"started": True, "msg": ""}
     assert seen[0].url.path == "/queue/start"
+    assert json.loads(contents[0]) == START_BODY
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(b"", id="no-body"),
+        pytest.param(b"{}", id="no-uid"),
+        pytest.param(b'{"expected_plan_queue_uid": null}', id="null-uid"),
+        pytest.param(b'{"expected_plan_queue_uid": ""}', id="empty-uid"),
+        pytest.param(b'{"expected_plan_queue_uid": 7}', id="uid-not-a-string"),
+        pytest.param(b'["expected_plan_queue_uid"]', id="not-an-object"),
+        pytest.param(b"{", id="not-json"),
+    ],
+)
+def test_a_start_that_names_no_queue_is_refused_and_never_reaches_the_bridge(
+    content: bytes,
+) -> None:
+    """The bridge takes a start without a uid as "start whatever is queued".
+    A panel shows a list, so its start must name that list."""
+    app, seen, _ = _recording_app(200, {"started": True, "msg": ""})
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/queue/start", content=content, headers={"content-type": "application/json"}
+        )
+
+    assert response.status_code == 400
+    assert "expected_plan_queue_uid" in response.json()["detail"]
+    assert seen == []
 
 
 def test_stop_queue_relays_success_and_forwards_cancel_verbatim() -> None:
@@ -345,16 +378,24 @@ def test_a_uid_bearing_an_encoded_slash_never_reaches_the_bridge() -> None:
     assert seen == []
 
 
-@pytest.mark.parametrize(
-    ("method", "path", "payload"),
-    [
-        ("post", "/queue/items", {"draft_revision": 1}),
-        ("post", "/queue/items/item-a/move", {"pos_dest": "front"}),
-        ("delete", "/queue/items/item-a", None),
-        ("post", "/queue/start", None),
-        ("post", "/queue/stop", {"cancel": False}),
-    ],
-)
+# Every queue write. The launch token and the owner each ride all of it. The
+# bridge gates the abort on nothing and ignores the token header; it is still on
+# the list: an exception carved out here would be the same per-route policy
+# copy, pointed the other way.
+_WRITE_SURFACE = [
+    ("post", "/queue/items", {"draft_revision": 1}),
+    ("post", "/queue/items/item-a/move", {"pos_dest": "front"}),
+    ("delete", "/queue/items", None),
+    ("delete", "/queue/items/item-a", None),
+    ("delete", "/history", None),
+    ("delete", "/runs/run-1", None),
+    ("post", "/queue/start", START_BODY),
+    ("post", "/queue/stop", {"cancel": True}),
+    ("post", "/queue/abort", None),
+]
+
+
+@pytest.mark.parametrize(("method", "path", "payload"), _WRITE_SURFACE)
 def test_every_write_returns_502_when_the_bridge_is_unreachable(
     method: str, path: str, payload: dict | None
 ) -> None:
@@ -371,20 +412,7 @@ def test_every_write_returns_502_when_the_bridge_is_unreachable(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("method", "path", "payload"),
-    [
-        ("post", "/queue/items", {"draft_revision": 1}),
-        ("post", "/queue/items/item-a/move", {"pos_dest": "front"}),
-        ("delete", "/queue/items/item-a", None),
-        ("post", "/queue/start", None),
-        ("post", "/queue/stop", {"cancel": True}),
-        # The bridge gates the abort on nothing and ignores this header. It is
-        # still on the list: an exception carved out here would be the same
-        # per-route policy copy, pointed the other way.
-        ("post", "/queue/abort", None),
-    ],
-)
+@pytest.mark.parametrize(("method", "path", "payload"), _WRITE_SURFACE)
 def test_every_write_carries_the_resolved_token(
     monkeypatch: pytest.MonkeyPatch, method: str, path: str, payload: dict | None
 ) -> None:
@@ -412,7 +440,7 @@ def test_token_resolves_from_config_when_no_env_var(
     app, seen, _ = _recording_app(200, {"started": True, "msg": ""})
 
     with TestClient(app) as client:
-        client.post("/queue/start")
+        client.post("/queue/start", json=START_BODY)
 
     assert seen[0].headers["x-launch-token"] == TOKEN
 
@@ -424,7 +452,9 @@ def test_a_browser_supplied_token_is_never_forwarded() -> None:
     app, seen, _ = _recording_app(200, {"started": True, "msg": ""})
 
     with TestClient(app) as client:
-        client.post("/queue/start", headers={"X-Launch-Token": "forged-by-the-browser"})
+        client.post(
+            "/queue/start", json=START_BODY, headers={"X-Launch-Token": "forged-by-the-browser"}
+        )
 
     assert "x-launch-token" not in seen[0].headers
 
@@ -436,7 +466,9 @@ def test_a_browser_supplied_token_cannot_override_the_resolved_one(
     app, seen, _ = _recording_app(200, {"started": True, "msg": ""})
 
     with TestClient(app) as client:
-        client.post("/queue/start", headers={"X-Launch-Token": "forged-by-the-browser"})
+        client.post(
+            "/queue/start", json=START_BODY, headers={"X-Launch-Token": "forged-by-the-browser"}
+        )
 
     assert seen[0].headers["x-launch-token"] == TOKEN
 
@@ -461,7 +493,7 @@ def test_the_token_is_never_echoed_back_to_the_caller(monkeypatch: pytest.Monkey
     app, _, _ = _recording_app(200, {"started": True, "msg": ""})
 
     with TestClient(app) as client:
-        response = client.post("/queue/start")
+        response = client.post("/queue/start", json=START_BODY)
 
     assert TOKEN not in response.text
     assert TOKEN not in str(dict(response.headers))
@@ -481,20 +513,6 @@ _OWN_SECRET = "deployment-wide-secret"
 _OP1_SECRET = "op1-roster-secret"
 _UNNAMED_SECRET = "roster-secret-nobody-owns"
 _UNRENDERABLE_SECRET = "roster-secret-for-bjoern"
-
-# The write surface, as the launch-token rows spell it: the owner rides all of
-# it for the same reason the token does.
-_WRITE_SURFACE = [
-    ("post", "/queue/items", {"draft_revision": 1}),
-    ("post", "/queue/items/item-a/move", {"pos_dest": "front"}),
-    ("delete", "/queue/items", None),
-    ("delete", "/queue/items/item-a", None),
-    ("delete", "/history", None),
-    ("delete", "/runs/run-1", None),
-    ("post", "/queue/start", None),
-    ("post", "/queue/stop", {"cancel": True}),
-    ("post", "/queue/abort", None),
-]
 
 
 def _gated_recording_app() -> tuple[FastAPI, list[httpx.Request], list[bytes]]:
@@ -574,6 +592,7 @@ def test_no_owner_header_when_the_credential_named_nobody() -> None:
     with TestClient(app) as client:
         response = client.post(
             "/queue/start",
+            json=START_BODY,
             headers={OPERATOR_SECRET_HEADER: _UNNAMED_SECRET, OWNER_HEADER: "bob"},
         )
 
@@ -609,7 +628,7 @@ def test_no_owner_header_when_nothing_stamped_the_connection() -> None:
     app, seen, _ = _recording_app(200, {"started": True, "msg": ""})
 
     with TestClient(app) as client:
-        client.post("/queue/start", headers={OWNER_HEADER: "bob"})
+        client.post("/queue/start", json=START_BODY, headers={OWNER_HEADER: "bob"})
 
     assert OWNER_HEADER not in seen[0].headers
 
@@ -650,7 +669,7 @@ def test_start_refusal_passes_through_with_its_code(status: int, refusal: dict) 
     app = _build_app(lambda request: httpx.Response(status, json=refusal))
 
     with TestClient(app) as client:
-        response = client.post("/queue/start")
+        response = client.post("/queue/start", json=START_BODY)
 
     assert response.status_code == status
     assert response.json() == refusal
@@ -768,7 +787,7 @@ def test_other_queue_writes_keep_the_shared_timeout() -> None:
     app, captured = _timeout_capturing_app(15.0)
 
     with TestClient(app) as client:
-        assert client.post("/queue/start", json={}).status_code == 200
+        assert client.post("/queue/start", json=START_BODY).status_code == 200
         assert client.post("/queue/stop", json={"cancel": False}).status_code == 200
         assert client.post("/queue/items", json={"revision": 1}).status_code == 200
 
@@ -923,27 +942,11 @@ def test_enqueue_refusal_extras_survive_the_hop() -> None:
     assert response.json()["detail"]["item_uid"] == "item-stranded"
 
 
-def test_successful_enqueue_carries_no_refusal_keys() -> None:
-    """Negative control for the refusal assertions above: the relay does not
-    manufacture a ``code`` on a success, so the panel's "is this a refusal?"
-    test cannot be satisfied incidentally."""
-    app = _build_app(
-        lambda request: httpx.Response(200, json={"run_id": "run-1", "revision": 3, "item": {}})
-    )
-
-    with TestClient(app) as client:
-        response = client.post("/queue/items", json={"draft_revision": 3})
-
-    body = response.json()
-    assert "code" not in body
-    assert "detail" not in body
-
-
 def test_a_non_json_bridge_body_does_not_become_a_500() -> None:
     app = _build_app(lambda request: httpx.Response(502, text="<html>gateway</html>"))
 
     with TestClient(app) as client:
-        response = client.post("/queue/start")
+        response = client.post("/queue/start", json=START_BODY)
 
     assert response.status_code == 502
     assert response.json() is None
@@ -1174,7 +1177,7 @@ def test_a_write_addressed_to_a_lane_reaches_that_lanes_bridge_with_its_own_toke
     app, seen = _two_lane_recording_app()
 
     with TestClient(app) as client:
-        response = client.post("/queue/start?lane=bluesky_va")
+        response = client.post("/queue/start?lane=bluesky_va", json=START_BODY)
 
     assert response.status_code == 200
     assert len(seen) == 1
@@ -1190,8 +1193,8 @@ def test_a_lane_one_write_still_carries_lane_ones_token_on_a_two_lane_app(
     app, seen = _two_lane_recording_app()
 
     with TestClient(app) as client:
-        bare = client.post("/queue/start")
-        named = client.post("/queue/start?lane=bluesky")
+        bare = client.post("/queue/start", json=START_BODY)
+        named = client.post("/queue/start?lane=bluesky", json=START_BODY)
 
     assert bare.status_code == named.status_code == 200
     for request in seen:
@@ -1223,7 +1226,7 @@ def test_every_write_refuses_an_unknown_lane_without_touching_a_bridge(
 
     app, seen, _ = _recording_app(200, {"success": True})
     with TestClient(app) as client:
-        response = client.request(method, f"{path}?lane=bluesky_va")
+        response = client.request(method, f"{path}?lane=bluesky_va", json=START_BODY)
 
     assert response.status_code == 404
     assert response.json() == UNKNOWN_LANE_BODY
@@ -1235,7 +1238,7 @@ def test_a_two_lane_app_still_refuses_the_lane_it_does_not_render() -> None:
 
     app, seen = _two_lane_recording_app()
     with TestClient(app) as client:
-        response = client.post("/queue/start?lane=bluesky_live")
+        response = client.post("/queue/start?lane=bluesky_live", json=START_BODY)
 
     assert response.status_code == 404
     assert response.json() == UNKNOWN_LANE_BODY
@@ -1258,7 +1261,7 @@ def test_an_empty_lane_parameter_names_no_lane_on_the_write_surface() -> None:
     """``?lane=`` behaves as ``?lane`` omitted, exactly as the read proxy reads it."""
     app, seen, _ = _recording_app(200, {"success": True})
     with TestClient(app) as client:
-        response = client.post("/queue/start?lane=")
+        response = client.post("/queue/start?lane=", json=START_BODY)
 
     assert response.status_code == 200
     assert str(seen[0].url).startswith(BRIDGE_URL)

@@ -144,13 +144,16 @@ WORKER_PORT = 21791
 TOKEN = "two-shape-e2e-token"  # matches the .env written by the repo fixture
 TRIGGER = "hello-dispatch"  # the bundled tutorial trigger, fired for its round-trip
 
-# The env-chain probe. Both variables are read out of the WORKER's environment,
-# where the compose ``env_file`` chain delivered them; neither is an OSPREY key,
-# so nothing but the chain itself can put them there.
-CONFLICT_VAR = "OSPREY_E2E_CHAIN_CONFLICT"
+# The env-chain probe. Both variables are read out of the WORKER's environment.
+# The worker is never handed the chain itself, only the allow-list file
+# ``osprey up`` generates from it (``.env.dispatch-worker``), which admits the
+# worker's own ``DISPATCH_*`` knobs. Both names carry that prefix so the file
+# passes them through; nothing references them, so only the chain, merged
+# local-wins into that file, can put them there.
+CONFLICT_VAR = "DISPATCH_E2E_CHAIN_CONFLICT"
 CONFLICT_SHARED_VALUE = "value-from-env-shared"
 CONFLICT_LOCAL_VALUE = "value-from-env-local"
-SHARED_ONLY_VAR = "OSPREY_E2E_CHAIN_SHARED_ONLY"
+SHARED_ONLY_VAR = "DISPATCH_E2E_CHAIN_SHARED_ONLY"
 SHARED_ONLY_VALUE = "value-only-in-env-shared"
 
 INIT_TIMEOUT_SEC = 300
@@ -814,13 +817,18 @@ def test_env_chain_local_file_wins_inside_the_worker(booted_shape: tuple[Path, s
     """A key set in BOTH chain files arrives in the worker carrying the ``.env``
     value, and a key set only in ``.env.shared`` arrives at all.
 
+    The worker reads neither chain file: ``osprey up`` merges the chain with the
+    local file winning and writes the admitted keys into ``.env.dispatch-worker``,
+    the worker's only env file besides its login. So this proves that merge
+    order survives into the generated file and from there into the container.
+
     The second assertion is the positive control for the first: "local wins"
     is satisfied vacuously by a chain that never delivered ``.env.shared``, and
     only the shared-only key can tell those apart. Both are read from the
     container's real environment, which is the only place the question is
-    finally settled — the ordering is decided by the compose implementation
-    reading the ``env_file`` list, and that implementation differs between the
-    runtimes this module runs under.
+    finally settled — the file has to survive the compose implementation that
+    reads it, and that implementation differs between the runtimes this module
+    runs under.
     """
     _, shape = booted_shape
 

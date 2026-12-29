@@ -1,7 +1,7 @@
-"""MCP tool: model_response_matrix — a served model's response, read-only.
+"""MCP tool: model_response_matrix — a simulated model's response, read-only.
 
 ``model_response_matrix(model=None, correctors=None, kind="orbit")`` solves the
-response of a served model's wired monitors to its corrector setpoints on the
+response of a simulated model's wired monitors to its corrector setpoints on the
 model's own deck, through its engine plug-in's ``response_matrix()``: the
 orbit readbacks' response, or with ``kind="trajectory"`` the first-turn
 response of the monitors' turn-buffer records. Nothing is written to the machine or to
@@ -141,7 +141,7 @@ def _label(request: ModelRequest, line: Mapping[str, Any]) -> dict[str, Any]:
 async def model_response_matrix(
     model: str | None = None, correctors: list[str] | None = None, kind: str = DEFAULT_KIND
 ) -> str:
-    """Solve a served model's response to its correctors, on the model alone.
+    """Solve a simulated model's response to its correctors, on the model alone.
 
     Read-only: nothing is written to the machine or to the deck. Each corrector
     is stepped about the value the deck holds by the model's measurement-file
@@ -149,7 +149,7 @@ async def model_response_matrix(
     and every wired monitor readback is solved on both sides.
 
     Args:
-        model: The served model; omit when the render serves exactly one deck
+        model: The simulated model; omit when the render serves exactly one deck
             model.
         correctors: Corrector setpoint addresses; omit for every corrector the
             model wires, horizontal then vertical.

@@ -44,6 +44,7 @@ _FACTS = frozenset(
         "bluesky_web",
         "optimizer",
         "optimizer_web",
+        "change_proposals",
         "virtual_accelerator",
         "nextcloud_bridge",
         "gchat_bridge",
@@ -51,7 +52,6 @@ _FACTS = frozenset(
         "slack_bridge",
         "va_archiver",
         "artifact_server",
-        "requires_osprey_version",
         "osprey_install",
         "python_env",
     }

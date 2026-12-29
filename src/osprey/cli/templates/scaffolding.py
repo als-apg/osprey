@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from osprey import repo_layout
 from osprey.cli.templates._rendering import render_template
 from osprey_facility import source_tree
-from osprey_facility.roots import is_vcs_metadata
+from osprey_facility.roots import is_tree_metadata, is_vcs_metadata
 
 if TYPE_CHECKING:
     from osprey_facility.roots import FacilityRoots
@@ -29,7 +29,7 @@ logger = logging.getLogger("osprey.cli.templates")
 # The value is one exact build of @anthropic-ai/claude-code, the same one on
 # every host and in every image; it is never read from an npm dist-tag, which
 # moves under it.
-_DEFAULT_CLAUDE_CLI_VERSION = "2.1.322"
+_DEFAULT_CLAUDE_CLI_VERSION = "2.1.355"
 
 CONFIG_TEMPLATE = "config.yml.j2"
 """The project-file template that renders ``config.yml``."""
@@ -144,10 +144,10 @@ def provider_base_url_entries() -> list[dict[str, str]]:
     attributes the launch paths read (``requires_base_url``,
     ``default_base_url``, ``base_url_env_var``) — so the file cannot drift from
     what is actually required, and a render imports no built-in adapter.
-    Providers with a working default (als-apg, argo, openrouter, …) are
-    excluded: setting their variable redirects them, it does not enable them.
-    A provider that requires a URL but names no variable for it (cborg,
-    asksage, amsc-i2) has nothing to list and is absent too.
+    Providers with a working default (als-apg, amsc-mag, argo, openrouter,
+    ...) are excluded: setting their variable redirects them, it does not
+    enable them. A provider that requires a URL but names no variable for it
+    (cborg, asksage) has nothing to list and is absent too.
 
     Returns:
         List of ``{"provider": <name>, "var": <ENV_VAR>}`` dicts, in the
@@ -197,11 +197,12 @@ _SERVICE_TOKEN_VAR_NOTES: dict[str, str] = {
         "machine (only on a deployment with `bluesky.second_lane`)"
     ),
     "BLUESKY_STANDIN_LAUNCH_TOKEN": (
-        "arms the plan-launch endpoint of the Bluesky lane serving the live stand-in soft "
+        "arms the plan-launch endpoint of the Bluesky lane serving the stand-in soft "
         "IOC (only on a deployment with `bluesky.second_lane`)"
     ),
     "OSPREY_TERMINAL_SECRET": (
-        "the operator login secret for the bluesky-web and optimizer-web panels' web gates"
+        "the operator login secret for the web gates of the bluesky-web, change-proposals, "
+        "live-switches and optimizer-web services"
     ),
     "OPTIMIZER_LAUNCH_TOKEN": (
         "arms the optimizer API's routes that start runs, write to the machine or load a model"
@@ -414,7 +415,8 @@ def copy_template_data(
             Symlinks inside a source are dereferenced into real files: a
             built project is self-contained and must not depend on paths
             under the deployment root surviving. Version-control metadata
-            (``.git``) is never copied, at any depth. The benchmark query
+            (``.git``) is never copied, at any depth, nor the facility stamp
+            at the facility source's root. The benchmark query
             sources inside the facility source reach a render only through
             the benchmarks view, so they are not copied here.
         facility_roots: The deployment's resolved facility roots. When
@@ -455,17 +457,19 @@ def _skip_vcs(directory: str, names: list[str]) -> set[str]:  # noqa: ARG001 - c
 def _skip_benchmark_queries(facility_dir: Path):
     """The copytree ignore for the facility source rooted at *facility_dir*.
 
-    Beside the version-control skip, the entry leading to the benchmark query
-    sources is not copied, nor the top-level directory above it when it holds
-    nothing else.
+    Beside the version-control skip and the facility stamp at the tree root
+    (:func:`~osprey_facility.roots.is_tree_metadata`), the entry leading to the
+    benchmark query sources is not copied, nor the top-level directory above it
+    when it holds nothing else.
     """
     query_parts = PurePosixPath(source_tree.path("benchmark_queries")).parts
     benchmarks = facility_dir / query_parts[0]
     queries_holder = facility_dir.joinpath(*query_parts[:2])
 
     def _ignore(directory: str, names: list[str]) -> set[str]:
-        vcs = _skip_vcs(directory, names)
         here = Path(directory)
+        rel = here.relative_to(facility_dir)
+        vcs = {name for name in names if is_tree_metadata(PurePosixPath(rel, name))}
         if (
             here == benchmarks.parent
             and benchmarks.name in names

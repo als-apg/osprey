@@ -105,7 +105,6 @@ def test_every_ownable_class_registers(profile_dir: Path, project_path: Path):
     registered = _register_convention_artifacts(project_path, applied)
 
     assert set(_user_owned(project_path)) == {
-        "rules/facility-ops",
         "agents/orbit-writer",
         "commands/scan",
         "output-styles/terse",
@@ -113,9 +112,11 @@ def test_every_ownable_class_registers(profile_dir: Path, project_path: Path):
         "services/beam-logger",
     }
     # MCP servers register through claude_code.servers, per-user context is
-    # roster-derived, and a mirror file landing outside .claude/ (docs/ here)
-    # has no render that could contest it.
-    assert registered == 6
+    # roster-derived, a mirror file landing outside .claude/ (docs/ here)
+    # has no render that could contest it, and an agent/rules/ instruction
+    # piece is composed into CLAUDE.md, never copied, so there is no copy to own.
+    assert registered == 5
+    assert not (project_path / ".claude" / "rules").exists()
 
 
 def test_mirror_file_landing_under_claude_is_owned(profile_dir: Path, project_path: Path):
@@ -164,16 +165,17 @@ def test_mirror_may_not_write_the_hooks_subtree(profile_dir: Path, project_path:
 def test_shadowed_file_gets_a_uniform_notice(
     profile_dir: Path, project_path: Path, caplog: pytest.LogCaptureFixture
 ):
-    _write(project_path / ".claude" / "rules" / "safety.md", "# framework\n")
-    _write(profile_dir / "agent" / "rules" / "safety.md", "# profile\n")
+    style = project_path / ".claude" / "output-styles" / "control-operator.md"
+    _write(style, "# framework\n")
+    _write(profile_dir / "agent" / "output-styles" / "control-operator.md", "# profile\n")
 
     # Renderer migration (disposition row 35): the shadow notice stayed on the
     # logger and dropped to DEBUG, so `-v` is what surfaces it.
     with caplog.at_level(logging.DEBUG):
         _apply_conventions(profile_dir, project_path)
 
-    assert "overrides framework rule 'rules/safety'" in caplog.text
-    assert (project_path / ".claude" / "rules" / "safety.md").read_text() == "# profile\n"
+    assert "overrides framework output style 'output-styles/control-operator'" in caplog.text
+    assert style.read_text() == "# profile\n"
 
 
 def test_shadowed_directory_gets_a_uniform_notice(
@@ -193,13 +195,14 @@ def test_shadowed_directory_gets_a_uniform_notice(
 def test_unshadowed_copies_get_no_notice(
     profile_dir: Path, project_path: Path, caplog: pytest.LogCaptureFixture
 ):
-    _write(profile_dir / "agent" / "rules" / "facility-ops.md")
+    _write(profile_dir / "agent" / "agents" / "orbit-writer.md")
 
     # DEBUG, not INFO: row 35 moved the notice down a level, and capturing above
     # it would pass here no matter what the build did.
     with caplog.at_level(logging.DEBUG):
-        _apply_conventions(profile_dir, project_path)
+        applied = _apply_conventions(profile_dir, project_path)
 
+    assert applied.owned_artifacts == ["agents/orbit-writer"]
     assert "overrides framework" not in caplog.text
 
 
@@ -209,20 +212,23 @@ def test_unshadowed_copies_get_no_notice(
 def test_excluded_shadow_restores_the_framework_render(
     profile_dir: Path, project_path: Path, caplog: pytest.LogCaptureFixture
 ):
-    _write(project_path / ".claude" / "rules" / "safety.md", "# framework\n")
-    _write(profile_dir / "agent" / "rules" / "safety.md", "# profile\n")
-    _write(profile_dir / "agent" / "rules" / "facility-ops.md")
+    style = project_path / ".claude" / "output-styles" / "control-operator.md"
+    _write(style, "# framework\n")
+    _write(profile_dir / "agent" / "output-styles" / "control-operator.md", "# profile\n")
+    _write(profile_dir / "agent" / "output-styles" / "terse.md")
 
     # DEBUG, not INFO: row 35 moved the notice down a level, and capturing above
     # it would pass here no matter what the build did.
     with caplog.at_level(logging.DEBUG):
-        applied = _apply_conventions(profile_dir, project_path, excluded={"rules/safety"})
+        applied = _apply_conventions(
+            profile_dir, project_path, excluded={"output-styles/control-operator"}
+        )
 
-    assert (project_path / ".claude" / "rules" / "safety.md").read_text() == "# framework\n"
+    assert style.read_text() == "# framework\n"
     assert "overrides framework" not in caplog.text
     # Post-exclude: the excluded artifact is neither applied nor owned.
-    assert applied.owned_artifacts == ["rules/facility-ops"]
-    assert applied.by_category.get("rules") == 1
+    assert applied.owned_artifacts == ["output-styles/terse"]
+    assert applied.by_category.get("output-styles") == 1
 
 
 def test_excluded_directory_artifact_is_skipped(profile_dir: Path, project_path: Path):
@@ -288,6 +294,14 @@ def _rendered_project(tmp_path: Path, name: str) -> Path:
     )
 
 
+def _shadow_framework_style(project: Path, profile: Path) -> str:
+    """Shadow one framework output style; return its name."""
+    styles = sorted((project / ".claude" / "output-styles").glob("*.md"))
+    assert styles, "rendered project should carry framework output styles"
+    _write(profile / "agent" / "output-styles" / styles[0].name, "# profile style\n")
+    return styles[0].stem
+
+
 def _shadow_framework_artifacts(project: Path, profile: Path) -> tuple[str, str]:
     """Shadow one framework agent and one framework skill; return their names."""
     agents = sorted((project / ".claude" / "agents").glob("*.md"))
@@ -318,7 +332,7 @@ def test_owned_artifacts_survive_regen(tmp_path: Path):
     """One artifact of each class claimed → a full re-render leaves it alone."""
     project = _rendered_project(tmp_path, "own-regen")
     profile = tmp_path / "profile"
-    _write(profile / "agent" / "rules" / "safety.md", "# profile safety\n")
+    style_name = _shadow_framework_style(project, profile)
     agent_name, skill_name = _shadow_framework_artifacts(project, profile)
 
     applied = _apply_conventions(profile, project)
@@ -327,7 +341,7 @@ def test_owned_artifacts_survive_regen(tmp_path: Path):
     _regen(project)
 
     claude = project / ".claude"
-    assert (claude / "rules" / "safety.md").read_text() == "# profile safety\n"
+    assert (claude / "output-styles" / f"{style_name}.md").read_text() == "# profile style\n"
     assert (claude / "agents" / f"{agent_name}.md").read_text() == "# profile agent\n"
     assert (claude / "skills" / skill_name / "SKILL.md").read_text() == "# profile skill\n"
     assert (claude / "skills" / skill_name / "helper.py").is_file()
@@ -337,20 +351,25 @@ def test_prune_never_unlinks_owned_artifacts(tmp_path: Path):
     """An empty manifest prunes framework files but never owned ones."""
     project = _rendered_project(tmp_path, "own-prune")
     profile = tmp_path / "profile"
-    _write(profile / "agent" / "rules" / "safety.md", "# profile safety\n")
+    style_name = _shadow_framework_style(project, profile)
     agent_name, skill_name = _shadow_framework_artifacts(project, profile)
 
     applied = _apply_conventions(profile, project)
     _register_convention_artifacts(project, applied)
 
-    pruned_probe = project / ".claude" / "rules" / "timezone.md"
+    # A framework helper nothing claimed: the prune pass's probe.
+    unowned = sorted(
+        p for p in (project / ".claude" / "agents").glob("*.md") if p.stem != agent_name
+    )
+    assert unowned, "rendered project should carry a second framework agent"
+    pruned_probe = unowned[0]
     assert pruned_probe.is_file(), "probe for the prune pass should exist pre-regen"
 
     _regen(project, allowed_outputs=set())
 
     assert not pruned_probe.exists(), "empty manifest should prune unowned files"
     claude = project / ".claude"
-    assert (claude / "rules" / "safety.md").read_text() == "# profile safety\n"
+    assert (claude / "output-styles" / f"{style_name}.md").read_text() == "# profile style\n"
     assert (claude / "agents" / f"{agent_name}.md").read_text() == "# profile agent\n"
     assert (claude / "skills" / skill_name / "SKILL.md").read_text() == "# profile skill\n"
     assert (claude / "skills" / skill_name / "helper.py").is_file()

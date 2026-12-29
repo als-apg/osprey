@@ -36,6 +36,7 @@ CONVERSATION = "conv-3333"
 
 HOOK_CONFIG = {
     "server_prefixes": ["mcp__python__"],
+    "framework_prefixes": ["mcp__python__"],
     "approval_prefixes": ["mcp__python__"],
 }
 

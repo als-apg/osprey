@@ -143,6 +143,11 @@ def _assert_limits_readable_if_writable() -> None:
 
     if not lane_tier_allows(section):
         return
+    if lane_target is None:
+        raise RuntimeError(
+            f"refusing to start writable: services.{lane}.target is not set, so the "
+            f"machine lane {lane} writes to is not known. Rebuild the project."
+        )
     posture = target_limits_posture(section, lane_target)
     if posture.incomplete:
         # The connector and the hook both build the blocking failsafe from

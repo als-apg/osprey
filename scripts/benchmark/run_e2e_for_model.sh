@@ -18,6 +18,8 @@
 #   OSPREY_E2E_PROXY_UPSTREAM   (proxy route only) upstream OpenAI endpoint;
 #                               its presence selects proxy vs direct routing
 #   OSPREY_E2E_PROXY_KEY        upstream auth for the proxy ("" for local servers)
+#   OSPREY_E2E_CATALOG_OVERLAY  JSON facts about the served model (context_window,
+#                               supports_images) for the provider's catalog entry
 #   ALS_APG_API_KEY / ALS_APG_BASE_URL / OSPREY_E2E_JUDGE_MODEL   LLM judge wiring
 #   ANTHROPIC_API_KEY           collection-gate shim (real routing overridden)
 #   OSPREY_E2E_BUDGET_SCALE     per-query max_budget_usd multiplier (default 1)

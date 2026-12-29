@@ -295,7 +295,11 @@ describe('createShell', () => {
   test("the toolbar names the screen's control target and environment", () => {
     const { show, $ } = mount();
     show([
-      { type: 'environments', list: [{ name: 'injector', display_name: 'Injector' }], error: null },
+      {
+        type: 'environments',
+        list: [{ id: 'injector', name: 'injector', display_name: 'Injector' }],
+        error: null,
+      },
       ...DRAFT,
     ]);
     expect($('#target-slot').textContent).toBe('Virtual');
@@ -313,6 +317,57 @@ describe('createShell', () => {
     show([{ type: 'poll/job', job: null, at: 0 }]);
     expect($('#target-slot').textContent).toBe('');
     expect($('#env-text').textContent).toBe('');
+  });
+
+  test('a stored run is not named after another environment that has its name now', () => {
+    const { show, $ } = mount();
+    /** @param {string} id  the environment of the run @returns {StoreEvent[]} */
+    const opened = (id) => [
+      { type: 'poll/job', job: null, at: 0 },
+      {
+        type: 'environments',
+        list: [
+          { id: 'new1', name: 'injector', display_name: 'Brand new', description: 'New magnets' },
+        ],
+        error: null,
+      },
+      {
+        type: 'results',
+        list: [{ run_id: 'injector/t', environment: 'injector', environment_id: id }],
+        error: null,
+      },
+      { type: 'select', selection: { kind: 'run', runId: 'injector/t' } },
+    ];
+    /** @param {string} id @returns {StoreEvent} */
+    const read = (id) => ({
+      type: 'past/loaded',
+      runId: 'injector/t',
+      details: { config: storedConfig({ environment_id: id }), data_records: [] },
+      job: null,
+      error: null,
+    });
+    show(opened('old1'));
+    expect($('#env-text').textContent).toBe('injector');
+    show([...opened('old1'), read('old1')]);
+    expect($('#env-text').textContent).toBe('injector');
+    expect($('#env-text').getAttribute('data-tip-detail')).toBe('(injector)');
+    show([...opened('new1'), read('new1')]);
+    expect($('#env-text').textContent).toBe('Brand new');
+    expect($('#env-text').getAttribute('data-tip-detail')).toBe('New magnets (injector)');
+  });
+
+  test('a set-up names the environment picked in it', () => {
+    const { show, $ } = mount();
+    show([
+      { type: 'poll/job', job: null, at: 0 },
+      {
+        type: 'environments',
+        list: [{ id: 'new1', name: 'injector', display_name: 'Brand new' }],
+        error: null,
+      },
+      { type: 'setup/open', jobId: null, environment: 'injector', target: 'va' },
+    ]);
+    expect($('#env-text').textContent).toBe('Brand new');
   });
 
   test('the chip shows the screen status; no status hides it', () => {

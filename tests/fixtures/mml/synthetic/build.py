@@ -169,7 +169,7 @@ def build_ring() -> at.Lattice:
     off. What each step of the export asks of it is what that step needs. A
     nominal is read off this ring as it stands, which is the 4D closed orbit;
     the response matrix is measured about the 6D one, which is the orbit the
-    served model runs on. The two differ at the monitors by about 4e-5 m in x,
+    simulated model runs on. The two differ at the monitors by about 4e-5 m in x,
     and a real export can hold the same split: every nominal is read before any
     matrix is measured, and the model need not be in the same state for both.
     """
@@ -1693,7 +1693,7 @@ def _orbit(ring: at.Lattice) -> np.ndarray:
     """The closed orbit at the beam monitors, one row per monitor, in metres.
 
     The orbit is solved about the RF bucket, with longitudinal motion on for the
-    cavity and nothing else, which is the state the served model runs in. A
+    cavity and nothing else, which is the state the simulated model runs in. A
     corrector's kick lengthens the path it steers the beam along, and a ring
     that cannot pay for that in energy pays for it in one constant offset at
     every monitor of the column instead -- an offset that belongs to the solve

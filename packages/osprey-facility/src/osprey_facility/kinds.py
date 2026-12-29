@@ -931,7 +931,7 @@ def _trm_section(context: ViewContext) -> ViewSection:
                 "name": _TUNE_CORRECTION.name,
                 "quad_array_name": context.arrays["quad"],
                 "betatron_tune_name": context.devices["tune_monitor"],
-                "response_matrix": f"${{path:{TRM_FILE}}}",
+                "response_matrix": f"$path({TRM_FILE})",
             }
         )
     return ViewSection(
@@ -974,7 +974,7 @@ def _crm_section(context: ViewContext) -> ViewSection:
                 "name": _CHROMATICITY_CORRECTION.name,
                 "sextu_array_name": context.arrays["sext"],
                 "chromaticity_monitor_name": names["chromaticity_monitor"],
-                "response_matrix": f"${{path:{CRM_FILE}}}",
+                "response_matrix": f"$path({CRM_FILE})",
             }
         )
     return ViewSection(

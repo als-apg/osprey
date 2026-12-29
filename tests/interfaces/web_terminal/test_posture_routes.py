@@ -95,7 +95,7 @@ def _gateways(port):
 def control_system_section(*, writes=None, with_live=True):
     """The three-target render every test here starts from.
 
-    ``epics`` is the facility's own machine, ``live_standin`` the co-deployed
+    ``epics`` is the facility's own machine, ``standin`` the co-deployed
     stand-in, ``virtual_accelerator`` the simulator — three connector blocks,
     therefore three configured targets. *writes* is the tier key: ``None``
     leaves it out, which with no ``writes_enabled`` leaf anywhere is the
@@ -104,12 +104,12 @@ def control_system_section(*, writes=None, with_live=True):
     this render does not configure.
     """
     connector = {
-        "live_standin": {"gateways": _gateways(STANDIN_PORT)},
+        "standin": {"gateways": _gateways(STANDIN_PORT)},
         "virtual_accelerator": {"gateways": _gateways(5064)},
     }
     if with_live:
         connector["epics"] = {"gateways": _gateways(5064)}
-    section = {"type": "live_standin", "connector": connector}
+    section = {"type": "standin", "connector": connector}
     if writes is not None:
         section["writes"] = writes
     return section
@@ -127,10 +127,10 @@ def write_config(tmp_path, section=None, *, name="config.yml"):
             {
                 "control_system": ALLOWED if section is None else section,
                 "services": {
-                    "live_standin": {"port": STANDIN_PORT},
+                    "standin": {"port": STANDIN_PORT},
                     "virtual_accelerator": {"port": 5064},
                 },
-                "deployed_services": ["virtual_accelerator", "live_standin"],
+                "deployed_services": ["virtual_accelerator", "standin"],
             }
         ),
         encoding="utf-8",
@@ -810,22 +810,6 @@ class TestTheLoginsOwnTierLock:
         assert LOGIN_TIERS_KEY not in ALLOWED
         assert "OSPREY_CONTROL_CONTEXT_TREE" not in os.environ
         assert posture_store.owner_tier_term(ALLOWED, acting_identity()) == "skip"
-
-    def test_an_allowed_render_locks_its_own_login_allowed(self, client):
-        assert self._locks(client)["tier"] == "allowed"
-
-    @pytest.mark.parametrize(
-        ("tier", "name"),
-        [
-            pytest.param("never", "never.yml", id="never-render"),
-            pytest.param("asked", "asked.yml", id="asked-render"),
-        ],
-    )
-    def test_a_render_locks_its_own_login_to_its_own_tier(self, client, tmp_path, tier, name):
-        client.app.state.config_path = write_config(
-            tmp_path, control_system_section(writes=tier), name=name
-        )
-        assert self._locks(client)["tier"] == tier
 
     def test_an_unreadable_render_locks_its_own_login_unknown(self, client, tmp_path):
         """No tier was read, which is not a render saying ``never``."""

@@ -1,0 +1,8 @@
+row: deployment
+format: 29
+kind: guided
+refuse_from: "2026.12"
+files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  What `channel-directory-keys` leaves to you: an old key that stands beside
+  the new one in the same file, or in a file the step cannot change.

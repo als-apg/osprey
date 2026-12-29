@@ -24,12 +24,7 @@ import { fetchJSON, withPrefix } from './api.js';
 import { getPointer, setPointer } from './session-pointer.js';
 import { subscribe as subscribeToSessions, switchTo } from './session-model.js';
 import '/design-system/js/components/osprey-drawer.js';
-import { initSettings } from './settings.js';
-import { initMemoryGallery } from './memory-gallery.js';
-import { initScaffoldGallery } from './scaffold-gallery.js';
-import { initHookDebug } from './hook-debug.js';
-import { initSafetySwitches } from './safety-switches.js';
-import { initCodeReviewTab } from './code-review-tab.js';
+import { initSettings, toggleSettings } from './settings.js';
 import { attachSessionSwitcher } from './session-switcher.js';
 import { initCommandPalette, showCommandPalette } from './palette-boot.js';
 import { initMoreMenu } from './more-menu.js';
@@ -199,11 +194,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   initFeedbackDialog();
   initDrawerTriggerHighlight();
   initSettings();
-  initMemoryGallery();
-  initScaffoldGallery();
-  initHookDebug();
-  initSafetySwitches();
-  initCodeReviewTab();
   // Listen for paste requests from embedded iframes (gallery, ARIEL)
   initIframePasteBridge();
 });
@@ -741,21 +731,17 @@ function panelIdForMessageSource(source) {
 
 /* ---- Keyboard Shortcuts ---- */
 
-/** The Settings row's trigger contract (settings-warning-gate.js binds it). */
-const SETTINGS_TRIGGER = '[data-drawer-trigger="settings-drawer"]';
-
 /**
- * Cmd+, (macOS) / Ctrl+, opens or closes the settings drawer through the same click the More menu's Settings row takes,
- * so the warning gate runs exactly as it does there. Cmd/Ctrl+\ (the
- * sidebar's width) and Cmd/Ctrl+K (the palette) are bound by their own
- * modules.
+ * Cmd+, (macOS) / Ctrl+, opens or closes the settings panel the way the More
+ * menu's Settings row does: it opens on the overview, through openSettings().
+ * Cmd/Ctrl+\ (the sidebar's width) and Cmd/Ctrl+K (the palette) are bound by
+ * their own modules.
  */
 function initKeyboardShortcuts() {
   document.addEventListener('keydown', (e) => {
     if (!matcherFor('settings')(e)) return;
-    const trigger = /** @type {HTMLElement | null} */ (document.querySelector(SETTINGS_TRIGGER));
-    if (!trigger) return;
+    if (!document.getElementById('settings-drawer')) return;
     e.preventDefault();
-    trigger.click();
+    void toggleSettings();
   });
 }

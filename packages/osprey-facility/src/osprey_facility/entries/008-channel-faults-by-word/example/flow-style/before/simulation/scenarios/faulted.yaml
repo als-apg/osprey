@@ -1,0 +1,2 @@
+summary: Two faulted channels
+channel_faults: {SR:MAG:HCM:01:CURRENT:SP: stuck, "SR:DIAG:BPM:01:POSITION:X": frozen}  # by hand

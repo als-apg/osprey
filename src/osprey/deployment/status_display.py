@@ -53,6 +53,7 @@ from osprey.deployment.errors import DeploymentError, DeploymentRecordError, NoC
 from osprey.deployment.runtime_helper import get_ps_command
 from osprey.deployment.staleness import BUILD_DIRNAME
 from osprey.deployment.web_terminals.naming import web_container_name
+from osprey.mcp_server.control_system.login_start import NO_TARGET_WORD
 from osprey.repo_layout import display_path
 from osprey_connectors.config import load_project_config
 from osprey_connectors.logger import get_logger
@@ -912,12 +913,14 @@ def _artifact_drift(repo_root, build_dir, config):
     ``project_root`` is exactly what the build recorded, so a container-targeted
     render is recognised by that path not being this repo.
 
-    :return: The dry-run result dict, or ``None`` when it could not be computed
+    :return: The dry-run result dict; ``{"refused": <why>}`` when the renderer
+        refuses this ``config.yml``; ``None`` when it could not be computed
     """
     import contextlib
     import io
 
     from osprey.cli.templates.manager import TemplateManager
+    from osprey_connectors.errors import BuildProfileError
 
     configured_root = str((config or {}).get("project_root") or repo_root)
     rendered_for_this_host = (
@@ -938,6 +941,8 @@ def _artifact_drift(repo_root, build_dir, config):
                 project_root_override=configured_root,
                 runtime_venv_dir=build_dir if rendered_for_this_host else None,
             )
+    except BuildProfileError as exc:
+        return {"refused": str(exc)}
     except Exception as exc:
         # Broad on purpose: this is one section of a report, and a template that
         # cannot be rendered must not take the container table down with it.
@@ -1149,6 +1154,8 @@ def _print_agent_section(repo_root, build_dir, config, *, show_agents):
     unchanged = (result or {}).get("unchanged") or []
     if result is None:
         rows.append(("artifacts", "could not be checked"))
+    elif result.get("refused"):
+        troubles.append(("artifacts: not rendered from build/config.yml", result["refused"]))
     elif changed:
         troubles.append(
             (
@@ -1379,7 +1386,7 @@ def writes_rows(config, repo_root):
             writes = f"{armed} {INERT_UNDER_NEVER}"
         else:
             writes = armed
-        rows.append((login, tier, record.target, writes))
+        rows.append((login, tier, record.target or NO_TARGET_WORD, writes))
     return rows
 
 
@@ -1438,7 +1445,7 @@ def _fresh_standin_kind(state_dir, now):
     if newest is None:
         return "real"
     meta = newest.targets.get("standin")
-    if isinstance(meta, dict) and meta.get("machine_kind") == "rehearsal":
+    if isinstance(meta, dict) and meta.get("target_kind") == "rehearsal":
         return "rehearsal"
     return "real"
 
@@ -1458,13 +1465,13 @@ def _target_cell(target, state_dir, *, now=None):
     """
     from datetime import UTC, datetime
 
-    from osprey_connectors.types import CONTROL_TARGETS, TARGET_STANDIN, published_machine_kind
+    from osprey_connectors.types import CONTROL_TARGETS, TARGET_STANDIN, published_target_kind
     from osprey_connectors.write_target import KIND_BANNERS
 
     if target not in CONTROL_TARGETS:
         return target
     if target != TARGET_STANDIN:
-        kind = published_machine_kind(target)
+        kind = published_target_kind(target)
     elif state_dir is None:
         kind = "real"
     else:

@@ -10,7 +10,7 @@ import math
 from collections.abc import Iterable, Iterator, Mapping
 from typing import SupportsFloat
 
-from osprey_connectors.types import DOOCS, EPICS, LIVE_STANDIN, TANGO, VIRTUAL_ACCELERATOR
+from osprey_connectors.types import DOOCS, EPICS, STANDIN, TANGO, VIRTUAL_ACCELERATOR
 
 __all__ = [
     "DEFAULT_TIMEOUT_S",
@@ -31,7 +31,7 @@ _RENAMED_KEY = "timeout"
 #: Every old-spelled key, as the dotted path a whole config names it by.
 _RENAMED_PATHS = frozenset(
     f"control_system.connector.{connector_type}.{_RENAMED_KEY}"
-    for connector_type in (EPICS, VIRTUAL_ACCELERATOR, LIVE_STANDIN, TANGO, DOOCS)
+    for connector_type in (EPICS, VIRTUAL_ACCELERATOR, STANDIN, TANGO, DOOCS)
 )
 
 

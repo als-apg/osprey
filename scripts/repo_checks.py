@@ -96,7 +96,6 @@ INVARIANT_TESTS = (
     "tests/facility/test_retired_facility_spellings.py",
     "tests/deployment/test_ci_workflow_wiring.py",
     "tests/deployment/test_e2e_scenario_pin.py",
-    "tests/deployment/test_retired_spellings_at_parse_point.py",
     "tests/deployment/web_terminals/test_roster_entries.py",
     "tests/infrastructure/test_import_time_audit.py",
     "tests/infrastructure/test_no_wide_stdlib_patch.py",
@@ -148,6 +147,19 @@ GITHUB_FORMAT = ("--output-format=github",)
 #: The documentation's directory, where its build runs.
 DOCS_DIR = "docs"
 
+#: What docs/source/_ext/upgrade_page.py makes the "Upgrading to" page of, beside
+#: Markdown files: the upgrade entries, the planned release and the code it imports.
+UPGRADE_PAGE_INPUTS = (
+    "src/osprey/upgrade/entries/**",
+    "packages/osprey-facility/src/osprey_facility/entries/**",
+    "packages/osprey-facility/src/osprey_facility/ledger.py",
+    "packages/osprey-facility/pyproject.toml",
+    "scripts/changelog_fragments.py",
+    "scripts/check_breaking_changes.py",
+    "scripts/check_upgrade_release.py",
+    "scripts/release_history.py",
+)
+
 #: The quick tier's bound for the parallel sweep; the full tier's is the check's own.
 #: It stops a sweep that outlives its last test (a teardown hang), never a slow
 #: one, so it sits at about twice the sweep's runtime on a loaded host.
@@ -165,7 +177,13 @@ TEST_MIRRORS: tuple[tuple[str, str], ...] = (
 )
 
 #: The test directories of the ``rest-a`` shard.
-_REST_A = ("tests/facility", "tests/deployment")
+_REST_A = (
+    "tests/facility",
+    "tests/deployment",
+    "tests/scripts",
+    "tests/apps",
+    "tests/build_pipeline",
+)
 
 #: The test directories of the ``rest-c`` shard. None of them uses a session
 #: container another shard uses (agent_record's ClickHouse is its own; the
@@ -174,7 +192,6 @@ _REST_A = ("tests/facility", "tests/deployment")
 _REST_C = (
     "tests/interfaces",
     "tests/mcp_server",
-    "tests/scripts",
     "tests/hooks",
     "tests/agent_record",
     "tests/infrastructure",
@@ -583,27 +600,6 @@ _MACOS_RUNS = (
     "tests/interfaces/test_session_store.py::test_unwritable_directory_warns_once_and_never_raises",
     "tests/interfaces/web_terminal/test_chat_attachments.py::test_the_sweep_does_not_follow_a_symlink",
     "tests/interfaces/web_terminal/test_files_route_concealment.py::TestContentReturns404::test_case_variant_spellings_cannot_bypass_the_guard",
-    "tests/interfaces/web_terminal/test_protected_writes_integration.py::TestTheGateIsDiscriminating::test_a_knowledge_page_linked_into_the_facility_tree_is_refused",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestCreateArtifact::test_create_artifact_hook_executable",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestLinkedWritesAreJudgedOnTheResolvedFile::test_a_link_onto_a_reserved_file_is_shown_read_only",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestLinkedWritesAreJudgedOnTheResolvedFile::test_create_artifact_refuses_a_link_that_lands_on_a_reserved_file",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestRestoreRefusesBodiesThatEscapeTheStore::test_a_body_reached_through_a_symlinked_directory_is_not_restored",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestRestoreRefusesBodiesThatEscapeTheStore::test_a_fifo_body_is_refused_under_its_own_reason",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestRestoreRefusesBodiesThatEscapeTheStore::test_a_hard_linked_body_is_refused",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestRestoreRefusesBodiesThatEscapeTheStore::test_a_symlinked_body_is_not_restored",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestRestoreRefusesReservedRecords::test_restore_reserved_skips_a_record_resolving_onto_a_reserved_file",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestScanUntrackedJudgesTheResolvedFile::test_a_link_onto_an_ordinary_file_is_still_listed",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestScanUntrackedJudgesTheResolvedFile::test_an_entry_linked_onto_a_reserved_file_is_not_listed",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestUnclaimDeletesTheStoredPath::test_a_stored_path_in_the_protected_set_is_refused",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestUnoverrideFrameworkRestore::test_a_restore_that_fails_keeps_the_release_and_says_so",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestVolumeMode::test_concurrent_claims_do_not_lose_records",
-    "tests/interfaces/web_terminal/test_scaffold_gallery_service.py::TestWritesThatLeaveTheProjectAreRefused::test_delete_untracked_refuses_a_link_that_lands_outside_the_project",
-    "tests/mcp_server/test_phoebus_tools.py::test_panel_lookup_accepts_a_file_url_from_the_caller",
-    "tests/mcp_server/test_phoebus_tools.py::test_panel_lookup_follows_a_symlinked_display_mount",
-    "tests/mcp_server/test_phoebus_tools.py::test_panel_lookup_matches_a_config_relative_registration",
-    "tests/mcp_server/test_phoebus_tools.py::test_panel_lookup_matches_a_file_url_registration",
-    "tests/mcp_server/test_phoebus_tools.py::test_panel_lookup_names_the_panel_that_opens_the_path",
-    "tests/mcp_server/test_phoebus_tools.py::test_panel_lookup_normalises_dot_segments",
     "tests/mcp_server/workspace/test_transcript_reader.py",
     "tests/runtime/test_guarded_run_dir.py",
     "tests/runtime/test_guarded_run_regular_files.py",
@@ -637,17 +633,22 @@ _MACOS_RUNS = (
     "tests/test_e2e_chart_value_reading_build.py",
 )
 
-#: The sweep's roots. An explicit path replaces testpaths, so each package's own
-#: suite runs only where it is named; the ``rest-b`` shard takes what the other
-#: shards leave of them. The engine package's tests that need PyORBIT3 skip here,
-#: naming why, and run in the package's test image (the ``osprey-pyorbit`` job).
-_SWEEP_ROOTS = (
-    "tests/",
+#: The packages' own suites. They use no container, so the ``cli-b`` shard, the
+#: lightest, runs them. The engine packages' tests that need their engine skip
+#: here, naming why: PyORBIT3's run in the package's test image (the
+#: ``osprey-pyorbit`` job), dt4acc-lib's in the ``osprey-dt4acc`` job.
+_PACKAGE_ROOTS = (
     "packages/osprey-connectors/tests",
     "packages/osprey-facility/tests",
     "packages/osprey-panels/tests",
     "packages/osprey-pyorbit/tests",
+    "packages/osprey-dt4acc/tests",
 )
+
+#: The sweep's roots. An explicit path replaces testpaths, so each package's own
+#: suite runs only where it is named; the ``rest-b`` shard takes what the other
+#: shards leave of ``tests/``.
+_SWEEP_ROOTS = ("tests/", *_PACKAGE_ROOTS)
 
 UNIT_SELECTION = UnitSelection(
     roots=_SWEEP_ROOTS,
@@ -658,10 +659,11 @@ UNIT_SELECTION = UnitSelection(
         ("tests/va/test_timed_passes_live.py", "live-ca"),
         ("tests/va/test_injection_live.py", "live-ca"),
         ("tests/va/test_turn_by_turn_live.py", "live-ca"),
-        ("tests/va/test_stopped_servers_live.py", "live-ca"),
+        ("tests/va/test_unreachable_channels_live.py", "live-ca"),
         ("tests/va/test_server_fleet_live.py", "live-ca"),
         ("tests/va/test_put_kinds_live.py", "live-ca"),
         ("tests/va/test_put_record_live.py", "live-ca"),
+        ("tests/va/test_waveform_stream_live.py", "live-ca"),
         ("tests/integration/test_build_boot.py", "build-boot-smoke"),
         ("tests/integration/test_preset_static.py", "static-checks"),
         ("tests/integration/test_preset_build.py", "static-checks"),
@@ -673,9 +675,12 @@ UNIT_SELECTION = UnitSelection(
     quick_marker="not pty and not wallclock and not wheel_build and not canopy and not slow",
     shards={
         "cli-a": (("tests/cli",), (f"tests/cli/test_[!{_CLI_A_LETTERS}]*",)),
-        "cli-b": (("tests/cli",), ("tests/cli/templates", f"tests/cli/test_[{_CLI_A_LETTERS}]*")),
+        "cli-b": (
+            ("tests/cli", *_PACKAGE_ROOTS),
+            ("tests/cli/templates", f"tests/cli/test_[{_CLI_A_LETTERS}]*"),
+        ),
         "rest-a": (_REST_A, ()),
-        "rest-b": (_SWEEP_ROOTS, ("tests/cli", *_REST_A, *_REST_C)),
+        "rest-b": (("tests/",), ("tests/cli", *_REST_A, *_REST_C)),
         "rest-c": (_REST_C, ()),
     },
     subsets={"macos": _MACOS_RUNS},
@@ -1869,6 +1874,45 @@ CHECKS: tuple[Check, ...] = (
     # Implemented in Python: git lists what is both tracked and ignored.
     Check("tracked-ignored", "invariant", BOTH, (), builtin=_check_tracked_ignored),
     Check(
+        "ledger",
+        "invariant",
+        BOTH,
+        (*UV_RUN, "python", "scripts/check_ledger.py", "check"),
+        needs=("uv",),
+    ),
+    Check(
+        "retired-names",
+        "invariant",
+        BOTH,
+        (*UV_RUN, "python", "scripts/check_retired_names.py", "check"),
+        needs=("uv",),
+    ),
+    Check(
+        "breaking-changes",
+        "invariant",
+        BOTH,
+        (*UV_RUN, "python", "scripts/check_breaking_changes.py", "check"),
+        needs=("uv", "history"),
+    ),
+    Check(
+        "released-entries",
+        "invariant",
+        BOTH,
+        (*UV_RUN, "python", "scripts/check_upgrade_history.py", "entries"),
+        needs=("uv", "history"),
+    ),
+    Check(
+        "upgrade-snapshots",
+        "invariant",
+        BOTH,
+        ("python3", "scripts/check_upgrade_history.py", "snapshots", "--base", "{base}"),
+        needs=("base",),
+        # The script compares the working tree with the base in either form.
+        worktree=(
+            ("python3", "scripts/check_upgrade_history.py", "snapshots", "--base", "{base}"),
+        ),
+    ),
+    Check(
         "gitleaks",
         "invariant",
         BOTH,
@@ -2075,10 +2119,11 @@ CHECKS: tuple[Check, ...] = (
             "tests/va/test_timed_passes_live.py",
             "tests/va/test_injection_live.py",
             "tests/va/test_turn_by_turn_live.py",
-            "tests/va/test_stopped_servers_live.py",
+            "tests/va/test_unreachable_channels_live.py",
             "tests/va/test_server_fleet_live.py",
             "tests/va/test_put_kinds_live.py",
             "tests/va/test_put_record_live.py",
+            "tests/va/test_waveform_stream_live.py",
             "scripts/va/live_ca/**",
             "src/osprey/services/virtual_accelerator/**",
         ),
@@ -2125,14 +2170,15 @@ CHECKS: tuple[Check, ...] = (
         prepare=_opt_in_js_check,
     ),
     # The build runs from a clean tree, and every redirect key must leave its
-    # stub page in it.
+    # stub page in it. The "Upgrading to" page is made of the upgrade entries,
+    # the changelogs and their fragments, compared with the last release's tag.
     Check(
         "docs",
         "build",
         FULL,
         (*UV_RUN, "make", "html", "SPHINXOPTS=-W --keep-going"),
-        scope=("docs/**", "*.rst", "*.md"),
-        needs=("free-space", "uv", "docs-extra", "graphviz"),
+        scope=("docs/**", "*.rst", "*.md", *UPGRADE_PAGE_INPUTS),
+        needs=("free-space", "uv", "history", "docs-extra", "graphviz"),
         workdir=DOCS_DIR,
         prepare=_clean_docs_build,
         builtin=_check_redirect_stubs,
@@ -2145,7 +2191,7 @@ CHECKS: tuple[Check, ...] = (
         FULL,
         (*UV_RUN, "make", "linkcheck"),
         scope=("docs/**",),
-        needs=("free-space", "uv", "docs-extra"),
+        needs=("free-space", "uv", "history", "docs-extra"),
         workdir=DOCS_DIR,
     ),
     # Implemented in Python: PACKAGE_STEPS, run in order.
@@ -2190,6 +2236,7 @@ _STACK_E2E_MODULES = tuple(
         "test_bluesky_catalog_e2e.py",
         "test_bluesky_sandbox_escape_e2e.py",
         "test_optimizer_deploy.py",
+        "test_optimizer_environments.py",
         "test_execution_environment_parity.py",
         "test_deploy_writeback_e2e.py",
         "test_jupyter_panel_lifecycle.py",
@@ -2348,6 +2395,8 @@ LANES: tuple[Lane, ...] = (
             "tests/e2e/test_single_pass_views.py",
             "tests/fixtures/pyorbit_machine/**",
             "packages/osprey-pyorbit/**",
+            "tests/fixtures/dt4acc_machine/**",
+            "packages/osprey-dt4acc/**",
         ),
     ),
     *(
@@ -2367,6 +2416,8 @@ LANES: tuple[Lane, ...] = (
             *SCAN_STACK,
             *_STACK_E2E_MODULES,
             "src/osprey/templates/services/optimizer/**",
+            "src/osprey/templates/services/optimizer_web/**",
+            "src/osprey/interfaces/optimizer_web/**",
             "packages/osprey-optimizer/**",
         ),
         # SCAN_STACK's globs reach the scan-stack modules other lanes run.
@@ -2487,7 +2538,7 @@ LANES: tuple[Lane, ...] = (
         "test_bluesky_lanes.py",
         "test_target_switch.py",
         "test_bench_ioc_live.py",
-        "test_live_standin.py",
+        "test_standin.py",
         "test_per_target_posture.py",
         "test_model_status_va.py",
         "test_ca_loop_exit.py",
@@ -2516,6 +2567,24 @@ E2E_OFF_CI: dict[str, str] = {
     "tests/e2e/test_watchdog_live.py": "spends a direct-route key per call; run by hand",
     "tests/e2e/tier2/test_chart_value_reading.py": "deploys a full stack; benchmark board only",
     "tests/e2e/tier2/test_channel_directory_agentic.py": "deploys a full stack; benchmark board only",
+    "tests/e2e/browser/test_screen_record_tools.py": (
+        "deploys the demo stack with a CANOPY payload; run where a skip fails"
+    ),
+    "tests/e2e/browser/test_screen_log.py": (
+        "deploys the demo stack with a CANOPY payload; run where a skip fails"
+    ),
+    "tests/e2e/browser/test_screen_restore.py": (
+        "deploys the demo stack with a CANOPY payload; run where a skip fails"
+    ),
+    "tests/e2e/browser/test_tool_log.py": (
+        "deploys the demo stack with a CANOPY payload; run where a skip fails"
+    ),
+    "tests/e2e/browser/test_tool_reopen.py": (
+        "deploys the demo stack with a CANOPY payload; run where a skip fails"
+    ),
+    "tests/e2e/browser/test_tool_agent.py": (
+        "deploys the demo stack with a CANOPY payload; run where a skip fails"
+    ),
 }
 
 

@@ -71,7 +71,7 @@ async def health_check_full(categories: list[str] | None = None) -> str:
 
     # Private per-call runtime, opened as an async context manager so the
     # connector is torn down exactly once even if the suite raises.
-    async with HealthRuntime(loaded.control_system) as runtime:
+    async with HealthRuntime(loaded.control_system, config=loaded.expanded) as runtime:
         report = await run_health_suite(
             loaded.records,
             runtime=runtime,

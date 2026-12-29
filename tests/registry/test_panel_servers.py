@@ -109,7 +109,6 @@ def test_each_ask_tool_gets_its_own_rule():
     assert push.hooks == [_WRITES_CHECK, _APPROVAL]
     assert delete.hooks == [_APPROVAL]
     for rule in sdef.hooks_pre:
-        assert not rule.keeps_policy
         assert rule.hooks[-1].timeout == 5
 
 

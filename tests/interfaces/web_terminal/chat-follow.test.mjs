@@ -195,7 +195,7 @@ test("each snapshot passes on the chat's model, and no agent passes on the defau
 });
 
 test('a switch made in any tab passes on the new model and draws nothing', () => {
-  const { follower, entries } = mount();
+  const { follower, entries, running: busy } = mount();
   /** @type {Array<string | null>} */
   const models = [];
   const stop = onChat('model', ({ model }) => models.push(model));
@@ -207,5 +207,5 @@ test('a switch made in any tab passes on the new model and draws nothing', () =>
   }
   expect(models).toEqual(['claude-x', 'claude-y']);
   expect(entries()).toEqual([]);
-  expect(follower.following()).toBe(false);
+  expect(busy()).toBe(false);
 });

@@ -1,0 +1,8 @@
+x-prompted: &prompted {writes: asked}
+config:
+  control_system:
+    <<: *prompted
+    connector:
+      virtual_accelerator:
+        writes_enabled: true
+        timeout_s: 3.0

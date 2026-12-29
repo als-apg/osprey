@@ -1,0 +1,8 @@
+# Everything but the ring.
+channel_faults:
+  frozen: [SR:BPM1:X]
+  unreachable:
+    - BR:DCCT:CURRENT
+    - ROOM:TEMPERATURE
+    - SR:HCM1:FAULT
+    - SR:RACK:TEMPERATURE

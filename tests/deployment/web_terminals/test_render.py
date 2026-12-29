@@ -1530,6 +1530,59 @@ def test_display_name_with_double_quote_is_escaped_and_round_trips() -> None:
 
 
 # ---------------------------------------------------------------------------
+# OSPREY_TERMINAL_PERSON: the person a terminal runs for, from the roster
+# ---------------------------------------------------------------------------
+
+
+def test_each_person_terminal_names_its_own_person() -> None:
+    """Two logins of one tier share one image; each container names its own person.
+
+    The value is the roster `display_name`, else the login name, so a person
+    without one is still a person.
+    """
+    # Arrange
+    config = _config([{"name": "alovelace", "index": 0, "display_name": "Ada Lovelace"}, "bob"])
+
+    # Act
+    compose = _compose(config)
+
+    # Assert
+    assert _service_env(compose, "web-alovelace")["OSPREY_TERMINAL_PERSON"] == "Ada Lovelace"
+    assert _service_env(compose, "web-bob")["OSPREY_TERMINAL_PERSON"] == "bob"
+
+
+def test_a_shared_card_names_no_person() -> None:
+    """A card anyone on the roster may open is not a person: no line at all."""
+    # Arrange
+    config = _config(
+        ["alice", {"name": "ops-review", "index": 1, "access": "any", "display_name": "Ops"}]
+    )
+
+    # Act
+    compose = _compose(config)
+
+    # Assert
+    assert "OSPREY_TERMINAL_PERSON" not in _service_env(compose, "web-ops-review")
+    assert _service_env(compose, "web-alice")["OSPREY_TERMINAL_PERSON"] == "alice"
+
+
+def test_a_shared_app_names_no_person() -> None:
+    """A derived app card (`shared:`) is not a person either."""
+    # Arrange
+    config = _config(["alice"])
+    web_terminals = config["modules"]["web_terminals"]
+    web_terminals["shared"] = ["logbook"]
+    web_terminals["renders"]["logbook"] = tier_render("logbook", "dls_controls-logbook")
+
+    # Act
+    compose = _compose(config)
+
+    # Assert
+    assert "OSPREY_TERMINAL_PERSON" not in _service_env(compose, "web-logbook")
+    assert _service_env(compose, "web-alice")["OSPREY_TERMINAL_PERSON"] == "alice"
+
+
+# ---------------------------------------------------------------------------
 # Landing page: design-system token values baked from web.theme
 # ---------------------------------------------------------------------------
 
@@ -1828,6 +1881,8 @@ def test_render_extra_mounts_render_as_extra_per_user_volume_lines() -> None:
         "./var/canopy_value_sets:/app/dls-gui/var/canopy_value_sets",
         "./var/write_ledger/requests:/opt/osprey/write_authorization/requests:ro",
         "./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro",
+        "./var/settings_changes/changes/bob:/opt/osprey/settings_changes/changes/bob",
+        "./var/settings_changes/decisions/bob:/opt/osprey/settings_changes/decisions/bob:ro",
         "/opt/site-data:/app/site-data:ro",
         "shared-cache:/app/cache",
     ]
@@ -1848,6 +1903,8 @@ def test_render_extra_mounts_render_as_extra_per_user_volume_lines() -> None:
         "./var/canopy_value_sets:/app/dls_controls-assistant/var/canopy_value_sets",
         "./var/write_ledger/requests:/opt/osprey/write_authorization/requests:ro",
         "./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro",
+        "./var/settings_changes/changes/alice:/opt/osprey/settings_changes/changes/alice",
+        "./var/settings_changes/decisions/alice:/opt/osprey/settings_changes/decisions/alice:ro",
     ]
 
 
@@ -1882,6 +1939,11 @@ def test_no_extra_mounts_leaves_only_the_default_volume_lines() -> None:
             "./var/canopy_value_sets:/app/dls_controls-assistant/var/canopy_value_sets",
             "./var/write_ledger/requests:/opt/osprey/write_authorization/requests:ro",
             "./var/write_ledger:/opt/osprey/write_authorization/ledger_view:ro",
+            f"./var/settings_changes/changes/{user}:/opt/osprey/settings_changes/changes/{user}",
+            (
+                f"./var/settings_changes/decisions/{user}"
+                f":/opt/osprey/settings_changes/decisions/{user}:ro"
+            ),
         ]
 
 
@@ -4970,61 +5032,6 @@ def test_ariel_render_gets_the_readonly_role_password() -> None:
     assert _ARIEL_READONLY_PASSWORD_LINE in compose["services"]["web-alice"]["environment"]
     bob_env = compose["services"]["web-bob"]["environment"]
     assert not any("ARIEL_DB_READONLY_PASSWORD" in line for line in bob_env)
-
-
-# ---------------------------------------------------------------------------
-# Phoebus server -> per-user PHOEBUS_REQUIRE_HANDLE stamp
-#
-# Every per-user container runs on host networking, so every terminal reaches
-# the one Phoebus product through the same loopback bridge, and the implicit
-# "active" display is whichever display another user focused last. A terminal
-# whose project runs a Phoebus server therefore refuses "active" and addresses
-# a handle or a named display. Not a credential: a switch the Phoebus MCP server
-# reads from the environment it inherits.
-# ---------------------------------------------------------------------------
-
-_PHOEBUS_HANDLE_LINE = "PHOEBUS_REQUIRE_HANDLE=1"
-
-
-def test_phoebus_render_gets_the_require_handle_stamp() -> None:
-    """A user whose render runs Phoebus refuses the implicit "active" display."""
-    # Act
-    compose = yaml.safe_load(
-        render_web_terminals(_events_render_config(), phoebus_handle_renders={"readwrite"})[
-            "docker-compose.web.yml"
-        ]
-    )
-
-    # Assert
-    assert _PHOEBUS_HANDLE_LINE in compose["services"]["web-alice"]["environment"]
-
-
-def test_render_without_phoebus_gets_no_require_handle_stamp() -> None:
-    """A render that runs no Phoebus server carries no Phoebus switch."""
-    # Act
-    compose = yaml.safe_load(
-        render_web_terminals(_events_render_config(), phoebus_handle_renders={"readwrite"})[
-            "docker-compose.web.yml"
-        ]
-    )
-
-    # Assert
-    bob_env = compose["services"]["web-bob"]["environment"]
-    assert not any(line.startswith("PHOEBUS_REQUIRE_HANDLE") for line in bob_env)
-
-
-def test_render_without_phoebus_handle_renders_emits_no_stamp() -> None:
-    """The no-project-root render path passes no render set and so emits no
-    stamp for render entries, exactly as it does for every disk-derived grant."""
-    # Act
-    compose = yaml.safe_load(
-        render_web_terminals(_events_render_config())["docker-compose.web.yml"]
-    )
-
-    # Assert
-    for service in ("web-alice", "web-bob"):
-        env = compose["services"][service]["environment"]
-        assert not any(line.startswith("PHOEBUS_REQUIRE_HANDLE") for line in env)
 
 
 # ---------------------------------------------------------------------------

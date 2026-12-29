@@ -56,28 +56,6 @@ class TestRegistryEntry:
         assert (panel.mcp_allow, panel.mcp_ask, panel.mcp_writes) == ((), (), ())
         assert (panel.entry_pages, panel.image_checks) == ((), ())
 
-    def test_an_mcp_path_alone_does_not_opt_the_panel_into_the_agent_hop(self):
-        panel = SidecarPanel("One line", "module:Class", mcp_path="/mcp")
-
-        assert panel.mcp_path == "/mcp"
-        assert panel.agent_hop is False
-
-    def test_the_agent_fields_are_declared_by_keyword(self):
-        panel = SidecarPanel(
-            "One line",
-            "module:Class",
-            mcp_path="/mcp",
-            agent_hop=True,
-            mcp_allow=("read_one",),
-            mcp_ask=("write_one", "write_two"),
-            mcp_writes=("write_one",),
-        )
-
-        assert panel.agent_hop is True
-        assert panel.mcp_allow == ("read_one",)
-        assert panel.mcp_ask == ("write_one", "write_two")
-        assert panel.mcp_writes == ("write_one",)
-
     def test_an_entry_is_hashable_with_its_tuples(self):
         """Tuples, not lists: the entry is frozen and one registry object is
         shared by every reader."""

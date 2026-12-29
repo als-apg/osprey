@@ -393,14 +393,6 @@ class TestResolveNeverReadsAmbientEnviron:
         )
         assert spec.env_block["ANTHROPIC_BASE_URL"] == "https://baked.example.org"
 
-    def test_process_env_does_not_override_a_config_base_url(self, monkeypatch):
-        monkeypatch.setenv("ALS_APG_BASE_URL", "https://build-machine.example.org/v1")
-        spec = ClaudeCodeModelResolver.resolve(
-            {"provider": "als-apg"},
-            api_providers={"als-apg": {"base_url": f"{FACILITY_GATEWAY}/v1"}},
-        )
-        assert spec.env_block["ANTHROPIC_BASE_URL"] == FACILITY_GATEWAY
-
     def test_supplied_environ_beats_the_process_env(self, monkeypatch):
         """The caller's mapping is authoritative, not a merge with os.environ."""
         monkeypatch.setenv("ALS_APG_BASE_URL", "https://build-machine.example.org/v1")

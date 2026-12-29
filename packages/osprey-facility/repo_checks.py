@@ -56,6 +56,15 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_facility.engine_packages.with_engine_paths": (
         "a tool fills a FacilityRoots with the paths a machine root declares"
     ),
+    "osprey_facility.format_stamp.StampWriteError": (
+        "a stamp writer's caller catches it to report the repair sentence"
+    ),
+    "osprey_facility.format_stamp.write_facility_stamp": (
+        "a tool that writes a facility tree stamps the format it wrote"
+    ),
+    "osprey_facility.format_stamp.write_stamp_file": (
+        "the framework's deployment stamp writer sets its row with it"
+    ),
     "osprey_facility.kinds.CHROMATICITY_MONITOR_NAME": "a kind plug-in names a built-in kind",
     "osprey_facility.kinds.CRM_FILE": "a kind plug-in names a built-in kind's view file",
     "osprey_facility.kinds.E_DELTA_CAP": "a kind plug-in's measure plan reads the energy cap",
@@ -157,6 +166,9 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_facility.layers.mml.state.read_state": (
         "a facility repository's state store reads a state file of either form"
     ),
+    "osprey_facility.ledger.verify_examples": (
+        "the ledger check runs every shipped entry's code on its examples with it"
+    ),
     "osprey_facility.plan_names.PLAN_NAME_PATTERN": (
         "a fork or tool reads the grammar a Bluesky run's names follow"
     ),
@@ -172,6 +184,12 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_facility.schema.core": "a fork or tool reads the generated model's classes",
     "osprey_facility.schema.published_schema": (
         "a fork or tool reads the published JSON Schema from the installed package"
+    ),
+    "osprey_facility.validate.STREAM_LARGE_ELEMENTS": (
+        "a fork or tool reads the element count above which a stream's rate is capped"
+    ),
+    "osprey_facility.validate.STREAM_LARGE_MAX_RATE_HZ": (
+        "a fork or tool reads the rate a stream of a large waveform is capped at"
     ),
 }
 
@@ -266,7 +284,6 @@ UNNARROWED: frozenset[str] = frozenset(
         "osprey_facility.validate.ordered_slots",
         "osprey_facility.validate.schema_document",
         "osprey_facility.validate.sort_errors",
-        "osprey_facility.validate.tolerance_bound",
     }
 )
 

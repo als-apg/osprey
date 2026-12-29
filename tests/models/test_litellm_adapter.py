@@ -41,7 +41,7 @@ class TestGetLiteLLMModelName:
             pytest.param("stanford", "gpt-4o", "openai/gpt-4o", id="stanford"),
             pytest.param("argo", "claudesonnet45", "openai/claudesonnet45", id="argo"),
             pytest.param(
-                "amsc-i2", "anthropic/claude-haiku", "openai/anthropic/claude-haiku", id="amsc_i2"
+                "amsc-mag", "anthropic/claude-haiku", "openai/anthropic/claude-haiku", id="amsc_mag"
             ),
             pytest.param("vllm", "some-model", "openai/some-model", id="vllm"),
             pytest.param("als-apg", "some-model", "openai/some-model", id="als_apg"),
@@ -192,7 +192,7 @@ class TestSupportsNativeStructuredOutput:
         # (is_openai_compatible=True) but declares supports_native_structured_output=False
         # because it accepts but ignores response_format json_schema. ds4 is therefore
         # excluded from this loop; its False override is tested in TestStructuredOutputCapabilityFlag.
-        for provider in ("cborg", "stanford", "argo", "vllm", "amsc-i2"):
+        for provider in ("cborg", "stanford", "argo", "vllm", "amsc-mag"):
             result = _supports_native_structured_output("openai/some-model", provider)
             assert result is True, f"Provider {provider} should support structured output"
 
@@ -702,7 +702,7 @@ class TestStructuredOutputCapabilityFlag:
         assert BaseProvider.supports_native_structured_output is None
 
     def test_openai_compatible_providers_declare_true(self):
-        from osprey.models.providers.amsc_i2 import AMSCI2ProviderAdapter
+        from osprey.models.providers.amsc_mag import AMSCMAGProviderAdapter
         from osprey.models.providers.argo import ArgoProviderAdapter
         from osprey.models.providers.cborg import CBorgProviderAdapter
         from osprey.models.providers.stanford import StanfordProviderAdapter
@@ -713,7 +713,7 @@ class TestStructuredOutputCapabilityFlag:
             StanfordProviderAdapter,
             ArgoProviderAdapter,
             VLLMProviderAdapter,
-            AMSCI2ProviderAdapter,
+            AMSCMAGProviderAdapter,
         ):
             assert cls.supports_native_structured_output is True, cls.name
 
@@ -818,7 +818,7 @@ class TestExecuteLitellmCompletionResponses:
         mock_completion.return_value = response
 
         execute_litellm_completion(
-            provider="amsc-i2",
+            provider="amsc-mag",
             message="hi",
             model_id="amsc/gpt-oss-120b-safeguard",
             api_key="delphi-key",

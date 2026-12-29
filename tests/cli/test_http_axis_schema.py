@@ -43,24 +43,20 @@ def test_the_default_is_off() -> None:
     assert ServiceDef(template="services/facility-mcp", config={}).speaks_http() is False
 
 
-def test_a_declared_service_says_so() -> None:
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        pytest.param(True, True, id="declared"),
+        pytest.param(False, False, id="explicit-false"),
+        # A profile that never validated must not produce a link that cannot open.
+        pytest.param("yes", False, id="non-boolean-is-not-coerced"),
+    ],
+)
+def test_only_a_declared_true_speaks_http(value: object, expected: bool) -> None:
     """``speaks_http()`` is the single place the axis default is applied."""
-    service = ServiceDef(template="services/facility-mcp", config={"http": True})
+    service = ServiceDef(template="services/facility-mcp", config={"http": value})
 
-    assert service.speaks_http() is True
-
-
-def test_an_explicit_false_reads_as_the_default() -> None:
-    assert (
-        ServiceDef(template="services/facility-mcp", config={"http": False}).speaks_http() is False
-    )
-
-
-def test_a_non_boolean_reads_as_the_default_rather_than_being_coerced() -> None:
-    """A profile that never validated must not produce a link that cannot open."""
-    assert (
-        ServiceDef(template="services/facility-mcp", config={"http": "yes"}).speaks_http() is False
-    )
+    assert service.speaks_http() is expected
 
 
 # --- the shared checker ---------------------------------------------------

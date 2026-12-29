@@ -125,13 +125,13 @@ def test_add_repairs_a_listed_application_whose_directory_is_missing(
 ) -> None:
     profile = hello / "profile.yml"
     with profile.open("a", encoding="utf-8") as handle:
-        handle.write("apps:\n  lattice: {shown: false}\n")
+        handle.write("apps:\n  lattice: {shown: []}\n")
 
     result = _add(runner, hello, "lattice")
 
     assert result.exit_code == 0, result.output
     assert "already listed" in result.output
-    assert _listed(hello) == {"lattice": {"shown": False}}
+    assert _listed(hello) == {"lattice": {"shown": []}}
     assert (hello / "apps" / "lattice" / "app.yml").is_file()
 
 

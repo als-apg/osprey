@@ -228,18 +228,16 @@ REASON_PROBE_FAILED = "probe_failed"
 #: Not a switch stage: the state a session is in when its child has died.
 REASON_NO_CHILD = "no_connector_host"
 
-#: The operator-facing name each display branch defaults to — one word per
-#: machine a target can reach, not per target name, because that is what the
-#: name describes: the facility's machine, its stand-in, and the simulator. A
-#: ``live`` target with no connector configured is still the live machine (the
-#: "not set up" nuance is the reader's to render, never the name's to carry).
-#: A deployment renames any of them per target via
+#: The operator-facing name each target kind defaults to (C-KIND): the same
+#: three words as the kind's label. A ``live`` target with no connector
+#: configured is still real (the "not set up" nuance is the reader's to
+#: render, never the name's to carry). A deployment renames any target via
 #: ``control_system.target_display_names``; these words are what a config that
 #: says nothing gets.
 _DISPLAY_NAME_DEFAULTS = {
-    "machine": "Live",
-    "standin": "Rehearsal",
-    "va": "Virtual",
+    "real": "Live",
+    "rehearsal": "Rehearsal",
+    "virtual": "Virtual",
 }
 
 
@@ -541,13 +539,13 @@ def target_display_metadata(
     it, so this is the only place the three targets get described.
 
     Each entry carries ``label``, ``display_name``, ``endpoint``,
-    ``selected_role``, ``real_machine``, ``probe_channel`` and ``machine_kind``
-    (``real``/``rehearsal``/``virtual``, see :func:`_machine_kind`) — the
+    ``selected_role``, ``probe_channel`` and ``target_kind``
+    (``real``/``rehearsal``/``virtual``, see :func:`_published_kind`) — the
     destination's probe channel travels with the metadata so a describer can
     name it without opening ``config.yml``.
 
     Identity and posture are derived separately, and only the endpoint moves.
-    ``label``, ``display_name``, ``real_machine`` and the rehearsal words come
+    ``label``, ``display_name`` and the rehearsal words come
     from the deployment ceiling, so turning a machine's switch
     off never renames the machine an operator is standing in front of.
     ``endpoint`` and ``selected_role`` come from a second derivation under the
@@ -590,9 +588,8 @@ def target_display_metadata(
                 "display_name": _display_name(config, target),
                 "endpoint": "",
                 "selected_role": "",
-                "real_machine": False,
                 "probe_channel": "",
-                "machine_kind": _machine_kind(target),
+                "target_kind": _published_kind(target),
             }
             continue
         block = _connector_block(config, ceiling.connector_type)
@@ -612,12 +609,8 @@ def target_display_metadata(
             "display_name": _display_name(config, target, standin=standin),
             "endpoint": _endpoint_text(selected.selected_endpoint()),
             "selected_role": selected.selected_role,
-            # The target kind again: the stand-in this deployment runs for
-            # itself is not the real machine, one the config cannot vouch for
-            # is. Write rules do not read this: they are one set for every target.
-            "real_machine": kind == "real",
             "probe_channel": str(block.get(PROBE_CHANNEL_KEY) or ""),
-            "machine_kind": _machine_kind(target, standin=standin),
+            "target_kind": _published_kind(target, standin=standin),
         }
     return metadata
 
@@ -627,7 +620,7 @@ def _label(target: str, connector_type: str | None, *, standin: bool = False) ->
 
     The C-WORDS banner of the target's machine kind
     (:data:`osprey_connectors.write_target.KIND_BANNERS`), read off
-    :func:`_machine_kind` and nothing else, so the label and the published kind
+    :func:`_published_kind` and nothing else, so the label and the published kind
     cannot describe different machines: the roster, the prompt hook's identity
     line and a connector tool's error text all name the real machine "Live —
     writes move hardware", this deployment's stand-in "Rehearsal —
@@ -636,7 +629,7 @@ def _label(target: str, connector_type: str | None, *, standin: bool = False) ->
 
     The rehearsal words belong to the ``standin`` target alone, and only while
     its endpoint really is the stand-in container this deployment stood up (the
-    two conjuncts of :func:`_machine_kind`). A ``standin`` whose endpoint fails
+    two conjuncts of :func:`_published_kind`). A ``standin`` whose endpoint fails
     the predicate is labelled the real machine — never "nothing moves" — and
     refused by the eligibility gate, and ``live`` never carries the rehearsal
     words at all: renaming the facility's machine on the strength of an
@@ -644,21 +637,21 @@ def _label(target: str, connector_type: str | None, *, standin: bool = False) ->
     to loopback on that port) is the direction this stack must never fail in:
     telling an operator nothing moves when hardware does.
     """
-    words = KIND_BANNERS[_machine_kind(target, standin=standin)]
+    words = KIND_BANNERS[_published_kind(target, standin=standin)]
     if connector_type is None and target != TARGET_VA:
         return f"{words} (not configured)"
     return words
 
 
-def _machine_kind(target: str, *, standin: bool = False) -> str:
-    """The kind of machine *target* is, published for every reader (C-KIND).
+def _published_kind(target: str, *, standin: bool = False) -> str:
+    """The target kind of *target*, published for every reader (C-KIND).
 
     :func:`_label` is this kind's banner, so the label and the kind cannot
-    describe different machines: ``standin`` is
+    describe different targets: ``standin`` is
     ``rehearsal`` only when the target kind says so
     (:func:`osprey_connectors.types.target_kind`), and otherwise ``real``.
     ``va`` is ``virtual``; ``live`` is always ``real``. Readers take this from the report through
-    :func:`osprey_connectors.types.published_machine_kind` and never derive it.
+    :func:`osprey_connectors.types.published_target_kind` and never derive it.
     """
     if target == TARGET_VA:
         return "virtual"
@@ -666,15 +659,15 @@ def _machine_kind(target: str, *, standin: bool = False) -> str:
 
 
 def _display_name(config: Any, target: str, *, standin: bool = False) -> str:
-    """The operator-facing name for *target*: configured, or the branch default.
+    """The operator-facing name for *target*: configured, or its kind's default.
 
-    Walks the same branches as :func:`_label`, from the same target and
-    stand-in inputs, so the two names cannot describe different machines — the
+    Reads the same kind as :func:`_label`, from the same target and
+    stand-in inputs, so the two names cannot describe different targets — the
     label is the identity line's truth, this is the word an operator reads on
     the chip. A non-empty
     ``control_system.target_display_names.<target>`` string wins verbatim
     (stripped); empty or absent falls to :data:`_DISPLAY_NAME_DEFAULTS`. The
-    override is per target name rather than per branch on purpose: the operator
+    override is per target name rather than per kind on purpose: the operator
     names the thing they select, and the derivation still decides what that
     thing defaults to.
     """
@@ -683,11 +676,7 @@ def _display_name(config: Any, target: str, *, standin: bool = False) -> str:
     override = configured.get(target) if isinstance(configured, dict) else None
     if isinstance(override, str) and override.strip():
         return override.strip()
-    if target == TARGET_VA:
-        return _DISPLAY_NAME_DEFAULTS["va"]
-    if target == TARGET_STANDIN and standin:
-        return _DISPLAY_NAME_DEFAULTS["standin"]
-    return _DISPLAY_NAME_DEFAULTS["machine"]
+    return _DISPLAY_NAME_DEFAULTS[_published_kind(target, standin=standin)]
 
 
 # ---------------------------------------------------------------------------

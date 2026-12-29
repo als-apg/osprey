@@ -221,6 +221,10 @@ class RenderedTree:
                 this reader does not read; the message names the rebuild.
         """
         from osprey.apps.sdk import read_facts
+        from osprey.deployment.web_terminals.render_groups import (
+            deployment_profiles,
+            derive_render_groups,
+        )
         from osprey.deployment.web_terminals.render_naming import render_projection
         from osprey_connectors.workspace import rendered_config_path
         from osprey_facility.reading import load_facility
@@ -228,7 +232,10 @@ class RenderedTree:
 
         build_dir = root / BUILD_DIR_NAME
         host = _load(rendered_config_path(root))
-        renders = render_projection(root, str(host["project_name"]))
+        # Computed from the repository, as `osprey profile renders` does: a
+        # build without web terminals writes no catalog into its config.
+        groups = derive_render_groups(*deployment_profiles(root))
+        renders = render_projection(root, str(host["project_name"]), groups)
         configs = {
             login: root / entry["project_path"] / "config.yml" for login, entry in renders.items()
         }

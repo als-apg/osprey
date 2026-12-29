@@ -335,26 +335,6 @@ def _app_tool_call(staged: Staged) -> Any:
     return (True, None), _expected(case)
 
 
-def _phoebus_drive(staged: Staged) -> Any:
-    """phoebus_drive server-side: config section, the deployment baseline."""
-    case = staged.case
-    if not _ladder_pin_honoured(case) or not isinstance(case.section, dict):
-        return OUT_OF_DOMAIN
-    from osprey.mcp_server.phoebus.tools.bridge_tools import _check_drive_switch
-    from osprey_connectors.types import default_target
-
-    try:
-        if default_target(case.section) != case.target:
-            return OUT_OF_DOMAIN
-    except Exception:
-        return OUT_OF_DOMAIN
-    try:
-        _check_drive_switch()
-    except Exception as error:
-        return (False, _refusal_reason(error)), _expected(case)
-    return (True, None), _expected(case)
-
-
 def _executor_pin(staged: Staged) -> Any:
     """The executor's launch pin: the verdict at launch, pin ignored, as a stamp."""
     case = staged.case
@@ -507,7 +487,7 @@ def _writes_check(staged: Staged) -> Any:
 
     _reset_hook_config_memo(staged, hook._stage_two)
     _place(staged, hook)
-    answer = hook._stage_two({"tool_input": {}}, "mcp__controls__channel_write", "channel_write")
+    answer = hook._stage_two({"tool_input": {}}, "mcp__controls__channel_write")
     return (answer[0], answer[1]), _expected(case)
 
 
@@ -524,7 +504,6 @@ def _approval_defer(staged: Staged) -> Any:
     answer = hook._call_write_posture(
         {"control_system": case.section},
         "mcp__controls__channel_write",
-        "channel_write",
         {},
         {"tool_input": {}},
     )
@@ -646,7 +625,6 @@ def _approval_position(staged: Staged) -> Any:
     answer = hook._governed_position(
         {"control_system": case.section},
         "mcp__controls__channel_write",
-        "channel_write",
         {},
         {"tool_input": {}},
     )
@@ -913,14 +891,6 @@ SURFACES: tuple[Surface, ...] = (
         project=_channel_write_entry,
     ),
     Surface(
-        "phoebus-drive",
-        "osprey.mcp_server.phoebus.tools.bridge_tools",
-        "write",
-        stage1=True,
-        reports_reason=True,
-        project=_phoebus_drive,
-    ),
-    Surface(
         "executor-pin",
         "osprey.mcp_server.python_executor.executor",
         "write",
@@ -1031,14 +1001,6 @@ SURFACES: tuple[Surface, ...] = (
         stage1=False,
         reports_reason=True,
         project=_held(_channel_write_entry),
-    ),
-    Surface(
-        "phoebus-drive-held",
-        "osprey.mcp_server.phoebus.tools.bridge_tools",
-        "write",
-        stage1=False,
-        reports_reason=True,
-        project=_held(_phoebus_drive),
     ),
     Surface(
         "executor-gate-held",
