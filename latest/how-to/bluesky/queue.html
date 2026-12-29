@@ -668,7 +668,10 @@ the queue you are looking at. If the list moved between your glance and
 your click the start is refused with the bridge’s own sentence, and
 nothing is started. The panel’s live stream brings the new list in, and
 a click sends whatever the stream has delivered by then — so a click
-that follows the refusal immediately can meet it a second time.</p></li>
+that follows the refusal immediately can meet it a second time. While
+the queue cannot be read, the list says <em>Queue contents unknown</em> and
+Start is off; <em>Nothing queued</em> always means the queue was read and is
+empty.</p></li>
 <li><p><strong>Stop</strong> and <strong>Abort</strong> (BLUESKY) — never disabled. Stop lets the
 current plan finish; Abort stops it right now, after a second,
 confirming click. A device with a stop command is sent it; one
@@ -757,7 +760,9 @@ is refused with <code class="docutils literal notranslate"><span class="pre">409
 started. The refusal reports the queue’s current uid so a client can say
 what moved; it is not a uid to start with. Read <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/queue</span></code> again, let
 somebody look at what it now holds, and send the uid from that read. Omit
-the field and the start arms whatever is queued now.</p>
+the field and the start arms whatever is queued now. Only the bridge
+itself takes a start without it: the BLUESKY panel’s own server refuses
+one with <code class="docutils literal notranslate"><span class="pre">400</span></code>.</p>
 <p>Every refusal comes back with a <code class="docutils literal notranslate"><span class="pre">detail</span></code> object of the form
 <code class="docutils literal notranslate"><span class="pre">{&quot;code&quot;:</span> <span class="pre">...,</span> <span class="pre">&quot;detail&quot;:</span> <span class="pre">...,</span> <span class="pre">&quot;retryable&quot;:</span> <span class="pre">...}</span></code> — a stable code for
 software to branch on, a sentence for a human to read, and whether

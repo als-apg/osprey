@@ -1109,7 +1109,10 @@ agent answer the queue next. It names what that does to a waiting card:</p>
 </div>
 </li>
 <li><p><strong>Stop.</strong> <strong>Stop</strong> ends the turn without sending the queue: the queued
-messages return to the composer.</p></li>
+messages return to the composer. The chat shows the turn as running until it
+has ended. If the agent does not take the stop, or does not answer within 10
+seconds, a notice says so and the turn stays on screen: press <strong>Stop</strong> again,
+or use <strong>Turn all writes off</strong> to stop its writes.</p></li>
 <li><p><strong>Slash commands.</strong> A slash command is not queued. It stays in the composer
 and a notice says it runs between turns; send it when the agent has
 finished.</p></li>
@@ -1238,7 +1241,29 @@ confirmation dialogs, where the decision is actually made.</p>
 goes off, a target no longer configured included, and every program
 authorization you approved is revoked. It stops your login’s writes only;
 other logins keep theirs. It is enabled while any of your write switches is armed or
-a program authorization of yours is in force.</p>
+a program authorization of yours is in force, and always while the chip reads
+<em>not confirmed</em>.</p>
+</section>
+<section id="when-the-chip-reads-not-confirmed">
+<span id="web-terminal-chip-not-confirmed"></span><h3>When the chip reads <em>not confirmed</em><a class="headerlink" href="#when-the-chip-reads-not-confirmed" title="Link to this heading">#</a></h3>
+<p>The chip reads the state from the server every few seconds. When a read fails,
+or has no answer after 8 seconds, the chip keeps the last state it read and
+marks it: <em>not confirmed since 14:32</em>. The time is the last good read, on the
+facility clock. The dot becomes a diamond, and the popover says the same in a
+banner at the top.</p>
+<p>The true state can be different: another window or the agent can have changed it
+since that time. So, while the mark is there:</p>
+<ul class="simple">
+<li><p><strong>Every stop is still sent.</strong> <em>Off</em> on each target, <strong>Turn all writes off</strong>
+and <strong>Revoke</strong> stay available, also for a target the old state shows as off.
+If the server does not take a stop, the popover says so.</p></li>
+<li><p><strong>Arming a target and Switch to wait.</strong> The positions <em>asked</em> and <em>allowed</em>
+are disabled, and the button’s place reads <em>not confirmed</em>. The reason is on
+hover. A confirmation that was already open sends nothing until the next good
+read.</p></li>
+</ul>
+<p>The next good read removes the mark. Before the first good read, there is no
+chip.</p>
 </section>
 <section id="approve-a-program-s-writes">
 <span id="web-terminal-approve-program"></span><h3>Approve a program’s writes<a class="headerlink" href="#approve-a-program-s-writes" title="Link to this heading">#</a></h3>
@@ -1947,6 +1972,7 @@ verbs that read the results back.</p>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-control-target-chip">The control-target chip</a><ul class="pst-show_toc_level nav section-nav flex-column">
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#the-target-you-are-on-and-the-others">The target you are on, and the others</a></li>
+<li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#when-the-chip-reads-not-confirmed">When the chip reads <em>not confirmed</em></a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#approve-a-program-s-writes">Approve a program’s writes</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#turn-writes-off-or-on">Turn writes off, or on</a></li>
 <li class="toc-h3 nav-item toc-entry"><a class="reference internal nav-link" href="#switch-to-another-control-target">Switch to another control target</a></li>

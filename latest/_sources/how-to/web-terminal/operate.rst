@@ -573,7 +573,10 @@ composer, one row per message, until the agent takes it in.
        - **Keep planning and send**
 
 - **Stop.** **Stop** ends the turn without sending the queue: the queued
-  messages return to the composer.
+  messages return to the composer. The chat shows the turn as running until it
+  has ended. If the agent does not take the stop, or does not answer within 10
+  seconds, a notice says so and the turn stays on screen: press **Stop** again,
+  or use **Turn all writes off** to stop its writes.
 - **Slash commands.** A slash command is not queued. It stays in the composer
   and a notice says it runs between turns; send it when the agent has
   finished.
@@ -719,7 +722,33 @@ The foot has **Turn all writes off**. In one click, every write switch of your l
 goes off, a target no longer configured included, and every program
 authorization you approved is revoked. It stops your login's writes only;
 other logins keep theirs. It is enabled while any of your write switches is armed or
-a program authorization of yours is in force.
+a program authorization of yours is in force, and always while the chip reads
+*not confirmed*.
+
+.. _web-terminal-chip-not-confirmed:
+
+When the chip reads *not confirmed*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The chip reads the state from the server every few seconds. When a read fails,
+or has no answer after 8 seconds, the chip keeps the last state it read and
+marks it: *not confirmed since 14:32*. The time is the last good read, on the
+facility clock. The dot becomes a diamond, and the popover says the same in a
+banner at the top.
+
+The true state can be different: another window or the agent can have changed it
+since that time. So, while the mark is there:
+
+- **Every stop is still sent.** *Off* on each target, **Turn all writes off**
+  and **Revoke** stay available, also for a target the old state shows as off.
+  If the server does not take a stop, the popover says so.
+- **Arming a target and Switch to wait.** The positions *asked* and *allowed*
+  are disabled, and the button's place reads *not confirmed*. The reason is on
+  hover. A confirmation that was already open sends nothing until the next good
+  read.
+
+The next good read removes the mark. Before the first good read, there is no
+chip.
 
 .. _web-terminal-approve-program:
 
