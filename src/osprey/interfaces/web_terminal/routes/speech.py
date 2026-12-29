@@ -2,7 +2,7 @@
 
 ``GET /api/speech/status`` tells the page whether voice input can work here
 (the mic button is shown only when it can) and how the operator talks to it
-(``web.voice.inputs`` and ``web.voice.key``, already checked here: the page
+(``web.voice.inputs`` and ``web.voice.key``, checked at start-up: the page
 takes them as given). ``POST /api/speech/transcribe`` takes one recorded clip
 as the raw request body and answers ``{"text": ...}`` for the operator to
 review in the input box; nothing is sent to the agent from here. See
@@ -60,15 +60,15 @@ async def _read_clip(request: Request) -> bytes | None:
 
 
 @router.get("/api/speech/status")
-async def speech_status() -> dict:
+async def speech_status(request: Request) -> dict:
     """Whether voice input can work here, which model it uses, and if not,
     why; and the voice inputs and key the deployment configures."""
-    settings = speech.voice_settings()
-    current = speech.status(settings)
+    settings = request.app.state.transcriber.settings
+    reason = speech.missing(settings)
     return {
-        "available": current.available,
-        "model": current.model,
-        "reason": current.reason,
+        "available": not reason,
+        "model": settings.model,
+        "reason": reason,
         "inputs": list(settings.inputs),
         "key": settings.key,
     }
@@ -86,8 +86,7 @@ async def speech_transcribe(request: Request) -> JSONResponse:
     media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
     suffix = _SUFFIXES.get(media_type, ".webm")
     try:
-        transcriber = speech.get_transcriber(speech.voice_settings())
-        text = await transcriber.transcribe(audio, suffix=suffix)
+        text = await request.app.state.transcriber.transcribe(audio, suffix=suffix)
     except (speech.SpeechUnavailable, speech.SpeechBusy) as exc:
         return _error(503, str(exc))
     except Exception:

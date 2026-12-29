@@ -10,14 +10,14 @@ Optional by design. Whisper (and the PyTorch it runs on) is the ``voice``
 extra, not one of Osprey's base dependencies; it reads audio through the
 ``ffmpeg`` command-line tool; and the model file must already be on the
 server, because a control-room network may have no route to the internet. When
-any of the three is missing, :func:`status` says why and the chat hides its
+any of the three is missing, :func:`missing` says which and the chat shows no
 mic button.
 
 Memory. A loaded model and PyTorch hold over a gigabyte, and a host can run one
 ``osprey web`` process per user. So the model never loads in this process: it
 loads in one worker process (:class:`Transcriber`) on the first clip, and the
-worker exits after ``web.voice.idle_minutes`` without a clip, which returns
-all of that memory. A user who does not talk pays nothing. The worker also
+worker exits after ``web.voice.idle_minutes`` without a clip, and with the web
+process however that ends, which returns all of that memory. A user who does not talk pays nothing. The worker also
 caps PyTorch's threads (``web.voice.threads``), so one transcription does not
 take every core of a shared host.
 
@@ -40,7 +40,9 @@ import logging
 import multiprocessing
 import os
 import shutil
+import signal
 import tempfile
+import threading
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
@@ -58,7 +60,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_MODEL = "small.en"
 
 #: Whisper's names whose file is not ``<name>.pt`` (``whisper._MODELS``).
-#: Spelled here so that :func:`status` can find the file without importing
+#: Spelled here so that :func:`missing` can find the file without importing
 #: Whisper, which imports PyTorch.
 _MODEL_FILE_ALIASES = {"large": "large-v3", "turbo": "large-v3-turbo"}
 
@@ -154,7 +156,7 @@ def _number(voice: dict[str, Any], key: str, default: float, minimum: float) -> 
     if isinstance(raw, bool) or not isinstance(raw, int | float) or raw < minimum:
         logger.warning("web.voice.%s must be a number >= %s; using %s", key, minimum, default)
         return default
-    return raw
+    return float(raw)
 
 
 def _model(raw: Any) -> str:
@@ -197,34 +199,20 @@ def voice_settings() -> VoiceSettings:
         model=_model(voice.get("model")),
         model_dir=resolve_config_relative_path(model_dir) if model_dir else _default_model_dir(),
         threads=int(_number(voice, "threads", DEFAULT_THREADS, 1)),
-        idle_minutes=float(_number(voice, "idle_minutes", DEFAULT_IDLE_MINUTES, 0)),
+        idle_minutes=_number(voice, "idle_minutes", DEFAULT_IDLE_MINUTES, 0),
     )
 
 
-@dataclass(frozen=True)
-class SpeechStatus:
-    """Whether voice input can work here, and if not, why."""
-
-    available: bool
-    model: str
-    reason: str = ""
-
-
-def status(settings: VoiceSettings) -> SpeechStatus:
-    """Whether Whisper, ffmpeg and the model file are on the server, without
-    importing Whisper or loading the model."""
-    model = settings.model
+def missing(settings: VoiceSettings) -> str:
+    """What the server lacks for voice input, or ``""`` when Whisper, ffmpeg and
+    the model file are all there. Neither imports Whisper nor loads the model."""
     if importlib.util.find_spec("whisper") is None:
-        return SpeechStatus(False, model, "Whisper is not installed on the server.")
+        return "Whisper is not installed on the server."
     if shutil.which("ffmpeg") is None:
-        return SpeechStatus(False, model, "ffmpeg is not installed on the server.")
+        return "ffmpeg is not installed on the server."
     if not settings.model_file().is_file():
-        return SpeechStatus(
-            False,
-            model,
-            f"The Whisper model {model} is not on the server ({settings.model_file()}).",
-        )
-    return SpeechStatus(True, model)
+        return f"The Whisper model {settings.model} is not on the server ({settings.model_file()})."
+    return ""
 
 
 class SpeechUnavailable(RuntimeError):
@@ -242,15 +230,27 @@ class SpeechBusy(RuntimeError):
 _worker_model: Any = None
 
 
+def _exit_with_parent() -> None:
+    """End this worker when the web process is gone: one that was killed closes
+    nothing, and the worker holds both ends of the pipe it waits on."""
+    parent = multiprocessing.parent_process()
+    assert parent is not None
+    parent.join()
+    os._exit(1)
+
+
 def _worker_init(model_file: str, threads: int) -> None:
     """Load the model once, from its file, with PyTorch held to *threads*."""
+    threading.Thread(target=_exit_with_parent, daemon=True).start()
+    # Ctrl+C at the server's terminal is the web process's to handle.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
     os.environ["OMP_NUM_THREADS"] = str(threads)
     os.environ["MKL_NUM_THREADS"] = str(threads)
     torch = importlib.import_module("torch")
     torch.set_num_threads(threads)
     whisper = importlib.import_module("whisper")
     global _worker_model
-    # By path, so Whisper never downloads: status() checked the file is there.
+    # By path, so Whisper never downloads: missing() found the file.
     _worker_model = whisper.load_model(model_file)
 
 
@@ -268,15 +268,8 @@ def _worker_transcribe(path: str) -> str:
 
 def spoken_text(result: dict[str, Any]) -> str:
     """The text of a Whisper result, without segments it judged probably silent."""
-    segments = result.get("segments")
-    if not segments:
-        return str(result.get("text", "")).strip()
-    kept = [
-        str(segment.get("text", "")).strip()
-        for segment in segments
-        if float(segment.get("no_speech_prob", 0.0)) < NO_SPEECH_DROP
-    ]
-    return " ".join(part for part in kept if part).strip()
+    spoken = (s["text"].strip() for s in result["segments"] if s["no_speech_prob"] < NO_SPEECH_DROP)
+    return " ".join(text for text in spoken if text)
 
 
 class Transcriber:
@@ -295,11 +288,6 @@ class Transcriber:
         self._pending = 0
         self._idle: asyncio.TimerHandle | None = None
 
-    def serves(self, settings: VoiceSettings) -> bool:
-        """Whether this worker's model and threads are the ones *settings* asks for."""
-        mine = self.settings
-        return (mine.model_file(), mine.threads) == (settings.model_file(), settings.threads)
-
     def _start_pool(self) -> ProcessPoolExecutor:
         if self._pool is None:
             s = self.settings
@@ -315,9 +303,8 @@ class Transcriber:
 
     async def transcribe(self, audio: bytes, suffix: str = ".webm") -> str:
         """Transcribe a recorded clip. The audio exists only for this call."""
-        current = status(self.settings)
-        if not current.available:
-            raise SpeechUnavailable(current.reason)
+        if reason := missing(self.settings):
+            raise SpeechUnavailable(reason)
         if self._pending >= MAX_PENDING:
             raise SpeechBusy("Voice input is busy with other clips. Try again in a moment.")
         loop = asyncio.get_running_loop()
@@ -333,7 +320,9 @@ class Transcriber:
             try:
                 return await loop.run_in_executor(pool, _worker_transcribe, path)
             except BrokenProcessPool:
-                self.close()
+                # Unless a waiting clip that failed with it already replaced it.
+                if self._pool is pool:
+                    self.close()
                 raise
         finally:
             Path(path).unlink(missing_ok=True)
@@ -350,24 +339,3 @@ class Transcriber:
             logger.info("Stopping the speech worker")
             self._pool.shutdown(wait=False, cancel_futures=True)
             self._pool = None
-
-
-_transcriber: Transcriber | None = None
-
-
-def get_transcriber(settings: VoiceSettings) -> Transcriber:
-    """This process's transcriber; a new one when the model or threads changed."""
-    global _transcriber
-    if _transcriber is None or not _transcriber.serves(settings):
-        if _transcriber is not None:
-            _transcriber.close()
-        _transcriber = Transcriber(settings)
-    else:
-        _transcriber.settings = settings
-    return _transcriber
-
-
-def shutdown() -> None:
-    """Stop the worker, if one runs (the web terminal's shutdown)."""
-    if _transcriber is not None:
-        _transcriber.close()

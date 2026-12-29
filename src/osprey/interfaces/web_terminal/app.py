@@ -47,7 +47,7 @@ from osprey.interfaces.common_middleware import (
 from osprey.interfaces.design_system.favicon import FAVICON_PATH
 from osprey.interfaces.vendor import is_offline, vendor_url
 from osprey.interfaces.web_auth import JudgeGrants, panel_registry_of
-from osprey.interfaces.web_terminal import scenario_sessions, session_meta
+from osprey.interfaces.web_terminal import scenario_sessions, session_meta, speech
 from osprey.interfaces.web_terminal.config_view import (
     UNREADABLE,
     TerminalConfigView,
@@ -1838,6 +1838,8 @@ def _create_lifespan(
         # to ask, and without that provider's API key no call can be made; in
         # both cases the rows keep their first-prompt titles.
         app.state.session_namer = session_namer_for(app, resolved_config_path)
+        # Voice input for the chat (web.voice). Its worker starts on the first clip.
+        app.state.transcriber = speech.Transcriber(speech.voice_settings())
 
         # ── Web theme (SSR no-FOUC attribute) ──
         # Resolved once at startup and server-rendered onto <html data-theme>
@@ -2436,9 +2438,7 @@ def _create_lifespan(
             await app.state.session_namer.shutdown()
 
         # The voice input's worker process, if a clip started one.
-        from osprey.interfaces.web_terminal import speech
-
-        speech.shutdown()
+        app.state.transcriber.close()
 
         if app.state.code_review_switch_listener is not None:
             await app.state.code_review_switch_listener.close()
