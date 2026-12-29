@@ -27,6 +27,7 @@ import json
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from functools import cache
 from typing import Any
 from urllib.parse import parse_qsl, quote
 
@@ -82,6 +83,7 @@ from tests.e2e.browser.test_tool_reopen import (
     _exported,
     _find_canopy,
     _landing_a,
+    _live_drawn,
     _open_view,
     _points,
     _same,
@@ -130,8 +132,8 @@ def _json(value: Any) -> str:
     return quote(json.dumps(value, separators=(",", ":")))
 
 
-def _look(color: str, **more: Any) -> dict[str, Any]:
-    return {"color": color, "lineType": "direct", "showExtensionLine": False, **more}
+def _look(**more: Any) -> dict[str, Any]:
+    return {"lineType": "direct", "showExtensionLine": False, **more}
 
 
 def _plot(title: str, low: float, high: float, *traces: dict[str, Any]) -> dict[str, Any]:
@@ -140,21 +142,30 @@ def _plot(title: str, low: float, high: float, *traces: dict[str, Any]) -> dict[
 
 
 def _query(first_range: dict[str, str], second_range: dict[str, str]) -> str:
-    """The query of two plots over their ranges, with a formula curve on the first."""
-    first = _plot("Beam", 498, 502, _look("#b00020"))
-    second = _plot("Septum", 2999, 3001, _look("#0050c0", optimizedDataBins=BINS))
+    """The query of two plots over their ranges, with a formula curve on the first.
+
+    The septum's curve states no colour: it gets the one that a curve added to an empty
+    plot would get, so a live curve beside the recorded one has to take another.
+    """
+    first = _plot("Beam", 498, 502, _look(color="#b00020"))
+    second = _plot("Septum", 2999, 3001, _look(optimizedDataBins=BINS))
     formula = {"plot": FIRST_PLOT, "expression": MIRROR, "inputs": {"a": BEAM}}
     others = {
         "v": 1,
         "plots": [{**second_range, "pvs": [SEPTUM], "plot": second}],
-        "formulas": [{**formula, "displayName": MIRRORED, **_look("#007a3d")}],
+        "formulas": [{**formula, "displayName": MIRRORED, **_look(color="#007a3d")}],
     }
     times = "&".join(f"{key}={value}" for key, value in first_range.items())
     return f"pv={BEAM}&{times}&plot={_json(first)}&plots={_json(others)}"
 
 
+@cache
 def _fixed() -> tuple[dict[str, str], dict[str, str]]:
-    """The ranges of the two plots: a quarter of an hour of the past, and the hour it begins."""
+    """The ranges of the two plots: a quarter of an hour of the past, and the hour it begins.
+
+    The same for every test. CANOPY's formula engine reads the archive of a channel once,
+    for the first period it is asked for, and cuts a formula off outside of it.
+    """
     start = datetime.now(UTC).replace(second=0, microsecond=0) - timedelta(minutes=FROM_MIN)
     ends = (start + timedelta(minutes=minutes) for minutes in (15, FROM_MIN - TO_MIN))
     first, second = (
@@ -284,6 +295,17 @@ def _add_from_screen(operator: Operator, key: str) -> None:
     _turn_to(operator, key)
 
 
+def _query_of(operator: Operator, key: str) -> str:
+    """The query CANOPY keeps for the tab *key*, decoded."""
+    kept = operator.canopy.evaluate(
+        "(key) => Object.entries(sessionStorage)"
+        ".filter(([name]) => name.startsWith('canopy-viewer:tabs:'))"
+        ".map(([, state]) => JSON.parse(state).instances[key]?.query ?? '').join('&')",
+        key,
+    )
+    return str(dict(parse_qsl(kept)))
+
+
 # --------------------------------------------------------------------------- #
 # Views and records
 # --------------------------------------------------------------------------- #
@@ -298,11 +320,23 @@ def _compares(view: dict[str, Any]) -> bool:
     return len(_live(view)) == 1 and _live(view)[0]["data"] is not None
 
 
+def _rgb(color: str) -> list[int]:
+    """The red, green and blue of *color*, ``#rrggbb`` or ``rgb(r, g, b)``."""
+    if re.fullmatch("#[0-9a-fA-F]{6}", color):
+        return list(bytes.fromhex(color[1:]))
+    parts = re.fullmatch(r"rgb\((\d+), (\d+), (\d+)\)", color)
+    assert parts, color
+    return [int(part) for part in parts.groups()]
+
+
 def _told_apart(view: dict[str, Any]) -> None:
     """Assert that the live curve of *view* has another colour than the recorded ones."""
     (live,) = _live(view)
-    recorded = [c["look"]["color"] for c in view["curves"] if c["recorded"] is not None]
-    assert live["look"]["color"] not in recorded
+    for curve in view["curves"]:
+        if curve["recorded"] is not None:
+            pairs = zip(_rgb(live["look"]["color"]), _rgb(curve["look"]["color"]), strict=True)
+            # More than _INK_JS allows, which can then tell the two as well.
+            assert max(abs(a - b) for a, b in pairs) > 2 * NEAR, curve["label"]
 
 
 def _facts(view: dict[str, Any]) -> list[dict[str, Any]]:
@@ -329,6 +363,12 @@ def _origin_in(record: dict[str, Any], entry: str) -> dict[str, Any]:
     return {"source": f"1-{entry}", **kept}
 
 
+def _by_origin(record: dict[str, Any]) -> list[dict[str, Any]]:
+    """The curves of *record* as if none was recorded, those that were first."""
+    recorded = [curve for curve in record["curves"] if curve["recorded"] is not None]
+    return [curve | {"recorded": None} for curve in [*recorded, *_live(record)]]
+
+
 def _latest(view: dict[str, Any], curve: dict[str, Any]) -> float:
     """The last value of *curve*."""
     return [y for y in view["columns"][curve["data"]["y"]] if y is not None][-1]
@@ -353,6 +393,15 @@ def _laid_over(curve: dict[str, Any], end: str) -> None:
     assert abs(curve["shift"]) > timedelta(minutes=TO_MIN - 1).total_seconds()
 
 
+def _reads_other(view: dict[str, Any]) -> None:
+    """Assert that the live curve of *view*, on plot 2, has values of the other target only."""
+    (live,) = _live(view)
+    assert (live["channel"], live["plot"]) == (SEPTUM, SECOND_PLOT)
+    # The demo archives the simulated target only, and shows no other one's past.
+    assert live["archivedUntil"] is None
+    assert min(y for y in view["columns"][live["data"]["y"]] if y is not None) > 2 * LOW
+
+
 def _settings(view: dict[str, Any]) -> dict[str, Any]:
     """The settings of *view* without the time they were taken and the ids of its curves."""
     settings = json.loads(json.dumps(view["tool"]["settings"]))
@@ -375,10 +424,12 @@ def _lacks(have: Any, want: Any, at: str = "settings") -> list[str]:
     return [] if have == want else [f"{at}: {have!r}, not {want!r}"]
 
 
+#: How far a colour value of the ink may be from the curve's, of 255.
+NEAR = 40
 #: How many of the points ``[x, y]``, in parts of the plot's grid from its top left
-#: corner, have ink of ``color`` within 3 px.
+#: corner, have ink of one of the ``colors`` within 3 px.
 _INK_JS = """
-(plot, {points, color}) => {
+(plot, {points, colors, near}) => {
   const layer = plot.querySelector('svg[data-annotation-layer]');
   if (!layer) return 0;  // The chart is not drawn yet.
   const grid = layer.getBoundingClientRect();
@@ -386,7 +437,6 @@ _INK_JS = """
   const box = canvas.getBoundingClientRect();
   const scale = canvas.width / box.width;
   const {data, width} = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
-  const wanted = [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
   const reach = Math.ceil(3 * scale);
   return points.filter(([x, y]) => {
     const [px, py] = [
@@ -396,7 +446,8 @@ _INK_JS = """
     for (let dx = -reach; dx <= reach; dx++) {
       for (let dy = -reach; dy <= reach; dy++) {
         const at = 4 * ((py + dy) * width + px + dx);
-        if (wanted.every((v, k) => Math.abs(data[at + k] - v) < 60)) return true;
+        const has = (color) => color.every((v, k) => Math.abs(data[at + k] - v) < near);
+        if (colors.some(has)) return true;
       }
     }
     return false;
@@ -405,28 +456,53 @@ _INK_JS = """
 """
 
 
-def _draws(operator: Operator, key: str, record: dict[str, Any]) -> None:
-    """Wait until the charts in the tab *key* have ink where *record* has its points."""
-    settings = record["tool"]["settings"]
-    for curve in record["curves"]:
-        n = curve["plot"]
-        window = settings["plotViews"][n]["window"]
-        start, end = (at.timestamp() * 1000 for at in _ends(window))
-        axis = settings["workspace"]["plots"][n]["axes"][0]
-        t, y = (record["columns"][curve["data"][use]] for use in ("t", "y"))
-        points = [
-            [(at - start) / (end - start), (axis["max"] - value) / (axis["max"] - axis["min"])]
-            for at, value in zip(t, y, strict=True)
-            if value is not None and start < at < end
-        ]
-        points = [point for point in points if 0 < point[1] < 1]
-        assert len(points) > BINS / 2, curve["label"]
-        asked = {"points": points, "color": curve["look"]["color"]}
-        plot = _plot_at(operator, key, n)
-        _wait(
-            lambda plot=plot, asked=asked: plot.evaluate(_INK_JS, asked) == len(asked["points"]),
-            f"{curve['label']} is not drawn as recorded",
-        )
+def _draws(operator: Operator, key: str, record: dict[str, Any] | None = None) -> None:
+    """Wait until the charts in the tab *key* have ink where *record* has its points.
+
+    Without a record, where the view has them that the tool shows at the time: a live
+    curve moves on. The live curve is drawn on top and may hide parts of a recorded one.
+    """
+    for curve in record["curves"] if record else []:
+        assert len(_on_plot(record, curve)) > BINS / 2, curve["label"]
+    missing: list[str] = []
+
+    def inked(view: dict[str, Any], curve: dict[str, Any]) -> bool:
+        points = _on_plot(view, curve)
+        above = [c for c in _live(view) if c["plot"] == curve["plot"] and curve["recorded"]]
+
+        def seen(*curves: dict[str, Any]) -> int:
+            colors = [_rgb(c["look"]["color"]) for c in curves]
+            asked = {"points": points, "colors": colors, "near": NEAR}
+            return _plot_at(operator, key, curve["plot"]).evaluate(_INK_JS, asked)
+
+        # A live curve has more points than its plot is wide, and the chart leaves some out.
+        whole = 0.9 if curve in _live(view) and _origins(view) else 1
+        return seen(curve, *above) >= whole * len(points) and seen(curve) > len(points) / 10
+
+    def drawn() -> bool:
+        view = record or _shows(operator, key, _complete)
+        missing[:] = [curve["label"] for curve in view["curves"] if not inked(view, curve)]
+        return not missing
+
+    try:
+        _wait(drawn, "")
+    except AssertionError as late:
+        raise AssertionError(f"the tab {key} does not draw {missing}") from late
+
+
+def _on_plot(view: dict[str, Any], curve: dict[str, Any]) -> list[list[float]]:
+    """The points of *curve* in its plot, in parts of the plot's grid from its top left corner."""
+    settings, n = view["tool"]["settings"], curve["plot"]
+    start, end = (at.timestamp() for at in _ends(settings["plotViews"][n]["window"]))
+    axis = settings["workspace"]["plots"][n]["axes"][0]
+    low, high = axis["min"], axis["max"]
+    t, y = (view["columns"][curve["data"][use]] for use in ("t", "y"))
+    points = [
+        [(at / 1000 + curve["shift"] - start) / (end - start), (high - value) / (high - low)]
+        for at, value in zip(t, y, strict=True)
+        if value is not None
+    ]
+    return [[x, y] for x, y in points if 0 < x < 1 and 0 < y < 1]
 
 
 # --------------------------------------------------------------------------- #
@@ -455,6 +531,9 @@ def test_a_view_of_two_plots_is_logged(operator: Operator) -> None:
     roles = {(channel["name"], channel["role"]) for channel in record["channels"]}
     assert roles == {(BEAM, "curve"), (BEAM, "input"), (SEPTUM, "curve")}
     assert [_span(beam), _span(septum)] == [_ends(plot) for plot in ranges]
+    # The formula has a point per sample of its input, so its ends are a sample's.
+    for has, asked in zip(_span(mirror), _span(beam), strict=True):
+        assert abs(has - asked) < timedelta(seconds=30), mirror["time"]
     counts = septum["counts"]
     assert counts["source"] > counts["drawn"] >= counts["kept"] > BINS / 2
 
@@ -490,6 +569,8 @@ def test_a_view_of_two_plots_is_logged(operator: Operator) -> None:
             str(curve["counts"]["drawn"]),
             str(curve["counts"]["kept"]),
         ]
+    # The formula's input is a curve of the plot as well. That an input alone is found is
+    # tested in tests/services/ariel_search/integration/test_screen_record_search.py.
     for channel in (BEAM, SEPTUM):
         assert entry in _filtered(operator, channel)
         assert entry in _searched(operator, channel)
@@ -543,6 +624,7 @@ def test_a_screens_channel_menu_adds_a_live_curve_to_the_plot_in_front(
         _laid_over(live, ranges[1]["to"])
         assert _arranged(view)
         assert _facts(view) == _facts(record)
+        _draws(operator, key)
 
 
 def test_a_comparison_is_logged_with_the_origin_of_its_curves(operator: Operator) -> None:
@@ -559,13 +641,16 @@ def test_a_comparison_is_logged_with_the_origin_of_its_curves(operator: Operator
     (live,) = _live(before)
     assert (live["channel"], live["plot"]) == (SEPTUM, SECOND_PLOT)
     _told_apart(before)
+    _draws(operator, key)
     _wait(lambda: SEPTUM in _query_of(operator, key), "CANOPY does not keep the live curve")
     _reload(operator, key)
     view = _shows(operator, key, lambda view: _compares(view) and _complete(view))
     (live,) = _live(view)
     assert (live["channel"], live["plot"]) == (SEPTUM, SECOND_PLOT)
+    _told_apart(view)
     _laid_over(live, ranges[1]["to"])
     assert _facts(view) == _facts(record)
+    _draws(operator, key)
 
     again = _log(operator, key)
     second = _tool_record(operator, again)
@@ -588,23 +673,6 @@ def test_a_comparison_is_logged_with_the_origin_of_its_curves(operator: Operator
     assert _live(twice) == []
     assert _facts(twice) == _facts(second | {"curves": _by_origin(second)})
     assert _origins(twice) == [*_origins(second), _origin_in(second, again)]
-
-
-def _by_origin(record: dict[str, Any]) -> list[dict[str, Any]]:
-    """The curves of *record* as if none was recorded, those that were first."""
-    recorded = [curve for curve in record["curves"] if curve["recorded"] is not None]
-    return [curve | {"recorded": None} for curve in [*recorded, *_live(record)]]
-
-
-def _query_of(operator: Operator, key: str) -> str:
-    """The query CANOPY keeps for the tab *key*, decoded."""
-    kept = operator.canopy.evaluate(
-        "(key) => Object.entries(sessionStorage)"
-        ".filter(([name]) => name.startsWith('canopy-viewer:tabs:'))"
-        ".map(([, state]) => JSON.parse(state).instances[key]?.query ?? '').join('&')",
-        key,
-    )
-    return str(dict(parse_qsl(kept)))
 
 
 def test_reopen_live_shows_the_same_period_of_a_fixed_range(operator: Operator) -> None:
@@ -669,6 +737,7 @@ def test_reopen_live_shows_the_present_of_a_relative_range(operator: Operator) -
     ]
     assert min(ends[1]) > max(ends[0])
     assert _lacks(shown, wanted) == []
+    _draws(operator, key)
 
 
 def test_the_agent_compares_a_logged_view(operator: Operator) -> None:
@@ -700,7 +769,9 @@ def test_the_agent_compares_a_logged_view(operator: Operator) -> None:
     assert opened["status"] == "applied", opened
     key = opened["key"]
     assert state["instances"][key]["record"] == {"source": f"1-{entry}", "show": "recorded"}
-    assert _facts(_shows(operator, key, _complete)) == _facts(record)
+    view = _shows(operator, key, _complete)
+    assert (view["mode"], _live(view)) == ("recorded", [])
+    assert _facts(view) == _facts(record)
 
     # The tab's query is its whole state, so the agent changes it and sends it back.
     reported = _tab(operator, key)["query"]
@@ -724,6 +795,7 @@ def test_the_agent_compares_a_logged_view(operator: Operator) -> None:
         view = _shows(operator, key, lambda view: _compares(view) and _complete(view))
         (live,) = _live(view)
         assert (live["channel"], live["plot"]) == (SEPTUM, SECOND_PLOT)
+        _told_apart(view)
         _laid_over(live, ranges[1]["to"])
         assert _facts(view) == _facts(record)
         tab = _tab(operator, key)
@@ -732,7 +804,7 @@ def test_the_agent_compares_a_logged_view(operator: Operator) -> None:
         assert (read["header"]["mode"], read["header"]["curveCount"]) == ("recorded", 4)
 
 
-def test_a_record_of_the_first_landing_opens(operator: Operator) -> None:
+def test_a_record_of_the_first_release_opens(operator: Operator) -> None:
     stored = _landing_a()
     captured = _curve(stored, SEPTUM_TRACE)
     _open_window(operator)
@@ -741,7 +813,7 @@ def test_a_record_of_the_first_landing_opens(operator: Operator) -> None:
     ((name, drawn),) = _exported(operator).items()
     assert name == f"Δ {_shown_name(captured)}"
     _same(drawn, _points(stored, captured))
-    _open_view(operator, entry, "live")
+    _live_drawn(operator, _open_view(operator, entry, "live"))
 
 
 # Last, because it leaves the septum's setpoint changed.
@@ -767,6 +839,7 @@ def test_a_change_of_the_control_target(operator: Operator) -> None:
 
     view = _shows(operator, mixed, reads(lambda value: value < 1.5 * LOW))
     assert _live(view)[0]["plot"] == SECOND_PLOT
+    _told_apart(view)
     _wait(lambda: SEPTUM in _query_of(operator, mixed), "CANOPY does not keep the live curve")
     recorded = _open(operator, other, "recorded")
     for key in (recorded, mixed):
@@ -779,18 +852,20 @@ def test_a_change_of_the_control_target(operator: Operator) -> None:
     }
     assert kept == {recorded: True, mixed: False}
     _turn_to(operator, recorded)
-    assert _facts(_shows(operator, recorded, _complete)) == _facts(_tool_record(operator, other))
+    view = _shows(operator, recorded, _complete)
+    assert (view["mode"], _live(view)) == ("recorded", [])
+    assert _facts(view) == _facts(_tool_record(operator, other))
+    assert _document(operator, recorded).evaluate("() => window.before === true")
     _turn_to(operator, mixed)
     view = _shows(operator, mixed, reads(lambda value: value > 2 * LOW))
-    (live,) = _live(view)
-    assert (live["channel"], live["plot"]) == (SEPTUM, SECOND_PLOT)
-    # The demo archives the simulated target only, and shows no other one's past.
-    assert live["archivedUntil"] is None
-    assert min(view["columns"][live["data"]["y"]]) > 2 * LOW
+    _reads_other(view)
+    _told_apart(view)
     assert _facts(view) == _facts(record)
 
     both = _log(operator, mixed)
     second = _tool_record(operator, both)
+    # Logging took seconds, in which an answer of the archive would have come.
+    _reads_other(second)
     assert second["target"]["label"] == OTHER_NAME
     assert second["target"]["binding"].startswith(f"{OTHER}@")
     assert _origins(second) == [_origin_in(record, entry)] * 3
