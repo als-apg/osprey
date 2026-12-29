@@ -13,9 +13,11 @@ Design: a **phased pipeline**, not a single regex pass, run in this fixed order:
                               sentinels, so no later phase can rewrite code content.
                               Fenced blocks are cleaned here (language tag dropped),
                               body kept verbatim.
-    2. ``_convert_line_blocks`` — line-oriented transforms (headings, bullets, tables).
-    3. ``_convert_inline``  — span transforms (links, math, emphasis).
-    4. ``_restore_code``    — substitute the masked spans back, verbatim.
+    2. links, math          — before the line blocks, which stash heading and table
+                              header text where no later phase reads it.
+    3. ``_convert_line_blocks`` — line-oriented transforms (headings, bullets, tables).
+    4. ``_convert_emphasis`` — bold and italic.
+    5. ``_restore_code``    — substitute the masked spans back, verbatim.
 
 Masking first is the safety foundation: ``**``, ``#``, ``|``, ``_`` inside code are
 restored unchanged. Malformed constructs (unterminated fence, piped table cell) fall
@@ -172,6 +174,19 @@ _BULLET_RE = re.compile(r"^(\s*)[-*+][ \t]+(.*)$")
 _TABLE_SEP_RE = re.compile(r"^\s*\|?[ \t:|-]*-[ \t:|-]*\|?\s*$")
 
 
+def _bold_label(text: str) -> str:
+    """The text of a heading or table header, ready to be wrapped in Chat bold.
+
+    The whole label is bold already, and Chat has no nested bold, so inner bold
+    markers are dropped; inner italic becomes ``_x_``.
+    """
+    for pattern in (_BOLD_ITALIC_STAR_RE, _BOLD_ITALIC_US_RE):
+        text = pattern.sub(lambda m: f"_{m.group(1)}_", text)
+    for pattern in (_BOLD_STAR_RE, _BOLD_US_RE):
+        text = pattern.sub(lambda m: m.group(1), text)
+    return _ITALIC_STAR_RE.sub(lambda m: f"_{m.group(1)}_", text)
+
+
 def _split_row(line: str) -> list[str]:
     """Split a table row on unescaped ``|``, dropping optional outer pipes."""
     s = line.strip()
@@ -189,7 +204,7 @@ def _render_table_row(headers: list[str], cells: list[str], bolds: list[str]) ->
     pairs: list[str] = []
     for header, value in zip(headers, cells, strict=True):
         if header:
-            label = _stash(bolds, _BOLD, f"{header}:")
+            label = _stash(bolds, _BOLD, f"{_bold_label(header)}:")
             pairs.append(f"{label} {value}".rstrip())
         else:
             pairs.append(value)
@@ -245,7 +260,7 @@ def _convert_line_blocks(text: str, bolds: list[str]) -> str:
     for line in text.split("\n"):
         h = _HEADING_RE.match(line)
         if h and h.group(1).strip():
-            out.append(_stash(bolds, _BOLD, h.group(1).strip()))
+            out.append(_stash(bolds, _BOLD, _bold_label(h.group(1).strip())))
             continue
         b = _BULLET_RE.match(line)
         if b:
@@ -353,18 +368,11 @@ def _convert_links(text: str) -> str:
     return _REF_LINK_RE.sub(_ref, text)
 
 
-def _convert_inline(text: str, bolds: list[str]) -> str:
-    """Inline span transforms. Order: links, math, then emphasis."""
-    text = _convert_links(text)
-    text = _convert_math(text)
-    return _convert_emphasis(text, bolds)
-
-
 def markdown_to_chat(text: str) -> str:
     """Rewrite ``text`` from standard Markdown into Google Chat's formatting subset.
 
-    Runs the phases (mask code -> line-block -> inline -> restore bold -> restore
-    code) in order. Correct for a single application (the delivery-layer path).
+    Runs the phases (mask code -> links and math -> line-block -> emphasis -> restore
+    bold -> restore code) in order. Correct for a single application (the delivery-layer path).
     Never raises on malformed input — the worst case emits the original block
     unchanged. Empty input returns empty.
 
@@ -378,7 +386,8 @@ def markdown_to_chat(text: str) -> str:
         return text
     masked, code = _mask_code(text)
     bolds: list[str] = []
+    masked = _convert_math(_convert_links(masked))
     masked = _convert_line_blocks(masked, bolds)
-    masked = _convert_inline(masked, bolds)
+    masked = _convert_emphasis(masked, bolds)
     masked = _restore_bold(masked, bolds)
     return _restore_code(masked, code)

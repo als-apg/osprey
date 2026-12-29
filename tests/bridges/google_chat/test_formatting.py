@@ -147,6 +147,26 @@ def test_the_bold_family_is_correct_on_the_one_application_the_pipeline_uses():
             "*Title*\n\n*strong* and _soft_",
             id="heading-and-inline-bold-protected-in-one-call",
         ),
+        # A heading and a table header are already bold, so inner bold adds no stars.
+        pytest.param("## **Summary**", "*Summary*", id="bold-heading"),
+        pytest.param("## __Summary__", "*Summary*", id="underscore-bold-heading"),
+        pytest.param("## Status of **BPM1**", "*Status of BPM1*", id="bold-inside-a-heading"),
+        pytest.param("## ***Key***", "*_Key_*", id="bold-italic-heading"),
+        pytest.param("## *Beam* current", "*_Beam_ current*", id="italic-inside-a-heading"),
+        pytest.param("## 2**3 and 4**2", "*2**3 and 4**2*", id="arithmetic-stars-in-a-heading"),
+        pytest.param("## Use `**kw`", "*Use `**kw`*", id="code-inside-a-heading"),
+        pytest.param("## Orbit $x$", "*Orbit x*", id="math-inside-a-heading"),
+        pytest.param("## See [docs](http://x)", "*See docs: http://x*", id="link-inside-a-heading"),
+        pytest.param(
+            "## See [docs][d]\n[d]: http://x",
+            "*See docs: http://x*",
+            id="reference-link-inside-a-heading",
+        ),
+        pytest.param(
+            "| **PV** | *Unit* |\n| --- | --- |\n| BPM1 | mm |",
+            "*PV:* BPM1, *_Unit_:* mm",
+            id="emphasis-inside-table-headers",
+        ),
         pytest.param(
             "compute 2**3 and 4**2", "compute 2**3 and 4**2", id="arithmetic-double-stars"
         ),
