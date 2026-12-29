@@ -781,6 +781,9 @@ finally:
             """
 from multiprocessing.pool import ThreadPool
 
+# Its locks are made for the default start method. Where that is not fork, as on
+# macOS, they start a helper program, which a readonly run refuses.
+multiprocessing.set_start_method("fork", force=True)
 threads = ThreadPool(2)
 worker = fork.Process(target=work, args=("a",))
 worker.start()
