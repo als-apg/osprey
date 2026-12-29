@@ -1,8 +1,11 @@
-"""The Channels panel's channel directory state: the ``/api/info`` descriptor and the mount.
+"""What ``/api/info`` tells the Channels panel beside its paradigm.
 
-Every test runs the real lifespan against a config, with the real
-``DirectoryService`` behind it. The section's absence is today's panel exactly;
-a malformed section is today's panel with a warning.
+The channel directory: the descriptor and the mount. Every test runs the real
+lifespan against a config, with the real ``DirectoryService`` behind it. The
+section's absence is today's panel exactly; a malformed section is today's
+panel with a warning.
+
+The machine state view: one yes or no, computed once when the app starts.
 """
 
 from __future__ import annotations
@@ -31,6 +34,8 @@ from osprey_connectors.alarm_state import AlarmStateRecord
 from osprey_connectors.directory import ChannelDirectory, DirectoryPage, DirectoryRow
 from osprey_connectors.factory import ConnectorFactory
 from osprey_connectors.service_answers import Source
+from osprey_facility import reading
+from tests._facility_file import write_facility_document
 
 _APP_LOGGER = "osprey.interfaces.channel_finder.app"
 _CONFIG_SEAM = "osprey_connectors.workspace.load_osprey_config"
@@ -316,6 +321,107 @@ def test_ariel_needs_the_panel_and_a_section(start) -> None:
     assert descriptor["configured_services"] == ["logbook"]
     assert _info(start, not_selected)["directory"]["ariel"] is False
     assert _info(start, no_section)["directory"]["ariel"] is False
+
+
+# -- the machine state view ----------------------------------------------------
+
+NO_LIST = {"identity": {"code": "demo", "name": "Demo"}}
+LIST = {**NO_LIST, "machine_state": [{"channel": "DEMO:MAG:SP"}]}
+VIEW_ON = {"panels": {"machine-state": {"enabled": True, "door_only": True}}}
+REAL_MACHINE = {"type": "epics", "connector": {"epics": {"gateways": {}, "timeout": 5.0}}}
+SIMULATOR_AND_LIVE = {
+    "type": "virtual_accelerator",
+    "connector": {"epics": {"gateways": {}, "timeout": 5.0}},
+}
+
+
+def _machine_state(
+    start,
+    render_root: Path,
+    *,
+    control_system: dict[str, Any] = REAL_MACHINE,
+    section: dict[str, Any] | None = None,
+    web: dict[str, Any] | None = VIEW_ON,
+    document: dict[str, Any] | None = LIST,
+) -> Any:
+    """The ``machine_state`` answer of a render holding *document*, ``None`` for no file."""
+    if document is not None:
+        write_facility_document(render_root, document)
+    extra = {} if web is None else {"web": web}
+    return _info(start, _config(control_system, section, **extra))["machine_state"]
+
+
+def test_the_view_is_there_with_the_application_a_list_and_the_real_machine(
+    start, tmp_path: Path
+) -> None:
+    assert _machine_state(start, tmp_path) is True
+
+
+def test_the_view_does_not_follow_the_channel_directory(start, tmp_path: Path) -> None:
+    assert _machine_state(start, tmp_path, section=LABELLED) is True
+    assert _machine_state(start, tmp_path, section=LABELLED, web=None) is False
+
+
+def test_a_real_machine_beside_the_simulator_is_enough(start, tmp_path: Path) -> None:
+    assert _machine_state(start, tmp_path, control_system=SIMULATOR_AND_LIVE) is True
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        pytest.param({"web": None}, id="application not enabled"),
+        pytest.param(
+            {"web": {"panels": {"machine-state": {"enabled": False}}}}, id="application off"
+        ),
+        pytest.param({"web": {"panels": None}}, id="no panels"),
+        pytest.param({"document": NO_LIST}, id="facility without a list"),
+        pytest.param({"document": {**NO_LIST, "machine_state": []}}, id="empty list"),
+        pytest.param({"document": None}, id="no facility file"),
+        pytest.param({"control_system": VA_BUILD}, id="simulator only"),
+        pytest.param({"control_system": LIVE_BUILD}, id="real machine without its connector"),
+        pytest.param(
+            {"control_system": {"type": "standin", "connector": {"standin": {"port": 5064}}}},
+            id="stand-in only",
+        ),
+    ],
+)
+def test_without_one_of_the_three_there_is_no_view(
+    start, tmp_path: Path, missing: dict[str, Any]
+) -> None:
+    assert _machine_state(start, tmp_path, **missing) is False
+
+
+def test_the_view_is_told_when_no_pipeline_is_configured(start, tmp_path: Path) -> None:
+    write_facility_document(tmp_path, LIST)
+    config = _config(REAL_MACHINE, None, web=VIEW_ON)
+    del config["channel_finder"]
+
+    info = _info(start, config)
+
+    assert info["pipeline_type"] is None
+    assert info["machine_state"] is True
+
+
+def test_the_facility_file_is_not_read_again_for_a_request(
+    start, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_facility_document(tmp_path, LIST)
+    checked: list[str] = []
+    check_header = reading.check_header
+
+    def counted(document: object, source: str) -> None:
+        checked.append(source)
+        check_header(document, source)
+
+    monkeypatch.setattr(reading, "check_header", counted)
+    with start(_config(REAL_MACHINE, None, web=VIEW_ON)) as (_app, client):
+        at_start = len(checked)
+        (tmp_path / "facility.json").unlink()
+        answers = [client.get("/api/info").json()["machine_state"] for _ in range(2)]
+
+    assert at_start > 0
+    assert answers == [True, True]
+    assert len(checked) == at_start
 
 
 # -- the shared routes fixture -------------------------------------------------

@@ -297,6 +297,8 @@ holds this table equal to it.
      - refuse
    * - ``osprey.apps.sdk._facts.read_facts``
      - refuse
+   * - ``osprey.apps.sdk._facts.machine_state_channels``
+     - refuse
    * - ``osprey.cli.build_injectors._inject_dispatch``
      - refuse
    * - ``osprey_panels.cli._graph``

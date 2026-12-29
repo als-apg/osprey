@@ -1276,7 +1276,9 @@ async def _inflight_session(req, chat_id: str, make):
     down and rebuilt, and a test meaning to park one session would quietly get
     two.
     """
-    session, token, _reused = await chat_module._acquire_chat_turn(req, chat_id)
+    session, token, _reused = await chat_module._acquire_chat_turn(
+        req, chat_id, chat_module._PromptStart(req)
+    )
     await session.send_prompt("hold")
     await asyncio.wait_for(make.created[-1].reached_hold.wait(), timeout=1.0)
     return session, token
@@ -1548,6 +1550,233 @@ class TestChatInterruptEndpointIntegration:
             # Signal-only: the guard is NOT released by the interrupt endpoint.
             assert session.in_flight is True
 
+            session.release_turn(token)
+            await registry.cleanup_all()
+
+    @pytest.mark.parametrize(
+        "failure",
+        [
+            CLIConnectionError("ProcessTransport is not ready for writing"),
+            Exception("Control request timeout: interrupt"),
+        ],
+        ids=["not-delivered", "not-acknowledged"],
+    )
+    async def test_an_interrupt_the_agent_does_not_take_is_an_error(self, caplog, failure):
+        """The caller is told, the reason is logged, and the turn still reads as running."""
+        with _seam(_stall_responder()) as make:
+            registry = OperatorRegistry()
+            req = _req(registry)
+            session, token = await _inflight_session(req, "c", make)
+            client = make.created[0]
+
+            with patch.object(client, "interrupt", side_effect=failure):
+                with caplog.at_level("WARNING"), pytest.raises(HTTPException) as refused:
+                    await chat_module.interrupt_chat("c", req)
+
+            assert refused.value.status_code == 502
+            assert refused.value.detail["error"] == "interrupt_failed"
+            assert str(failure) in caplog.text
+            assert session.turn_running
+
+            # The next press reaches the agent.
+            resp = await chat_module.interrupt_chat("c", req)
+            assert resp.status_code == 204
+            assert client.interrupt_calls == 1
+            session.release_turn(token)
+            await registry.cleanup_all()
+
+    async def test_a_late_stop_does_not_reach_the_next_turn(self):
+        with _seam(_stall_responder()) as make:
+            registry = OperatorRegistry()
+            req = _req(registry)
+            session, token = await _inflight_session(req, "c", make)
+            client = make.created[0]
+            first = session.subscribe()[1]["turn"]
+            late = chat_module.InterruptRequest(turn=first)
+
+            client.interrupted.set()  # the first turn ends by itself
+            await asyncio.wait_for(session._turn_closed.wait(), timeout=2.0)
+            session.release_turn(token)
+
+            # With nothing running there is nothing to stop.
+            assert (await chat_module.interrupt_chat("c", req, late)).status_code == 204
+
+            session, token = await _inflight_session(req, "c", make)
+            await session.enqueue("and the tunes?")
+            second = session.subscribe()[1]["turn"]
+            assert second != first
+            with pytest.raises(HTTPException) as refused:
+                await chat_module.interrupt_chat("c", req, late)
+
+            assert refused.value.status_code == 409
+            assert refused.value.detail["error"] == "turn_ended"
+            assert client.interrupt_calls == 0
+            # Nothing of the second turn was touched, its queue included.
+            assert [item["state"] for item in session.queued] == ["queued"]
+
+            resp = await chat_module.interrupt_chat(
+                "c", req, chat_module.InterruptRequest(turn=second)
+            )
+            assert resp.status_code == 204
+            assert client.interrupt_calls == 1
+            session.release_turn(token)
+            await registry.cleanup_all()
+
+    @pytest.mark.parametrize("named", [True, False], ids=["turn-named", "no-turn-named"])
+    async def test_a_turn_that_starts_while_the_stop_holds_the_queue_is_left_alone(self, named):
+        """Taking the queue back waits on the agent, and the turn can end meanwhile."""
+        with _seam(_stall_responder()) as make:
+            registry = OperatorRegistry()
+            req = _req(registry)
+            session, token = await _inflight_session(req, "c", make)
+            client = make.created[0]
+            first = session.subscribe()[1]["turn"]
+
+            async def next_turn_starts(**_kwargs):
+                client.interrupted.set()
+                await asyncio.wait_for(session._turn_closed.wait(), timeout=2.0)
+                await session.send_prompt("next")
+                await asyncio.wait_for(client.reached_hold.wait(), timeout=2.0)
+
+            with patch.object(session, "_hold_queued", next_turn_starts):
+                with pytest.raises(HTTPException) as refused:
+                    await chat_module.interrupt_chat(
+                        "c", req, chat_module.InterruptRequest(turn=first if named else None)
+                    )
+
+            assert refused.value.status_code == 409
+            assert client.interrupt_calls == 0
+            session.release_turn(token)
+            await registry.cleanup_all()
+
+    @pytest.mark.parametrize("window", ["agent-starting", "turn-taken"])
+    async def test_a_stop_before_the_agent_has_the_prompt_withholds_it(self, window):
+        """The agent never gets the stopped prompt, and does get the one sent after the stop."""
+        entered, start = asyncio.Event(), asyncio.Event()
+
+        async def slow_start(client):
+            entered.set()
+            await start.wait()
+            return client
+
+        async def frames(resp) -> list[dict]:
+            return await _collect_sse(resp) if resp.status_code == 200 else []
+
+        with (
+            _seam(_clean_responder()) as make,
+            patch.object(_ScriptedSdkClient, "__aenter__", slow_start),
+        ):
+            registry = OperatorRegistry()
+            req = _req(registry)
+            sent = asyncio.create_task(
+                chat_module.chat(req, chat_module.ChatRequest(prompt="ramp it", chat_id="c"))
+            )
+            await asyncio.wait_for(entered.wait(), timeout=2.0)
+            if window == "turn-taken":
+                start.set()
+                await sent
+
+            assert (await chat_module.interrupt_chat("c", req)).status_code == 204
+            start.set()
+
+            assert not any(f.get("ends_turn") for f in await frames(await sent))
+            assert make.created[0].prompts == []
+
+            after = await chat_module.chat(
+                req, chat_module.ChatRequest(prompt="read it", chat_id="c")
+            )
+            assert (await frames(after))[-1]["ends_turn"]
+            assert make.created[0].prompts == ["read it"]
+            await registry.cleanup_all()
+
+    @pytest.mark.parametrize("behind_a_response", [False, True], ids=["just-sent", "pending"])
+    async def test_a_stop_before_the_agent_begins_the_prompt_ends_its_turn(self, behind_a_response):
+        """The CLI takes an interrupt for a prompt it has not begun, and answers it all the same."""
+        begin = asyncio.Event()
+
+        async def responder(client, _prompt):
+            await begin.wait()
+            client.interrupted.clear()
+            yield assistant_message([TextBlock("working")])
+            client.reached_hold.set()
+            await client.interrupted.wait()
+            yield result_message(is_error=True)
+
+        with _seam(responder) as make:
+            registry = OperatorRegistry()
+            req = _req(registry)
+            await registry.get_or_create_chat_session("c", "/tmp", {})
+            session = registry.get_chat_session("c")
+            if behind_a_response:
+                # The CLI is in a response of its own when the prompt arrives.
+                begin.set()
+                make.created[0]._prompts.put_nowait("its own")
+                await asyncio.wait_for(make.created[0].reached_hold.wait(), timeout=2.0)
+
+            token = session.acquire_turn()
+            turn = session.run_turn("ramp it", token, timeout_s=5.0, heartbeat_s=5.0)
+            first = asyncio.create_task(anext(turn))
+            while make.created[0].prompts != ["ramp it"]:
+                await asyncio.sleep(0)
+            named = None if behind_a_response else (await first)["seq"]
+            await chat_module.interrupt_chat("c", req, chat_module.InterruptRequest(turn=named))
+            begin.set()
+
+            async with asyncio.timeout(2.0):
+                await first
+                assert [event["type"] async for event in turn][-1] == "result"
+            assert not session.turn_running
+            await registry.cleanup_all()
+
+    async def test_a_prompt_stopped_on_its_way_to_the_queue_is_held(self):
+        with _seam(_stall_responder()) as make:
+            registry = OperatorRegistry()
+            req = _req(registry)
+            session, token = await _inflight_session(req, "c", make)
+            sent = asyncio.create_task(
+                chat_module.chat(req, chat_module.ChatRequest(prompt="and then", chat_id="c"))
+            )
+            await asyncio.sleep(0)  # received, not queued yet
+
+            await chat_module.interrupt_chat("c", req)
+
+            assert _json.loads((await sent).body)["queued"]["state"] == "held"
+            assert make.created[0].prompts == ["hold"]
+            session.release_turn(token)
+            await registry.cleanup_all()
+
+    @pytest.mark.parametrize("taken", [True, False])
+    async def test_a_stop_while_only_a_background_agent_works(self, taken):
+        """The background agent is all there is to stop; one it does not take is an error."""
+        with _seam(_stall_responder()) as make:
+            registry = OperatorRegistry()
+            req = _req(registry)
+            session, token = await _inflight_session(req, "c", make)
+            client = make.created[0]
+            session._task_calls["task-7"] = "call-7"
+            session._background.add("call-7")
+            session._idle_wait = True
+            stopped: list[str] = []
+
+            async def stop_task(task_id):
+                if not taken:
+                    raise Exception("Control request timeout: stop_task")
+                stopped.append(task_id)
+
+            client.stop_task = stop_task
+            if taken:
+                resp = await chat_module.interrupt_chat("c", req)
+                assert resp.status_code == 204
+                assert stopped == ["task-7"]
+            else:
+                with pytest.raises(HTTPException) as refused:
+                    await chat_module.interrupt_chat("c", req)
+                assert refused.value.detail["error"] == "interrupt_failed"
+            assert client.interrupt_calls == 0
+
+            # Nothing reports for the made-up agent: the teardown would wait it out.
+            session._background.clear()
+            session._idle_wait = False
             session.release_turn(token)
             await registry.cleanup_all()
 

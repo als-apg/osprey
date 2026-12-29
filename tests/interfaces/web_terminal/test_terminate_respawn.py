@@ -354,7 +354,7 @@ class TestChatRouteMapsTheRefusal:
         )
 
         with known_sessions(), pytest.raises(HTTPException) as excinfo:
-            await chat_routes._acquire_chat_turn(request, CHAT_A)
+            await chat_routes._acquire_chat_turn(request, CHAT_A, chat_routes._PromptStart(request))
 
         assert excinfo.value.status_code == 409
         assert excinfo.value.detail["error"] == "chat_terminated"
@@ -483,12 +483,13 @@ class TestChatPoolEnvFingerprint:
                 PoolChatSession,
             ),
         ):
-            first, _token, _ = await chat_routes._acquire_chat_turn(request, CHAT_A)
+            start = chat_routes._PromptStart(request)
+            first, _token, _ = await chat_routes._acquire_chat_turn(request, CHAT_A, start)
             # The narrowing lands on the deployment's record, between the two
             # turns — the shape a posture toggle really takes now.
             write_control_context(shared_root, target="standin", posture={"standin": "sandbox"})
             second, _token2, fresh_conversation = await chat_routes._acquire_chat_turn(
-                request, CHAT_A
+                request, CHAT_A, start
             )
 
         assert second is first
@@ -692,7 +693,9 @@ class TestTheEnvIsReadUnderThePoolLock:
         client.app.state.operator_registry = _Registry()
 
         with known_sessions():
-            asyncio.run(chat_routes._acquire_chat_turn(_chat_request(client.app), CHAT_A))
+            request = _chat_request(client.app)
+            start = chat_routes._PromptStart(request)
+            asyncio.run(chat_routes._acquire_chat_turn(request, CHAT_A, start))
 
         build_env = captured["env"]
         assert callable(build_env)

@@ -152,6 +152,7 @@
       "launch_token_env",
       "load_by_path",
       "lock",
+      "machine_state_channels",
       "make_error",
       "model_response_matrix",
       "non_negative_seconds",

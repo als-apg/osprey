@@ -84,11 +84,13 @@ at most one of them.
        the guarded-run directory. Its writes are judged per login.
    * - ``containers.<key>.reads_target``
      - The connection to the control system and nothing a write needs: the
-       deployment's config, without the login→tier map, in a read-only run. Every
-       write it makes through a connector is refused as ``readonly_run``, whatever
-       the tier or switch say. On the compose bridge it reaches a co-deployed
-       simulator or stand-in by its service name, and Channel Access through the
-       target's name server; when none can be derived it starts without one.
+       deployment's config, without the login→tier map, in a read-only run, and the
+       control-context tree, from which ``owner_target`` answers the machine a
+       request's login is on. Every write it makes through a connector is refused as
+       ``readonly_run``, whatever the tier or switch say. On the compose bridge it
+       reaches a co-deployed simulator or stand-in by its service name, and Channel
+       Access through the target's name server; when none can be derived it starts
+       without one.
 
 A container that sets neither is not connected to the control system.
 

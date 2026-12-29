@@ -505,10 +505,14 @@ def test_facility_tree_is_what_init_writes(built_demo: BuiltProject) -> None:
     not_shipped = [rel for rel in paths if not _on_disk(facility, rel)]
     assert not_shipped == [
         "provenance/fixes.yaml",
+        "machine_state.yaml",
         "imported/<layer>/",
     ]
     sentence = " ".join(_page_text(FACILITY_PAGE).split())
-    assert "ships all of them except ``provenance/fixes.yaml`` and ``imported/``" in sentence
+    assert (
+        "ships all of them except ``provenance/fixes.yaml``, ``machine_state.yaml`` "
+        "and ``imported/``" in sentence
+    )
 
     drawn_top = {rel.split("/")[0] for rel in paths}
     # The tree's own bookkeeping (its format stamp) is not an entry the page draws.

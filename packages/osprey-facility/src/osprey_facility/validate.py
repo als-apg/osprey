@@ -5,11 +5,13 @@ A stage runs only when every earlier stage is clean::
     S1 load        per-file parse, unknown keys, computed slots, PN_LOCAL,
                    model names equal but for case          (sources.py)
     S2 combine     layer merge and fixes.yaml              (combine.py)
-    S3 schema      the combined file against the generated model
+    S3 schema      the combined file against the generated model; the form of
+                   each machine state entry, and no channel listed twice
     S4 references  every id a record names exists; device classes and
                    signal roles are known
     S5 records     pair (stated, or derived by the build), value, limits
-                   and seed rules; relation claim shape
+                   and seed rules; relation claim shape; the types of the
+                   machine state list's channels
     S6 compute     relation standing, spans, places, wiring,
                    engines                                 (later stages)
     S7 views       the views the profile asks for          (later stages)
@@ -554,6 +556,8 @@ def check_schema(document: Mapping[str, Any], sources: Sources) -> list[Facility
     Each failing path is one ``source-invalid`` line naming the dotted path. The
     slots typed ``Any`` (scenario ``overrides`` and ``errors``, a measurement
     file's ``groups`` and ``instruments``) are checked for their shape here too.
+    A fault of a ``machine_state`` entry names the entry's channel in place of the
+    path; its ``limit`` is one number above 0, and no channel is listed twice.
 
     Args:
         document: The document from ``schema_document``.
@@ -564,6 +568,8 @@ def check_schema(document: Mapping[str, Any], sources: Sources) -> list[Facility
     """
     failures: dict[tuple[Any, ...], Mapping[str, Any]] = {}
     for loc, item in _model_failures(document):
+        if _machine_state_limit(loc):
+            continue
         failures.setdefault(_path(loc), item)
     errors = [_schema_error(document, sources, loc, item) for loc, item in failures.items()]
     for index, scenario in enumerate(document.get("scenarios") or []):
@@ -597,6 +603,7 @@ def check_schema(document: Mapping[str, Any], sources: Sources) -> list[Facility
         measurement = model.get("measurement") if isinstance(model, dict) else None
         if isinstance(measurement, dict):
             errors.extend(_measurement_shape(index, str(model.get("name")), measurement))
+    errors.extend(_machine_state_errors(document))
     return errors
 
 
@@ -708,6 +715,60 @@ def _measurement_shape(
             )
 
 
+def _machine_state_errors(document: Mapping[str, Any]) -> Iterator[FacilityBuildError]:
+    """What the model cannot see of the machine state list: repeats, empty slots, limits."""
+    rel = source_tree.path("machine_state")
+    first: dict[str, int] = {}
+    for index, entry in enumerate(document.get("machine_state") or []):
+        channel = str(entry["channel"])
+        faults: list[tuple[str, str]] = []
+        if channel in first:
+            faults.append(
+                (
+                    f"lists the channel twice (entries {first[channel]} and {index})",
+                    f"keep one entry for {channel}",
+                )
+            )
+        first.setdefault(channel, index)
+        faults += [
+            (f"`{slot}` is empty", f"write `{slot}` in {rel} or remove it")
+            # The model takes any text as a system, and refuses a `kind` of "" itself.
+            for slot, empty in (("system", (None, "")), ("kind", (None,)))
+            if slot in entry and entry[slot] in empty
+        ]
+        limit_fault = _limit_fault(entry["limit"]) if "limit" in entry else None
+        if limit_fault is not None:
+            faults.append(limit_fault)
+        for detail, remedy in faults:
+            yield FacilityBuildError(
+                "source-invalid",
+                channel,
+                [rel],
+                remedy,
+                record_kind="channel",
+                detail=f"{rel} {detail}",
+            )
+
+
+def _limit_fault(limit: Any) -> tuple[str, str] | None:
+    """Why a machine state ``limit`` is not exactly one number above 0, and the remedy."""
+    remedy = "write `limit: {absolute: <x>}` or `limit: {relative: <fraction>}`"
+    if limit is None:
+        return "`limit` is empty", remedy
+    if not isinstance(limit, dict):
+        return f"`limit` is {limit!r}, not `absolute` or `relative`", remedy
+    stated = [term for term in _NOISE_TERMS if term in limit]
+    if len(stated) != 1:
+        return f"`limit` states {_terms_stated(list(limit))}", remedy
+    value = limit[stated[0]]
+    if _finite(value) and value > 0:
+        return None
+    if isinstance(value, str):
+        # YAML reads `1e-5` as text and `1.0e-5` as a number
+        remedy = "write the number with a decimal point and no quotes, as in `1.0e-5`"
+    return f"`limit.{stated[0]}` is {value!r}, not a number greater than 0", remedy
+
+
 def _errors_shape(value: Any) -> bool:
     """Whether a scenario's ``errors`` maps only its blocks, each to a mapping."""
     if not isinstance(value, dict) or not set(map(str, value)) <= set(ERROR_BLOCKS):
@@ -719,6 +780,11 @@ def _errors_shape(value: Any) -> bool:
 
 #: The tags pydantic appends to a location for each member of a union.
 _UNION_TAGS = frozenset({"str", "float", "int", "bool", "LinearTerm"})
+
+
+def _machine_state_limit(loc: Sequence[Any]) -> bool:
+    """Whether *loc* is in a machine state entry's ``limit``, which :func:`_limit_fault` judges."""
+    return len(loc) > 2 and loc[0] == "machine_state" and loc[2] == "limit"
 
 
 def _path(loc: Sequence[Any]) -> tuple[Any, ...]:
@@ -744,6 +810,15 @@ def _schema_error(
         remedy = f"remove `{slot}` from {where}"
     else:
         remedy = f"correct `{slot}` in {where}"
+    if len(loc) > 2 and loc[0] == "machine_state":
+        return FacilityBuildError(
+            "source-invalid",
+            str(document["machine_state"][loc[1]]["channel"]),
+            files,
+            remedy,
+            record_kind="channel",
+            detail=f"{where} `{slot}`: {message}",
+        )
     return FacilityBuildError(
         "source-invalid",
         dotted,
@@ -755,7 +830,7 @@ def _schema_error(
 
 
 #: The document slots each read from one single-file slot of the same name.
-_TOP_SLOTS = ("limits", "classes", "signals", "identity", "documents")
+_TOP_SLOTS = ("limits", "classes", "signals", "identity", "documents", "machine_state")
 
 #: Each such document slot mapped to the file it is read from.
 _TOP_SLOT_FILES = {name: source_tree.path(name) for name in _TOP_SLOTS}
@@ -920,6 +995,7 @@ class _Index:
         limits = document.get("limits")
         records = limits.get("records") if isinstance(limits, dict) else None
         self.limits: list[dict[str, Any]] = [r for r in records or [] if isinstance(r, dict)]
+        self.machine_state: list[dict[str, Any]] = document.get("machine_state") or []
         self.former: dict[str, str] = {}
         for address, channel in sorted(self.channels.items()):
             for old in channel.get("former_addresses") or []:
@@ -975,6 +1051,7 @@ class _References:
         yield from self._wiring()
         yield from self._seeds()
         yield from self._limits()
+        yield from self._machine_state()
         yield from self._scenarios()
         yield from self._measurement()
         yield from self._relations()
@@ -1209,6 +1286,12 @@ class _References:
                 address,
             )
 
+    def _machine_state(self) -> Iterator[FacilityBuildError]:
+        files = [source_tree.path("machine_state")]
+        for entry in self.index.machine_state:
+            address = str(entry["channel"])
+            yield from self._missing("channel", address, files, "channel", "channel", address)
+
     def _scenarios(self) -> Iterator[FacilityBuildError]:
         for scenario in self.sources.scenarios:
             name = str(scenario["name"])
@@ -1371,7 +1454,7 @@ def _relation_slot(detail: str) -> str | None:
 def check_records(
     document: Mapping[str, Any], facility_dir: Path | None = None
 ) -> list[FacilityBuildError]:
-    """Check the pair, value, limits and seed rules (stage S5).
+    """Check the pair, value, limits, machine state and seed rules (stage S5).
 
     The pair is the one a source states, or the one the build derived.
 
@@ -1659,6 +1742,7 @@ class _Records:
                 yield from self._tolerance(address, channel)
         yield from self._wiring()
         yield from self._limits()
+        yield from self._machine_state()
         yield from self._scenarios()
         yield from self._relations()
 
@@ -3998,6 +4082,33 @@ class _Records:
                         f"{shown} on an int channel is not integral",
                         "write integral bounds",
                     )
+
+    # --- machine state -------------------------------------------------------------
+
+    def _machine_state(self) -> Iterator[FacilityBuildError]:
+        """Each listed channel holds one value, and only a number carries a ``limit``."""
+        rel = source_tree.path("machine_state")
+        for entry in self.index.machine_state:
+            address = str(entry["channel"])
+            value_type = self._type(self.records.record_address(address))
+            if is_waveform(value_type):
+                yield self._error(
+                    "value-invalid",
+                    "channel",
+                    address,
+                    [rel],
+                    f"{rel} lists a {value_type} channel",
+                    "remove the entry; the list holds channels of one value",
+                )
+            elif "limit" in entry and value_type not in _NUMERIC_TYPES:
+                yield self._error(
+                    "value-invalid",
+                    "channel",
+                    address,
+                    [rel],
+                    f"{rel} states a `limit` on a {value_type} channel",
+                    "remove `limit`; only a float or int channel carries one",
+                )
 
     # --- scenarios -----------------------------------------------------------------
 

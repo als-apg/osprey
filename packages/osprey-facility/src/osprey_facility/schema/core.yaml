@@ -164,6 +164,16 @@ enums:
       place:
       group:
 
+  machine_state_value_enum:
+    description: What a channel in the machine state list holds.
+    permissible_values:
+      setting:
+        description: A value a person or a program sets.
+      switch:
+        description: A setting that selects a state, such as on or off.
+      reading:
+        description: A value the machine reports.
+
   fix_op_enum:
     permissible_values:
       set:
@@ -250,6 +260,15 @@ classes:
         multivalued: true
         inlined_as_list: true
         list_elements_ordered: true
+      machine_state:
+        range: MachineStateEntry
+        multivalued: true
+        inlined_as_list: true
+        list_elements_ordered: true
+        description: >-
+          The channels whose values are saved and compared as one state of the
+          machine, in the order they are shown. Absent when the facility lists
+          none.
 
   Identity:
     description: Who the facility is.
@@ -1626,6 +1645,35 @@ classes:
         description: The facility's word for the sort of document; policy ranks by it.
       system:
         description: Where the document is kept.
+
+  MachineStateEntry:
+    description: One channel of the machine state list.
+    attributes:
+      channel:
+        identifier: true
+        required: true
+        description: A Channel id.
+      system:
+        description: The heading the channel is listed under, in the facility's words.
+      kind:
+        range: machine_state_value_enum
+        description: Absent means `setting`.
+      limit:
+        range: MachineStateLimit
+        inlined: true
+        description: >-
+          The largest change between two states at which the channel counts as
+          the same.
+
+  MachineStateLimit:
+    description: A bound on a change; exactly one of absolute, relative.
+    attributes:
+      absolute:
+        range: float
+        description: In the channel's unit.
+      relative:
+        range: float
+        description: A fraction of the larger magnitude of the two values.
 
   Alias:
     description: One name of a record in one naming scheme.

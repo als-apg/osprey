@@ -1,9 +1,11 @@
 """How a reader reaches a web service, and why it can only read.
 
 A service answers its reads on the same address as its writes, so
-:class:`HttpReader` sends two requests and no other: a ``GET``, and a ``POST`` of
-a query to ``/search``. Neither follows a redirect, so a login stays with the
-service it is for.
+:class:`HttpReader` sends three requests and no other: a ``GET``, a ``POST`` of a
+query to ``/search``, and a ``POST`` of a list of names to ``/data/getDataAtTime`` or
+``/bpl/filterArchivedPVs``, which only read. Those two are fixed here, so no caller
+can post to a route that writes. None of the three follows a redirect, so a login
+stays with the service it is for.
 """
 
 from __future__ import annotations
@@ -36,8 +38,16 @@ __all__ = [
     "authorization",
 ]
 
-#: A reply is one record of the service's, or a list of them.
-_ReplyT = TypeVar("_ReplyT", bound=ForeignRecord | tuple[ForeignRecord, ...])
+#: A reply is one record of the service's, a list or a mapping of them, or a list of names.
+_ReplyT = TypeVar(
+    "_ReplyT",
+    bound=ForeignRecord | tuple[ForeignRecord, ...] | Mapping[str, ForeignRecord] | tuple[str, ...],
+)
+
+#: The routes :meth:`HttpReader.ask` posts to. Both belong to the EPICS
+#: Archiver Appliance's retrieval service. They only read: they are a ``POST`` because
+#: a long list of names does not fit in an address.
+_NAME_ROUTES = frozenset({"data/getDataAtTime", "bpl/filterArchivedPVs"})
 
 #: The largest reply read: a deadline does not bound memory on a fast link.
 _MAX_REPLY_BYTES = 64 * 1024 * 1024
@@ -102,8 +112,8 @@ class HttpReader:
     file, so a deployment that lacks either fails here, not at the first read.
 
     Every read ends within its *deadline* seconds. It returns the reply as the
-    record asked for, a ``tuple`` of them for a list, or :class:`Unavailable` when
-    the service gave no such reply.
+    record asked for, a ``tuple`` for a list, a ``dict`` for a mapping, or
+    :class:`Unavailable` when the service gave no such reply.
 
     Raises:
         ValueError: The login's variable holds no usable secret, or the CA file
@@ -140,6 +150,25 @@ class HttpReader:
         """What the service's ``/search`` answers to *query*."""
         return await self._read("POST", f"{self._url}/search", reply, deadline, query=query)
 
+    async def ask(
+        self,
+        route: str,
+        names: Sequence[str],
+        *,
+        reply: type[_ReplyT],
+        params: Mapping[str, str | Sequence[str]] | None = None,
+        deadline: float,
+    ) -> _ReplyT | Unavailable:
+        """What the service answers about *names* at *route*.
+
+        Raises:
+            ValueError: *route* is not ``data/getDataAtTime`` or ``bpl/filterArchivedPVs``.
+        """
+        if route not in _NAME_ROUTES:
+            raise ValueError(f"{route!r} is not a route that only reads: {sorted(_NAME_ROUTES)}")
+        url = f"{self._url}/{route}"
+        return await self._read("POST", url, reply, deadline, params=params, query=names)
+
     async def _read(
         self,
         method: str,
@@ -148,7 +177,7 @@ class HttpReader:
         deadline: float,
         *,
         params: Mapping[str, str | Sequence[str]] | None = None,
-        query: Mapping[str, object] | None = None,
+        query: Mapping[str, object] | Sequence[str] | None = None,
     ) -> _ReplyT | Unavailable:
         body = bytearray()
         try:

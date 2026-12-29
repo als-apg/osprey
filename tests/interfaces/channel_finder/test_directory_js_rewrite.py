@@ -1,9 +1,10 @@
-"""The web terminal's proxy rewrite leaves the PV page's ARIEL search path alone.
+"""The web terminal's proxy rewrite leaves this page's paths to other panels alone.
 
 The proxy rebases quoted root-absolute ``/api/`` literals in served JS onto the
 serving panel's mount. The PV page reaches ARIEL's search through
 ``panelUrl('ariel', 'api/search')``, a rest with no leading slash, so the
-rewrite must not turn it into a Channels route.
+rewrite must not turn it into a Channels route. The machine-state client reaches
+its application the same way.
 """
 
 from __future__ import annotations
@@ -47,3 +48,11 @@ def test_the_alarm_route_is_rebased_onto_the_panel_mount() -> None:
     assert "`/u/a/panel/channel-finder/api/directory/alarms${" in _rewrite_content(
         api, "channel-finder", "/u/a"
     )
+
+
+@pytest.mark.parametrize("outer", ["", "/u/a"])
+def test_the_machine_state_routes_are_not_taken_for_routes_of_this_panel(outer: str) -> None:
+    client = (_JS / "machine-state-api.js").read_text(encoding="utf-8")
+    assert "panelUrl('machine-state', " in client
+    # The imports are relative and every route is a rest: nothing to rebase.
+    assert _rewrite_content(client, "channel-finder", outer) == client

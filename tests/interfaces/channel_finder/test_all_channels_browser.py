@@ -38,8 +38,11 @@ Run:
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -53,6 +56,7 @@ import yaml
 from click.testing import CliRunner
 
 from osprey.interfaces._serving import run_app_server
+from osprey.interfaces.channel_finder.directory_values_ipc import OUTCOME_FOUND
 from osprey.runtime.session_env import FORBIDDEN_ENV
 from osprey.services.channel_directory import _connectors
 from osprey_connectors import posture_store
@@ -87,6 +91,8 @@ ROWS = ".channels-table tbody tr[data-name]"
 WORD = "since"
 #: The IOC page's second HEARTBEAT read comes 2 s after the first.
 ALIVE_TIMEOUT_MS = 30_000
+#: How long the value child gets to import, start the simulator and answer once.
+FIRST_VALUE_TIMEOUT_S = 90.0
 
 _STATIC = Path(__file__).parents[3] / "src/osprey/interfaces"
 
@@ -163,15 +169,39 @@ def _serve(render: Path, config_name: str, state_dir: Path) -> Iterator[tuple[st
             yield base_url, app
 
 
+def _wait_for_a_first_value(app: Any) -> None:
+    """Wait until the value child has read one channel.
+
+    The child starts the simulator in its own process, which on a busy host takes
+    longer than the panel waits for a read. The reads run in a thread of their own:
+    Playwright's event loop occupies this one.
+    """
+    supervisor = app.state.directory_values
+    deadline = time.monotonic() + FIRST_VALUE_TIMEOUT_S
+    with ThreadPoolExecutor(max_workers=1) as reader:
+        while True:
+            (row,) = reader.submit(asyncio.run, supervisor.read([LATCHED_CHANNEL])).result()
+            if row.outcome == OUTCOME_FOUND:
+                return
+            if time.monotonic() >= deadline:
+                pytest.fail(
+                    f"the value process read no value of {LATCHED_CHANNEL} within "
+                    f"{FIRST_VALUE_TIMEOUT_S:g} s; its last answer: {row.outcome} ({row.reason})"
+                )
+            time.sleep(0.2)
+
+
 @pytest.fixture(scope="module")
 def panel_server(
     render: Path, tmp_path_factory: pytest.TempPathFactory
 ) -> Iterator[tuple[str, Any]]:
     """The panel beside the section, its value child reading the in-process simulator.
 
-    Module-scoped: one value child, and one simulator, for every test.
+    Module-scoped: one value child, and one simulator, for every test, handed
+    over once the child has read a value.
     """
     with _serve(render, "config.yml", tmp_path_factory.mktemp("control_target")) as served:
+        _wait_for_a_first_value(served[1])
         yield served
 
 

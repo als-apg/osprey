@@ -283,7 +283,7 @@ def test_the_registry_is_rebound_before_any_consumer_is_imported(probe: dict[str
 def test_the_root_file_table_keeps_only_the_files_left_at_the_root(
     probe: dict[str, Any],
 ) -> None:
-    assert probe["tables"]["sources._TOP_FILES"] == ["identity.yaml"]
+    assert probe["tables"]["sources._TOP_FILES"] == ["identity.yaml", "machine_state.yaml"]
 
 
 def test_the_document_slot_files_follow(probe: dict[str, Any]) -> None:
@@ -293,6 +293,7 @@ def test_the_document_slot_files_follow(probe: dict[str, Any]) -> None:
         "signals": "terms/signals.yaml",
         "identity": "identity.yaml",
         "documents": "sources/documents.yaml",
+        "machine_state": "machine_state.yaml",
     }
 
 

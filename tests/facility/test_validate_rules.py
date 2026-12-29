@@ -1521,6 +1521,147 @@ class TestStillRules:
         assert _run(tmp_path, files).ok
 
 
+class TestMachineStateRules:
+    FILE = "machine_state.yaml"
+
+    def _stop(self, tmp_path: Path, stage: str, *entries: Any) -> FacilityBuildError:
+        """The one stop of a list of ``entries``, which names its file in the printed line."""
+        channels = (
+            {"id": "ON", "value_type": "bool"},
+            {"id": "MODE", "value_type": "enum", "options": ["Off", "Run"]},
+            {"id": "NAME", "value_type": "string"},
+            {"id": "TRACE", "value_type": "waveform", "shape": [4]},
+        )
+        error = _one(tmp_path, _with_channels(*channels, **{self.FILE: list(entries)}), stage)
+        assert error.record_kind == "channel"
+        assert error.sources == (self.FILE,)
+        assert self.FILE in error.format_message()
+        return error
+
+    def test_a_list_with_every_key_builds_as_written(self, tmp_path: Path) -> None:
+        listed = [
+            {"channel": "ON", "system": "Power", "kind": "switch"},
+            {"channel": "Q1:SP", "system": "Magnets", "kind": "setting", "limit": {"absolute": 1}},
+            {
+                "channel": "Q1:RB",
+                "system": "Magnets",
+                "kind": "reading",
+                "limit": {"relative": 0.01},
+            },
+            {"channel": "COUNT", "limit": {"absolute": 0.5}},
+            {"channel": "NAME"},
+        ]
+        channels = (
+            {"id": "ON", "value_type": "bool"},
+            {"id": "COUNT", "value_type": "int"},
+            {"id": "NAME", "value_type": "string"},
+        )
+        result = _built(tmp_path, _with_channels(*channels, **{self.FILE: listed}))
+        assert result.ok, _lines(result)
+        assert result.validated.document["machine_state"] == listed
+
+    @pytest.mark.parametrize(
+        ("entry", "stated"),
+        [
+            pytest.param({"kind": "knob"}, "`kind`: input should be 'setting'", id="kind"),
+            pytest.param({"kind": None}, "`kind` is empty", id="kind-empty"),
+            pytest.param({"system": 5}, "`system`: input should be a valid string", id="system"),
+            pytest.param({"system": None}, "`system` is empty", id="system-empty"),
+            pytest.param({"system": ""}, "`system` is empty", id="system-empty-text"),
+            pytest.param({"limit": None}, "`limit` is empty", id="limit-empty"),
+            pytest.param({"limit": 5}, "`limit` is 5, not `absolute` or `relative`", id="bare"),
+            pytest.param({"limit": {}}, "neither `absolute` nor `relative`", id="neither"),
+            pytest.param(
+                {"limit": {"absolute": 1, "relative": 0.1}},
+                "both `absolute` and `relative`",
+                id="both",
+            ),
+            pytest.param({"limit": {"absolute": 0}}, "`limit.absolute` is 0", id="zero"),
+            pytest.param({"limit": {"relative": -0.1}}, "`limit.relative` is -0.1", id="negative"),
+            pytest.param({"limit": {"absolute": None}}, "`limit.absolute` is None", id="no-number"),
+            pytest.param({"limit": {"absolute": True}}, "`limit.absolute` is True", id="bool"),
+            pytest.param({"limit": {"absolute": "x"}}, "`limit.absolute` is 'x'", id="text"),
+            pytest.param({"limit": {"absolute": float("inf")}}, "is inf", id="infinite"),
+            pytest.param({"limit": {"absolute": float("nan")}}, "is nan", id="not-a-number"),
+        ],
+    )
+    def test_an_entry_of_the_wrong_form(
+        self, tmp_path: Path, entry: dict[str, Any], stated: str
+    ) -> None:
+        error = self._stop(tmp_path, "schema", {"channel": "Q1:RB"}, {"channel": "Q1:SP", **entry})
+        assert (error.kind, error.record_id) == ("source-invalid", "Q1:SP")
+        assert stated in error.detail
+
+    def test_an_exponent_that_yaml_reads_as_text(self, tmp_path: Path) -> None:
+        files = _tree(**{self.FILE: "- channel: Q1:SP\n  limit: {absolute: 1e-5}\n"})
+        error = _one(tmp_path, files, "schema")
+        assert "`limit.absolute` is '1e-5'" in error.detail
+        assert error.remedy == "write the number with a decimal point and no quotes, as in `1.0e-5`"
+        files[self.FILE] = "- channel: Q1:SP\n  limit: {absolute: 1.0e-5}\n"
+        assert _run(tmp_path, files).ok
+
+    def test_an_unknown_key(self, tmp_path: Path) -> None:
+        error = self._stop(tmp_path, "load", {"channel": "Q1:SP", "tolerance": 1})
+        assert (error.kind, error.record_id) == ("source-invalid", "Q1:SP")
+
+    def test_a_channel_listed_twice(self, tmp_path: Path) -> None:
+        error = self._stop(
+            tmp_path,
+            "schema",
+            {"channel": "Q1:SP", "system": "Magnets"},
+            {"channel": "Q1:RB"},
+            {"channel": "Q1:SP", "system": "Power"},
+        )
+        assert (error.kind, error.record_id) == ("source-invalid", "Q1:SP")
+        assert "entries 0 and 2" in error.detail
+
+    def test_an_unknown_channel(self, tmp_path: Path) -> None:
+        error = self._stop(tmp_path, "references", {"channel": "Q1:SP"}, {"channel": "Q9:SP"})
+        _missing(error, "channel", "Q9:SP", "names channel Q9:SP, which does not exist")
+
+    def test_a_former_address_names_the_new_one(self, tmp_path: Path) -> None:
+        channels = [{**SP, "former_addresses": ["OLD:SP"]}, RB, X]
+        files = _tree(**{"records/channels.yaml": channels, self.FILE: [{"channel": "OLD:SP"}]})
+        error = _one(tmp_path, files, "references")
+        _missing(error, "channel", "OLD:SP", "channel Q1:SP lists it in former_addresses")
+        assert error.remedy == "point `channel` at Q1:SP"
+
+    @pytest.mark.parametrize("address", ["ON", "MODE", "NAME"])
+    def test_a_limit_on_a_channel_that_is_not_numeric(self, tmp_path: Path, address: str) -> None:
+        error = self._stop(
+            tmp_path,
+            "records",
+            {"channel": address, "limit": {"absolute": 1}},
+            {"channel": "Q1:SP"},
+        )
+        assert (error.kind, error.record_id) == ("value-invalid", address)
+        assert "states a `limit` on a" in error.detail
+
+    @pytest.mark.parametrize("entry", [{}, {"limit": {"absolute": 1}}], ids=["plain", "limit"])
+    def test_an_array_channel(self, tmp_path: Path, entry: dict[str, Any]) -> None:
+        error = self._stop(tmp_path, "records", {"channel": "TRACE", **entry})
+        assert (error.kind, error.record_id) == ("value-invalid", "TRACE")
+        assert "lists a waveform channel" in error.detail
+
+    def test_a_further_address_has_the_type_of_its_record(self, tmp_path: Path) -> None:
+        wired = _wired("ON")
+        wired["wiring"][0]["reads"][0]["also"] = ["ON:COPY"]
+        files = _placed(
+            _with_channels(
+                {"id": "ON", "value_type": "bool"},
+                {"id": "ON:COPY"},
+                **{
+                    "simulation/models.yaml": [wired],
+                    self.FILE: [{"channel": "ON:COPY", "limit": {"absolute": 1}}],
+                },
+            ),
+            "ON",
+        )
+        error = _rule(tmp_path, files, "value-invalid")
+        assert error.record_id == "ON:COPY"
+        assert "a `limit` on a bool channel" in error.detail
+
+
 class TestLimitRules:
     def _limits(self, *records: dict[str, Any]) -> dict[str, Any]:
         return {"limits.yaml": {"records": list(records)}}

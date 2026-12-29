@@ -29,6 +29,12 @@ async def _get(url: str, *path: str, deadline: float = 5.0, **settings: object):
     return await _reader(url, **settings).get(*path, reply=Count, deadline=deadline)
 
 
+async def _ask(url: str, deadline: float = 5.0):
+    return await _reader(url).ask(
+        "data/getDataAtTime", ["SR:A"], reply=dict[str, Count], deadline=deadline
+    )
+
+
 # --- what a service may be ----------------------------------------------------------
 
 
@@ -118,6 +124,39 @@ async def test_search_posts_its_query_to_search(web):
     assert json.loads(body) == {"pv": "A"}
 
 
+@pytest.mark.parametrize("route", ["data/getDataAtTime", "bpl/filterArchivedPVs"])
+@pytest.mark.parametrize("names", [["SR:B", "SR:A.VAL"], ("a b/ü",), []])
+async def test_ask_posts_the_names_as_a_list_and_the_params_in_the_address(web, route, names):
+    params = {"at": "2027-01-05T08:00:00.000Z", "searchPeriod": "P30D"}
+    reader = _reader(web.url + "/retrieval")
+    await reader.ask(route, names, reply=dict[str, Count], params=params, deadline=5.0)
+    [(method, target, headers, body)] = web.asked
+    assert (method, urlsplit(target).path) == ("POST", f"/retrieval/{route}")
+    assert headers["content-type"] == "application/json"
+    assert parse_qs(urlsplit(target).query) == {name: [value] for name, value in params.items()}
+    assert json.loads(body) == list(names)
+
+
+@pytest.mark.parametrize(
+    "route",
+    [
+        "",
+        "search",
+        "bpl/archivePV",
+        "bpl/filterArchivedPVs/",
+        "/bpl/filterArchivedPVs",
+        "bpl/../bpl/filterArchivedPVs",
+        "bpl/filterArchivedPVs?a=1",
+        "bpl/filterarchivedpvs",
+        "data/getDataAtTimeForAppliance",
+    ],
+)
+async def test_ask_posts_to_no_other_route(web, route):
+    with pytest.raises(ValueError, match="not a route that only reads"):
+        await _reader(web.url).ask(route, ["SR:A"], reply=dict[str, Count], deadline=5.0)
+    assert web.asked == []
+
+
 @pytest.mark.parametrize(
     ("auth", "sent"),
     [
@@ -199,6 +238,60 @@ async def test_a_list_is_a_tuple_of_the_record_and_nothing_else_is(web):
         assert refused.reason.startswith(f"malformed response: {where}: ")
 
 
+async def test_a_mapping_is_a_dict_of_the_record_and_nothing_else_is(web):
+    async def ask(answer):
+        web.answer(answer)
+        return await _ask(web.url)
+
+    assert await ask({"SR:A": {"count": 1, "more": 2}, "SR:B": {}}) == {
+        "SR:A": Count(count=1),
+        "SR:B": Count(),
+    }
+    assert await ask({}) == {}
+    for answer, where in [
+        ([], "the reply"),
+        ({"SR:A": {}, "SR:B": {"count": "1"}}, "SR:B.count"),
+        ({"SR:A": None}, "SR:A"),
+    ]:
+        refused = await ask(answer)
+        assert isinstance(refused, Unavailable)
+        assert refused.reason.startswith(f"malformed response: {where}: ")
+
+
+async def test_a_list_of_names_is_a_tuple_of_text_and_nothing_else_is(web):
+    async def ask(answer):
+        web.answer(answer)
+        return await _reader(web.url).ask(
+            "bpl/filterArchivedPVs", ["SR:A", "SR:B"], reply=tuple[str, ...], deadline=5.0
+        )
+
+    assert await ask(["SR:B", "SR:A"]) == ("SR:B", "SR:A")
+    assert await ask([]) == ()
+    for answer, where in [({"SR:A": 1}, "the reply"), (["SR:A", 1], "1"), ([None], "0")]:
+        refused = await ask(answer)
+        assert isinstance(refused, Unavailable)
+        assert refused.reason.startswith(f"malformed response: {where}: ")
+
+
+@pytest.mark.parametrize(
+    ("status", "headers", "body", "reason"),
+    [
+        (503, {}, b"{}", "answered HTTP 503"),
+        (404, {}, b"<html>no such page</html>", "answered HTTP 404"),
+        (200, {}, b"\n<html>Sign in</html>", "answered with a login page"),
+        (302, {"Location": "/login"}, b"", "answered with a login page"),
+        (307, {"Location": "/bpl/archivePV"}, b"", "answered with a login page"),
+    ],
+)
+async def test_ask_reads_an_answer_as_get_does(web, status, headers, body, reason):
+    web.status, web.headers, web.body = status, headers, body
+    got = await _ask(web.url)
+    assert isinstance(got, Unavailable)
+    assert got.reason.startswith(reason)
+    assert isinstance(got, NotFound) == (status == 404)
+    assert len(web.asked) == 1
+
+
 async def test_a_reply_cut_short_is_no_answer(web):
     web.cut = 1
     got = await _get(web.url)
@@ -211,13 +304,15 @@ async def test_a_reply_is_read_up_to_the_largest_size(web, monkeypatch, size, re
     monkeypatch.setattr(http, "_MAX_REPLY_BYTES", 20)
     web.body = b"{}".ljust(size)
     assert (await _get(web.url) == Count()) is read
+    assert (await _ask(web.url) == {}) is read
 
 
 async def test_a_service_that_hangs_is_unavailable_at_the_deadline(web):
     web.release.clear()
     async with asyncio.timeout(2):
         got = await _get(web.url, deadline=0.2)
-    assert got == Unavailable(reason="no answer within 0.2 s")
+        asked = await _ask(web.url, deadline=0.2)
+    assert got == asked == Unavailable(reason="no answer within 0.2 s")
 
 
 async def test_a_service_that_is_not_there_is_unavailable(unused_tcp_port):

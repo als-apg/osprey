@@ -19,7 +19,7 @@
  */
 
 import { splitAttachmentBlock } from './chat-attach.js';
-import { fetchQueue, interrupt, queuePrompt, takeBackQueued } from './chat-client.js';
+import { fetchQueue, queuePrompt, takeBackQueued } from './chat-client.js';
 import { button, elem } from './chat-dom.js';
 import { postChatNotice } from './chat-events.js';
 import { chatIcon } from './chat-icons.js';
@@ -89,7 +89,8 @@ export function waitingOn(kinds) {
  * The queue above the composer. Hidden while it is empty.
  * @param {object} actions
  * @param {(item: QueuedMessage) => void} actions.takeBack - return a message to the box
- * @param {() => Promise<unknown>} actions.interrupt - cut the turn short and send the queue
+ * @param {() => Promise<boolean>} actions.interrupt - cut the turn short and send the queue;
+ *   false when the agent did not take it
  * @param {(item: QueuedMessage) => void} actions.sendHeld - send a message that was not sent
  */
 export function createQueueView(actions) {
@@ -133,7 +134,8 @@ export function createQueueView(actions) {
         if (held) return actions.sendHeld(item);
         interrupting = true;
         paint();
-        actions.interrupt().catch(() => {
+        void actions.interrupt().then((taken) => {
+          if (taken) return;
           interrupting = false;
           paint();
         });
@@ -190,6 +192,8 @@ export function createQueueView(actions) {
  * @param {() => void} deps.autoResize - refit the box after a change
  * @param {() => string} deps.key - the session the console is on
  * @param {() => boolean} deps.streaming - whether a turn runs
+ * @param {() => Promise<boolean>} deps.interrupt - cut the turn short and leave the queue with
+ *   the agent, which answers it once the turn has ended; false when the agent did not take it
  * @param {(prompt: string, onUnsent: () => void, made?: string) => void} deps.send - start
  *   a turn
  * @param {Array<(text: string, queued?: boolean) => string>} deps.transforms - what make up
@@ -201,9 +205,7 @@ export function createChatQueue(deps) {
   const { textarea } = deps;
   const view = createQueueView({
     takeBack: (item) => void takeBack(item).then((taken) => taken && returnToInput(taken.text)),
-    // The queue stays with the agent, which answers it once the turn has ended.
-    // Interrupt only, never abort the turn's stream: the stream reports the end.
-    interrupt: () => interrupt(deps.key(), { sendQueued: true }),
+    interrupt: deps.interrupt,
     sendHeld: (item) =>
       void takeBack(item).then((taken) => taken && deliver(taken.text, taken.text)),
   });
@@ -342,17 +344,18 @@ export function createChatQueue(deps) {
     /**
      * The operator's own Stop. An operator who stops wants control back: the
      * server holds the queue back with the interrupt, and what was waiting
-     * returns to the box rather than going out.
-     * @param {() => Promise<void>} stop - interrupt the turn
-     * @returns {Promise<void>}
+     * returns to the box rather than going out, also when the stop failed.
+     * @param {() => Promise<boolean>} stop - interrupt the turn
+     * @returns {Promise<boolean>} what *stop* answered: whether the agent took it
      */
     async recallAfter(stop) {
       const waiting = view.items().filter((item) => item.state === 'queued');
-      await stop();
+      const taken = await stop();
       for (const item of waiting) {
-        const taken = await takeBackQueued(deps.key(), item.id).catch(() => null);
-        if (taken) returnToInput(taken.text);
+        const back = await takeBackQueued(deps.key(), item.id).catch(() => null);
+        if (back) returnToInput(back.text);
       }
+      return taken;
     },
   };
 }

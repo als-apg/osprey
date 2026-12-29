@@ -1,0 +1,1 @@
+A turn-by-turn ring may wire a `shot_turns` setting: the turns a shot tracks, from 1 to the block's `turns`, which the arrays stay sized for. It starts at its `start`, the block's `turns` when it states none, and `turns_tracked` reads the turns of the last shot.

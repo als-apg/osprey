@@ -962,7 +962,7 @@ def start_values(
     turn_records = [record for record in records if turn_settings.signal_of(record) is not None]
     records = [record for record in records if turn_settings.signal_of(record) is None]
     _check_turn_types(deck, turn_records, settings, value_types)
-    _check_rehearsals(deck, turn_records)
+    _check_single_settings(deck, turn_records)
     for record in records:
         address = field(record, "address")
         value_type = value_types.get(address, "float")
@@ -1092,10 +1092,11 @@ def _check_turn_types(
             )
 
 
-def _check_rehearsals(deck: Deck, records: list[Any]) -> None:
-    """Refuse a shot fault that would hold for nothing, and a second one of any rehearsal setting.
+def _check_single_settings(deck: Deck, records: list[Any]) -> None:
+    """Refuse a shot fault that would hold for nothing, and a second record of a single setting.
 
-    A shot fault is one per element, the delivery delay one per model.
+    A shot fault is one per element, the delivery delay and the turns a shot
+    tracks one per model.
 
     Raised before the deck is read, in record order.
     """
@@ -1106,7 +1107,11 @@ def _check_rehearsals(deck: Deck, records: list[Any]) -> None:
     held: dict[tuple[str, Any], str] = {}
     for record in records:
         signal = turn_settings.signal_of(record)
-        if signal not in (turn_settings.SHOT_FAULT, turn_settings.DELIVERY_DELAY):
+        if signal not in (
+            turn_settings.SHOT_FAULT,
+            turn_settings.DELIVERY_DELAY,
+            turn_settings.SHOT_TURNS,
+        ):
             continue
         address, element = str(field(record, "address")), field(record, "element")
         record_id = str(field(record, "id") or address)
@@ -1181,6 +1186,17 @@ def _turn_start_values(
                     "kick angle",
                     "name a corrector or a magnet element of the deck, not a drift or a marker",
                 )
+        elif signal == turn_settings.SHOT_TURNS:
+            try:
+                turn_settings.shot_turns_start(record, block.turns)
+            except ValueError as error:
+                raise _stop(
+                    deck,
+                    record_id,
+                    "wiring",
+                    str(error),
+                    f"state a start from 1 to {block.turns}, or none for {block.turns}",
+                ) from None
         if signal in turn_settings.ARRAY_SIGNALS:
             shape = list(shapes.get(address, ()))
             if shape != [block.samples]:
@@ -1268,7 +1284,7 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
 
     A record whose engine block names a ``signal`` is a turn-by-turn record,
     described by :func:`pyat_turn_settings.describe_signal`: ``arm``,
-    ``rf_switch``, ``pilot_tone``, ``stored`` and the injected beam's
+    ``rf_switch``, ``pilot_tone``, ``stored``, ``shot_turns`` and the injected beam's
     ``offset_<coordinate>`` and ``mismatch_<plane>`` are setpoints refreshing
     ``pass``; ``armed``, ``armed_word``, ``record_count``, ``turn_x``,
     ``turn_y``, ``turn_sum``, ``element_charge`` and the shot read-outs
@@ -1736,8 +1752,8 @@ def build(
       (:class:`~osprey.simulation.engines.pyat_variables.RFSwitchVariable`);
       it starts on;
     * every other turn-by-turn record (an engine ``signal``, on a turn-by-turn
-      ring only): ``arm``, ``pilot_tone`` and ``stored`` are settings that
-      hold what is written; ``armed``, a monitor's status word and record
+      ring only): ``arm``, ``pilot_tone``, ``stored`` and ``shot_turns`` are
+      settings that hold what is written; ``armed``, a monitor's status word and record
       count, the turn arrays, an element's charge and the shot read-outs are
       read-only model state, read from the ring's turn state
       (:class:`~osprey.simulation.engines.pyat_turn_state.TurnState`), which

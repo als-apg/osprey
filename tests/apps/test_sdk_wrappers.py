@@ -23,6 +23,7 @@ from osprey.mcp_server import approval_record, startup
 from osprey.mcp_server.approval_record import APPROVAL_MISSING, Refusal
 from osprey_connectors import posture_store, refusals
 from osprey_connectors.workspace import reset_config_cache
+from tests._facility_file import write_facility_document, write_facility_file
 from tests.apps import test_sdk_check_approved_call as approved_call
 from tests.apps.test_sdk_check_approved_call import APP, DIGEST, FULL_NAME, TOOL, VALUE, _config
 from tests.hooks.conftest import import_hook
@@ -399,3 +400,69 @@ def test_the_write_chain_names_are_the_connectors_own():
     assert sdk.WriteVerdict is posture_store.WriteVerdict
     assert sdk.bind_owner is posture_store.bind_owner
     assert sdk.refusal_phrase is refusals.refusal_phrase
+
+
+@pytest.fixture
+def render(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """The root of a render with a config and no facility file."""
+    _write_config(tmp_path / "config.yml", monkeypatch, {})
+    yield tmp_path
+    reset_config_cache()
+
+
+def test_machine_state_channels_pairs_each_entry_with_its_channel(render: Path):
+    listed = [
+        {"channel": "DEMO:B", "system": "Cooling", "kind": "reading", "limit": {"relative": 0.01}},
+        {"channel": "DEMO:A"},
+    ]
+    channels = [
+        {"id": "DEMO:A", "value_type": "int"},
+        {"id": "DEMO:B", "label": "Inlet temperature", "unit": "degC"},
+    ]
+    write_facility_file(render, {"records/channels.yaml": channels, "machine_state.yaml": listed})
+
+    pairs = sdk.machine_state_channels()
+
+    assert [entry for entry, _ in pairs] == listed
+    (_, temperature), (_, count) = pairs
+    assert (temperature["label"], temperature["unit"]) == ("Inlet temperature", "degC")
+    assert count["value_type"] == "int"
+    assert "label" not in count and "unit" not in count
+
+
+def test_machine_state_channels_reads_a_further_address_as_its_wired_channel(render: Path):
+    document = {
+        "machine_state": [{"channel": "DEMO:COPY"}],
+        "channels": [
+            {"id": "DEMO:A", "label": "First", "unit": "A"},
+            {"id": "DEMO:COPY", "label": "Copy"},
+        ],
+        "models": [
+            {"name": "ring", "wiring": [{"reads": [{"address": "DEMO:A", "also": ["DEMO:COPY"]}]}]}
+        ],
+    }
+    write_facility_document(render, document)
+
+    ((_, channel),) = sdk.machine_state_channels()
+
+    assert (channel["label"], channel["unit"]) == ("Copy", "A")
+
+
+def test_machine_state_channels_of_a_facility_without_a_list_is_empty(render: Path):
+    write_facility_file(render)
+    assert sdk.machine_state_channels() == []
+
+
+@pytest.mark.usefixtures("render")
+def test_machine_state_channels_without_a_facility_file_names_the_rebuild():
+    with pytest.raises(ValueError, match="facility.json does not exist -- rebuild with osprey"):
+        sdk.machine_state_channels()
+
+
+@pytest.mark.foreign_header
+def test_machine_state_channels_refuses_a_v3_facility_file_naming_the_rebuild(render: Path):
+    write_facility_document(
+        render, {"machine_state": [{"channel": "DEMO:A"}]}, schema="osprey.facility.facility/3"
+    )
+    with pytest.raises(ValueError, match="facility/3; .* -- rebuild with osprey build"):
+        sdk.machine_state_channels()
