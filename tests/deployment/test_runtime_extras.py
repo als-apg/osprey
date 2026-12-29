@@ -31,6 +31,7 @@ RUNTIME_EXTRAS: tuple[str, ...] = (
     "screen-capture-linux",
     "teams",
     "virtual-accelerator",
+    "voice",
 )
 
 NON_RUNTIME_EXTRAS: frozenset[str] = frozenset({"all", "dev", "docs"})
@@ -57,6 +58,7 @@ STATIC_MODULES: dict[str, tuple[str, ...]] = {
     "google-cloud-storage": ("google.cloud.storage",),
     "lume-pva-apg": ("lume_pva_apg",),
     "mss": ("mss",),
+    "openai-whisper": ("whisper",),
     "osprey-optimizer": ("osprey_optimizer",),
     "pillow": ("PIL",),
     "psycopg": ("psycopg",),

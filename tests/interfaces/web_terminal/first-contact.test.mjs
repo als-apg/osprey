@@ -77,6 +77,7 @@ const transport = vi.hoisted(() => ({
   fetchChatModels: vi.fn(() => Promise.resolve([])),
   chooseChatModel: vi.fn(),
   followChat: vi.fn(() => ({ close: () => {} })),
+  fetchSpeechStatus: vi.fn(() => Promise.resolve({ available: false })),
 }));
 
 vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/chat-client.js', () => transport);

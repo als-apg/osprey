@@ -36,6 +36,12 @@ const MODELS_ENDPOINT = '/api/chat/models';
 /** The project's MCP servers with their tools, backing the chat's `/mcp`. */
 const MCP_SERVERS_ENDPOINT = '/api/mcp-servers';
 
+/** Whether speech-to-text works here, and how the chat offers voice input. */
+const SPEECH_STATUS_ENDPOINT = '/api/speech/status';
+
+/** One recorded clip in, its transcript out. */
+const SPEECH_TRANSCRIBE_ENDPOINT = '/api/speech/transcribe';
+
 /**
  * A single decoded server event. Every event carries a `type`; the remaining
  * fields depend on it (e.g. `text` carries `content`, `result` carries cost and
@@ -590,6 +596,46 @@ export async function chooseChatModel(chatId, model) {
 export async function fetchMcpServers() {
   const body = await fetchJSON(MCP_SERVERS_ENDPOINT);
   return Array.isArray(body) ? body : [];
+}
+
+/**
+ * Whether voice input can work here, and how the deployment offers it:
+ * `inputs` lists the ways of talking switched on, in the server's own,
+ * already settled form, and `shortcut` is the chord held for the `key` input.
+ * @typedef {{ available: boolean, inputs: string[], shortcut: string }} SpeechStatus
+ */
+
+/**
+ * Ask whether speech-to-text works here and how the chat offers it. The
+ * server's list of inputs is taken as it is; a body without one yields an
+ * empty list. A transport failure or a non-2xx status rejects.
+ * @returns {Promise<SpeechStatus>}
+ */
+export async function fetchSpeechStatus() {
+  const body = await fetchJSON(SPEECH_STATUS_ENDPOINT);
+  return {
+    available: Boolean(body?.available),
+    inputs: Array.isArray(body?.inputs) ? body.inputs.map(String) : [],
+    shortcut: typeof body?.shortcut === 'string' ? body.shortcut : '',
+  };
+}
+
+/**
+ * Transcribe one recorded clip, sent as the request body. Resolves with the
+ * text, which may be empty when nothing was recognised. A refusal rejects with
+ * the server's own message.
+ * @param {Blob} clip
+ * @returns {Promise<string>}
+ */
+export async function transcribeSpeech(clip) {
+  const res = await fetch(withPrefix(SPEECH_TRANSCRIBE_ENDPOINT), {
+    method: 'POST',
+    headers: { 'Content-Type': clip.type },
+    body: clip,
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(body?.error || `HTTP ${res.status}: ${res.statusText}`);
+  return body?.text ?? '';
 }
 
 /**

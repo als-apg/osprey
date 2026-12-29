@@ -5,7 +5,7 @@
  * innerHTML). Size and colour come from CSS (`.op-icon`, `currentColor`), so one
  * icon serves the composer, the action rows, the cards and the turn footer.
  *
- * `brain`, `wrench`, `tasks` (Lucide's `list-checks`) and `skill` (Lucide's `book-open`) are Lucide icons
+ * `brain`, `wrench`, `mic`, `tasks` (Lucide's `list-checks`) and `skill` (Lucide's `book-open`) are Lucide icons
  * (lucide-static 0.545.0, ISC licence); the licence text and copyright notice
  * ship beside this file in LUCIDE-LICENSE.txt. The other paths are OSPREY's
  * own, drawn to the same grid.
@@ -55,6 +55,11 @@ const PATHS = Object.freeze({
     'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1',
   ],
   edit: ['M12 20h9', 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'],
+  mic: [
+    'M12 19v3',
+    'M19 10v2a7 7 0 0 1-14 0v-2',
+    'M12 2a3 3 0 0 1 3 3v7a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3z',
+  ],
   question: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],
   read: ['M2 5h6a4 4 0 0 1 4 4v11a3 3 0 0 0-3-3H2z', 'M22 5h-6a4 4 0 0 0-4 4v11a3 3 0 0 1 3-3h7z'],
   search: ['M11 3a8 8 0 1 0 0 16a8 8 0 1 0 0-16z', 'm21 21-4.35-4.35'],

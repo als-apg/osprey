@@ -44,6 +44,7 @@ vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/chat-client.js', 
   requestHandoff: vi.fn(async () => ({ state: 'chat', session_id: 'k' })),
   fetchCommands: vi.fn(async () => []),
   followChat: vi.fn(() => ({ close: () => {} })),
+  fetchSpeechStatus: async () => ({ available: false }),
 }));
 vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/panel-manager.js', () => ({
   activateTab: mocks.activateTab,

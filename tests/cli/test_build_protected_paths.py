@@ -324,6 +324,7 @@ _CONFIG_CASES: list[tuple[str, Any, list[str]]] = [
     ("channel_directory.alarm_state.replay_file", "replays/alarms.jsonl", ["replays/alarms.jsonl"]),
     ("ariel.ingestion.source_url", "logbook/export.json", ["logbook/export.json"]),
     ("web.panels.canopy.theme_file", "theme/site.json", ["theme/site.json"]),
+    ("web.voice.model_dir", "/srv/whisper", ["/srv/whisper"]),
     ("images.site_ca", "/etc/site-ca.pem", ["/etc/site-ca.pem"]),
     ("archiver.epics_archiver.tls.ca_bundle", "/etc/epics-ca.pem", ["/etc/epics-ca.pem"]),
     ("archiver.mongodb_archiver.tls.ca_bundle", "/etc/mongo-ca.pem", ["/etc/mongo-ca.pem"]),

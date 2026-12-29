@@ -758,10 +758,11 @@ export function initChat(containerId = 'operator-container') {
     // An open suggestion list owns its keys, Enter included, so picking a
     // command fills the box and never sends. Otherwise Enter sends and
     // Shift+Enter inserts a newline; nothing is taken while an IME is composing.
+    // An Enter still held down from somewhere else (the mic icon) sends nothing.
     if (slash.handleKeydown(e)) return;
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
-      submit();
+      if (!e.repeat) submit();
     }
   });
   sendBtn.addEventListener('click', submit);

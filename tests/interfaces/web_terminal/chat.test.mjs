@@ -51,6 +51,7 @@ const transport = {
   followChat: vi.fn(),
   uploadChatAttachment: vi.fn(),
   removeChatAttachment: vi.fn(),
+  fetchSpeechStatus: vi.fn(),
   queuePrompt: vi.fn(),
   fetchQueue: vi.fn(),
   takeBackQueued: vi.fn(),
@@ -79,6 +80,7 @@ vi.mock('../../../src/osprey/interfaces/web_terminal/static/js/chat-client.js', 
     transport.uploadChatAttachment(key, file, o),
   removeChatAttachment: (/** @type {any} */ key, /** @type {any} */ name, /** @type {any} */ o) =>
     transport.removeChatAttachment(key, name, o),
+  fetchSpeechStatus: () => transport.fetchSpeechStatus(),
 }));
 
 // terminal.js is xterm glue; the console only needs its panel broadcast, and
@@ -212,6 +214,8 @@ beforeEach(() => {
       type: file.type,
     }));
   transport.removeChatAttachment.mockReset().mockResolvedValue(undefined);
+  // No speech-to-text on the server unless a test says so.
+  transport.fetchSpeechStatus.mockReset().mockResolvedValue({ available: false });
   transport.queuePrompt.mockReset().mockResolvedValue({});
   transport.fetchQueue.mockReset().mockResolvedValue([]);
   transport.takeBackQueued.mockReset().mockRejectedValue(transportError(404, 'not_queued'));
@@ -351,6 +355,19 @@ async function busModule() {
     await import(EVENTS_JS)
   );
 }
+
+test('the mic icon stands in the composer controls once the server says it can transcribe', async () => {
+  vi.stubGlobal('MediaRecorder', class {});
+  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {} });
+  transport.fetchSpeechStatus.mockResolvedValue({ available: true, inputs: ['button'], key: '' });
+  try {
+    await mountChat({ pointer: 'K1' });
+    await vi.waitFor(() => expect(one('.op-input-controls .op-mic-btn')).not.toBeNull());
+  } finally {
+    Reflect.deleteProperty(navigator, 'mediaDevices');
+    vi.unstubAllGlobals();
+  }
+});
 
 describe('the busy signal', () => {
   /** Every `busy` value the bus carried, in order. */
@@ -807,6 +824,13 @@ describe('a message sent during a turn', () => {
     type(follow);
     await settle();
   }
+
+  test('an Enter held down since before the box had the focus sends nothing', async () => {
+    await mountChat({ pointer: 'K1' });
+    textarea().value = 'a text still to be read';
+    textarea().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true }));
+    expect(transport.sendPrompt).not.toHaveBeenCalled();
+  });
 
   test('the box stays open while a turn runs, and Enter queues on the server', async () => {
     await sentDuringTurn();

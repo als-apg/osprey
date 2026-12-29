@@ -247,6 +247,7 @@ CONFIG_PATH_KEYS: Final[tuple[PathRow, ...]] = (
     ),
     PathRow("ariel.ingestion.source_url", "file (unless a URL)", _ROOT, _not_url),
     PathRow("web.panels.canopy.theme_file", "file", _ROOT, _single),
+    PathRow("web.voice.model_dir", "dir", _ROOT, _single),
     PathRow("images.site_ca", "file", _ROOT, _single),
     PathRow("archiver.epics_archiver.tls.ca_bundle", "file", _ROOT, _single),
     PathRow("archiver.mongodb_archiver.tls.ca_bundle", "file", _ROOT, _single),
