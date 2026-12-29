@@ -1,8 +1,11 @@
 """Tests for artifact-to-attachment converter registry."""
 
+import html
 import json
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 # ---------------------------------------------------------------------------
 # _wrap_in_html
@@ -395,3 +398,34 @@ class TestGetConverter:
 
         assert get_converter("application/x-custom") is text_to_png
         assert get_converter("video/mp4") is text_to_png
+
+
+# ---------------------------------------------------------------------------
+# Markup characters in the source
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("converter", ["json_to_png", "text_to_png"])
+async def test_markup_characters_reach_the_page_as_text(converter, tmp_path):
+    """The page shows the file's own characters, in its name and in its content."""
+    from osprey.stores import artifact_converters
+
+    content = '{\n  "rule": "I<limit && x>0",\n  "unit": "&mu;m"\n}'
+    source = tmp_path / "a&lt;b.json"
+    source.write_text(content, encoding="utf-8")
+    output_dir = tmp_path / "output"
+    output_dir.mkdir()
+
+    async def mock_convert(_html_path, output_path):
+        output_path.write_bytes(b"PNG")
+
+    with patch("osprey.mcp_server.export.converter.convert_html_to_image", mock_convert):
+        await getattr(artifact_converters, converter)(source, output_dir)
+
+    page = (output_dir / "a&lt;b.html").read_text(encoding="utf-8")
+    shown = {
+        tag: html.unescape(page.split(f"<{tag}>")[1].split(f"</{tag}>")[0])
+        for tag in ("title", "h2", "pre")
+    }
+    assert shown == {"title": "a&lt;b", "h2": "a&lt;b.json", "pre": content}
+    assert "<limit" not in page
