@@ -2005,6 +2005,101 @@
       "title": "LinearTerm",
       "type": "object"
     },
+    "MachineStateEntry": {
+      "description": "One channel of the machine state list.",
+      "properties": {
+        "channel": {
+          "description": "A Channel id.",
+          "title": "Channel",
+          "type": "string"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MachineStateValueEnum"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Absent means `setting`."
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MachineStateLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The largest change between two states at which the channel counts as the same."
+        },
+        "system": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The heading the channel is listed under, in the facility's words.",
+          "title": "System"
+        }
+      },
+      "required": [
+        "channel"
+      ],
+      "title": "MachineStateEntry",
+      "type": "object"
+    },
+    "MachineStateLimit": {
+      "description": "A bound on a change; exactly one of absolute, relative.",
+      "properties": {
+        "absolute": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "In the channel's unit.",
+          "title": "Absolute"
+        },
+        "relative": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A fraction of the larger magnitude of the two values.",
+          "title": "Relative"
+        }
+      },
+      "title": "MachineStateLimit",
+      "type": "object"
+    },
+    "MachineStateValueEnum": {
+      "description": "What a channel in the machine state list holds.",
+      "enum": [
+        "setting",
+        "switch",
+        "reading"
+      ],
+      "title": "MachineStateValueEnum",
+      "type": "string"
+    },
     "Measurement": {
       "description": "The measurements a model allows and the groups and channels they use. The step and settle keys are pyAML's own, carried verbatim.",
       "properties": {
@@ -3909,6 +4004,22 @@
         }
       ],
       "default": null
+    },
+    "machine_state": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/MachineStateEntry"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "The channels whose values are saved and compared as one state of the machine, in the order they are shown. Absent when the facility lists none.",
+      "title": "Machine State"
     },
     "models": {
       "anyOf": [

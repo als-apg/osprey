@@ -683,7 +683,8 @@ osprey-facility and osprey-panels packages is in <a class="reference internal" h
 <p><code class="docutils literal notranslate"><span class="pre">build/facility.json</span></code> is every record of the facility in one document,
 under a <code class="docutils literal notranslate"><span class="pre">schema</span></code> header: <code class="docutils literal notranslate"><span class="pre">identity</span></code>, <code class="docutils literal notranslate"><span class="pre">classes</span></code>, the <code class="docutils literal notranslate"><span class="pre">signals</span></code> and
 <code class="docutils literal notranslate"><span class="pre">relation_types</span></code> tables, <code class="docutils literal notranslate"><span class="pre">places</span></code>, <code class="docutils literal notranslate"><span class="pre">devices</span></code>, <code class="docutils literal notranslate"><span class="pre">channels</span></code>, <code class="docutils literal notranslate"><span class="pre">groups</span></code>,
-<code class="docutils literal notranslate"><span class="pre">models</span></code> with their wiring and inputs, <code class="docutils literal notranslate"><span class="pre">limits</span></code> and <code class="docutils literal notranslate"><span class="pre">scenarios</span></code>. A model’s <em>deck</em> is the lattice file its simulation engine
+<code class="docutils literal notranslate"><span class="pre">models</span></code> with their wiring and inputs, <code class="docutils literal notranslate"><span class="pre">limits</span></code>, <code class="docutils literal notranslate"><span class="pre">scenarios</span></code> and the
+<code class="docutils literal notranslate"><span class="pre">machine_state</span></code> list. A model’s <em>deck</em> is the lattice file its simulation engine
 loads, and its <em>wiring</em> is the set of records that tie channels to elements
 of that deck: each record is one quantity of a device or place, with the
 channels that set it under <code class="docutils literal notranslate"><span class="pre">inputs</span></code> and those that read it under <code class="docutils literal notranslate"><span class="pre">reads</span></code>.</p>
@@ -893,7 +894,7 @@ applies <code class="docutils literal notranslate"><span class="pre">provenance/
 known.</p></td>
 </tr>
 <tr class="row-even"><td><p>records</p></td>
-<td><p>The pair, value, limits and behaviour rules.</p></td>
+<td><p>The pair, value, limits, machine state and behaviour rules.</p></td>
 </tr>
 <tr class="row-odd"><td><p>wiring</p></td>
 <td><p>Fills each wiring record’s direction and value range and each of its

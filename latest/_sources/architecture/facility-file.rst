@@ -24,7 +24,8 @@ The facility file
 ``build/facility.json`` is every record of the facility in one document,
 under a ``schema`` header: ``identity``, ``classes``, the ``signals`` and
 ``relation_types`` tables, ``places``, ``devices``, ``channels``, ``groups``,
-``models`` with their wiring and inputs, ``limits`` and ``scenarios``. A model's *deck* is the lattice file its simulation engine
+``models`` with their wiring and inputs, ``limits``, ``scenarios`` and the
+``machine_state`` list. A model's *deck* is the lattice file its simulation engine
 loads, and its *wiring* is the set of records that tie channels to elements
 of that deck: each record is one quantity of a device or place, with the
 channels that set it under ``inputs`` and those that read it under ``reads``.
@@ -201,7 +202,7 @@ stages and a stage runs only when every earlier one is clean:
      - Every id a record names exists; device classes and signal roles are
        known.
    * - records
-     - The pair, value, limits and behaviour rules.
+     - The pair, value, limits, machine state and behaviour rules.
    * - wiring
      - Fills each wiring record's direction and value range and each of its
        channels' unit and start value from its model's engine, and marks each command channel; then

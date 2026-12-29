@@ -523,6 +523,7 @@
 <li class="toctree-l1 has-children"><a class="reference internal" href="apps/index.html">OSPREY Apps</a><details><summary><span class="toctree-toggle" role="presentation"><i class="fa-solid fa-chevron-down"></i></span></summary><ul>
 <li class="toctree-l2"><a class="reference internal" href="apps/build-your-own-app.html">Build Your Own App</a></li>
 <li class="toctree-l2"><a class="reference internal" href="apps/lattice.html">Lattice</a></li>
+<li class="toctree-l2"><a class="reference internal" href="apps/machine-state.html">Machine State</a></li>
 <li class="toctree-l2"><a class="reference internal" href="apps/build-a-screen-by-chat.html">Build a Screen by Chat</a></li>
 </ul>
 </details></li>
@@ -631,6 +632,7 @@ an importer, and through a fix. What the build writes from the result is in
     measurement/&lt;model&gt;.yaml  the measurements a model allows
     scenarios/&lt;name&gt;.yaml   ways the simulated facility departs from the base scenario
   limits.yaml               the write limits
+  machine_state.yaml        the channels a machine state saves and compares
   imported/&lt;layer&gt;/         records an importer wrote
   knowledge/                the facility knowledge pages
   ariel/vocabulary.yml      the logbook shorthand ARIEL expands
@@ -639,8 +641,8 @@ an importer, and through a fix. What the build writes from the result is in
 </div>
 <p>Every file is optional. A deployment with no <code class="docutils literal notranslate"><span class="pre">facility/</span></code> at all builds
 a facility with no channel, and each file added states more. The
-demo preset ships all of them except <code class="docutils literal notranslate"><span class="pre">provenance/fixes.yaml</span></code> and <code class="docutils literal notranslate"><span class="pre">imported/</span></code>; the
-hello-world preset ships
+demo preset ships all of them except <code class="docutils literal notranslate"><span class="pre">provenance/fixes.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">machine_state.yaml</span></code>
+and <code class="docutils literal notranslate"><span class="pre">imported/</span></code>; the hello-world preset ships
 <code class="docutils literal notranslate"><span class="pre">identity.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">records/channels.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">limits.yaml</span></code> and
 <code class="docutils literal notranslate"><span class="pre">simulation/behaviours.yaml</span></code>.</p>
 <p>Check the tree at any time, without writing anything:</p>
@@ -1485,6 +1487,14 @@ channel with no record is the deployment’s choice,
 is the complete list of writable channels and a channel without a record is
 refused; under <code class="docutils literal notranslate"><span class="pre">optional</span></code> a channel without a record is written with no
 limits. The hello-world and demo presets ship <code class="docutils literal notranslate"><span class="pre">optional</span></code>.</p>
+</section>
+<section id="machine-state">
+<h2>Machine state<a class="headerlink" href="#machine-state" title="Link to this heading">#</a></h2>
+<p><code class="docutils literal notranslate"><span class="pre">machine_state.yaml</span></code> lists the channels whose values the machine-state app
+saves and compares, for example to find what changed over a shutdown. The
+<code class="docutils literal notranslate"><span class="pre">limit</span></code> of an entry is the change that still counts as the same; it has nothing
+to do with <code class="docutils literal notranslate"><span class="pre">limits.yaml</span></code> or with a setpoint’s <code class="docutils literal notranslate"><span class="pre">tolerance</span></code>.
+<a class="reference internal" href="apps/machine-state.html#how-to-machine-state"><span class="std std-ref">Machine State</span></a> has an example and says how to choose the channels.</p>
 </section>
 <section id="behaviours">
 <h2>Behaviours<a class="headerlink" href="#behaviours" title="Link to this heading">#</a></h2>
@@ -2353,6 +2363,7 @@ the importers.</p>
 </li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#fixes">Fixes</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#limits">Limits</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#machine-state">Machine state</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#behaviours">Behaviours</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#models-and-decks">Models and decks</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#measurement">Measurement</a></li>
