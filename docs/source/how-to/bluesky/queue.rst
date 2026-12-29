@@ -12,7 +12,9 @@ take the stop and abort buttons away.
 
 A project built from the ``demo`` preset comes up armed
 (``bluesky.queue_autostart``), so the everyday flow is one click: **Run**.
-Stop or Abort leaves the queue stopped until the next **Start**.
+Stop or Abort leaves the queue stopped until the next **Start**. A restart
+never starts a queue that has plans in it: the queue comes back as it was, or
+stopped. An empty queue comes up armed again after the whole stack restarts.
 
 .. raw:: html
    :file: ../../_diagrams/bluesky-queue.html
@@ -393,7 +395,12 @@ quirks worth knowing:
    Tiled store, which plans the catalog carries, and the device file plans may
    drive or record — see :doc:`/reference/configuration/profile`. Whether the
    queue comes up armed is ``bluesky.queue_autostart``: on in the
-   ``demo`` preset, off unless a deployment says so.
+   ``demo`` preset, off unless a deployment says so. When the bridge starts, it
+   arms the queue only if the queue is empty and the queue server has no plan
+   worker yet, as after its own start. So a restart never starts a queue that
+   has plans in it: the queue comes back as it was, or stopped, and a stopped
+   queue waits for **Start**. On a queue server that the facility runs itself,
+   only **Start** arms the queue.
 
    Whether a deployment can execute plans at all is decided by its control
    system. The queue worker builds its devices over Channel Access, so the
