@@ -17,48 +17,113 @@
  * (`endAuthSession`); (3) clear the client's own stored PTY session id
  * (`clearStoredSessionId`, terminal.js) so a fresh page load's
  * `initTerminal()` finds nothing to auto-resume; (4) only then navigate to
- * the landing page. A failed logout request still clears the local pointer
- * and navigates — the client's own record of "my session" is what matters
- * for this browser, and getting stuck on the page helps no one.
+ * the landing page.
  *
- * Given a button, the flow locks it (`disabled` + `aria-busy`) once a safe
- * logout is under way: `disabled` stops a second POST, and `aria-busy`
- * announces the in-flight state to assistive tech. Neither is reset — every
- * path out navigates away, unloading the page. The unsafe `landing_url` guard
- * returns before the lock, leaving the button usable.
+ * Step 1 decides, because it stops the agent: without the server's own word
+ * that the sessions ended, the caller gets a sentence to show and the rest
+ * ({@link leave}) waits for the operator's choice. The stored session id then
+ * still leads a reload back to the same session. Step 2 is best effort.
+ *
+ * Given a button, the flow locks it (`disabled` + `aria-busy`): `disabled`
+ * stops a second POST, and `aria-busy` announces the in-flight state to
+ * assistive tech. Neither is reset — every way out unloads the page, after a
+ * refusal too (sign-out.js).
  */
 
 import { stopForLeaving, withPrefix } from './api.js';
 import { clearStoredSessionId } from './terminal.js';
 
 /**
- * Log out and leave for the landing page.
+ * How long to wait for the logout route. It ends the terminals one after the
+ * other, about 2 s each and longer for one that resists, before it answers.
+ */
+const LOGOUT_DEADLINE_MS = 30_000;
+/** The same for the auth step, which only edits a cookie. */
+const AUTH_DEADLINE_MS = 5_000;
+
+const LOGIN_REFUSED_SENTENCE =
+  'Your login is no longer valid, so the server refused the request and stopped nothing. ' +
+  'The agent may still be running. Reload the page, sign in again, then sign out.';
+
+const NO_ANSWER_SENTENCE =
+  'The server did not answer. The agent may still be running. ' +
+  'Reload the page, then sign out again.';
+
+/** @param {number} status */
+const notConfirmedSentence = (status) =>
+  `The server did not confirm it (HTTP ${status}). ` +
+  'The agent may still be running. Reload the page, then sign out again.';
+
+/**
+ * Log out and, once the server confirmed it, leave for the landing page.
  *
- * @param {string} landingUrl - where to send the operator afterwards
+ * @param {string} landingUrl - where to send the operator afterwards; the
+ *   caller checks it with {@link isSafeLandingUrl} before anything is sent
  * @param {HTMLButtonElement | null} [btn] - the control that was clicked, if
  *   one was, so the in-flight lock lands on what the operator is looking at
- * @returns {Promise<void>}
+ * @returns {Promise<string | null>} null when the page is leaving, otherwise
+ *   the sentence that says why the sign-out is not confirmed
  */
 export async function logout(landingUrl, btn = null) {
-  if (!isSafeLandingUrl(landingUrl)) {
-    console.error('Refusing to navigate to unsafe landing_url:', landingUrl);
-    return;
-  }
   if (btn) {
     btn.disabled = true;
     btn.setAttribute('aria-busy', 'true');
   }
   // The POST ends this session, so a channel's next failure would see it gone
-  // and reload the page, racing the navigation below.
+  // and reload the page, racing the navigation below. There is no way back:
+  // after a refusal a channel that drops stays down until the page reloads.
   stopForLeaving();
+  let refusal;
   try {
-    await fetch(withPrefix('/api/terminal/logout'), { method: 'POST' });
+    refusal = await withDeadline(endSessions(), LOGOUT_DEADLINE_MS);
   } catch (err) {
     console.error('Logout request failed:', err);
+    refusal = NO_ANSWER_SENTENCE;
   }
+  if (refusal === null) await leave(landingUrl);
+  return refusal;
+}
+
+/**
+ * Leave for the landing page: end the auth session, drop the stored session
+ * id, navigate. It stops nothing on the terminal server.
+ * @param {string} landingUrl - an unsafe one throws, and nothing is sent
+ * @returns {Promise<void>}
+ */
+export async function leave(landingUrl) {
+  if (!isSafeLandingUrl(landingUrl)) throw new Error(`unsafe landing_url: ${landingUrl}`);
   await endAuthSession();
   clearStoredSessionId();
   window.location.assign(landingUrl);
+}
+
+/**
+ * Ask the server to end this login's sessions. Only the route's own
+ * `status: "ok"` counts: a proxy in front can answer 200 with a page of its own.
+ * @returns {Promise<string | null>} as for {@link logout}
+ */
+async function endSessions() {
+  const res = await fetch(withPrefix('/api/terminal/logout'), { method: 'POST' });
+  if (res.status === 401) return LOGIN_REFUSED_SENTENCE;
+  const body = res.ok ? await res.json().catch(() => null) : null;
+  return body?.status === 'ok' ? null : notConfirmedSentence(res.status);
+}
+
+/**
+ * Settle a request within `ms`, so one that hangs cannot hold the operator.
+ * The request itself may still land.
+ * @template T
+ * @param {Promise<T>} request
+ * @param {number} ms
+ * @returns {Promise<T>}
+ */
+function withDeadline(request, ms) {
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer in ${ms} ms`)), ms);
+  });
+  return Promise.race([request, deadline]).finally(() => clearTimeout(timer));
 }
 
 /**
@@ -110,10 +175,11 @@ async function endAuthSession() {
     // The response is deliberately not inspected: a 404 is the *expected*
     // answer in a deployment with authentication off, so treating a non-ok
     // status as an error would log one on every logout that is working fine.
-    await fetch(`/auth/logout?user=${encodeURIComponent(user)}`, {
+    const request = fetch(`/auth/logout?user=${encodeURIComponent(user)}`, {
       credentials: 'same-origin',
       cache: 'no-store',
     });
+    await withDeadline(request, AUTH_DEADLINE_MS);
   } catch (err) {
     console.error('Auth logout request failed:', err);
   }

@@ -72,6 +72,8 @@ export function isConfirmUp() {
  *   dialog as `data-target-kind`; `to` is the position the move lands on
  *   (`off` | `asked` | `allowed`), set as `data-to`. The stylesheet tones the
  *   banner and the confirm button from them. A dialog about no machine has neither.
+ * @returns {ConfirmUi} the handles `onConfirm` also gets, for a raiser that
+ *   changes a button before the dialog is answered
  */
 export function showConfirm(spec) {
   dismissConfirm();
@@ -149,12 +151,15 @@ export function showConfirm(spec) {
     },
     true
   );
+  /** @type {ConfirmUi} */
+  const ui = { error, confirm, cancel, done: dismissConfirm };
   cancel.addEventListener('click', () => dismissConfirm());
   confirm.addEventListener('click', () => {
     if (spec.skipKeyBase && skipBox) rememberConfirmSkip(spec.skipKeyBase, skipBox.checked);
-    spec.onConfirm({ error, confirm, cancel, done: dismissConfirm });
+    spec.onConfirm(ui);
   });
   (spec.focus === 'cancel' ? cancel : confirm).focus();
+  return ui;
 }
 
 /**
