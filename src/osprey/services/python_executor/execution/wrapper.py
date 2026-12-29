@@ -89,6 +89,12 @@ WRITES_LEDGER_FILENAME = "writes.jsonl"
 #: lock that user code asks for itself is the code's own error and carries none.
 FAILURE_KIND_GUARDED_RUN_BUSY = "guarded_run_busy"
 
+#: The builtins that the end of the generated script uses, exception classes
+#: aside. It takes these names back from the script and no others: a function of
+#: the script that runs later, such as a tick formatter, may use any other name.
+#: So the list stays short: the tail writes ``f"{e}"``, not ``str(e)``.
+_TAIL_BUILTINS = ("enumerate", "globals", "list", "open", "print", "setattr")
+
 #: Refusal prefix the filesystem guard carries in a readonly run. It embeds
 #: :data:`READONLY_REFUSAL_MARKER` so that a write refused into the render zone
 #: or the profile sources, and an open refused on a secret file, reaches the
@@ -361,13 +367,14 @@ class ExecutionWrapper:
 # inherits an ignored SIGINT from a parent that ignores it (SIG_IGN survives
 # exec, and Python keeps it), so the default handler is put back first: an
 # interrupt then raises KeyboardInterrupt, which the handlers below record
-# before the script leaves through os._exit like any other run.
-import signal
+# before the script leaves through os._exit like any other run. The module has
+# a name of its own here, because a script may call its data `signal`.
+import signal as _osprey_signal
 
 
 def _osprey_set_sigint(handler):
     try:
-        signal.signal(signal.SIGINT, handler)
+        _osprey_signal.signal(_osprey_signal.SIGINT, handler)
     except (ValueError, OSError):
         pass  # not the main thread of the main interpreter: nothing to install
 
@@ -376,10 +383,24 @@ def _osprey_ignore_sigint():
     # Once the script is done or failing, a late interrupt has nothing left to
     # stop; ignoring it keeps a KeyboardInterrupt from escaping the tail past
     # the metadata persistence and os._exit.
-    _osprey_set_sigint(signal.SIG_IGN)
+    _osprey_set_sigint(_osprey_signal.SIG_IGN)
 
 
-_osprey_set_sigint(signal.default_int_handler)
+_osprey_set_sigint(_osprey_signal.default_int_handler)
+
+
+def _osprey_take_names_back():
+    # The script shares this namespace, so it may have given a name that the
+    # tail uses, such as `json` or `list`, to something of its own. The tail
+    # calls this before it uses any: the record must not depend on such names.
+    global json, os, sys, traceback, Path
+    import json, os, sys, traceback
+    from pathlib import Path
+
+    names = _osprey_take_names_back.__globals__
+    for name in TAIL_BUILTINS:
+        names.pop(name, None)
+
 
 # Standard imports for agent execution
 import sys
@@ -412,7 +433,7 @@ except ImportError:
     print("Matplotlib not available")
 """
 
-        return textwrap.dedent(imports).strip()
+        return textwrap.dedent(imports).strip().replace("TAIL_BUILTINS", repr(_TAIL_BUILTINS))
 
     def _get_environment_setup(self, execution_folder: Path | None) -> str:
         """Get subprocess environment setup code (sys.path, registry init)."""
@@ -1422,9 +1443,10 @@ if not _execution_dir.exists():
         # Capture user code errors, an interrupt included (error_type
         # 'KeyboardInterrupt'), so the tail still persists the record.
         _osprey_ignore_sigint()
+        _osprey_take_names_back()
         execution_metadata["success"] = False
-        execution_metadata["error_type"] = type(user_code_error).__name__
-        execution_metadata["error_message"] = str(user_code_error)
+        execution_metadata["error_type"] = user_code_error.__class__.__name__
+        execution_metadata["error_message"] = f"{{user_code_error}}"
         execution_metadata["end_time"] = _datetime.now().astimezone().isoformat()
         raise
 """
@@ -1507,21 +1529,22 @@ if not _execution_dir.exists():
             except Exception as e:
                 _osprey_ignore_sigint()
                 execution_metadata["success"] = False
-                execution_metadata["error"] = str(e)
+                execution_metadata["error"] = f"{e}"
                 execution_metadata["traceback"] = traceback.format_exc()
 
                 # Print detailed error information to console for immediate debugging
                 print(f"\\n{'='*60}", file=sys.stderr)
                 print(f"PYTHON EXECUTION ERROR", file=sys.stderr)
                 print(f"{'='*60}", file=sys.stderr)
-                print(f"Error Type: {type(e).__name__}", file=sys.stderr)
-                print(f"Error Message: {str(e)}", file=sys.stderr)
+                print(f"Error Type: {e.__class__.__name__}", file=sys.stderr)
+                print(f"Error Message: {e}", file=sys.stderr)
                 print(f"\\nFull Traceback:", file=sys.stderr)
                 print(f"{traceback.format_exc()}", file=sys.stderr)
                 print(f"{'='*60}\\n", file=sys.stderr)
 
             finally:
                 _osprey_ignore_sigint()
+                _osprey_take_names_back()
                 # Restore stdout/stderr and capture output
                 sys.stdout = original_stdout
                 sys.stderr = original_stderr
@@ -1572,6 +1595,7 @@ if not _execution_dir.exists():
 
                 # Save matplotlib figures
                 try:
+                    import matplotlib.pyplot as plt
                     figure_nums = plt.get_fignums()
                     if figure_nums:
                         figures_dir = Path('figures')
@@ -1582,15 +1606,14 @@ if not _execution_dir.exists():
                                 fig = plt.figure(fig_num)
                                 figure_path = figures_dir / f'figure_{i+1:02d}.png'
                                 fig.savefig(figure_path, dpi=100, bbox_inches='tight', facecolor='white')
-                                execution_metadata["figures_saved"].append(str(figure_path))
+                                execution_metadata["figures_saved"].append(f"{figure_path}")
+                                execution_metadata["figure_count"] += 1
                             except Exception as fig_error:
                                 if "figure_errors" not in execution_metadata:
                                     execution_metadata["figure_errors"] = []
                                 execution_metadata["figure_errors"].append(f"Figure {{i+1}}: {{str(fig_error)}}")
-
-                        execution_metadata["figure_count"] = len(execution_metadata["figures_saved"])
                 except Exception as e:
-                    execution_metadata["figure_save_error"] = str(e)
+                    execution_metadata["figure_save_error"] = f"{e}"
 
                 # Save execution metadata for debugging
                 try:

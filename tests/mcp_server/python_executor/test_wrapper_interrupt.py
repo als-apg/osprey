@@ -305,3 +305,27 @@ def test_sigint_plain_script_skips_blocking_atexit(child: Callable[..., _Child])
     metadata = run.metadata()
     assert metadata["error_type"] == "KeyboardInterrupt"
     assert metadata["success"] is False
+
+
+def test_sigint_leaves_the_record_of_a_script_that_took_the_names(
+    child: Callable[..., _Child],
+) -> None:
+    """The script gives the names of the modules that the end of the run uses to its data."""
+    code = _PREAMBLE + textwrap.dedent(
+        """
+        from pathlib import Path
+        announce = Path(_workdir, "work.ready").touch
+        print("two readings")
+        signal = json = os = sys = traceback = Path = [0.5, 1.0]
+        announce()
+        while True:
+            time.sleep(0.01)
+        """
+    )
+    run = child(code, deployment=True)
+    run.interrupt_at("work")
+    run.drain()
+
+    assert run.proc.returncode == 0
+    metadata = run.metadata()
+    assert (metadata["error_type"], metadata["stdout"]) == ("KeyboardInterrupt", "two readings\n")
