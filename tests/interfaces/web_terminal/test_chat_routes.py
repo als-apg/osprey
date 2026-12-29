@@ -1774,6 +1774,9 @@ class TestChatInterruptEndpointIntegration:
                 assert refused.value.detail["error"] == "interrupt_failed"
             assert client.interrupt_calls == 0
 
+            # Nothing reports for the made-up agent: the teardown would wait it out.
+            session._background.clear()
+            session._idle_wait = False
             session.release_turn(token)
             await registry.cleanup_all()
 
