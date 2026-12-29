@@ -148,8 +148,8 @@ To compare a logged view with live data:
    recorded one, whose name in the legend ends with the time of its data.
 
    In the Data Browser the field is **Add PV**, and the curve goes to the plot in
-   front. It is moved in time, so that the present lies at the end of the recorded
-   period. The legend gives the curve's own time and how far it was moved, for
+   front. It is shifted in time so that the present lies at the end of the recorded
+   period. The legend gives the curve's own time, in UTC, and the shift, for
    example *shifted by −7 d*.
 
 3. If the view was logged with a reference subtracted, switch **Subtract
