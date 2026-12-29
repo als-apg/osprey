@@ -787,7 +787,8 @@ def _sanitize_label(text) -> str:
 # One line, on every prompt, answering the question no tool argument answers:
 # is this deployment pointed at the real machine or at a simulation? It is read
 # EXCLUSIVELY from the control-context record and the metadata the deployment's
-# own controls servers publish beside it. The
+# own controls servers publish beside it, except for a facility server's write
+# tool, which the gate judges on one machine wherever the deployment points. The
 # rendered config.yml is in this hook's hand throughout and is deliberately not
 # consulted: config states what the deployment STARTS as, so on a session that
 # switched at run time it would produce a confident, stale, wrong safety claim —
@@ -1410,12 +1411,32 @@ def _target_identity_phrase(record: dict | None, target: str, hook_input=None) -
     return f"{label} ({endpoint})"
 
 
+def _facility_target_line(hook_input) -> str | None:
+    """The target line of a facility server's write tool, or ``None`` for any other call.
+
+    The machine is the one the gate judges the call on, by the gate's own rule,
+    and never the login's target: a prompt that said "nothing moves" for a write
+    judged on the real machine would be approved for the wrong reason. It needs no
+    record and no server's report. It states no endpoint, because nothing here
+    knows where the facility's own server connects.
+
+    Raises beside a reader that is missing or older than this file, so the caller
+    renders the baseline line: nothing can then tell such a tool from the others.
+    """
+    tool_name = (hook_input or {}).get("tool_name", "")
+    target = _target_state.facility_write_target(tool_name, load_hook_config())
+    return None if target is None else f"Target: {_KIND_WORDS[_target_kind(target, hook_input)]}"
+
+
 def _target_line(hook_input=None, record=_UNREAD) -> str:
     """Name the target this approval would act on, in one line that always renders.
 
     On EVERY ask, not only writes: an approver deciding about a queue start, a
     patch or an execution has to know where the session points, and a line that
     appears only on some prompts teaches them to read its absence as safe.
+
+    The target is the session's, except for a facility server's write tool
+    (:func:`_facility_target_line`).
 
     *record* lets a caller that has already resolved the control context pass it
     in, so the line and the write-approval stamp describe one read rather than
@@ -1427,6 +1448,9 @@ def _target_line(hook_input=None, record=_UNREAD) -> str:
     raising or guessing.
     """
     try:
+        facility = _facility_target_line(hook_input)
+        if facility is not None:
+            return facility
         state = _target_state
         if record is _UNREAD:
             record = _session_state_record(hook_input)

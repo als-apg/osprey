@@ -389,6 +389,7 @@ __all__ = [
     "baseline_result",
     "current_owner",
     "execution_verdict",
+    "facility_write_target",
     "hold_applies",
     "hook_write_target",
     "is_baseline",
@@ -2159,6 +2160,20 @@ def _is_app_tool(tool_name, hook_config):
     return isinstance(declared, dict) and tool_name in declared
 
 
+def facility_write_target(tool_name, hook_config):
+    """The machine a facility server's write tool writes to, or ``None`` for any other tool.
+
+    :data:`TARGET_LIVE` whatever target the session is on: the deployment
+    declared the tool, and only the real machine's switch covers it. An
+    application tool is not one, although the render lists it in the same set.
+    :func:`hook_write_target` places the call by this answer and the approval
+    prompt names the machine by it, so the two agree.
+    """
+    if _is_app_tool(tool_name, hook_config) or not _is_facility_tool(tool_name, hook_config):
+        return None
+    return TARGET_LIVE
+
+
 def _lane_block(config, lane_key):
     """A lane's ``services.<lane>`` block, or ``{}``."""
     services = config.get("services") if isinstance(config, dict) else None
@@ -2228,8 +2243,7 @@ def hook_write_target(config, tool_name, hook_input):
       ``write_tools``, or a readonly execution.
     * The session's target for an application tool (``app_approvals``): an
       application drives whatever machine the session is pointed at.
-    * :data:`TARGET_LIVE` for a facility write tool (:func:`_is_facility_tool`):
-      the deployment declared it, and only the real machine's switch covers it.
+    * :data:`TARGET_LIVE` for a facility write tool (:func:`facility_write_target`).
       A declaring server's other tools are in no write list, so they are
       reads, and answer while ``live`` is off.
     * The lane's target for a lane-addressed framework tool (:func:`_lane_machine`).
@@ -2254,8 +2268,9 @@ def hook_write_target(config, tool_name, hook_input):
         hook_config = load_hook_config()
         if _is_app_tool(tool_name, hook_config):
             return _session_machine(config, hook_input)
-        if _is_facility_tool(tool_name, hook_config):
-            return TARGET_LIVE
+        facility = facility_write_target(tool_name, hook_config)
+        if facility is not None:
+            return facility
         builtin = builtin_tool_name(tool_name, hook_config)
         if builtin is not None and builtin in tuple(hook_config.get(_LANE_ADDRESSED_KEY) or ()):
             return _lane_machine(config, tool_input)
