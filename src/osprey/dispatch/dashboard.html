@@ -1670,11 +1670,13 @@ function renderRunDetail() {
       onclick: () => cancelRun(run.run_id),
     }));
   } else if (run.trigger_name) {
+    const disabled = (state.triggers || [])
+      .some(t => t.name === run.trigger_name && t.status === 'disabled');
     actions.appendChild(el('button', {
       className: 'btn',
       textContent: '↻ Re-fire',
-      dataset: { fires: run.trigger_name },
-      title: 'Dispatch this trigger again with an empty payload.',
+      dataset: { fires: run.trigger_name, armed: !disabled },
+      title: disabled ? 'Trigger is disabled' : 'Dispatch this trigger again with an empty payload.',
       onclick: () => fireTrigger(run.trigger_name, {}, run.run_id),
     }));
   }

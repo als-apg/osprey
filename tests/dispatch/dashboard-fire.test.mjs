@@ -306,6 +306,18 @@ describe('one press starts one run', () => {
   });
 });
 
+test('Re-fire is off while the trigger is disabled, and says so', async () => {
+  dispatcher.triggers = [trigger('orbit-check', { status: 'disabled' })];
+  dispatcher.runs = [run('run-1', 'orbit-check')];
+  await open('?view=run&id=run-1');
+  expect(button('↻ Re-fire').disabled).toBe(true);
+  expect(button('↻ Re-fire').title).toBe('Trigger is disabled');
+
+  dispatcher.triggers = [trigger('orbit-check')];
+  await poll();
+  expect(button('↻ Re-fire').disabled).toBe(false);
+});
+
 describe('a fire that does not succeed', () => {
   test('a refusal says why, unlocks Fire and leaves the text', async () => {
     await open('?view=trigger&name=orbit-check');

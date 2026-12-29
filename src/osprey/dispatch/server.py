@@ -1019,6 +1019,8 @@ def create_server() -> FastMCP:
         the header the proxy mints, so its retry is attributed like a
         ``manual_fire``; a call straight at the dispatcher's port carries none
         and re-fires owner-less, as a cron tick does.
+
+        A disabled trigger answers 409 and starts no run, as its webhook does.
         """
         unauth = _check_auth(request)
         if unauth is not None:
@@ -1045,17 +1047,15 @@ def create_server() -> FastMCP:
         # itself; see ``owner_from_header``.
         owner = _request_owner(request)
 
-        async def fn() -> dict | None:
-            return await _dispatch_with_policy(
-                trigger, payload, registry, dispatch_target, dispatch_token, owner=owner
-            )
-
         try:
-            dispatch_id = await pool.submit(trigger.name, fn)
+            dispatch_id = await fire_callback(trigger, payload, owner)
         except QueueFullError as exc:
             return JSONResponse({"detail": str(exc)}, status_code=429)
+        if dispatch_id is None:
+            return JSONResponse(
+                {"detail": f"Trigger '{trigger_name}' is disabled"}, status_code=409
+            )
 
-        # _dispatch_with_policy records the outcome; don't double-record here.
         return JSONResponse(
             {"dispatched": True, "dispatch_id": dispatch_id, "retry_of": body.get("dispatch_id")},
             status_code=202,
