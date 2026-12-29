@@ -2561,6 +2561,16 @@ describe('the keyboard model', () => {
     await flush();
     expect(document.activeElement).toBe(optionEl('va', 'asked'));
   });
+
+  test.each(['asked', 'allowed'])(
+    'turning writes to %s on the real machine opens on Cancel',
+    async (to) => {
+      await bootOpen(viewOf({ targets: [rowOf(KINDS.live, { ...STATES.off })] }));
+      optionEl('live', to)?.click();
+      await flush();
+      expect(document.activeElement).toBe(inConfirm('.posture-modal-cancel'));
+    }
+  );
 });
 
 /* ---- the confirm sits ABOVE the popover, which stays open ---------------- */

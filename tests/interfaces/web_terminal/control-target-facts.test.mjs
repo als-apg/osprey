@@ -261,6 +261,19 @@ describe('switchConfirm', () => {
     expect(switchConfirm(row, 'virtual', 'allowed').live).toBe('Virtual — nothing moves');
   });
 
+  test('opens on Cancel only for the real machine with writes on', () => {
+    for (const kind of KINDS) {
+      for (const word of /** @type {const} */ (['off', 'asked', 'allowed', 'locked'])) {
+        const armedReal = kind === 'real' && (word === 'asked' || word === 'allowed');
+        expect([kind, word, switchConfirm(row, kind, word).focus]).toEqual([
+          kind,
+          word,
+          armedReal ? 'cancel' : 'confirm',
+        ]);
+      }
+    }
+  });
+
   test('promises reads alone, with no banner, on a word that cannot write', () => {
     for (const word of ['off', 'locked', 'on']) {
       const spec = switchConfirm(row, 'real', /** @type {any} */ (word));
