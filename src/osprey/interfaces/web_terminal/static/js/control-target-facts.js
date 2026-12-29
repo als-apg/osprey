@@ -8,7 +8,8 @@
  * touches the DOM, the chip, or any module state. The popover
  * (control-target-popover.js) owns the rows, the gestures and the confirms;
  * this module owns what the rows SAY, so the wording can be read (and tested)
- * without a popover on screen.
+ * without a popover on screen. The one thing it reads beside that state is the
+ * facility clock, for the time of a view the server no longer confirms.
  *
  * **One naming rule.** Every machine is named by what writing to it does and
  * what it is for — never by how it is wired. The deployment may override the
@@ -24,6 +25,12 @@
  * it cannot see. Beyond that it states consequence: writes move hardware, or
  * nothing moves.
  */
+
+import {
+  facilityDayKey,
+  formatFacilityTime,
+  viewerSharesFacilityClock,
+} from '/design-system/js/facility-time.js';
 
 /** The refusal word for a row whose Switch is missing because the store is. */
 export const REASON_STORE_UNAVAILABLE = 'store_unavailable';
@@ -363,6 +370,61 @@ export function reasonPhrase(code) {
 }
 
 /**
+ * When a view the server no longer confirms was last read, on the facility
+ * clock, with the day when that is not today. `''` for a confirmed view.
+ * @param {any} state
+ * @returns {string}
+ */
+function unconfirmedSince(state) {
+  const since = state?.unconfirmed_since;
+  if (typeof since !== 'number') return '';
+  const today = facilityDayKey(since) === facilityDayKey(Date.now());
+  return formatFacilityTime(since, {
+    ...(today ? {} : { month: 'short', day: 'numeric' }),
+    hour: 'numeric',
+    minute: '2-digit',
+    ...(viewerSharesFacilityClock(since) ? {} : { timeZoneName: 'short' }),
+  });
+}
+
+/**
+ * The words that mark an unconfirmed view, `''` for a confirmed one.
+ * @param {any} state
+ * @returns {string}
+ */
+export function unconfirmedWords(state) {
+  const since = unconfirmedSince(state);
+  return since && `not confirmed since ${since}`;
+}
+
+/**
+ * Why nothing that gives more reach is offered from a view the server no
+ * longer confirms, or `null`: the machine may have moved, and a stop made
+ * since would not show. It holds no stop.
+ * @param {any} state
+ * @returns {string|null}
+ */
+export function unconfirmedHold(state) {
+  const words = unconfirmedWords(state);
+  return words ? `${words}: this waits for the next good read` : null;
+}
+
+/**
+ * The banner over an unconfirmed view, or `null`. It stands beside
+ * {@link bannerNote}'s, which is part of the last view.
+ * @param {any} state
+ * @returns {string|null}
+ */
+export function unconfirmedBanner(state) {
+  const since = unconfirmedSince(state);
+  if (!since) return null;
+  return (
+    `Not confirmed since ${since}: the last read from the server failed, and this is the view before it. ` +
+    'Every stop is still sent. Turning writes on and Switch to wait for the next good read.'
+  );
+}
+
+/**
  * Whether a TARGET SWITCH made here would actually be written. Posture
  * gestures do not ask this: a follower turns its login's switch on and off
  * exactly as the holder does (C-POST), so {@link lockReason} never reads the
@@ -475,17 +537,20 @@ export const LIFTED_BY_TURN_ON = new Set(['switch_off', 'stopped_since']);
  * the holder does; only target switching stays the holder's
  * ({@link contextWritable}).
  *
- * Ordered widest first: no record to write, then a record nobody can read,
- * then the verdict's own phrase for a lock no click here lifts, then the two
- * published locks (a readonly run, a login whose tier never writes) for a row
- * whose verdict named the switch first, and last the tier's ceiling, which
- * locks `allowed` alone: a capped login still arms at `asked`.
+ * Ordered widest first: a view the server no longer confirms, then no record
+ * to write, then a record nobody can read, then the verdict's own phrase for a
+ * lock no click here lifts, then the two published locks (a readonly run, a
+ * login whose tier never writes) for a row whose verdict named the switch
+ * first, and last the tier's ceiling, which locks `allowed` alone: a capped
+ * login still arms at `asked`.
  * @param {any} row
  * @param {any} state
  * @param {'asked'|'allowed'} [position]  the armed position asked about
  * @returns {string|null}
  */
 export function lockReason(row, state, position = 'asked') {
+  const unconfirmed = unconfirmedHold(state);
+  if (unconfirmed) return unconfirmed;
   if (state?.store_available === false) return 'changes cannot be recorded right now';
   const reason = typeof row?.write_reason === 'string' ? row.write_reason : '';
   const phrase = typeof row?.write_phrase === 'string' ? row.write_phrase : '';

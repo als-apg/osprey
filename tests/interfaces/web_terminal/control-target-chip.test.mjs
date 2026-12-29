@@ -41,7 +41,8 @@
  * - a request nothing ever answers (a dead controls server publishes no
  *   outcome at all) expires locally after REQUEST_TTL_S rather than showing
  *   `switching…` forever;
- * - a slow read cannot repaint over a newer one (`readSeq`);
+ * - a slow read cannot repaint over a newer one, and a read that fails leaves
+ *   the last view on screen, marked (control-target-slow-reads.test.mjs);
  * - every request goes through api.js's `withPrefix`, so the multi-user
  *   per-user mount is covered.
  *
@@ -828,8 +829,10 @@ describe('polling', () => {
     expect(chipEl()?.dataset.state).toBe('asked');
 
     const before = getCount();
-    vi.advanceTimersByTime(chipModule.FAST_POLL_MS * 3);
-    await flush();
+    for (let i = 0; i < 3; i += 1) {
+      vi.advanceTimersByTime(chipModule.FAST_POLL_MS);
+      await flush();
+    }
     expect(getCount()).toBe(before + 3);
   });
 
@@ -1129,7 +1132,7 @@ describe('polling', () => {
     expect(chipModule.getState()?.last_switch).toBeNull();
   });
 
-  test('teardown releases both timers and the stream', async () => {
+  test('teardown releases the poll and the stream', async () => {
     await boot();
     chipModule.markPending('r-1');
     chipModule.teardownControlTargetChip();
@@ -1172,7 +1175,7 @@ describe('read ordering', () => {
     expect(chipEl()?.dataset.targetKind).toBe('real');
   });
 
-  test('a failed read says nothing rather than naming a machine nobody confirmed', async () => {
+  test('a refused read keeps the last view on screen and marks it', async () => {
     await boot();
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.stubGlobal(
@@ -1185,8 +1188,10 @@ describe('read ordering', () => {
       }))
     );
     await chipModule.refetch();
-    expect(anchorEl()?.hidden).toBe(true);
-    expect(chipModule.getState()).toBeNull();
+    expect(anchorEl()?.hidden).toBe(false);
+    expect(shortText()).toBe('Rehearsal');
+    expect(chipEl()?.dataset.unconfirmed).toBe('true');
+    expect(chipModule.getState()?.unconfirmed_since).toEqual(expect.any(Number));
     spy.mockRestore();
   });
 });
