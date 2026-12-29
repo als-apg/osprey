@@ -14,7 +14,9 @@
  * Each stop names the turn it is meant for, by the number of the frame that
  * started it. The page drops the request when that turn ends, and the server
  * refuses one that arrives when another turn runs, so a late stop never reaches
- * the next turn.
+ * the next turn. A stop pressed before the turn has started names none: the
+ * server keeps it for the prompt on its way, and the page goes on following its
+ * own request until the server ends it.
  *
  * @module chat-stop
  */
@@ -31,10 +33,10 @@ export const STOP_DEADLINE_MS = 10_000;
  * @param {HTMLButtonElement} button - the Stop button, `aria-busy` while a stop is asked
  * @param {object} deps
  * @param {() => string} deps.key - the session the console is on
- * @param {() => void} deps.withdraw - close this tab's own request for a turn that has not started
+ * @param {() => boolean} deps.sending - whether this tab's own request for a turn is open
  * @param {(message: string) => void} deps.notify - show a notice
  */
-export function createTurnStop(button, { key, withdraw, notify }) {
+export function createTurnStop(button, { key, sending, notify }) {
   const requests = createLatestRequest();
 
   /**
@@ -46,6 +48,9 @@ export function createTurnStop(button, { key, withdraw, notify }) {
 
   /** A stop is asked, and neither its failure nor the turn's end is known. */
   let asked = false;
+
+  /** A stop was taken before the turn it is meant for had started. */
+  let early = false;
 
   /** What was last said about a stop of the turn on screen; the transcript does not have it. */
   let said = '';
@@ -68,11 +73,14 @@ export function createTurnStop(button, { key, withdraw, notify }) {
     requests.cancel();
     setAsked(false);
     said = '';
+    early = false;
   }
 
   /**
-   * The page is on turn *next*. A stop asked for the turn before it ends here;
-   * one asked before this tab's own turn started is meant for *next*.
+   * The page is on turn *next*. A stop asked for the turn before it ends here.
+   * One taken before this tab's own turn started is meant for *next*: it can
+   * have reached the server before the prompt did, so it is asked again, by
+   * number. Once this tab's request has closed, *next* is another prompt's turn.
    * @param {number | null} next
    */
   function onTurn(next) {
@@ -82,6 +90,10 @@ export function createTurnStop(button, { key, withdraw, notify }) {
       if (overtaken) say(STOP_OVERTAKEN_NOTICE);
     }
     turn = next;
+    if (!early || turn === null) return;
+    early = false;
+    if (sending()) void ask();
+    else over();
   }
 
   /**
@@ -120,19 +132,16 @@ export function createTurnStop(button, { key, withdraw, notify }) {
     ask,
 
     /**
-     * The operator's Stop. Pressed before this tab's turn has started, there may
-     * be nothing to interrupt yet: closing the tab's own request then withdraws
-     * the prompt. A turn that started while the stop was on its way is asked
-     * again, by its number.
+     * The operator's Stop. One pressed before this tab's turn has started is
+     * asked again, by number, if the turn starts all the same.
      * @returns {Promise<boolean>} whether the agent took it
      */
     async stop() {
-      const early = turn === null;
+      const unnamed = turn === null;
       const taken = await ask();
-      if (!early || !taken) return taken;
+      if (!unnamed || !taken) return taken;
       if (turn !== null) return ask();
-      over();
-      withdraw();
+      early = true;
       return true;
     },
 
