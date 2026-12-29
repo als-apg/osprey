@@ -2,7 +2,9 @@
 
 The injected beam's settings (``offset_<coordinate>``, ``mismatch_<plane>``)
 are plain held settings, not turn state: every shot reads the values the
-model holds for them, beside the block's launch, optics and jitter.
+model holds for them, beside the block's launch, optics and jitter. So is the
+``shot_turns`` setting: every shot tracks the turns it holds, or the block's
+``turns`` on a ring that wires none.
 
 One :class:`TurnState` per turn-by-turn ring model: per monitor element an
 armed flag, the count of the shots it recorded and its three turn arrays
@@ -45,6 +47,7 @@ from osprey.simulation.engines.pyat_turn_settings import (
     RECORD_COUNT,
     SHOT_FAULT,
     SHOT_SIGNALS,
+    SHOT_TURNS,
     ShotFault,
 )
 from osprey.simulation.engines.pyat_variables import (
@@ -449,6 +452,14 @@ class TurnByTurnModel(PyATLatticeModel):
             for variable in channels
             if isinstance(variable, TurnSetpointVariable) and variable.signal in BEAM_SIGNALS
         }
+        self._shot_turns_name: str | None = next(
+            (
+                variable.name
+                for variable in channels
+                if isinstance(variable, TurnSetpointVariable) and variable.signal == SHOT_TURNS
+            ),
+            None,
+        )
         self._kicks: list[TurnSetpointVariable] = [
             variable
             for variable in channels
@@ -595,8 +606,9 @@ class TurnByTurnModel(PyATLatticeModel):
         shot before and is not emitted. The same holds, whatever the status,
         for the charge of an element with a shot fault and for the arrays of a
         monitor that delivers nothing, which the shot's read-outs count all
-        the same. A shot no monitor reads is tracked for its first turn alone,
-        the one an element's charge is read on.
+        the same. A shot is tracked for the turns the ``shot_turns`` setting
+        holds, one no monitor reads for its first turn alone, the one an
+        element's charge is read on.
 
         With a delivery delay the arrays wait, those of a shot that failed
         too; the read-outs and the charges are the shot's own and do not.
@@ -609,8 +621,10 @@ class TurnByTurnModel(PyATLatticeModel):
         arrays = {name: (_zeros(samples), _zeros(samples), _zeros(samples)) for name in monitors}
         charge = float((state.inputs or {}).get("charge", 0.0))
         turns = survived = reached = 0
-        needed = settings.turns if monitors else 1
+        needed = 0
         try:
+            asked = self._shot_turns()
+            needed = asked if monitors else 1
             arrays, reading = self._track(monitors, shot, charge, needed)
         except ShotSetupError as error:
             status = ShotStatus.NOT_SET_UP
@@ -656,6 +670,26 @@ class TurnByTurnModel(PyATLatticeModel):
         state.silent.update(silent)
         state.emitted_pending = True
         state.shot_time = state.now
+
+    def _shot_turns(self) -> int:
+        """The turns the next shot tracks: the ``shot_turns`` setting, else the block's.
+
+        Raises:
+            ShotSetupError: the setting is not a whole number from 1 to the
+                block's ``turns``, the turns the arrays are sized for.
+        """
+        from osprey.simulation.engines.pyat_turns import ShotSetupError
+
+        most = self.turn_state.settings.turns
+        if self._shot_turns_name is None:
+            return most
+        held = float(self.get([self._shot_turns_name])[self._shot_turns_name])
+        if not (np.isfinite(held) and held == int(held) and 1 <= int(held) <= most):
+            raise ShotSetupError(
+                f"{self._shot_turns_name} holds {held:g} turns; a shot tracks a whole "
+                f"number from 1 to {most}"
+            )
+        return int(held)
 
     def _track(
         self, monitors: list[str], shot: int, charge: float, turns: int
