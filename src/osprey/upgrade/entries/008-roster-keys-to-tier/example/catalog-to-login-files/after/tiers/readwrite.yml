@@ -1,0 +1,10 @@
+# The login of the control room.
+name: Read-write
+# The measurement archive.
+extra_mounts:
+  - /opt/facility/data:/data:ro   # read only
+image: registry.example.org/readwrite:1
+
+# What it may do.
+config:
+  control_system.writes: asked

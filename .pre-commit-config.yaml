@@ -49,6 +49,8 @@ repos:
         # The vendored dock engine and its copied cases are pinned by git blob
         # (tests/dock_engine/test_cases_pin.py); a byte rewritten here fails
         # the pin. A formatter added later must skip them too.
+        # An upgrade entry's example trees are compared byte for byte with what
+        # its step writes, and some hold text a person wrote with trailing blanks.
         exclude: |
           (?x)^(
             .*\.min\.(js|css)|
@@ -59,7 +61,8 @@ repos:
             tests/deployment/fixtures/.*\.log|
             tests/templates/render_defaults/.*|
             tests/templates/render_axis_shapes/.*|
-            tests/fixtures/ring_baseline/.*
+            tests/fixtures/ring_baseline/.*|
+            (src/osprey/upgrade|packages/osprey-facility/src/osprey_facility)/entries/[^/]+/example/.*
           )$
       # Ensure files end with a newline
       - id: end-of-file-fixer
@@ -73,7 +76,8 @@ repos:
             tests/deployment/fixtures/.*\.log|
             tests/templates/render_defaults/.*|
             tests/templates/render_axis_shapes/.*|
-            tests/fixtures/ring_baseline/.*
+            tests/fixtures/ring_baseline/.*|
+            (src/osprey/upgrade|packages/osprey-facility/src/osprey_facility)/entries/[^/]+/example/.*
           )$
       # Check for merge conflict markers. reStructuredText is exempt: the hook
       # treats a line of exactly seven '=' as a conflict marker, which is also
@@ -83,6 +87,9 @@ repos:
         exclude: \.rst$
       # Check YAML syntax
       - id: check-yaml
+        # Some example trees hold a file that is no YAML on purpose: they show
+        # what an upgrade entry does with a document it cannot read.
+        exclude: ^(src/osprey/upgrade|packages/osprey-facility/src/osprey_facility)/entries/[^/]+/example/.*$
       # Check TOML syntax
       - id: check-toml
       # Prevent large files from being committed. The floor is set by the

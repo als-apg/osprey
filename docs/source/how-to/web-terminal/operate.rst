@@ -87,8 +87,9 @@ agent's output and the selection is already on your clipboard, with no key to
 press.
 
 To grab raw screen text instead (say, while the agent is busy), hold Option
-(macOS) or Shift while dragging. Then copy with Cmd+C or Ctrl+Shift+C. Plain
-Ctrl+C always interrupts the agent.
+(macOS) or Shift while dragging. Then copy with Cmd+C or Ctrl+Shift+C. In the
+terminal, plain Ctrl+C interrupts the agent instead of copying. In the chat it
+does not: use **Stop** there (see :ref:`web-terminal-chat-queue`).
 
 Serve the terminal over HTTPS for copying to work in every browser. On a plain
 ``http://`` page, copying falls back to an older browser mechanism that Safari
@@ -159,7 +160,13 @@ headings in the texts. A value that comes from a :ref:`person file
 only*.
 
 The **admin login** is the one whose tier sets ``web.config_panel.enabled``,
-as the ``admin`` tier and the ``hello-world`` preset do.
+as the ``admin`` tier and the ``hello-world`` preset do. The admin login also
+creates and changes :doc:`optimizer environments
+</how-to/optimizer/environments>`. Without a login roster, those environments,
+the live switches and the pull request for accepted changes have an admin only
+while ``deployment.bind_address`` and ``web_terminal.host`` are both loopback
+addresses, which is the default. A deployment published on the network needs a
+roster that names one.
 
 .. _web-terminal-propose-change:
 
@@ -566,7 +573,10 @@ composer, one row per message, until the agent takes it in.
        - **Keep planning and send**
 
 - **Stop.** **Stop** ends the turn without sending the queue: the queued
-  messages return to the composer.
+  messages return to the composer. The chat shows the turn as running until it
+  has ended. If the agent does not take the stop, or does not answer within 10
+  seconds, a notice says so and the turn stays on screen: press **Stop** again,
+  or use **Turn all writes off** to stop its writes.
 - **Slash commands.** A slash command is not queued. It stays in the composer
   and a notice says it runs between turns; send it when the agent has
   finished.
@@ -712,7 +722,33 @@ The foot has **Turn all writes off**. In one click, every write switch of your l
 goes off, a target no longer configured included, and every program
 authorization you approved is revoked. It stops your login's writes only;
 other logins keep theirs. It is enabled while any of your write switches is armed or
-a program authorization of yours is in force.
+a program authorization of yours is in force, and always while the chip reads
+*not confirmed*.
+
+.. _web-terminal-chip-not-confirmed:
+
+When the chip reads *not confirmed*
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The chip reads the state from the server every few seconds. When a read fails,
+or has no answer after 8 seconds, the chip keeps the last state it read and
+marks it: *not confirmed since 14:32*. The time is the last good read, on the
+facility clock. The dot becomes a diamond, and the popover says the same in a
+banner at the top.
+
+The true state can be different: another window or the agent can have changed it
+since that time. So, while the mark is there:
+
+- **Every stop is still sent.** *Off* on each target, **Turn all writes off**
+  and **Revoke** stay available, also for a target the old state shows as off.
+  If the server does not take a stop, the popover says so.
+- **Arming a target and Switch to wait.** The positions *asked* and *allowed*
+  are disabled, and the button's place reads *not confirmed*. The reason is on
+  hover. A confirmation that was already open sends nothing until the next good
+  read.
+
+The next good read removes the mark. Before the first good read, there is no
+chip.
 
 .. _web-terminal-approve-program:
 
@@ -739,8 +775,10 @@ writes, until this time. To approve a request that names your login:
    read, it says *Reading current values*. A target that does not answer
    within a few seconds leaves them *not read*. The request then shows:
 
-   - every channel with the range asked for, the limits-database bound it sits
-     inside, and its current value;
+   - every channel with the range asked for, its limits, and its current value.
+     A side without a limit reads *−∞* or *+∞*. *no known limits* means that the
+     deployment allows the write but knows no limits for the channel: the range
+     asked for is then the only bound, so check it with care;
    - the number of writes (steps), what the run does at the end (nothing,
      apply the best point found, or restore the values it started from), the
      expiry, the lease the program renews while it runs, the program (holder)
@@ -780,9 +818,14 @@ What can go wrong:
 
   - your tier is ``never`` or cannot be read;
   - this terminal runs read-only;
-  - a range is outside the limits database;
-  - a channel has no numeric range there, or a current value that is not a
-    number;
+  - a range is outside the channel's limits. A limit on one side only holds on
+    that side;
+  - the limits database lists a channel without a numeric range, or its current
+    value is not a number;
+  - the target refuses writes to a channel: the limits database marks it not
+    writable, or does not list it and ``limits_checking.mode`` is not
+    ``optional``;
+  - the limits cannot be read;
   - another program already holds one of the channels on this target.
 
 - A program that issued its own authorization while your write switch stood at

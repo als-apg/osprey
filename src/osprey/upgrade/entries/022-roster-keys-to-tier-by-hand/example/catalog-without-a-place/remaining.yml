@@ -1,0 +1,6 @@
+- '`profile.yml` line 7 states `personas.readonly.image`, and `tiers/readonly.yml` states its own `image`: delete it here.'
+- '`profile.yml` line 9 states `personas.logbook.landing_group`: group the cards under `modules.web_terminals.landing.groups` and delete it here.'
+- '`profile.yml` line 10 states `personas.logbook.colour`, which nothing reads: delete it.'
+- '`profile.yml` line 12 states `personas.night.seed_base`: set `seed_base` at the top of `tiers/night.yml` and delete it here.'
+- '`profile.yml` line 14 states `personas.operator.build_profile`, which is not `tiers/operator.yml`: rename that login file or point the users of `operator` to it, then delete this line.'
+- '`profile.yml` line 15 states `personas.operator.extra_mounts`: set `extra_mounts` at the top of `tiers/operator.yml` and delete it here.'

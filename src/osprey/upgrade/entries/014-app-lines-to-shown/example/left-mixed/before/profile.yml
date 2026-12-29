@@ -1,0 +1,7 @@
+name: Mixed
+apps:
+  trim:
+    shown: [host, roster]
+    panel_hidden: true
+  viewer:
+    shown: [host]

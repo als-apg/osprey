@@ -47,8 +47,7 @@ from osprey_connectors.safety_file import atomic_replace
 from .build_profile_document import (
     RetiredSpellingError,
     _read_profile_document,
-    normalize_retired_web_keys,
-    refuse_retired_spellings,
+    refuse_unsafe_spellings,
 )
 from .build_profile_load import (
     CONNECTOR_CONFIG_KEY,
@@ -375,6 +374,56 @@ def _reject_connector_type_conflict(layers: list[dict[str, Any]]) -> None:
 #: How the ``--set`` layer is named in warnings and refusals.
 _CLI_LAYER_SOURCE = "--set"
 
+#: Keys a ``--set`` pair may no longer name, each with the key to set instead,
+#: or ``None`` when nothing takes its place. The profile schema leaves most
+#: ``config:`` keys open, so a pair naming one would be written and read by
+#: nothing.
+_RETIRED_SET_KEYS: dict[str, str | None] = {
+    "config.audit.tool_call": None,
+    "config.channel_directory.display.ioc_health_suffixes": (
+        "config.channel_directory.display.server_health_suffixes"
+    ),
+    "config.claude_code.servers.pv-directory": "config.claude_code.servers.channel-directory",
+    "config.claude_code.telemetry": None,
+    "config.claude_code.transcripts": None,
+    "config.modules.web_terminals.personas": None,  # retired-spelling
+    "config.modules.web_terminals.reader_origin": "config.modules.web_terminals.history_origin",
+    "config.modules.web_terminals.reader_port": "config.modules.web_terminals.history_port",
+    "config.phoebus": None,
+    # The section's one renamed key, ahead of the section: the first match answers.
+    "config.pv_directory.display.ioc_health_suffixes": (
+        "config.channel_directory.display.server_health_suffixes"
+    ),
+    "config.pv_directory": "config.channel_directory",
+    "config.services.live_standin": "config.services.standin",
+    "config.services.telemetry_gateway": None,
+    "config.services.telemetry_store": None,
+    "config.web.expert_view": "config.web.terminal",
+    "config.web.feedback.max_store_bytes": None,
+    "config.web.scaffold_gallery": None,
+    "virtual_accelerator.live_standin": "virtual_accelerator.standin",
+}
+
+
+def _refuse_retired_set_keys(layer: dict[str, Any]) -> None:
+    """Refuse a ``--set`` pair on a key of :data:`_RETIRED_SET_KEYS`, or on one below it.
+
+    Raises:
+        BuildProfileError: On the first such pair, naming the pair to pass instead.
+    """
+    for path, value in config_leaves(layer).items():
+        for retired, current in _RETIRED_SET_KEYS.items():
+            if path != retired and not path.startswith(f"{retired}."):
+                continue
+            if current is None:
+                fix = "drop the pair"
+            else:
+                shown = str(value).lower() if isinstance(value, bool) else value
+                fix = f"pass `--set {current}{path.removeprefix(retired)}={shown}` instead"
+            raise BuildProfileError(
+                f"{_CLI_LAYER_SOURCE}: `{retired.removeprefix('config.')}` is retired; {fix}."
+            )
+
 
 def cli_edit_layer(set_pairs: tuple[str, ...]) -> dict[str, Any]:
     """The edit a command line's ``--set`` pairs make, as one profile fragment.
@@ -385,25 +434,25 @@ def cli_edit_layer(set_pairs: tuple[str, ...]) -> dict[str, Any]:
     so what an edit states is the literal key a reader of the profile would
     edit, never a shorthand that silently outranks the block printed beside it.
 
-    The pairs are a document too, so a retired spelling is refused here
+    The pairs are a document too, so an unsafe spelling is refused here
     exactly as at the parse point
-    (:func:`~osprey.cli.build_profile_document.refuse_retired_spellings`, as a
+    (:func:`~osprey.cli.build_profile_document.refuse_unsafe_spellings`, as a
     root named ``--set``), naming the pair to pass instead, and the tier key's
-    value is checked. The retired ``web:`` keys are handled there too
-    (:func:`~osprey.cli.build_profile_document.normalize_retired_web_keys`).
+    value is checked. A pair on a retired key is refused too
+    (:func:`_refuse_retired_set_keys`).
 
     Raises:
         BuildProfileError: On an unparseable pair, an invalid ``connector``
             value, pairs naming both ``connector`` and
-            ``config.control_system.type``, a retired spelling, or a
-            ``config.web.expert_view`` pair.
+            ``config.control_system.type``, an unsafe spelling, or a retired
+            key.
     """
     layer = _parse_set_pairs(set_pairs)
     try:
-        refuse_retired_spellings(layer, _CLI_LAYER_SOURCE)
+        refuse_unsafe_spellings(layer, _CLI_LAYER_SOURCE)
     except RetiredSpellingError as refused:
         raise refused.on_the_command_line() from None
-    normalize_retired_web_keys(layer, _CLI_LAYER_SOURCE)
+    _refuse_retired_set_keys(layer)
     _reject_connector_type_conflict([layer])
     return _apply_port_base_shorthand(_apply_connector_shorthand(layer))
 

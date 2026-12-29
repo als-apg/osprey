@@ -1,0 +1,23 @@
+name: Demo Light Source
+extends: shared/site.yml
+config:
+  web.config_panel.enabled: false
+  # The Phoebus bridge on the operator console.
+  phoebus:
+    host: 127.0.0.1
+    port: 7979   # its default
+    panels:
+      - overview.bob
+  claude_code.servers.phoebus.enabled: true
+
+  # Every MCP server beside the built-in ones.
+  claude_code.servers:
+    # A second plan lane.
+    bluesky2:
+      extends: bluesky
+    # A second console.
+    screens:
+      extends: phoebus
+      env: {PHOEBUS_BRIDGE_URL: 'http://127.0.0.1:7980'}
+  # The raw terminal beside the chat.
+  web.terminal: true

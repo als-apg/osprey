@@ -48,10 +48,10 @@ PORT_FLOOR = 20000
 #: ``tests/infrastructure/test_ports.py`` fails when a test pins a block or a
 #: store port these ranges do not cover.
 BOOKED_BLOCKS: tuple[range, ...] = (
-    range(20000, 26700),
+    range(20000, 27000),
     range(27100, 27300),
     range(28180, 28200),
-    range(29000, 32000),
+    range(29000, 34000),
     range(40000, 41000),
     range(42000, 43000),
     range(47000, 48000),

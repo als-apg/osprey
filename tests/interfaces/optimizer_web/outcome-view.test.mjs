@@ -341,6 +341,32 @@ describe('a stored run', () => {
     ...overrides,
   });
 
+  test('a run of an earlier environment of that name takes nothing from the new one', () => {
+    const c = context();
+    const config = storedConfig({ objective_direction: 'MAXIMIZE', environment_id: 'old1' });
+    const listed = { ...info, environment_id: 'old1' };
+    /** @param {Record<string, string>|null} channels @returns {StoreEvent[]} */
+    const events = (channels) => [
+      ...storedRun(details({ config, channels })),
+      { type: 'results', list: [listed], error: null },
+      {
+        type: 'environments',
+        list: [{ id: 'injector', name: 'injector', display_name: 'New injector' }],
+        error: null,
+      },
+    ];
+    show(c, events(null));
+    // The names the run recorded, no label; its knobs' channels are not known.
+    expect(c.stage.querySelector('[data-fact="objective"]')?.textContent).toContain('charge');
+    expect(c.stage.querySelector('[data-fact="objective"]')?.textContent).not.toContain('Charge');
+    expect(c.inspector.textContent).not.toContain('New injector');
+    expect(c.actions.loadKnobHistory).not.toHaveBeenCalled();
+    // The channels it wrote to, where the run recorded them.
+    const later = context();
+    show(later, events({ phase_a: 'OLD:A', sol_b: 'OLD:B' }));
+    expect(later.actions.loadKnobHistory).toHaveBeenCalledWith('va', ['OLD:A', 'OLD:B']);
+  });
+
   test('a completed stored run shows the best feasible point the service applied', () => {
     // MAXIMIZE charge with loss < 1: evaluation 2 has the highest charge but
     // breaks the constraint; the service applied evaluation 3 and stored it.

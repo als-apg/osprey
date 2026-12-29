@@ -326,13 +326,6 @@ honest answer to "is this archive still being written". Flipping back to
 A stand-in beside the simulator changes none of this: it is never what the
 recorder samples.
 
-``mock`` is no longer a control-system type. A config or profile that states it
-is refused, and the refusal names the new spelling:
-
-.. code-block:: text
-
-   `mock` is retired: the simulator in process is `control_system.type: virtual_accelerator` with `control_system.connector.virtual_accelerator.serving: in_process` (`osprey set connector=virtual_accelerator config.control_system.connector.virtual_accelerator.serving=in_process`), then rebuild with `osprey build`.
-
 Connecting to the IOC
 =====================
 
@@ -1020,11 +1013,25 @@ that does stops the build. Each wiring record's ``signal``:
 - ``arm``: a monitor's arm setting. Wire one per monitor, naming its
   monitor ``element``.
 - ``armed``: whether that monitor waits for a shot.
+- ``armed_word``: the same flag as one bit of a status word, for a monitor
+  whose machine shows it so. The engine block states the ``bit`` beside the
+  signal, ``0`` to ``30``, and may state a ``background``, the whole number
+  the other bits read, ``0`` when it states none:
+  ``engine: {signal: armed_word, bit: 3, background: 2}`` reads ``10`` while
+  armed and ``2`` otherwise.
+- ``record_count``: how many shots that monitor recorded since the start or
+  the last reset; see *Arming* below.
 - ``turn_x``, ``turn_y``, ``turn_sum``: the monitor's arrays, positions in
-  metres and the sum signal.
+  metres (or the unit ``position_scale`` states) and the sum signal.
 - ``turns_tracked``, ``turns_survived``, ``monitors_reached``,
   ``shot_status``: the ring's read-outs of its last shot, each optional; see
   *The shot's outcome* below. They name no element.
+- ``element_charge``: the charge the last shot brought to its ``element``, as
+  a charge monitor or a toroid reads it: the shot's charge times the share of
+  the bunch alive at the element's entrance on the first turn, in the unit of
+  the ``charge`` input. The element is any the deck holds exactly once, a
+  marker for one, and several records may name one. It starts at ``0``; see
+  *Charge along the way* below.
 - ``rf_switch``: ``0`` sets every cavity's voltage to zero, anything else
   restores the voltages the cavities had, or the one a voltage setpoint
   (:ref:`va-rf-setpoints`) commanded meanwhile. It starts at ``1`` and names
@@ -1042,12 +1049,32 @@ that does stops the build. Each wiring record's ``signal``:
 - ``pulsed_kick``: the setting of a pulsed magnet, which kicks a shot at
   its ``element`` on the first turns only. It starts at its ``start``, ``0``
   when it states none; see *Pulsed magnets* below.
+- ``shot_fault``: a setting no machine has, which makes its ``element`` miss
+  the next shots. It starts at ``0``; see *Rehearsing a missed shot* below.
+- ``delivery_delay``: a setting no machine has, the seconds from a shot to its
+  arrays, ``0`` to ``60``. It starts at ``0`` and names no element; see
+  *Rehearsing a late delivery* below.
 
 Declare ``arm``, ``rf_switch``, ``pilot_tone``, ``stored``, ``offset_*``,
-``mismatch_*`` and ``pulsed_kick`` channels ``role: setpoint``, and each array
+``mismatch_*``, ``pulsed_kick``, ``shot_fault`` and ``delivery_delay`` channels
+``role: setpoint``, and each array
 ``value_type: waveform`` with ``shape: [<samples>]``, here
-``[260]``; every other record is a
-plain float.
+``[260]``. Every other record is a float, and some may have the type of the
+machine's own channel instead:
+
+- ``arm`` may be a ``value_type: bool`` with its ``options``, say
+  ``[Disarm, Arm]``. It then takes a label, a boolean, ``0`` or ``1`` and
+  reads a label, and its limits record states ``writable: true`` and no
+  range.
+- ``armed``, ``armed_word``, ``record_count`` and the shot's read-outs may be
+  a ``value_type: int``.
+
+**A failed model.** A float channel of a model that failed reads NaN. A whole
+number or a label cannot, so it keeps the last value read, or ``0`` where none
+was; the arrays keep the last shot; and a write to ``arm`` is still confirmed.
+A whole-number ``armed`` may therefore read ``0`` over the arrays of an older
+shot, and nothing in the value says so. The alarm does: every channel of the
+model then carries severity ``3`` (invalid) and status ``UDF``.
 
 **The settings.** Only ``injection_element`` is required:
 
@@ -1060,10 +1087,16 @@ plain float.
      - What it sets
    * - ``injection_element``
      - required
-     - The deck element a shot starts at; the deck holds it exactly once.
+     - The deck element a shot starts at; the deck holds it exactly once. On
+       a line (``solve: single_pass``) it is the deck's first element, or the
+       build stops: a bunch launched further on would wrap around from the
+       line's end to the monitors upstream of it.
    * - ``turns``
-     - ``250``
-     - Turns tracked per shot, a whole number of at least 1.
+     - ``250``; ``1`` on a line
+     - Turns tracked per shot, a whole number of at least 1. On a line
+       (``solve: single_pass``) the build stops on any other number than
+       ``1``: the bunch passes it once, and a second turn would send it in
+       again from the line's end. ``samples`` states a longer record.
    * - ``trigger_sample``
      - ``10``
      - Samples before injected turn 1, a whole number of at least 0.
@@ -1144,6 +1177,12 @@ plain float.
    * - ``floor_noise``
      - ``1.0e-3``
      - Position noise sigma where the sum is at the floor, metres.
+   * - ``position_scale``
+     - ``1.0``
+     - Units of a position array per metre, a number above 0, for a machine
+       whose buffers hold another unit: ``1.0e9`` serves nanometres. It is the
+       last factor on ``turn_x`` and ``turn_y``; every setting here, and every
+       read-out error, stays in metres.
    * - ``tone_period``
      - ``10``
      - Samples between pilot-tone spikes, a whole number of at least 1.
@@ -1201,9 +1240,9 @@ not have or a range that ends beyond the deck.
 The tracker checks an aperture at the element's entrance and exit, in the
 element's own frame. So the chamber moves and rolls with an element a scenario
 misaligns: a quadrupole displaced by 1 mm carries its opening 1 mm with it. An
-element that takes no misalignment, a drift for one, keeps its chamber on the
-design axis. A cavity checks no aperture; state the chamber of the drifts
-beside it.
+element that takes no misalignment keeps its chamber on the design axis; a drift
+is one unless ``error_elements`` declares it. A cavity checks no aperture; state
+the chamber of the drifts beside it.
 
 **The injected beam.** A shot launches one bunch in six dimensions, in
 pyAT's coordinates: ``x`` and ``y`` in metres, ``px`` and ``py`` in radians,
@@ -1313,7 +1352,9 @@ block's ``samples`` where it states more. The
 samples before ``trigger_sample`` see the stored beam only, and injected
 turn 1 sits at index ``trigger_sample``. The samples after the last tracked
 turn are not tracked: they read the beam as that turn left it, the same share
-alive at the same place, each with its own noise. The tracking starts at the injection
+alive at the same place, each with its own noise. On a line, a model whose
+settings state ``solve: single_pass``, the bunch has left by then and they
+read no beam. The tracking starts at the injection
 element, so a monitor upstream of it reads the end of each turn. The sum is
 the shot's charge times the share of the bunch still alive times
 ``sum_per_charge``, plus, with the RF on, the stored current held before the
@@ -1600,10 +1641,20 @@ same in every run.
   ``disconnected`` fault holds never arm.
 - A shot reaches the armed monitors only. Their arrays and the shot's
   read-outs are posted, then their ``armed`` drops to ``0``; every other monitor keeps
-  its arrays. A shot with no monitor armed changes nothing.
-- ``armed`` at ``0`` guarantees the shot's arrays are already served, on
-  Channel Access and PVAccess both, so a client may time a shot on ``armed``
-  alone. A shot that arrives before the drop finds those monitors unarmed.
+  its arrays. ``armed_word`` changes with ``armed``, and ``record_count``
+  rises by one in the same step, so it too tells that the arrays are served. A
+  shot that could not be tracked is a record of zeros and is counted. A shot
+  with no monitor armed changes nothing, unless the model
+  wires an ``element_charge``; see *Charge along the way* below.
+- While the model is healthy, ``armed`` drops to ``0`` only after the shot's
+  arrays are served, on Channel Access and PVAccess both, so a client may time
+  a shot on ``armed``, on the word or on the count. None is a guarantee by
+  its value alone: the client also checks the channel's alarm, and takes no
+  arrays at severity ``3``, for a failed model may read ``0`` as well (*A
+  failed model* above). A shot that arrives before the drop finds those
+  monitors unarmed. With a ``delivery_delay`` above ``0`` this does not
+  hold, on purpose: ``armed`` at ``0`` then says the shot was captured, and the
+  count alone that the arrays are served; see *Rehearsing a late delivery* below.
 - A reset or a scenario change returns every monitor to unarmed, every array
   to zeros and every read-out of the shot to ``0``, and is not mistaken for a
   shot.
@@ -1624,13 +1675,80 @@ same in every run.
   apertures is lost within some hundred turns. On a radiating ring
   (:ref:`va-radiation`) it also loses energy every turn.
 
+**Charge along the way.** A model that wires an ``element_charge`` record
+tracks every shot, also one no monitor is armed for, because a charge monitor
+needs no arming. Every tracked shot posts each of these records, also at an
+unchanged value, so a client can tell a new shot by the time stamp. A shot
+that could not be tracked, ``shot_status`` ``2`` or ``3``, measured nothing:
+the record keeps its value and is not posted. A shot no monitor is armed for
+posts the shot's read-outs too, ``turns_survived`` and ``monitors_reached`` at
+``0``, and changes no array. The record holds the shot's charge without noise,
+and its element gets no error of its own from being read. A shot no monitor is
+armed for is tracked for its first turn alone, the turn the charge is read on.
+
+**Rehearsing a missed shot.** A ``shot_fault`` record exists in the simulator
+only; say so in the channel's description. It names a monitor, or an element
+whose ``element_charge`` is read, and every shot reads the value it holds then:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 10 45 45
+
+   * - Value
+     - An armed monitor
+     - An element's charge
+   * - ``0``
+     - Takes the shot.
+     - Takes the shot.
+   * - ``1``
+     - Is not triggered: it stays armed, is not in the shot, and no read-out
+       of the shot counts it.
+     - Keeps its value and is not posted.
+   * - ``2``
+     - Is triggered and delivers nothing: its flag and word clear as after any
+       shot, its arrays and its ``record_count`` stay, and the read-outs of the
+       shot count it.
+     - Keeps its value and is not posted.
+
+A write of any other value is refused, and ``osprey build`` stops on a scenario
+that states one. On a monitor whose charge is read too the fault holds for
+both. Other elements read the shot as without it, and a shot that triggers no
+monitor is tracked only if the model wires an ``element_charge``.
+
+**Rehearsing a late delivery.** The ``delivery_delay`` record exists in the
+simulator only; say so in the channel's description. Every shot reads the value
+it holds then. Above ``0``, a shot goes in three steps, each posted before the
+next one:
+
+1. At the shot, ``armed`` and ``armed_word`` clear, and the shot's read-outs
+   and every ``element_charge`` are posted. The arrays still hold the shot
+   before.
+2. After the delay, the arrays are posted, with the time of their delivery and
+   not of the shot.
+3. ``record_count`` rises.
+
+The delay runs from the shot, and the first step is posted when the tracking
+is done, so a client sees the delay less the tracking time (*Cost* below).
+Choose it longer than that time; if it is shorter, the arrays follow at once,
+still in this order.
+
+A monitor may be armed again from the first step on, and stays armed. Until
+its count was posted it takes no new shot: one that arrives leaves it armed,
+passes it by and does not count it. A shot that could not be tracked delivers
+its zeros late too. A reset or a scenario change drops what waits. A write
+outside ``0`` to ``60`` is refused, and ``osprey build`` stops on a scenario
+that states such a value. With a ``shot_fault`` of ``2`` nothing is ever
+delivered. At ``0`` a shot is served as *Arming* above says, and an ``arm``
+written between the shot and the post of its arrays is lost.
+
 **The shot's outcome.** Four records of the ring, posted with the arrays, say
-what became of the last shot that reached an armed monitor. All are ``0`` at
+what became of the last shot that was tracked. All are ``0`` at
 the start and after a reset.
 
 - ``turns_tracked``: the turns the shot was tracked for: the block's
-  ``turns`` for a tracked shot, whatever became of the beam, and ``0`` for a
-  shot that was not tracked. It does not say the beam survived.
+  ``turns`` for a tracked shot, whatever became of the beam, ``1`` for one
+  tracked for an element's charge alone, and ``0`` for a shot that was not
+  tracked. It does not say the beam survived.
 - ``turns_survived``: the last turn on which at least one particle was alive
   at the last monitor, counting turns from 1. The last monitor is, of the
   monitors that read the shot, the one the beam meets last on its way round
@@ -1680,10 +1798,14 @@ refused. A client timeout shorter than the tracking is the client's.
 
 **Refusals.** ``osprey build`` stops the ring when the block or a record is
 malformed: a missing or repeated ``injection_element``, a value out of range,
-an unknown key, a turn record on a ring without the block, a monitor record
+an unknown key, more than one turn on a line or a shot that starts beyond its
+first element, a turn record on a ring without the block, a monitor record
 without a monitor ``element``, a ring record naming one, a setting not wired
 for write, an array that is not a waveform of the block's samples, any other
-turn record that is not a float, and an input whose
+turn record of a type its signal does not take, a status word with no ``bit``
+or with a ``background`` that sets it, a second ``delivery_delay``, a second
+``shot_fault`` on an element or one on an element no shot is read at, and an
+input whose
 ``engine`` is not one ``{signal: ...}`` the ring reads. The model fails to
 build, with the text in its status channel, when an ``rf_switch`` is wired
 over a deck with no RF cavity. The container refuses to start when an array
@@ -1698,8 +1820,8 @@ Python executor tool (:doc:`/reference/contracts/python-executor`) and in
 ``osprey.apps.sdk``: ``orbit`` (the default) or ``trajectory``. The
 trajectory response is the first-turn response of one particle, without
 jitter, from ``launch`` through the declared apertures. Its rows are the
-monitors' ``turn_x`` and ``turn_y`` records, in the arrays' metres and in the
-order the bunch meets them; every row and column carries its position, the
+monitors' ``turn_x`` and ``turn_y`` records, in metres whatever the arrays'
+``position_scale``, and in the order the bunch meets them; every row and column carries its position, the
 lattice element index counted from ``injection_element``. A monitor wiring
 neither record has no row. It is computed from the deck and settings, not
 from served state, and only a ring with the block that wires such a record

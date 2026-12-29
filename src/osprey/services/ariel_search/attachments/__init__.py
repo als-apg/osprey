@@ -298,12 +298,13 @@ def _collect_screen_records(files: Sequence[EntryAttachment]) -> list[EntryAttac
         return collected
     if len(records) > MAX_RECORDS:
         raise AttachmentValidationError(
-            f"An entry holds at most {MAX_RECORDS} screen records, this one has {len(records)}."
+            f"An entry holds at most {MAX_RECORDS} screen and tool records, "
+            f"this one has {len(records)}."
         )
     try:
         data = write_record_list(records)
     except ValueError as exc:
-        raise AttachmentValidationError(f"Screen records refused: {exc}.") from exc
+        raise AttachmentValidationError(f"Records refused: {exc}.") from exc
     collected.insert(
         position,
         ScreenRecordsFile(

@@ -17,7 +17,9 @@
  * - `status` is the manager's bounded summary: `{available, manager_state,
  *   items_in_queue, items_in_history, running_item_uid, plan_queue_uid,
  *   plan_history_uid, queue_stop_pending, queue_autostart_enabled, ...}`, or
- *   `{available: false, reason}` when the manager could not be read at all.
+ *   `{available: false, reason, detail}` when the status or the list beside
+ *   it could not be read. Such a frame has no uid, and its empty `items` say
+ *   nothing about the queue.
  * - `items` are the manager's own item documents (`item_uid`, `name`,
  *   `kwargs`, `meta.osprey_run_id`); the running item may carry `progress`.
  *
@@ -527,6 +529,18 @@ export function queueChipDetail(state) {
   };
 }
 
+/**
+ * The uid of the queue a summary describes, or `null` when it names none. It is
+ * what a start is bound to.
+ *
+ * @param {QueueStatus|null} status
+ * @returns {string|null}
+ */
+export function queueUid(status) {
+  const uid = status?.plan_queue_uid;
+  return typeof uid === 'string' && uid !== '' ? uid : null;
+}
+
 /** @typedef {{disabled: boolean, reason: string|null}} ControlState */
 /** @typedef {{
  *   body: {cancel: boolean},
@@ -586,7 +600,8 @@ export function queueControls(state) {
   // later, so an empty stopped queue is a legitimate thing to start. It is
   // dead only when there is nothing to arm — already armed, already draining,
   // a manager that cannot be read, or a state this panel cannot name and so
-  // cannot rule out motion from.
+  // cannot rule out motion from — or when the list on screen has no uid, so a
+  // start could not say which list it is for.
   /** @type {ControlState} */
   let start;
   if (!available) {
@@ -597,6 +612,8 @@ export function queueControls(state) {
     start = { disabled: true, reason: unfamiliarStateReason(managerState) };
   } else if (queueArmed(status)) {
     start = { disabled: true, reason: 'The queue is already started.' };
+  } else if (queueUid(status) === null) {
+    start = { disabled: true, reason: 'The queue manager gave no id for this list.' };
   } else {
     start = { disabled: false, reason: null };
   }
@@ -933,7 +950,20 @@ export function abortSuccessMessage(body) {
   return parts.join(' ');
 }
 
-/** @typedef {{hidden: boolean, message: string}} EmptyState */
+/**
+ * What a list says in place of its rows. One with an `icon` is the design
+ * system's centred state (`renderState`); one without is a plain line.
+ *
+ * @typedef {{hidden: boolean, message: string, icon?: string, detail?: string}} EmptyState
+ */
+
+/** @type {Readonly<EmptyState>} */
+const QUEUE_UNKNOWN = Object.freeze({
+  hidden: false,
+  icon: 'triangle-alert',
+  message: 'Queue contents unknown',
+  detail: 'The queue manager could not be read. Stop and Abort are still sent when you click them.',
+});
 
 /**
  * What the queue list says when it shows no rows.
@@ -941,7 +971,7 @@ export function abortSuccessMessage(body) {
  * Gated on KNOWLEDGE, not on count. "Nothing queued." is a positive claim
  * about the manager's contents, and this panel is only entitled to make it
  * when it actually read them: the bridge sends `items: []` alongside an
- * `available: false` summary whenever the manager could not be read, so
+ * `available: false` summary whenever the list could not be read, so
  * counting rows alone renders an outage as an empty queue. An operator who
  * believes that enqueues a duplicate of work that is already pending.
  *
@@ -954,9 +984,7 @@ export function abortSuccessMessage(body) {
 export function queueEmptyState(state) {
   if (state.items.length > 0) return { hidden: true, message: '' };
   const available = Boolean(state.status) && state.status?.available === true;
-  return available
-    ? { hidden: false, message: 'Nothing queued.' }
-    : { hidden: false, message: 'Queue contents unknown — the manager could not be read.' };
+  return available ? { hidden: false, message: 'Nothing queued.' } : QUEUE_UNKNOWN;
 }
 
 /**
@@ -1222,7 +1250,8 @@ export function describeProgress(progress) {
  *
  * Nothing reads a top-level `code`: the queue relay hands the bridge's
  * envelope through untouched, so `code` only ever exists one level down. The
- * sidecar's own 502 is the one refusal with a plain-string detail.
+ * sidecar's own refusals (a bridge it cannot reach, a start that names no
+ * queue) have a plain-string detail.
  *
  * @param {number} status
  * @param {any} body

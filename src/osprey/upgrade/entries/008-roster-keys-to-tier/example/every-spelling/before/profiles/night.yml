@@ -1,0 +1,5 @@
+config:
+  # Who lands where at night.
+  modules.web_terminals.default_persona: readwrite
+  modules.web_terminals.authorization:
+    roles.operator.persona: readonly

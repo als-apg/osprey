@@ -1,0 +1,427 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>Form</class>
+ <widget class="QWidget" name="Form">
+  <property name="geometry"><rect><x>0</x><y>0</y><width>800</width><height>600</height></rect></property>
+  <property name="windowTitle"><string>Storage ring vacuum</string></property>
+  <property name="Title" stdset="0"><string>Storage ring vacuum</string></property>
+  <property name="styleSheet"><string>QWidget#Form {background-color: rgb(244, 246, 248);}</string></property>
+  <widget class="caLabel" name="title">
+   <property name="geometry"><rect><x>20</x><y>12</y><width>420</width><height>30</height></rect></property>
+   <property name="text"><string>Storage ring vacuum</string></property>
+   <property name="alignment"><set>Qt::AlignLeft|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>37</red><green>64</green><blue>97</blue></color></property>
+   <property name="background"><color alpha="0"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+  </widget>
+  <widget class="caLabel" name="beam_label">
+   <property name="geometry"><rect><x>500</x><y>16</y><width>130</width><height>22</height></rect></property>
+   <property name="text"><string>Beam current</string></property>
+   <property name="alignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>91</red><green>105</green><blue>122</blue></color></property>
+   <property name="background"><color alpha="0"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+  </widget>
+  <widget class="caLineEdit" name="beam_current">
+   <property name="geometry"><rect><x>640</x><y>14</y><width>140</width><height>26</height></rect></property>
+   <property name="channel"><string>SR:DIAG:DCCT:01:CURRENT:RB</string></property>
+   <property name="alignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property>
+   <property name="formatType"><enum>caLineEdit::decimal</enum></property>
+   <property name="precisionMode"><enum>caLineEdit::User</enum></property>
+   <property name="precision"><number>1</number></property>
+   <property name="unitsEnabled"><bool>true</bool></property>
+   <property name="colorMode"><enum>caLineEdit::Alarm_Static</enum></property>
+   <property name="foreground"><color alpha="255"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="background"><color alpha="255"><red>24</red><green>33</green><blue>45</blue></color></property>
+   <property name="framePresent"><bool>false</bool></property>
+   <property name="fontScaleMode"><enum>caLineEdit::WidthAndHeight</enum></property>
+  </widget>
+  <widget class="caLabel" name="head_0_0">
+   <property name="geometry"><rect><x>30</x><y>52</y><width>72</width><height>16</height></rect></property>
+   <property name="text"><string>Sector</string></property>
+   <property name="alignment"><set>Qt::AlignLeft|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>91</red><green>105</green><blue>122</blue></color></property>
+   <property name="background"><color alpha="0"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+  </widget>
+  <widget class="caLabel" name="head_0_1">
+   <property name="geometry"><rect><x>128</x><y>52</y><width>88</width><height>16</height></rect></property>
+   <property name="text"><string>Pressure (Torr)</string></property>
+   <property name="alignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>91</red><green>105</green><blue>122</blue></color></property>
+   <property name="background"><color alpha="0"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+  </widget>
+  <widget class="caLabel" name="head_0_2">
+   <property name="geometry"><rect><x>222</x><y>52</y><width>48</width><height>16</height></rect></property>
+   <property name="text"><string>Gauge</string></property>
+   <property name="alignment"><set>Qt::AlignHCenter|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>91</red><green>105</green><blue>122</blue></color></property>
+   <property name="background"><color alpha="0"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+  </widget>
+  <widget class="caLabel" name="head_0_3">
+   <property name="geometry"><rect><x>266</x><y>52</y><width>54</width><height>16</height></rect></property>
+   <property name="text"><string>Valves</string></property>
+   <property name="alignment"><set>Qt::AlignHCenter|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>91</red><green>105</green><blue>122</blue></color></property>
+   <property name="background"><color alpha="0"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+  </widget>
+  <widget class="caLabel" name="head_1_0">
+   <property name="geometry"><rect><x>420</x><y>52</y><width>72</width><height>16</height></rect></property>
+   <property name="text"><string>Sector</string></property>
+   <property name="alignment"><set>Qt::AlignLeft|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>91</red><green>105</green><blue>122</blue></color></property>
+   <property name="background"><color alpha="0"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+  </widget>
+  <widget class="caLabel" name="head_1_1">
+   <property name="geometry"><rect><x>518</x><y>52</y><width>88</width><height>16</height></rect></property>
+   <property name="text"><string>Pressure (Torr)</string></property>
+   <property name="alignment"><set>Qt::AlignRight|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>91</red><green>105</green><blue>122</blue></color></property>
+   <property name="background"><color alpha="0"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+  </widget>
+  <widget class="caLabel" name="head_1_2">
+   <property name="geometry"><rect><x>612</x><y>52</y><width>48</width><height>16</height></rect></property>
+   <property name="text"><string>Gauge</string></property>
+   <property name="alignment"><set>Qt::AlignHCenter|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>91</red><green>105</green><blue>122</blue></color></property>
+   <property name="background"><color alpha="0"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+  </widget>
+  <widget class="caLabel" name="head_1_3">
+   <property name="geometry"><rect><x>656</x><y>52</y><width>54</width><height>16</height></rect></property>
+   <property name="text"><string>Valves</string></property>
+   <property name="alignment"><set>Qt::AlignHCenter|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>91</red><green>105</green><blue>122</blue></color></property>
+   <property name="background"><color alpha="0"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+  </widget>
+  <widget class="caInclude" name="sectors">
+   <property name="geometry"><rect><x>20</x><y>72</y><width>760</width><height>200</height></rect></property>
+   <property name="filename"><string>_sector.ui</string></property>
+   <property name="macro"><string>S=01,V1=01,V2=13;S=02,V1=02,V2=14;S=03,V1=03,V2=15;S=04,V1=04,V2=16;S=05,V1=05,V2=17;S=06,V1=06,V2=18;S=07,V1=07,V2=19;S=08,V1=08,V2=20;S=09,V1=09,V2=21;S=10,V1=10,V2=22;S=11,V1=11,V2=23;S=12,V1=12,V2=24</string></property>
+   <property name="stacking"><enum>caInclude::RowColumn</enum></property>
+   <property name="numberOfItems"><number>12</number></property>
+   <property name="maximumLines"><number>6</number></property>
+   <property name="verticalSpacing"><number>4</number></property>
+   <property name="horizontalSpacing"><number>20</number></property>
+  </widget>
+  <widget class="caCalc" name="high_calc_1">
+   <property name="geometry"><rect><x>0</x><y>0</y><width>0</width><height>0</height></rect></property>
+   <property name="variable"><string>vac_high_1</string></property>
+   <property name="calc"><string>A&gt;0.000000002||B&gt;0.000000002||C&gt;0.000000002||D&gt;0.000000002</string></property>
+   <property name="channel"><string>SR:VAC:GAUGE:SR01:PRESSURE:RB</string></property>
+   <property name="channelB"><string>SR:VAC:GAUGE:SR02:PRESSURE:RB</string></property>
+   <property name="channelC"><string>SR:VAC:GAUGE:SR03:PRESSURE:RB</string></property>
+   <property name="channelD"><string>SR:VAC:GAUGE:SR04:PRESSURE:RB</string></property>
+   <property name="eventSignal"><enum>caCalc::onAnyChange</enum></property>
+  </widget>
+  <widget class="caCalc" name="high_calc_2">
+   <property name="geometry"><rect><x>0</x><y>0</y><width>0</width><height>0</height></rect></property>
+   <property name="variable"><string>vac_high_2</string></property>
+   <property name="calc"><string>A&gt;0.000000002||B&gt;0.000000002||C&gt;0.000000002||D&gt;0.000000002</string></property>
+   <property name="channel"><string>SR:VAC:GAUGE:SR05:PRESSURE:RB</string></property>
+   <property name="channelB"><string>SR:VAC:GAUGE:SR06:PRESSURE:RB</string></property>
+   <property name="channelC"><string>SR:VAC:GAUGE:SR07:PRESSURE:RB</string></property>
+   <property name="channelD"><string>SR:VAC:GAUGE:SR08:PRESSURE:RB</string></property>
+   <property name="eventSignal"><enum>caCalc::onAnyChange</enum></property>
+  </widget>
+  <widget class="caCalc" name="high_calc_3">
+   <property name="geometry"><rect><x>0</x><y>0</y><width>0</width><height>0</height></rect></property>
+   <property name="variable"><string>vac_high_3</string></property>
+   <property name="calc"><string>A&gt;0.000000002||B&gt;0.000000002||C&gt;0.000000002||D&gt;0.000000002</string></property>
+   <property name="channel"><string>SR:VAC:GAUGE:SR09:PRESSURE:RB</string></property>
+   <property name="channelB"><string>SR:VAC:GAUGE:SR10:PRESSURE:RB</string></property>
+   <property name="channelC"><string>SR:VAC:GAUGE:SR11:PRESSURE:RB</string></property>
+   <property name="channelD"><string>SR:VAC:GAUGE:SR12:PRESSURE:RB</string></property>
+   <property name="eventSignal"><enum>caCalc::onAnyChange</enum></property>
+  </widget>
+  <widget class="caCalc" name="blink_calc">
+   <property name="geometry"><rect><x>0</x><y>0</y><width>0</width><height>0</height></rect></property>
+   <property name="variable"><string>vac_blink.{"caqtdm_monitor":{"maxdisplayrate":2}}</string></property>
+   <property name="calc"><string>A&gt;0?A=0:1</string></property>
+   <property name="channel"><string>vac_blink</string></property>
+   <property name="eventSignal"><enum>caCalc::onAnyChange</enum></property>
+  </widget>
+  <widget class="caGraphics" name="status_box">
+   <property name="geometry"><rect><x>20</x><y>286</y><width>760</width><height>40</height></rect></property>
+   <property name="form"><enum>caGraphics::Rectangle</enum></property>
+   <property name="fillstyle"><enum>caGraphics::Filled</enum></property>
+   <property name="lineSize"><number>1</number></property>
+   <property name="foreground"><color alpha="255"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="lineColor"><color alpha="255"><red>176</red><green>186</green><blue>197</blue></color></property>
+   <property name="colorMode"><enum>caGraphics::Static</enum></property>
+  </widget>
+  <widget class="caLabel" name="status_label">
+   <property name="geometry"><rect><x>32</x><y>295</y><width>110</width><height>22</height></rect></property>
+   <property name="text"><string>Ring status</string></property>
+   <property name="alignment"><set>Qt::AlignLeft|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>91</red><green>105</green><blue>122</blue></color></property>
+   <property name="background"><color alpha="0"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+  </widget>
+  <widget class="caLabel" name="status_normal">
+   <property name="geometry"><rect><x>150</x><y>293</y><width>618</width><height>26</height></rect></property>
+   <property name="text"><string>All sectors below 2e-9 Torr</string></property>
+   <property name="alignment"><set>Qt::AlignLeft|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>46</red><green>125</green><blue>50</blue></color></property>
+   <property name="background"><color alpha="0"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+   <property name="visibility"><enum>caLabel::Calc</enum></property>
+   <property name="visibilityCalc"><string>A=0&amp;&amp;B=0&amp;&amp;C=0</string></property>
+   <property name="channel"><string>vac_high_1</string></property>
+   <property name="channelB"><string>vac_high_2</string></property>
+   <property name="channelC"><string>vac_high_3</string></property>
+  </widget>
+  <widget class="caLabel" name="status_high">
+   <property name="geometry"><rect><x>150</x><y>293</y><width>618</width><height>26</height></rect></property>
+   <property name="text"><string>PRESSURE HIGH: see the sector marked CHECK</string></property>
+   <property name="alignment"><set>Qt::AlignHCenter|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>30</red><green>41</green><blue>59</blue></color></property>
+   <property name="background"><color alpha="255"><red>230</red><green>145</green><blue>0</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+   <property name="visibility"><enum>caLabel::Calc</enum></property>
+   <property name="visibilityCalc"><string>(A||B||C)&amp;&amp;D</string></property>
+   <property name="channel"><string>vac_high_1</string></property>
+   <property name="channelB"><string>vac_high_2</string></property>
+   <property name="channelC"><string>vac_high_3</string></property>
+   <property name="channelD"><string>vac_blink</string></property>
+  </widget>
+  <widget class="caLabel" name="status_high_text">
+   <property name="geometry"><rect><x>150</x><y>293</y><width>618</width><height>26</height></rect></property>
+   <property name="text"><string>PRESSURE HIGH: see the sector marked CHECK</string></property>
+   <property name="alignment"><set>Qt::AlignHCenter|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>166</red><green>77</green><blue>0</blue></color></property>
+   <property name="background"><color alpha="0"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+   <property name="visibility"><enum>caLabel::Calc</enum></property>
+   <property name="visibilityCalc"><string>(A||B||C)&amp;&amp;!D</string></property>
+   <property name="channel"><string>vac_high_1</string></property>
+   <property name="channelB"><string>vac_high_2</string></property>
+   <property name="channelC"><string>vac_high_3</string></property>
+   <property name="channelD"><string>vac_blink</string></property>
+  </widget>
+  <widget class="caStripPlot" name="history">
+   <property name="geometry"><rect><x>20</x><y>340</y><width>500</width><height>240</height></rect></property>
+   <property name="Title"><string>Beam current and sector 3 pressure</string></property>
+   <property name="TitleY"><string>mA</string></property>
+   <property name="channels"><string>SR:DIAG:DCCT:01:CURRENT:RB;SR:VAC:GAUGE:SR03:PRESSURE:RB</string></property>
+   <property name="period"><double>5.000000000000000</double></property>
+   <property name="units"><enum>caStripPlot::Minute</enum></property>
+   <property name="color_1"><color alpha="255"><red>21</red><green>101</green><blue>192</blue></color></property>
+   <property name="color_2"><color alpha="255"><red>166</red><green>77</green><blue>0</blue></color></property>
+   <property name="YaxisScalingMin_1"><enum>caStripPlot::User</enum></property>
+   <property name="YaxisScalingMax_1"><enum>caStripPlot::User</enum></property>
+   <property name="YaxisLimitsMin_1"><double>497.000000000000000</double></property>
+   <property name="YaxisLimitsMax_1"><double>501.000000000000000</double></property>
+   <property name="YaxisScalingMin_2"><enum>caStripPlot::User</enum></property>
+   <property name="YaxisScalingMax_2"><enum>caStripPlot::User</enum></property>
+   <property name="YaxisLimitsMin_2"><double>0.000000000000000</double></property>
+   <property name="YaxisLimitsMax_2"><double>0.000000010000000</double></property>
+   <property name="background"><color alpha="255"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="foreground"><color alpha="255"><red>244</red><green>246</green><blue>248</blue></color></property>
+   <property name="scaleColor"><color alpha="255"><red>30</red><green>41</green><blue>59</blue></color></property>
+   <property name="gridColor"><color alpha="255"><red>176</red><green>186</green><blue>197</blue></color></property>
+   <property name="LegendEnabled"><bool>false</bool></property>
+  </widget>
+  <widget class="caLabel" name="key_current">
+   <property name="geometry"><rect><x>74</x><y>582</y><width>170</width><height>14</height></rect></property>
+   <property name="text"><string>Beam current, 497 to 501 mA</string></property>
+   <property name="alignment"><set>Qt::AlignLeft|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>21</red><green>101</green><blue>192</blue></color></property>
+   <property name="background"><color alpha="0"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+  </widget>
+  <widget class="caLabel" name="key_pressure">
+   <property name="geometry"><rect><x>270</x><y>582</y><width>250</width><height>14</height></rect></property>
+   <property name="text"><string>Sector 3 pressure, 0 to 1e-8 Torr</string></property>
+   <property name="alignment"><set>Qt::AlignLeft|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>166</red><green>77</green><blue>0</blue></color></property>
+   <property name="background"><color alpha="0"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+  </widget>
+  <widget class="caGraphics" name="valve_box">
+   <property name="geometry"><rect><x>536</x><y>340</y><width>244</width><height>240</height></rect></property>
+   <property name="form"><enum>caGraphics::Rectangle</enum></property>
+   <property name="fillstyle"><enum>caGraphics::Filled</enum></property>
+   <property name="lineSize"><number>1</number></property>
+   <property name="foreground"><color alpha="255"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="lineColor"><color alpha="255"><red>176</red><green>186</green><blue>197</blue></color></property>
+   <property name="colorMode"><enum>caGraphics::Static</enum></property>
+  </widget>
+  <widget class="caLabel" name="valve_title">
+   <property name="geometry"><rect><x>550</x><y>350</y><width>216</width><height>22</height></rect></property>
+   <property name="text"><string>Gate valve 03</string></property>
+   <property name="alignment"><set>Qt::AlignLeft|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>37</red><green>64</green><blue>97</blue></color></property>
+   <property name="background"><color alpha="0"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+  </widget>
+  <widget class="caLabel" name="valve_sector">
+   <property name="geometry"><rect><x>550</x><y>374</y><width>216</width><height>16</height></rect></property>
+   <property name="text"><string>Sector 3</string></property>
+   <property name="alignment"><set>Qt::AlignLeft|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>91</red><green>105</green><blue>122</blue></color></property>
+   <property name="background"><color alpha="0"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+  </widget>
+  <widget class="caLabel" name="sp_label">
+   <property name="geometry"><rect><x>550</x><y>406</y><width>84</width><height>20</height></rect></property>
+   <property name="text"><string>Setpoint</string></property>
+   <property name="alignment"><set>Qt::AlignLeft|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>91</red><green>105</green><blue>122</blue></color></property>
+   <property name="background"><color alpha="0"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+  </widget>
+  <widget class="caToggleButton" name="valve_sp">
+   <property name="geometry"><rect><x>640</x><y>404</y><width>126</width><height>22</height></rect></property>
+   <property name="text"><string>Open</string></property>
+   <property name="channel"><string>SR:VAC:VALVE:03:OPEN:SP</string></property>
+   <property name="trueValue"><string>1</string></property>
+   <property name="falseValue"><string>0</string></property>
+   <property name="foreground"><color alpha="255"><red>30</red><green>41</green><blue>59</blue></color></property>
+   <property name="background"><color alpha="255"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caToggleButton::Static</enum></property>
+  </widget>
+  <widget class="caLabel" name="rb_label">
+   <property name="geometry"><rect><x>550</x><y>446</y><width>84</width><height>20</height></rect></property>
+   <property name="text"><string>Readback</string></property>
+   <property name="alignment"><set>Qt::AlignLeft|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>91</red><green>105</green><blue>122</blue></color></property>
+   <property name="background"><color alpha="0"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+  </widget>
+  <widget class="caLabel" name="rb_open">
+   <property name="geometry"><rect><x>640</x><y>444</y><width>126</width><height>24</height></rect></property>
+   <property name="text"><string>OPEN</string></property>
+   <property name="alignment"><set>Qt::AlignHCenter|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="background"><color alpha="255"><red>46</red><green>125</green><blue>50</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+   <property name="visibility"><enum>caLabel::Calc</enum></property>
+   <property name="visibilityCalc"><string>A=1&amp;&amp;B=0</string></property>
+   <property name="channel"><string>SR:VAC:VALVE:03:POSITION:OPEN</string></property>
+   <property name="channelB"><string>SR:VAC:VALVE:03:POSITION:CLOSED</string></property>
+  </widget>
+  <widget class="caLabel" name="rb_closed">
+   <property name="geometry"><rect><x>640</x><y>444</y><width>126</width><height>24</height></rect></property>
+   <property name="text"><string>CLOSED</string></property>
+   <property name="alignment"><set>Qt::AlignHCenter|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>30</red><green>41</green><blue>59</blue></color></property>
+   <property name="background"><color alpha="255"><red>230</red><green>145</green><blue>0</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+   <property name="visibility"><enum>caLabel::Calc</enum></property>
+   <property name="visibilityCalc"><string>A=0&amp;&amp;B=1</string></property>
+   <property name="channel"><string>SR:VAC:VALVE:03:POSITION:OPEN</string></property>
+   <property name="channelB"><string>SR:VAC:VALVE:03:POSITION:CLOSED</string></property>
+  </widget>
+  <widget class="caLabel" name="rb_between">
+   <property name="geometry"><rect><x>640</x><y>444</y><width>126</width><height>24</height></rect></property>
+   <property name="text"><string>IN BETWEEN</string></property>
+   <property name="alignment"><set>Qt::AlignHCenter|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>30</red><green>41</green><blue>59</blue></color></property>
+   <property name="background"><color alpha="255"><red>207</red><green>213</green><blue>220</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+   <property name="visibility"><enum>caLabel::Calc</enum></property>
+   <property name="visibilityCalc"><string>C=1||A=0&amp;&amp;B=0</string></property>
+   <property name="channel"><string>SR:VAC:VALVE:03:POSITION:OPEN</string></property>
+   <property name="channelB"><string>SR:VAC:VALVE:03:POSITION:CLOSED</string></property>
+   <property name="channelC"><string>SR:VAC:VALVE:03:STATUS:MOVING</string></property>
+  </widget>
+  <widget class="caLabel" name="state_0">
+   <property name="geometry"><rect><x>550</x><y>484</y><width>150</width><height>20</height></rect></property>
+   <property name="text"><string>Ready</string></property>
+   <property name="alignment"><set>Qt::AlignLeft|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>91</red><green>105</green><blue>122</blue></color></property>
+   <property name="background"><color alpha="0"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+  </widget>
+  <widget class="caLed" name="state_led_0">
+   <property name="geometry"><rect><x>742</x><y>484</y><width>20</width><height>20</height></rect></property>
+   <property name="channel"><string>SR:VAC:VALVE:03:STATUS:READY</string></property>
+   <property name="ledWidth"><number>16</number></property>
+   <property name="ledHeight"><number>16</number></property>
+   <property name="trueValue"><string>1</string></property>
+   <property name="falseValue"><string>0</string></property>
+   <property name="trueColor"><color alpha="255"><red>46</red><green>125</green><blue>50</blue></color></property>
+   <property name="falseColor"><color alpha="255"><red>207</red><green>213</green><blue>220</blue></color></property>
+   <property name="undefinedColor"><color alpha="255"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="gradientEnabled"><bool>false</bool></property>
+   <property name="colorMode"><enum>caLed::Static</enum></property>
+  </widget>
+  <widget class="caLabel" name="state_1">
+   <property name="geometry"><rect><x>550</x><y>512</y><width>150</width><height>20</height></rect></property>
+   <property name="text"><string>Fault</string></property>
+   <property name="alignment"><set>Qt::AlignLeft|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>91</red><green>105</green><blue>122</blue></color></property>
+   <property name="background"><color alpha="0"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+  </widget>
+  <widget class="caLed" name="state_led_1">
+   <property name="geometry"><rect><x>742</x><y>512</y><width>20</width><height>20</height></rect></property>
+   <property name="channel"><string>SR:VAC:VALVE:03:STATUS:FAULT</string></property>
+   <property name="ledWidth"><number>16</number></property>
+   <property name="ledHeight"><number>16</number></property>
+   <property name="trueValue"><string>1</string></property>
+   <property name="falseValue"><string>0</string></property>
+   <property name="trueColor"><color alpha="255"><red>198</red><green>40</green><blue>40</blue></color></property>
+   <property name="falseColor"><color alpha="255"><red>207</red><green>213</green><blue>220</blue></color></property>
+   <property name="undefinedColor"><color alpha="255"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="gradientEnabled"><bool>false</bool></property>
+   <property name="colorMode"><enum>caLed::Static</enum></property>
+  </widget>
+  <widget class="caLabel" name="state_2">
+   <property name="geometry"><rect><x>550</x><y>540</y><width>150</width><height>20</height></rect></property>
+   <property name="text"><string>Gauge trip</string></property>
+   <property name="alignment"><set>Qt::AlignLeft|Qt::AlignVCenter</set></property>
+   <property name="fontScaleMode"><enum>caLabel::Height</enum></property>
+   <property name="foreground"><color alpha="255"><red>91</red><green>105</green><blue>122</blue></color></property>
+   <property name="background"><color alpha="0"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="colorMode"><enum>caLabel::Static</enum></property>
+  </widget>
+  <widget class="caLed" name="state_led_2">
+   <property name="geometry"><rect><x>742</x><y>540</y><width>20</width><height>20</height></rect></property>
+   <property name="channel"><string>SR:VAC:GAUGE:SR03:STATUS:TRIP</string></property>
+   <property name="ledWidth"><number>16</number></property>
+   <property name="ledHeight"><number>16</number></property>
+   <property name="trueValue"><string>1</string></property>
+   <property name="falseValue"><string>0</string></property>
+   <property name="trueColor"><color alpha="255"><red>198</red><green>40</green><blue>40</blue></color></property>
+   <property name="falseColor"><color alpha="255"><red>207</red><green>213</green><blue>220</blue></color></property>
+   <property name="undefinedColor"><color alpha="255"><red>255</red><green>255</green><blue>255</blue></color></property>
+   <property name="gradientEnabled"><bool>false</bool></property>
+   <property name="colorMode"><enum>caLed::Static</enum></property>
+  </widget>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

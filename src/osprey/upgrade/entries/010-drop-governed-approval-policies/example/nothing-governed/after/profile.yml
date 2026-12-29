@@ -1,0 +1,4 @@
+config:
+    approval.default_policy: always
+    approval.tools.entry_create: always
+    approval.tools.queue_stop: skip

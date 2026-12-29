@@ -1,0 +1,4 @@
+# The ring at the light source.
+schema: osprey.facility.identity/1
+code: demo
+name: Demo ring

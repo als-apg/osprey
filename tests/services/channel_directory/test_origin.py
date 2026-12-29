@@ -20,7 +20,7 @@ import osprey.channel_roster as channel_roster
 from osprey.services import channel_directory
 from osprey.services.channel_directory import origin
 from osprey.services.channel_directory.origin import NormalisedAddress, mark, normalise_address
-from tests._facility_file import FACILITY_V6, write_facility_v4
+from tests._facility_file import FACILITY_V7, write_facility_v4
 
 
 @pytest.fixture(autouse=True)
@@ -115,7 +115,7 @@ class TestMark:
 
     @pytest.mark.parametrize(
         "payload",
-        ["{not json", json.dumps({"schema": FACILITY_V6, "channels": []})],
+        ["{not json", json.dumps({"schema": FACILITY_V7, "channels": []})],
         ids=["corrupt", "empty"],
     )
     def test_any_other_absence_marks_unknown_too(self, tmp_path: Path, payload: str) -> None:

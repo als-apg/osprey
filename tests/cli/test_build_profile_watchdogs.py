@@ -459,24 +459,6 @@ def test_profile_classification_takes_in_the_facility_servers(
 
 
 @pytest.mark.parametrize(
-    "config",
-    [
-        {"control_system.write_tools": ["mcp__site__push"]},
-        {"control_system": {"write_tools": ["mcp__site__push"]}},
-    ],
-)
-def test_profile_classification_takes_in_the_control_system_extras(
-    tmp_path: Path, config: dict[str, Any]
-) -> None:
-    _files(tmp_path, "a")
-    profile = _parse_profile(
-        {"name": "w", "config": config, "watchdogs": {"a": _agent(tools=["mcp__site__push"])}}
-    )
-    with pytest.raises(BuildProfileError, match="reaches write tools"):
-        profile.validate(tmp_path)
-
-
-@pytest.mark.parametrize(
     ("config", "servers", "tool"),
     [
         pytest.param(

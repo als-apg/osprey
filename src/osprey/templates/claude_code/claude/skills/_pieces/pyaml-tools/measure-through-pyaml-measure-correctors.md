@@ -1,1 +1,1 @@
-  - `correctors`: corrector setpoint addresses, for {pyaml_correcting_kinds} only; omit for every corrector.
+  - `correctors`: corrector device ids, for {pyaml_correcting_kinds} only; omit for every corrector. A result names each corrector by its device and shows its setpoint address where it has one.

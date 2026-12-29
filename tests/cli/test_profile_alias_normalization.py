@@ -374,23 +374,17 @@ def test_a_profile_with_no_preset_anywhere_gets_the_default(tmp_path: Path) -> N
 def test_a_profile_naming_a_bundle_is_refused(tmp_path: Path) -> None:
     """The one thing a profile may not say about the app template.
 
-    The refusal itself, and the reason it is worded the way it is, are pinned
-    in ``test_profile_unknown_keys.py``; asserted here because this file is
-    where the preset-side/profile-side split lives.
+    Asserted here because this file is where the preset-side/profile-side split
+    lives.
     """
     profile = _write_yaml(tmp_path / "p.yml", {"name": "p", "app_template": "hello_world"})
 
-    with pytest.raises(BuildProfileError, match="no longer a profile key"):
+    with pytest.raises(BuildProfileError, match="Unknown profile key.*'app_template'"):
         resolve_build_profile(profile, None)
 
 
-def test_the_old_field_spelling_is_an_ordinary_unknown_key(tmp_path: Path) -> None:
-    """The retired ``data_bundle`` key was never a profile spelling.
-
-    It gets the generic message rather than the expand one: nothing OSPREY ever
-    emitted wrote that key into a profile, so a file carrying it is a typo, not
-    a profile from an older release.
-    """
+def test_the_bundle_field_spelling_is_an_unknown_key(tmp_path: Path) -> None:
+    """``data_bundle`` is no profile key either."""
     profile = _write_yaml(tmp_path / "p.yml", {"name": "p", "data_bundle": "hello_world"})
 
     with pytest.raises(BuildProfileError) as excinfo:

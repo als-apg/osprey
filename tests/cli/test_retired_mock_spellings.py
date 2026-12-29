@@ -1,15 +1,10 @@
-"""Every spelling of the retired ``mock`` type is refused, naming the new one.
+"""The simulator in process is a venue of ``virtual_accelerator``, not a type.
 
-The refusals ``mock`` shares with the other retired type, ``live_standin``, are
-tabled here for both; the rest of that type's tests are in
-``test_retired_standin_type.py``.
-
-The simulator in process is ``control_system.type: virtual_accelerator`` with
-``control_system.connector.virtual_accelerator.serving: in_process``. A profile,
-an ``osprey set`` line or a connector build that still says ``mock`` is refused
-at the site it reaches first, and each refusal quotes the same sentence, so an
-operator reads one fix wherever they meet it. The ``serving`` leaf is refused
-too where no reader can honour it.
+It is ``control_system.type: virtual_accelerator`` with
+``control_system.connector.virtual_accelerator.serving: in_process``. The build
+refuses the ``serving`` leaf where no reader can honour it, and ``osprey set``
+refuses the types ``mock`` and ``live_standin``, naming the new spelling. The
+rest of the second type's tests are in ``test_retired_standin_type.py``.
 """
 
 from __future__ import annotations
@@ -19,78 +14,14 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from osprey.cli.build_profile import _parse_profile
 from osprey.cli.build_profile_deploy import limits_block_errors
 from osprey.cli.set_cmd import set as set_command
-from osprey_connectors.errors import BuildProfileError
-from osprey_connectors.types import retired_type_message
 
-#: Each retired type, with the fix every refusal of that name names.
+#: Each retired type, with the fix `osprey set` names for it.
 NEW_SPELLING = {
     "mock": "control_system.connector.virtual_accelerator.serving: in_process",
     "live_standin": "the stand-in's connector type is `standin`",
 }
-
-
-@pytest.mark.parametrize("retired", NEW_SPELLING)
-def test_the_connector_shorthand_is_refused(retired: str) -> None:
-    with pytest.raises(BuildProfileError) as caught:
-        _parse_profile({"name": "x", "connector": retired})
-
-    assert str(caught.value) == retired_type_message(retired)
-    assert NEW_SPELLING[retired] in str(caught.value)
-
-
-@pytest.mark.parametrize(
-    ("config", "retired"),
-    [
-        pytest.param({"control_system.type": "mock"}, "mock", id="mock-dotted"),
-        pytest.param({"control_system": {"type": "mock"}}, "mock", id="mock-nested"),
-        pytest.param(
-            {"control_system.type": "live_standin"}, "live_standin", id="live_standin-dotted"
-        ),
-        pytest.param(
-            {"control_system": {"type": "live_standin"}}, "live_standin", id="live_standin-nested"
-        ),
-    ],
-)
-def test_a_retired_type_value_is_refused(config: dict, retired: str) -> None:
-    errors = limits_block_errors(config)
-
-    assert len(errors) == 1
-    assert retired_type_message(retired) in errors[0]
-
-
-@pytest.mark.parametrize(
-    ("config", "retired"),
-    [
-        pytest.param(
-            {
-                "control_system.type": "virtual_accelerator",
-                "control_system.connector.mock.response_delay_ms": 10,
-            },
-            "mock",
-            id="mock-dotted-leaf",
-        ),
-        pytest.param(
-            {"control_system": {"type": "epics", "connector": {"mock": {}, "epics": {}}}},
-            "mock",
-            id="mock-empty-nested-block",
-        ),
-        pytest.param(
-            {"control_system.type": "epics", "control_system.connector.live_standin.prefix": "S:"},
-            "live_standin",
-            id="live_standin-dotted-leaf",
-        ),
-    ],
-)
-def test_a_leftover_retired_block_is_refused(config: dict, retired: str) -> None:
-    """A leftover block would count as a real machine when ``live`` is derived."""
-    errors = limits_block_errors(config)
-
-    assert len(errors) == 1
-    assert f"`control_system.connector.{retired}` block" in errors[0]
-    assert NEW_SPELLING[retired] in errors[0]
 
 
 def test_a_serving_value_outside_the_two_venues_is_refused() -> None:

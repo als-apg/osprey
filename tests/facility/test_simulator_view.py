@@ -372,7 +372,7 @@ def test_variables_carries_its_schema_and_key_sets(built_demo: BuiltProject) -> 
     facility = built_demo.facility
 
     assert set(variables) == {"schema", "code", "models", "channels"}
-    assert variables["schema"] == "osprey.facility.simulator/5"
+    assert variables["schema"] == "osprey.facility.simulator/6"
     assert variables["code"] == facility["identity"]["code"]
     assert [model["name"] for model in variables["models"]] == sorted(
         model["name"] for model in facility["models"]

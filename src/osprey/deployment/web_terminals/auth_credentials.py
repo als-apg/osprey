@@ -738,11 +738,11 @@ def _private_override(project_env: dict[str, str], suffix: str) -> str:
 def retired_password_default_errors(env_defaults: Any) -> list[str]:
     """One refusal when a profile's ``env.defaults`` declares a login password.
 
-    ``env.defaults.OSPREY_AUTH_PW_<USER>`` is where a preset used to publish a
-    demo password. A published password is declared on the login's roster
-    entry, and nothing reads it from ``env.defaults``: left there, it would
-    still reach ``.env`` at ``osprey init`` and be hashed in as if an operator
-    had chosen it. The message names the keys and never a value.
+    A published password is declared on the login's roster entry. ``osprey
+    init`` copies every ``env.defaults`` value into ``.env``, and a password
+    there is hashed in as one an operator chose, so everybody who can read the
+    repository would know the password of a login that looks private. The
+    message names the keys and never a value.
 
     Args:
         env_defaults: The profile's ``env.defaults`` mapping.
@@ -763,10 +763,9 @@ def retired_password_default_errors(env_defaults: Any) -> list[str]:
     return [
         f"env.defaults declares {', '.join(names)}. A web-terminal login's password is not "
         "an env default: a published starting password is `password:` on the login's entry "
-        "under modules.web_terminals.users, and a private one is a line in .env. Run "
-        "`osprey init . --revalidate`, which deletes the defaults a preset wrote, or delete "
-        "them yourself; then run `osprey users passwd <user>` for every login that still "
-        "has the old password"
+        "under modules.web_terminals.users, and a private one is a line in .env. Delete "
+        "each from env.defaults, then run `osprey users passwd <user>` for every login "
+        "that still has the old password"
     ]
 
 

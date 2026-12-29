@@ -108,6 +108,8 @@ class TurnReading:
         x: The survivors' horizontal centroid in metres, NaN where none is alive.
         y: The survivors' vertical centroid in metres, NaN where none is alive.
         alive: The share of the launched particles alive, from 0 to 1.
+        passed: Per watched element, in the caller's order, the share alive
+            at its entrance on the first turn.
         turns_survived: The last turn on which a particle was alive at the
             last monitor, the one the beam meets last on its way round from
             the injection; turns count from 1, and 0 is a beam that never
@@ -121,6 +123,7 @@ class TurnReading:
     x: np.ndarray
     y: np.ndarray
     alive: np.ndarray
+    passed: np.ndarray
     turns_survived: int = 0
     monitors_reached: int = 0
 
@@ -666,6 +669,7 @@ def track_shot(
     offset: Sequence[float] = (0.0,) * 6,
     pulsed: Sequence[PulsedKick] = (),
     processes: int = 1,
+    watched: Sequence[int] = (),
 ) -> TurnReading:
     """Track one shot from the injection element for ``turns`` turns.
 
@@ -691,6 +695,9 @@ def track_shot(
             in ``lattice``.
         processes: The processes the bunch is tracked on; see
             :func:`track_particles`.
+        watched: The indexes in ``lattice`` of the elements whose beam loss
+            is read (:attr:`TurnReading.passed`); one may be a monitor, or
+            stand twice.
 
     Returns:
         The reading per monitor and turn.
@@ -704,9 +711,10 @@ def track_shot(
     start = int(injection)
     length = len(lattice)
     rotated = lattice.rotate(start)
-    places = (np.asarray(monitors, dtype=np.int64) - start) % length
-    order = np.argsort(places, kind="stable")
-    refpts = places[order].astype(np.uint32)
+    places = (np.asarray([*monitors, *watched], dtype=np.int64) - start) % length
+    # pyAT takes each place once and in order; ``rows`` finds each caller's again.
+    refpts, rows = np.unique(places, return_inverse=True)
+    rows, passed = rows[: len(monitors)], rows[len(monitors) :]
     if shape is None:
         shape = np.zeros((6, 1), dtype=np.float64)
     particles = launched_bunch(launch, shape, key=key, shot=shot, jitter=jitter, offset=offset)
@@ -716,12 +724,12 @@ def track_shot(
     ]
     first = pulsed_lattices(rotated, kicks, turns)
     alive, x, y = track_particles(rotated, particles, refpts, turns, first, processes=processes)
-    seen = alive > 0.0  # per monitor in ring order from the injection, and turn
-    rows = np.argsort(order)  # each caller's monitor's row in ring order
+    seen = alive[np.sort(rows)] > 0.0  # per monitor in ring order from the injection, and turn
     return TurnReading(
         x=x[rows],
         y=y[rows],
         alive=alive[rows],
+        passed=alive[passed, 0],
         turns_survived=int(np.count_nonzero(seen[-1])) if len(seen) else 0,
         monitors_reached=int(np.count_nonzero(seen[:, 0])),
     )

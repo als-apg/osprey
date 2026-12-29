@@ -47,7 +47,7 @@ def _orm(**changes: Any) -> dict[str, Any]:
         "variables": ["SR_COR1_h", "SR_COR1_v"],
         "data_file": "/exec/pyaml_measure_orm.json",
         "moved": [["SCOR:H:SP", 0.25]],
-        "restored": [],
+        "restored": ["SCOR:H:SP"],
         "missing": {},
     } | changes
 
@@ -182,12 +182,38 @@ def test_a_moved_that_is_not_address_value_pairs_is_an_error(moved: Any):
 
 def test_a_result_names_the_moved_setpoints_that_were_written_back():
     moved = [["SCOR:H:SP", 0.25], ["SCOR:V:SP", 0.5]]
-    line = _stopped_orm() | {"moved": moved, "restored": ["SCOR:V:SP"]}
+    why = {"SCOR:H:SP": "the run stopped before it was written back"}
+    line = _stopped_orm() | {"moved": moved, "restored": ["SCOR:V:SP"], "not_restored": why}
 
     result = parse_measure_result(_line(**line), "orm", matrix=True)
 
     assert result["moved"] == moved
     assert result["restored"] == ["SCOR:V:SP"]
+    assert result["not_restored"] == why
+
+
+def test_a_result_with_every_moved_setpoint_back_has_no_not_restored():
+    assert "not_restored" not in parse_measure_result(_line(**_orm()), "orm", matrix=True)
+
+
+@pytest.mark.parametrize(
+    "not_restored",
+    [
+        pytest.param(None, id="left-out"),
+        pytest.param({}, id="empty"),
+        pytest.param({"SCOR:H:SP": ""}, id="no-reason"),
+        pytest.param({"SCOR:H:SP": "why", "SCOR:V:SP": "why"}, id="names-one-that-is-back"),
+        pytest.param({"SCOR:H:SP": "why", "RF:SP": "why"}, id="names-one-never-moved"),
+    ],
+)
+def test_restored_and_not_restored_must_cover_what_moved(not_restored: Any):
+    moved = [["SCOR:H:SP", 0.25], ["SCOR:V:SP", 0.5]]
+    line = _stopped_orm() | {"moved": moved, "restored": ["SCOR:V:SP"]}
+    if not_restored is not None:
+        line["not_restored"] = not_restored
+
+    with pytest.raises(MeasureResultError, match="not_restored"):
+        parse_measure_result(_line(**line), "orm", matrix=True)
 
 
 @pytest.mark.parametrize(
@@ -227,7 +253,8 @@ def test_a_completed_line_that_names_something_missing_is_an_error():
 def test_a_non_finite_before_value_is_spelled():
     moved = [["SCOR:H:SP", "nan"], ["SCOR:V:SP", "-inf"], ["RF:SP", 5.0e8]]
 
-    result = parse_measure_result(_line(**_orm(moved=moved)), "orm", matrix=True)
+    back = [address for address, _before in moved]
+    result = parse_measure_result(_line(**_orm(moved=moved, restored=back)), "orm", matrix=True)
 
     assert result["moved"] == moved
 
@@ -343,7 +370,7 @@ def _labels(render: Path) -> Any:
     return measure_labels(render, "SR", render / "data/pyaml/SR/configuration.yaml")
 
 
-def test_orm_rows_and_columns_are_labelled_by_address_and_device(render: Path):
+def test_orm_rows_and_columns_are_labelled_by_device_and_address(render: Path):
     labelled = label_result(_orm(), _labels(render))
 
     assert labelled["rows"] == [
@@ -354,7 +381,8 @@ def test_orm_rows_and_columns_are_labelled_by_address_and_device(render: Path):
         {"name": "SR_COR1_h", "address": "SCOR:H:SP", "device": "SR/COR1"},
         {"name": "SR_COR1_v", "address": "SCOR:V:SP", "device": "SR/COR1"},
     ]
-    assert labelled["deltas"] == {"SCOR:H:SP": 1e-5, "SCOR:V:SP": 1e-5}
+    # One device steering both planes is two magnets: each step goes by its magnet's name.
+    assert labelled["deltas"] == {"SR_COR1_h": 1e-5, "SR_COR1_v": 1e-5}
     assert "observables" not in labelled and "variables" not in labelled
 
 
@@ -458,7 +486,7 @@ def test_labels_refuse_a_v3_facility_file_naming_the_rebuild(render: Path, tmp_p
 
     assert str(raised.value) == (
         f"{path} is osprey.facility.facility/3; this reader reads "
-        "osprey.facility.facility/6 -- rebuild with osprey build"
+        "osprey.facility.facility/7 -- rebuild with osprey build"
     )
 
 

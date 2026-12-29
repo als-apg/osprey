@@ -330,12 +330,14 @@ boundary with limits enforcement and timeout protection, not a sandbox; see
 - ``execute`` -- Execute Python code with safety checks, process isolation, and timeout.
 - ``execute_file`` -- Execute a Python file from the workspace with the same safety envelope as ``execute``.
 
-Four more tools are registered only when the render's facility facts record a pyAML view
+Five more tools are registered only when the render's facility facts record a pyAML view
 (see :doc:`/how-to/pyaml/index`):
 
 - ``pyaml_measure`` -- Measure a response matrix or the chromaticity with pyAML on the
   control target. It steps setpoints, so it is a write: see :ref:`A pyAML tool
   <architecture-safety-chain-pyaml-tool>`.
+- ``pyaml_measure_preview`` -- Compute what a measurement would write to the shared
+  supplies of a magnet and store it as a record ``pyaml_measure`` takes. Read-only.
 - ``pyaml_correct`` -- Compute a tune or chromaticity correction and store it as a
   record. Read-only.
 - ``pyaml_apply`` -- Write a stored correction to the control target. A write, gated
@@ -366,11 +368,11 @@ and entry creation with attachments.
 - ``sql_query`` -- Execute a read-only SQL query against the logbook database.
 - ``entry_get`` -- Get a single logbook entry by its ID.
 - ``entries_by_ids`` -- Get multiple logbook entries by their IDs in a single call.
-- ``entry_screen_record`` -- Read one of an entry's screen records in pages: the channels, values and writes of a logged screen.
+- ``entry_screen_record`` -- Read one of an entry's records in pages: the channels, values and writes of a logged screen, or the settings, channels and curves of a logged tool.
 - ``attachment_view`` -- Look at one viewable picture attached to an entry (hidden when ``ariel.attachments.view.enabled`` is off).
 - ``entry_open`` -- Show an entry, and optionally one of its pictures enlarged, in the ARIEL web panel.
 - ``attachment_to_artifact`` -- Copy one viewable picture into the artifact gallery and select it there (hidden when ``ariel.attachments.view.enabled`` is off).
-- ``entry_create`` -- Create a new logbook entry, optionally with file attachments.
+- ``entry_create`` -- Create a new logbook entry, optionally with file attachments, or add files to the open draft of logged screens and tools.
 - ``entry_publish`` -- Publish an existing ARIEL entry to the facility logbook.
 - ``capabilities`` -- Report available ARIEL search capabilities.
 - ``status`` -- Get ARIEL service health, database connectivity, and statistics.
@@ -446,11 +448,17 @@ the agent drafts a run and a person starts it. A tool that reads a machine
 (``environment_status``, ``read_observables``, ``initial_bounds``) asks about
 the session's control target, as every app does, and a draft is always for
 that target: ``create_draft`` and ``update_draft`` refuse a config naming
-another.
+another. The service also refuses a draft with a knob the channel limits refuse.
+
+No tool creates, changes or deletes an environment. An admin does that in the
+OPTIMIZER panel (:doc:`/how-to/optimizer/environments`), and the panel's service
+refuses such a request from the agent in an admin's session too.
 
 **Tools:**
 
-- ``list_environments`` -- List the optimization environments the service offers.
+- ``list_environments`` -- List the optimization environments, with where each
+  comes from. One that cannot be used is listed with the reason. The list can
+  be empty.
 - ``get_environment`` -- Read one environment's variable and observable definitions.
 - ``environment_status`` -- Check whether an environment is reachable on a machine.
 - ``read_observables`` -- Read the current values of an environment's observables.

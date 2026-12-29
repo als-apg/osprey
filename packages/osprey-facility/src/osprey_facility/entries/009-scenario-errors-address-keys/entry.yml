@@ -1,0 +1,15 @@
+row: facility
+format: 9
+kind: automatic
+title: Scenario errors are stated by where they sit
+refuse_from: "2026.12"
+files: ["simulation/scenarios/*.yaml", "simulation/models.yaml", "imported/*/models.yaml", "records/channels.yaml", "imported/*/channels.yaml", "records/devices.yaml", "imported/*/devices.yaml", "records/places.yaml", "imported/*/places.yaml", "records/relations.yaml", "imported/*/relations.yaml", "limits.yaml", "provenance/fixes.yaml"]
+note: >-
+  A scenario states its errors under `errors`, by where each sits, no longer
+  under `faults`, by model. The step moves each error whose place the
+  facility's own files decide; the others are left to you in
+  `scenario-errors-by-location`. Two things can differ in the simulator. A
+  start value of a model your deployment does not simulate had no effect; it
+  is now an override and can take effect for the first time. Two scenarios
+  that could be active together may now be refused together, such as one with
+  an error on a channel and one with a channel fault on it.

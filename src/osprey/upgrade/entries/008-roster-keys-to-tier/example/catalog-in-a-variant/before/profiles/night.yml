@@ -1,0 +1,5 @@
+config:
+  modules.web_terminals.personas:
+    readwrite:
+      build_profile: personas/readwrite.yml
+      image: registry.example.org/readwrite:night

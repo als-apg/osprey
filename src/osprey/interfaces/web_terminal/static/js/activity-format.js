@@ -35,14 +35,35 @@ export const ARRANGE_TOOL = 'arrange_workspace';
 export const WORKSPACE_TOOL = 'set_workspace';
 
 /**
+ * @typedef {object} WorkspaceCommandRow
+ * @property {string} cmd
+ * @property {string} [key] the key, ref, tool or group id the command names
+ * @property {{ n: number, entry: string, show?: string }} [record] the logged
+ *   view an open_tool opens: the record's number, the logbook entry, and
+ *   whether it is shown with live or recorded data
+ */
+
+/**
  * @typedef {object} WorkspaceBatchRow
- * @property {{ cmd: string, key?: string }[]} [commands] the commands as sent,
- *   each verb with the key, ref, tool or group id it names
+ * @property {WorkspaceCommandRow[]} [commands] the commands as sent
  * @property {number} [more] how many commands past the listed ones
  * @property {string} [status] done | pending | refused as returned, or the
  *   proxy's own error | unanswered
  * @property {string} [reason] why a batch was refused
  */
+
+/**
+ * One command: its verb, what it names, and the logged view it opens.
+ * @param {WorkspaceCommandRow} command
+ * @returns {string}
+ */
+function formatCommand({ cmd, key, record }) {
+  const verb = String(cmd).replaceAll('_', ' ');
+  const named = key ? `${verb} ${key}` : verb;
+  if (!record) return named;
+  const opened = `${named} from record ${record.n} of entry ${record.entry}`;
+  return record.show ? `${opened} with ${record.show} data` : opened;
+}
 
 /**
  * Subject of a set_workspace row: the commands, then the returned status.
@@ -51,10 +72,7 @@ export const WORKSPACE_TOOL = 'set_workspace';
  * @returns {string}
  */
 function formatWorkspaceBatch(batch) {
-  const commands = (batch?.commands ?? []).map((c) => {
-    const verb = String(c.cmd).replaceAll('_', ' ');
-    return c.key ? `${verb} ${c.key}` : verb;
-  });
+  const commands = (batch?.commands ?? []).map(formatCommand);
   if (batch?.more) commands.push(`+${batch.more} more`);
   const listed = commands.length ? commands.join(', ') : 'a batch';
   const status = batch?.status || 'unanswered';
@@ -65,8 +83,8 @@ function formatWorkspaceBatch(batch) {
 /**
  * The CANOPY tool whose reads of the operator's window the panel proxy mirrors
  * as one history row each (see routes/workspace_activity.py). Headless reads
- * and pages of a held capture add no row. Its frame names the screen read, or
- * why it could not be, under `target.record`.
+ * and pages of a held capture add no row. Its frame names the screen or tool
+ * read, or why it could not be, under `target.record`.
  */
 export const RECORD_TOOL = 'get_screen_record';
 
@@ -78,21 +96,37 @@ export const RECORD_TOOL = 'get_screen_record';
  *   not_a_screen, ...)
  * @property {{ category?: string, id?: string, title?: string }} [screen]
  *   the screen read, as far as the record's header named it
+ * @property {{ id?: string, title?: string }} [tool] the tool read, likewise
+ * @property {string} [mode] what the tool showed: live | paused | recorded
  */
 
 /**
- * Subject of a get_screen_record row: the screen read, by title and ref; or
- * "the open screen" with the outcome when there was no record.
+ * A name by title and ref, or by the one of them there is.
+ * @param {string | undefined} title
+ * @param {string | undefined} ref
+ * @returns {string}
+ */
+function titled(title, ref) {
+  return title && ref ? `${title} (${ref})` : title || ref || '';
+}
+
+/**
+ * Subject of a get_screen_record row: the screen or tool read, by title and
+ * ref, and that a tool showed recorded data; or "the open screen" with the
+ * outcome when there was no record.
  * @param {WindowReadRow | undefined} read
  * @returns {string}
  */
 function formatWindowRead(read) {
-  const screen = read?.screen;
-  const ref = screen?.id ? (screen.category ? `${screen.category}/${screen.id}` : screen.id) : '';
   const status = read?.status || 'unanswered';
   if (status === 'read') {
-    if (screen?.title && ref) return `${screen.title} (${ref})`;
-    return screen?.title || ref || 'the open screen';
+    const { screen, tool, mode } = read ?? {};
+    if (tool) {
+      const name = titled(tool.title, tool.id) || 'the open tool';
+      return mode === 'recorded' ? `${name}, recorded data` : name;
+    }
+    const ref = screen?.id && screen.category ? `${screen.category}/${screen.id}` : screen?.id;
+    return titled(screen?.title, ref) || 'the open screen';
   }
   const outcome = read?.reason ? `${status}: ${read.reason}` : status;
   return `the open screen (${outcome})`;

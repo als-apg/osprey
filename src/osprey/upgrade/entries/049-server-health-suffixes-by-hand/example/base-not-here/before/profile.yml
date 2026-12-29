@@ -1,0 +1,4 @@
+name: Demo Light Source
+extends: ../site/base.yml
+config:
+  channel_directory.display.server_health_suffixes: {heartbeat: ":HB"}

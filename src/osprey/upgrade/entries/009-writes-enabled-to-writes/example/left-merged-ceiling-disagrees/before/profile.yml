@@ -1,0 +1,5 @@
+x-closed: &closed {writes: never}
+config:
+  control_system:
+    <<: *closed
+    writes_enabled: true

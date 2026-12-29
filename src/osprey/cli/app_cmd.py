@@ -116,7 +116,7 @@ def new(name: str, repo: Path | None, force: bool) -> None:
     is refused, and so is the name of an application an installed package ships. Whatever
     exists at apps/NAME/ is left alone unless --force replaces it.
     """
-    from osprey.repo_retired import deployment_root
+    from osprey.repo_roots import deployment_root
 
     from .build_profile import write_back_cli_overrides
 
@@ -176,7 +176,7 @@ def add(name: str, repo: Path | None) -> None:
     not hold. A NAME that is not bundled is refused with the bundled names, and so is one
     whose directory exists: apps/NAME/ is never overwritten.
     """
-    from osprey.repo_retired import deployment_root
+    from osprey.repo_roots import deployment_root
     from osprey_connectors.errors import BuildProfileError
 
     from .build_profile import write_back_cli_overrides
@@ -288,7 +288,7 @@ def check(ctx: click.Context, repo: Path | None) -> None:
     does not fail the check.
     """
     from osprey.apps.loader import check_deployment
-    from osprey.repo_retired import deployment_root
+    from osprey.repo_roots import deployment_root
     from osprey_connectors.errors import BuildProfileError
 
     root = deployment_root(repo)

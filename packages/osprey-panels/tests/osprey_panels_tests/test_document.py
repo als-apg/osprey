@@ -19,7 +19,7 @@ from osprey_panels.document import (
     end_identity,
 )
 
-HEADER = "osprey.facility.facility/6"
+HEADER = "osprey.facility.facility/7"
 REBUILD = "-- rebuild with osprey build"
 
 
@@ -95,7 +95,7 @@ def test_document_is_read_only() -> None:
     [
         ("osprey.facility.facility/3", "osprey.facility.facility/3"),
         ("osprey.facility.facility/4", "osprey.facility.facility/4"),
-        ("osprey.facility.facility/6 ", "'osprey.facility.facility/6 '"),
+        ("osprey.facility.facility/7 ", "'osprey.facility.facility/7 '"),
     ],
 )
 def test_other_headers_are_refused(header: str, found: str) -> None:

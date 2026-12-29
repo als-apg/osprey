@@ -1,0 +1,2 @@
+- '`profile.yml` line 3 is a commented example of the retired `writes_enabled`; delete it, and reword the comment right above it, `# Our simulator posture: arm writes on one machine or on both.`, for `control_system.writes` or delete that too'
+- '`profile.yml` line 5 is a commented example of the retired `writes_enabled`; delete it, and reword the comment above it, `# Our simulator posture: arm writes on one machine or on both.`, for `control_system.writes` or delete that too'

@@ -1,0 +1,4 @@
+- "`tiers/both.yml` line 3 sets `control_system.type: epics` and the file also sets `control_system.target_switch.start`: delete the type."
+- "`tiers/broken.yml` is not valid YAML and seems to set `control_system.type`: repair it, then remove the type."
+- "`tiers/nested.yml` line 3 sets `control_system.type: epics`: delete it and set `control_system.target_switch.start: live`."
+- "`tiers/unknown.yml` line 2 sets `control_system.type: mock`, which names no start: delete it, or set `control_system.target_switch.start` to `live`, `va` or `standin` in its place."

@@ -1,0 +1,4 @@
+extends: demo
+provider: cborg
+config:
+  channel_finder.pipelines.in_context.subagent_provider: amsc-i2

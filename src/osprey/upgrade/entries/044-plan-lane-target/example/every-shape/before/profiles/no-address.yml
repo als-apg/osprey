@@ -1,0 +1,3 @@
+exclude:
+  config:
+    services.bluesky.env: [EPICS_CA_NAME_SERVERS]

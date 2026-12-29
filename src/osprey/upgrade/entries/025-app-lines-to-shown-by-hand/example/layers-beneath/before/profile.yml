@@ -1,0 +1,4 @@
+name: Layers
+apps:
+  trim:
+    panel_hidden: true

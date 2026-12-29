@@ -106,7 +106,7 @@ def test_a_v3_facility_file_refuses_the_app_start_naming_the_rebuild(tmp_path, m
 
     assert str(raised.value) == (
         f"{path} is osprey.facility.facility/3; this reader reads "
-        "osprey.facility.facility/6 -- rebuild with osprey build"
+        "osprey.facility.facility/7 -- rebuild with osprey build"
     )
 
 
@@ -214,5 +214,5 @@ def test_a_v3_facility_file_refuses_the_pipeline_context_naming_the_rebuild(
 
     assert str(raised.value) == (
         f"{path} is osprey.facility.facility/3; this reader reads "
-        "osprey.facility.facility/6 -- rebuild with osprey build"
+        "osprey.facility.facility/7 -- rebuild with osprey build"
     )

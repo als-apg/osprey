@@ -23,7 +23,6 @@ with ``osprey build`` and ``osprey up``; nothing here removes a container.
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 import time
@@ -35,18 +34,12 @@ from urllib.parse import quote
 import jsonschema
 import pytest
 
-from osprey.agent_runner.project_paths import CLAUDE_CONFIG_DIR_ENV
-from osprey.integrations.canopy.stage import PAYLOAD_ENV
-from tests.e2e._deploy_support import RUNTIME, find_osprey_console_script
+from tests.e2e._deploy_support import RUNTIME
 from tests.e2e.browser.conftest import (
-    _SCRUBBED_ENV,
     CANOPY,
     OPERATOR,
     OPERATOR_PASSWORD,
-    DemoStack,
     Operator,
-    _real_home,
-    _verb,
     scripted_agent,
 )
 from tests.interfaces.conftest import _DISMISS_TOUR
@@ -75,10 +68,6 @@ ARIEL_FRAME = 'iframe.panel-iframe[data-panel-id="ariel"]'
 CANOPY_FRAME = f'iframe.panel-iframe[data-panel-id="{CANOPY}"]'
 #: A picture is rendered in the browser and a record is checked in full.
 LOG_TIMEOUT_MS = 90_000
-
-#: The shared login whose lists hold no logbook panel, and its tier file's panel list.
-NO_LOGBOOK = "channel-finder"
-_PANELS = "\nweb_panels:\n  - channel-finder"
 
 
 # --------------------------------------------------------------------------- #
@@ -370,36 +359,6 @@ def test_a_personal_draft_screen_can_be_logged(operator: Operator) -> None:
     expect(section.locator("[data-record-title]")).to_have_text("Beam current")
     expect(section.locator("[data-record-notice]")).to_contain_text("Personal draft screen")
     _same_screen(json.loads(_record_text(operator, entry, 1)), mounted)
-
-
-@pytest.fixture(scope="module")
-def no_logbook_terminal(demo_stack: DemoStack) -> str:
-    """The terminal of a login that has the CANOPY panel and not the logbook's.
-
-    The demo has no such login. This adds the CANOPY panel to the shared login
-    whose own lists hold no logbook panel, and deploys the stack again.
-    """
-    tier = demo_stack.repo / "tiers" / f"{NO_LOGBOOK}.yml"
-    text = tier.read_text(encoding="utf-8")
-    assert text.count(_PANELS) == 1, f"{tier} no longer lists its panels as expected"
-    assert "- ariel" not in text
-    tier.write_text(text.replace(_PANELS, f"{_PANELS}\n  - {CANOPY}"), encoding="utf-8")
-
-    base = demo_stack.repo.parent
-    env = {k: v for k, v in os.environ.items() if k not in _SCRUBBED_ENV}
-    env.setdefault("DOCKER_CONFIG", str(_real_home() / ".docker"))
-    env.update(
-        {
-            "HOME": str(base / "home"),
-            CLAUDE_CONFIG_DIR_ENV: str(base / "claude-config"),
-            PAYLOAD_ENV: str(Path(os.environ[PAYLOAD_ENV]).expanduser()),
-            "CONTAINER_RUNTIME": RUNTIME,
-        }
-    )
-    osprey = find_osprey_console_script()
-    _verb(osprey, ["build", "--dev"], demo_stack.repo, env)
-    _verb(osprey, ["up", "-d", "--dev"], demo_stack.repo, env)
-    return f"{demo_stack.origin}/u/{NO_LOGBOOK}"
 
 
 def _screen_menu(operator: Operator, terminal: str) -> tuple[Any, dict[str, Any]]:

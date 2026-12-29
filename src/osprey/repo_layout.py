@@ -16,17 +16,13 @@ profile list prefixes, artifact names and render attributes are keyed by it.
 (``agent/rules``). The display forms (:func:`display_path`,
 :func:`listing_name`) are how a message or a listing names it.
 
-A former location that is still read as an entry is a retired path of the live
-row (:attr:`RootEntry.retired_paths`), never a row of its own, so nothing about
-the successor is restated.
-
-A former location that is no longer read at all, only refused until its
-contents are moved, is a moved-from path of the live row or child
-(:attr:`RootEntry.moved_from`, :attr:`RootChild.moved_from`). Those paths are
-relative to the deployment root, whatever their successor is, and
-:func:`retired_moves` is the one table of them. A former top-level directory
-whose contents all moved elsewhere, and which no move names whole, is a
-dissolved name (:func:`dissolved_names`).
+An earlier release kept some of these entries elsewhere. A repo that still
+holds them there is brought forward by ``osprey upgrade``, whose entries carry
+their own move tables; no row describes an old place, and no build reads one.
+:data:`PROTECTED_FORMER_NAMES` keeps the old top-level names closed to executed
+code and the agent's edits, and :data:`FORMER_FACILITY_DIR`,
+:data:`FORMER_BOOT_UNIT` and :data:`FORMER_BOOT_HOOK` name what another checkout
+or the host may still point at.
 
 A source the build copies into the render carries its place there
 (:attr:`RootEntry.render`, :attr:`RootChild.render`), so the render is
@@ -45,8 +41,9 @@ restates it.
 
 The contract every reader relies on
 -----------------------------------
-:data:`ROOT_ENTRIES` and :data:`ROOT_CHILDREN` are the only module state. Every
-function reads them when called; nothing here builds an index or a derived
+:data:`ROOT_ENTRIES` and :data:`ROOT_CHILDREN` are the only layout state; the
+former names beside them are plain literals no function reads. Every function
+reads the two tables when called; nothing here builds an index or a derived
 constant at import. A test that needs another layout rebinds
 :data:`ROOT_ENTRIES` to a :func:`with_paths` result before any consumer is
 imported, and every consumer's tables follow.
@@ -73,11 +70,14 @@ from enum import StrEnum
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
-from osprey.bluesky_bridge_connection import LANE_KEYS
 from osprey_connectors.dotenv import ENV_LOCAL_FILENAME, ENV_SHARED_FILENAME
 from osprey_connectors.workspace import BUILD_DIR_NAME
 
 __all__ = [
+    "FORMER_BOOT_HOOK",
+    "FORMER_BOOT_UNIT",
+    "FORMER_FACILITY_DIR",
+    "PROTECTED_FORMER_NAMES",
     "ROOT_CHILDREN",
     "ROOT_ENTRIES",
     "EntryKind",
@@ -85,7 +85,6 @@ __all__ = [
     "RenderedSource",
     "RootChild",
     "RootEntry",
-    "RootMove",
     "Zone",
     "check_layout",
     "child",
@@ -94,19 +93,14 @@ __all__ = [
     "child_render_path",
     "convention_rows",
     "display_path",
-    "dissolved_names",
     "entry",
-    "former_locations",
     "image_excluded_rows",
     "layer_rows",
     "listing_name",
-    "moved_from_top_level_names",
     "non_convention_source_rows",
     "paths",
     "render_path",
     "rendered_sources",
-    "retired_moves",
-    "retired_paths",
     "rows_in_zone",
     "rows_with_init",
     "top_level_names",
@@ -182,11 +176,6 @@ class RootEntry:
     image_excluded: bool = False
     #: The kind word a layer directory's files are read as, else ``None``.
     layer_kind: str | None = None
-    #: Former locations still read as this entry, relative to the root.
-    retired_paths: tuple[str, ...] = ()
-    #: Former locations never read again, only refused until their contents
-    #: move to :attr:`path`. Relative to the root: POSIX, possibly nested.
-    moved_from: tuple[str, ...] = ()
     #: Where the build copies this source to, relative to the render directory,
     #: else ``None``: the build does not copy it as a declared source.
     render: str | None = None
@@ -203,28 +192,9 @@ class RootChild:
     #: Location relative to the parent: POSIX, no leading or trailing slash.
     path: str
     purpose: str
-    #: Former locations never read again, only refused until their contents
-    #: move here. Relative to the deployment root, not to the parent.
-    moved_from: tuple[str, ...] = ()
     #: Where the build copies this child to, relative to the render directory,
     #: else ``None``.
     render: str | None = None
-    #: ``(old, subpath)`` pairs: the former location *old*, relative to the
-    #: deployment root, whose contents move to this child's path joined with
-    #: *subpath*.
-    moved_into: tuple[tuple[str, str], ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class RootMove:
-    """One former location and the live path its contents belong at now."""
-
-    #: The former location, relative to the deployment root.
-    old: str
-    #: The successor, relative to the deployment root.
-    new: str
-    #: The successor row's kind; a child declares none, so it is ``EITHER``.
-    kind: EntryKind
 
 
 class RenderedSource(NamedTuple):
@@ -268,7 +238,6 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         "The facility description: devices, channels, simulation and knowledge.",
         zone=Zone.SOURCE,
         init=InitRole.REPLACED,
-        moved_from=("data/facility",),
         render="data/facility",
     ),
     RootEntry(
@@ -287,7 +256,6 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         zone=Zone.SOURCE,
         init=InitRole.REPLACED,
         layer_kind="tier",
-        retired_paths=("personas",),  # retired-spelling
     ),
     RootEntry(
         "users",
@@ -330,7 +298,6 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         zone=Zone.SOURCE,
         convention=True,
         init=InitRole.FACILITY_RULE,
-        moved_from=("rules",),
     ),
     RootEntry(
         "skills",
@@ -339,7 +306,6 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         "Agent skills (one directory per skill)",
         zone=Zone.SOURCE,
         convention=True,
-        moved_from=("skills",),
     ),
     RootEntry(
         "agents",
@@ -348,7 +314,6 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         "Subagent definitions",
         zone=Zone.SOURCE,
         convention=True,
-        moved_from=("agents",),
     ),
     RootEntry(
         "commands",
@@ -357,7 +322,6 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         "Slash commands",
         zone=Zone.SOURCE,
         convention=True,
-        moved_from=("commands",),
     ),
     RootEntry(
         "output-styles",
@@ -366,7 +330,6 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         "Output styles",
         zone=Zone.SOURCE,
         convention=True,
-        moved_from=("output-styles",),
     ),
     RootEntry(
         "hooks",
@@ -375,7 +338,6 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         "Claude Code hook scripts",
         zone=Zone.SOURCE,
         convention=True,
-        moved_from=("hooks",),
     ),
     RootEntry(
         "web-terminal-context",
@@ -385,7 +347,6 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         zone=Zone.SOURCE,
         convention=True,
         init=InitRole.REPLACED,
-        moved_from=("web-terminal-context",),
     ),
     RootEntry(
         ".env.example",
@@ -402,7 +363,6 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         "The watchdogs' instructions and references, one directory per watchdog.",
         zone=Zone.SOURCE,
         init=InitRole.REPLACED,
-        moved_from=("watchdogs",),
     ),
     RootEntry(
         "code_review",
@@ -411,7 +371,6 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         "The code reviewer's prompt and material.",
         zone=Zone.SOURCE,
         init=InitRole.REPLACED,
-        moved_from=("data/code_review",),
     ),
     RootEntry(
         "mcp_servers",
@@ -421,7 +380,6 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         zone=Zone.SOURCE,
         convention=True,
         init=InitRole.SEEDED,
-        moved_from=("mcp_servers",),
     ),
     RootEntry(
         "services",
@@ -430,7 +388,6 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         "Facility-owned compose services (one directory per service)",
         zone=Zone.SOURCE,
         convention=True,
-        moved_from=("services",),
     ),
     RootEntry(
         "project",
@@ -439,7 +396,6 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         "Verbatim mirror onto the project root (escape hatch)",
         zone=Zone.SOURCE,
         convention=True,
-        moved_from=("project",),
     ),
     RootEntry(
         "profiles",
@@ -454,7 +410,6 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         _DIR,
         "Scripts the scaffolding verbs emit, such as the CI verifier and the boot hook.",
         zone=Zone.SOURCE,
-        moved_from=("scripts",),
     ),
     RootEntry(
         "osprey.service",
@@ -462,7 +417,6 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         _FILE,
         "The systemd boot unit the scaffolding verb emits.",
         zone=Zone.SOURCE,
-        moved_from=("osprey.service",),
     ),
     RootEntry(
         ".dockerignore",
@@ -499,7 +453,6 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         "The deployment's own additions to the generated CI pipeline.",
         zone=Zone.SOURCE,
         init=InitRole.WRITE_ONCE,
-        moved_from=("ci-extra.yml",),
     ),
     RootEntry(
         ".gitlab-ci.yml",
@@ -599,7 +552,6 @@ ROOT_CHILDREN: tuple[RootChild, ...] = (
         "canopy-library",
         "canopy/library",
         "The facility's canopy panel library.",
-        moved_from=("data/canopy/library",),
         render="data/canopy/library",
     ),
     RootChild(
@@ -607,7 +559,6 @@ ROOT_CHILDREN: tuple[RootChild, ...] = (
         "canopy-collections",
         "canopy/collections",
         "The facility's canopy collections.",
-        moved_from=("data/canopy/collections",),
         render="data/canopy/collections",
     ),
     RootChild(
@@ -615,7 +566,6 @@ ROOT_CHILDREN: tuple[RootChild, ...] = (
         "canopy-theme",
         "canopy/theme",
         "The facility's canopy theme.",
-        moved_from=("data/canopy/theme",),
         render="data/canopy/theme",
     ),
     RootChild(
@@ -623,7 +573,6 @@ ROOT_CHILDREN: tuple[RootChild, ...] = (
         "landing",
         "landing",
         "The pages the web terminal's landing screen shows.",
-        moved_from=("data/landing",),
         render="data/landing",
     ),
     RootChild(
@@ -631,10 +580,43 @@ ROOT_CHILDREN: tuple[RootChild, ...] = (
         "runtime",
         "runtime",
         "Material the deployment mints at start, such as certificates; never hashed or staged.",
-        moved_from=("data/.runtime",),
-        moved_into=tuple((f"data/{lane}_curve", f"{lane}_curve") for lane in LANE_KEYS),
     ),
 )
+
+#: The top-level names earlier releases kept source material under. A repo
+#: ``osprey upgrade`` has not brought forward still holds them, and the upgrade
+#: carries what lies there into the live sources, so executed code and the
+#: agent's edits stay out of them exactly as they stay out of the live
+#: source-zone names. This is a protection list, not a layout: nothing is read
+#: from these names, and a name leaves it only when no repo can hold it.
+PROTECTED_FORMER_NAMES: tuple[str, ...] = (
+    "personas",  # retired-spelling
+    "data",
+    "rules",
+    "skills",
+    "agents",
+    "commands",
+    "output-styles",
+    "hooks",
+    "web-terminal-context",
+    "watchdogs",
+    "mcp_servers",
+    "services",
+    "project",
+    "scripts",
+    "osprey.service",
+    "ci-extra.yml",
+)
+
+#: Where an earlier release kept the ``facility`` row. A repo ``osprey upgrade``
+#: has not brought forward, or a machine repository on its own release, still
+#: holds its facility tree here.
+FORMER_FACILITY_DIR = "data/facility"
+
+#: Where an earlier release kept the boot unit and the boot hook. The host's
+#: installed unit and crontab name them in full, and no repo change edits those.
+FORMER_BOOT_UNIT = "osprey.service"
+FORMER_BOOT_HOOK = "scripts/osprey-boot-hook.sh"
 
 
 # --- lookup ----------------------------------------------------------------------
@@ -707,48 +689,6 @@ def paths(rows: Iterable[RootEntry]) -> tuple[str, ...]:
     return tuple(row.path for row in rows)
 
 
-def retired_paths(rows: Iterable[RootEntry]) -> tuple[str, ...]:
-    """Every retired path of the rows, in the order given."""
-    return tuple(retired for row in rows for retired in row.retired_paths)
-
-
-def retired_moves() -> tuple[RootMove, ...]:
-    """Every moved-from path with its successor, rows first, each in declaration order.
-
-    A child's successor is its parent row's path joined with the child's own.
-    """
-    return _moves(ROOT_ENTRIES, ROOT_CHILDREN)
-
-
-def _moves(rows: Iterable[RootEntry], children: Iterable[RootChild]) -> tuple[RootMove, ...]:
-    """The moves *rows* and *children* declare; a child of no row in *rows* declares none.
-
-    A child's :attr:`RootChild.moved_into` pairs follow its own moved-from
-    paths, each successor being the child's path joined with the pair's subpath.
-    """
-    rows = tuple(rows)
-    children = tuple(children)
-    parents = {row.key: row.path for row in rows}
-    return (
-        *(RootMove(old, row.path, row.kind) for row in rows for old in row.moved_from),
-        *(
-            move
-            for item in children
-            if item.parent in parents
-            for move in (
-                *(
-                    RootMove(old, f"{parents[item.parent]}/{item.path}", EntryKind.EITHER)
-                    for old in item.moved_from
-                ),
-                *(
-                    RootMove(old, f"{parents[item.parent]}/{item.path}/{sub}", EntryKind.EITHER)
-                    for old, sub in item.moved_into
-                ),
-            )
-        ),
-    )
-
-
 def rendered_sources() -> tuple[RenderedSource, ...]:
     """Every declared source the build copies into the render, rows first, each in declaration order.
 
@@ -796,53 +736,6 @@ def child_render_path(parent: str, key: str) -> str:
     if render is None:
         raise KeyError(f"{parent}:{key} is not copied into the render")
     return render
-
-
-def dissolved_names() -> tuple[str, ...]:
-    """The top-level names moved-from paths sit under that no move names whole, in first-seen order.
-
-    What an unmigrated deployment holds at its root only as a container of
-    moved content: the name itself is no live entry and no move's old path,
-    so nothing succeeds it and it is emptied rather than moved.
-    """
-    moves = retired_moves()
-    whole = {move.old for move in moves}
-    live = set(top_level_names(ROOT_ENTRIES))
-    return tuple(
-        name
-        for name in dict.fromkeys(move.old.split("/", 1)[0] for move in moves)
-        if name not in whole and name not in live
-    )
-
-
-def former_locations(path: str) -> tuple[str, ...]:
-    """Each moved-from path the repo-relative live *path* had, in :func:`retired_moves` order.
-
-    A move to *path* gives its own old path; a move to a directory holding
-    *path* gives the old directory joined with the rest of *path*.
-    """
-    return tuple(
-        move.old + path[len(move.new) :]
-        for move in retired_moves()
-        if path == move.new or path.startswith(f"{move.new}/")
-    )
-
-
-def moved_from_top_level_names(rows: Iterable[RootEntry]) -> tuple[str, ...]:
-    """The first segment of each row's moved-from paths, once each, in first-seen order.
-
-    What an unmigrated deployment still holds at its root for these rows, and
-    nothing else: a first segment a row of *rows* still occupies (a moved-from
-    path under ``agent`` while a row lives under ``agent``) is a live name, not
-    a moved-from one.
-    """
-    rows = tuple(rows)
-    live = set(top_level_names(rows))
-    return tuple(
-        name
-        for name in dict.fromkeys(old.split("/", 1)[0] for row in rows for old in row.moved_from)
-        if name not in live
-    )
 
 
 def top_level_names(rows: Iterable[RootEntry]) -> tuple[str, ...]:
@@ -944,17 +837,11 @@ def check_layout(rows: Iterable[RootEntry], children: Iterable[RootChild] = ()) 
     """Raise when *rows* and *children* do not describe one consistent layout.
 
     Keys are unique; paths are relative POSIX paths and unique; no path lies
-    inside another, except one retired path inside another retired path; a
-    convention or layer row is a source-zone directory; every child names a
-    directory row as its parent, and a parent's children have unique keys and
-    unique paths, none inside another; an image-excluded row is a single
-    segment. A moved-from path is a relative
-    POSIX path declared once, is no live or retired path, holds no live path
-    (its successor included), lies inside no successor of its own, and lies
-    inside another live path only when that is a directory row that is neither
-    a convention nor a layer. No moved-from path lies inside another
-    moved-from path or inside a retired path. A render path is a relative
-    POSIX path declared once and lies inside no other render path.
+    inside another; a convention or layer row is a source-zone directory; every
+    child names a directory row as its parent, and a parent's children have
+    unique keys and unique paths, none inside another; an image-excluded row is
+    a single segment. A render path is a relative POSIX path declared once and
+    lies inside no other render path.
 
     Raises:
         ValueError: Naming every broken invariant, each overlapping pair once.
@@ -969,18 +856,14 @@ def check_layout(rows: Iterable[RootEntry], children: Iterable[RootChild] = ()) 
         problems.append(f"duplicate keys {dup}")
 
     live = [row.path for row in rows]
-    retired = [path for row in rows for path in row.retired_paths]
-    for label, path in [*(("path", p) for p in live), *(("retired path", p) for p in retired)]:
-        if (problem := _relative_posix_problem(path)) is not None:
-            problems.append(f"{label} {path!r} {problem}")
-    if dup := _duplicates([*live, *retired]):
-        problems.append(f"paths declared twice {dup}")
-    retired_only = set(retired) - set(live)
     problems.extend(
-        f"{inner!r} lies inside {outer!r}"
-        for inner, outer in _nested_pairs([*live, *retired])
-        if not (inner in retired_only and outer in retired_only)
+        f"path {path!r} {problem}"
+        for path in live
+        if (problem := _relative_posix_problem(path)) is not None
     )
+    if dup := _duplicates(live):
+        problems.append(f"paths declared twice {dup}")
+    problems.extend(f"{inner!r} lies inside {outer!r}" for inner, outer in _nested_pairs(live))
     for row in rows:
         if not (row.convention or row.layer_kind is not None):
             continue
@@ -1013,64 +896,10 @@ def check_layout(rows: Iterable[RootEntry], children: Iterable[RootChild] = ()) 
             for inner, outer in _nested_pairs(own)
         )
 
-    problems.extend(_moved_problems(rows, children))
     problems.extend(_render_problems(rows, children))
 
     if problems:
         raise ValueError("inconsistent deployment-root layout: " + "; ".join(problems))
-
-
-def _moved_problems(rows: tuple[RootEntry, ...], children: tuple[RootChild, ...]) -> list[str]:
-    """What is wrong with the moved-from paths of *rows* and *children*."""
-    row_paths = {row.key: row.path for row in rows}
-    moves = [(move.old, move.new) for move in _moves(rows, children)]
-    # Every live path at the root, mapped to whether an old path may lie inside it.
-    holders = {
-        row.path: row.kind is EntryKind.DIRECTORY and not row.convention and row.layer_kind is None
-        for row in rows
-    }
-    for item in children:
-        if item.parent in row_paths:
-            holders.setdefault(f"{row_paths[item.parent]}/{item.path}", False)
-    retired = {path for row in rows for path in row.retired_paths}
-
-    problems: list[str] = []
-    if dup := sorted(old for old, count in Counter(old for old, _ in moves).items() if count > 1):
-        problems.append(f"moved-from paths declared twice {dup}")
-    problems.extend(
-        f"moved-from path {inner!r} lies inside the moved-from path {outer!r}"
-        for inner, outer in _nested_pairs(old for old, _ in moves)
-    )
-    for old, new in dict.fromkeys(moves):
-        if (problem := _relative_posix_problem(old)) is not None:
-            problems.append(f"moved-from path {old!r} {problem}")
-            continue
-        if old in holders:
-            problems.append(f"moved-from path {old!r} is a live path")
-            continue
-        if old in retired:
-            problems.append(f"moved-from path {old!r} is also a retired path")
-        problems.extend(
-            f"moved-from path {old!r} lies inside the retired path {outer!r}"
-            for outer in sorted(retired)
-            if PurePosixPath(outer) in PurePosixPath(old).parents
-        )
-        here = PurePosixPath(old)
-        if here in PurePosixPath(new).parents:
-            problems.append(f"moved-from path {old!r} holds its successor {new!r}")
-        elif PurePosixPath(new) in here.parents:
-            problems.append(f"moved-from path {old!r} lies inside its successor {new!r}")
-        for live, may_hold in holders.items():
-            if live == new:
-                continue
-            if here in PurePosixPath(live).parents:
-                problems.append(f"moved-from path {old!r} holds the live path {live!r}")
-            elif PurePosixPath(live) in here.parents and not may_hold:
-                problems.append(
-                    f"moved-from path {old!r} lies inside {live!r}, "
-                    "which is not a plain directory row"
-                )
-    return problems
 
 
 def _render_problems(rows: tuple[RootEntry, ...], children: tuple[RootChild, ...]) -> list[str]:

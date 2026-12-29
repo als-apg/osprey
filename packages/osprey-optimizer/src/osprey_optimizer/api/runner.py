@@ -7,6 +7,7 @@ from osprey_optimizer.api.owner import stamp_owner
 from osprey_optimizer.config.logging import setup_logging
 from osprey_optimizer.models.config import OptimizationConfig
 from osprey_optimizer.services.execution import ExecutionService
+from osprey_optimizer.services.plugin_registry import EnvironmentSnapshot
 from osprey_optimizer.utils.process import install_worker_signal_handlers
 
 logger = logging.getLogger(__name__)
@@ -17,12 +18,17 @@ def run_optimization_process(
     config_dict: dict[str, Any],
     results_dir: str | None = None,
     owner: str | None = None,
+    environment: dict[str, Any] | None = None,
 ) -> None:
     """Execute the optimization process in a background job, for *owner*.
 
     The owner is stamped first, before anything opens a connector: every
     connector-host child this worker spawns inherits it, and the verdict this
     process takes over them names the same login, as a dispatch job's does.
+
+    *environment* is a dump of the :class:`EnvironmentSnapshot` the start checked.
+    The run works from it alone and never asks the registry what the name in its
+    config means now; without one the job ends as an error.
     """
     stamp_owner(owner)
     setup_logging(level=logging.INFO)
@@ -38,6 +44,7 @@ def run_optimization_process(
         # re-applies its defaults and validators.
         try:
             config = OptimizationConfig.model_validate(config_dict)
+            snapshot = EnvironmentSnapshot.model_validate(environment)
         except Exception:
             logger.exception("Invalid configuration passed to optimization process")
             raise
@@ -48,6 +55,7 @@ def run_optimization_process(
         service = ExecutionService(
             control_key=job_id,
             specific_run_dir=Path(results_dir) if results_dir else None,
+            environment_factory=snapshot.build_checked,
         )
 
         results_path = service.start_optimization(config)

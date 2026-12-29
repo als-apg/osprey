@@ -1,0 +1,1 @@
+- '`tiers/readonly.yml` line 2 states `deploy_services`, which the build sets for every login: delete it here and leave `profile.yml` as it is.'

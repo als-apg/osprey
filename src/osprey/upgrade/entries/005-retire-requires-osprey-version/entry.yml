@@ -1,0 +1,10 @@
+row: deployment
+format: 5
+kind: automatic
+title: '`requires_osprey_version` is gone from the profile'
+refuse_from: "2026.12"
+files: ["profile.yml", "tiers/*.yml", "personas/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]  # retired-spelling
+note: >-
+  The profile key `requires_osprey_version` is deleted. CI now installs the
+  OSPREY release recorded in `.osprey/format`. If your `.gitlab-ci.yml` still
+  pins `osprey-framework`, run `osprey scaffold ci` again.

@@ -24,7 +24,6 @@ def test_source_zone_entries() -> None:
         "apps",
         "facility",
         "ops",
-        "personas",  # retired-spelling
         "profile.yml",
         "profiles",
         "providers.yml",
@@ -68,7 +67,6 @@ def test_known_root_entries() -> None:
         "build",
         "facility",
         "ops",
-        "personas",  # retired-spelling
         "profile.yml",
         "profiles",
         "providers.yml",
@@ -291,17 +289,8 @@ def test_layer_dir_kinds() -> None:
     assert tuple(workspace.LAYER_DIR_KINDS.items()) == (("tiers", "tier"),)
 
 
-def test_retired_layer_dirs() -> None:
-    assert tuple(workspace.RETIRED_LAYER_DIRS.items()) == (
-        ("personas", "tiers"),  # retired-spelling
-    )
-
-
 def test_layer_dirnames() -> None:
-    assert tuple(workspace.LAYER_DIRNAMES) == (
-        "tiers",
-        "personas",  # retired-spelling
-    )
+    assert tuple(workspace.LAYER_DIRNAMES) == ("tiers",)
 
 
 # --- python executor ------------------------------------------------------------

@@ -13,6 +13,8 @@ What is written, relative to ``facility/``:
 
 * ``imported/pyaml/devices.yaml``, ``channels.yaml``, ``groups.yaml``: the
   records :mod:`~osprey_facility.layers.pyaml.mapping` derives, sorted by id.
+* ``imported/pyaml/relations.yaml``, when the configuration holds a
+  combined-function magnet: each of its strength devices ``part_of`` it.
 * ``imported/pyaml/models.yaml``: one ``pyat`` model, named by the
   configuration's ``machine``, its ``deck`` and its ``wiring``.
 * ``imported/pyaml/decks/<model>.json``: the design simulator's lattice at
@@ -138,7 +140,10 @@ def _write_records(plan: Plan, deck: Any, facility_dir: Path) -> list[Path]:
         "name": plan.model,
         "engine": _ENGINE,
         "deck": f"{_DECKS_DIR}/{plan.model}.json",
-        "wiring": records_by_quantity(plan.model, plan.wiring, plan.channels),
+        "wiring": [
+            *records_by_quantity(plan.model, plan.wiring, plan.channels),
+            *plan.records,
+        ],
     }
     written = [
         _dump(_entry(facility_dir, "devices"), _sorted(plan.devices.values())),
@@ -146,6 +151,11 @@ def _write_records(plan: Plan, deck: Any, facility_dir: Path) -> list[Path]:
         _dump(_entry(facility_dir, "groups"), _sorted(plan.groups.values())),
         _dump(_entry(facility_dir, "models"), [model]),
     ]
+    relations = _entry(facility_dir, "relations")
+    if plan.relations:
+        written.append(_dump(relations, _sorted(plan.relations)))
+    else:
+        relations.unlink(missing_ok=True)
     deck_path = _write_deck(_served(deck, plan.deck_names), facility_dir, plan.model)
     written.append(deck_path)
     for stale in sorted((facility_dir / _DECKS_DIR).glob("*.json")):

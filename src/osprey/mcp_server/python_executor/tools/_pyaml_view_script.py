@@ -133,9 +133,18 @@ def copy_view(root):
 
 
 def setpoint_of(magnet):
-    """(model, setpoint reference) of a magnet driven by one power converter."""
+    """(model, setpoint reference) of a magnet driven by one power converter.
+
+    A strength of a combined-function magnet is set by writing every channel
+    of the magnet's model, so it has no one setpoint and is refused.
+    """
     model = magnet.model
     devices = list(model.get_device_names())
+    if len(devices) > 1:
+        refuse(
+            f"{magnet.get_name()} is a strength of a combined-function magnet, set by writing "
+            f"{len(devices)} setpoints together; a correction does not set such a strength"
+        )
     if len(devices) != 1:
         refuse(f"cannot tell which power converter of {magnet.get_name()} its strength moves")
     return model, parse_reference(devices[0])
@@ -150,6 +159,25 @@ def finite(value, what):
     if not math.isfinite(number):
         refuse(f"{what} is not a finite number: {number!r}")
     return number
+
+
+def bounds_of(values):
+    """Each setpoint's settle bound: its tolerance, else on the simulator its motion band."""
+    try:
+        return osprey.runtime.settle_bounds(values)
+    except (OSError, ValueError) as exc:
+        refuse(f"the setpoints' bounds cannot be read: {exc}")
+
+
+def agrees(bounds, address, expected, number):
+    """Whether ``number`` is ``expected`` within the setpoint's bound.
+
+    With no bound stated, the connector's comparison rule decides.
+    """
+    bound = bounds.get(address)
+    if bound is None:
+        return osprey.runtime.values_match(expected, number)
+    return abs(number - expected) <= bound
 
 
 def setpoint_value(model, reference, strength):

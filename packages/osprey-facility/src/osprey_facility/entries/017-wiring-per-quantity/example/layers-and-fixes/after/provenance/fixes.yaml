@@ -1,0 +1,19 @@
+fixes:
+# The readback has a second name.
+- op: set
+  kind: wiring
+  id: SR/SR/QD/QD.PolynomB[1]
+  fields: {calibration: {curve: {linear: {gain: 0.02, offset: 0.0}}}, reads: [{address: 'QD:RB', also: ['QD:RB2'], calibration: {curve: {linear: {gain: 0.01, offset: 0.0}}}}]}
+  was: {calibration: {mml: {curve: {linear: {gain: 0.01, offset: 0.0}}}}, reads: {mml: [{address: 'QD:RB'}]}}
+  why: Measured again. The rack serves it too.  # logbook 1201
+- op: set
+  kind: wiring
+  id: SR/SR/QF/QFA+1.PolynomB[1]
+  fields: {calibration: {curve: {linear: {gain: 0.03, offset: 0.0}}}, reads: []}
+  was: {reads: {mml: [{address: 'QF:RB'}]}}
+  why: Not connected. Stated for the address alone in simulation/models.yaml; the record is another layer's.
+- op: add
+  kind: wiring
+  id: SR/SR/BPM1/BPM1.y
+  record: {reads: [{address: 'BPM1:Y'}], element: BPM1, engine: {axis: y}}
+  why: The import misses it.

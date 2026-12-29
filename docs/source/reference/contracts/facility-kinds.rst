@@ -94,7 +94,7 @@ Every field is required except ``member_sorts``, ``facts_writer``,
    * - ``takes_by``
      - Whether the measure tool takes ``by``.
    * - ``corrector_roles``
-     - The roles whose setpoints ``correctors`` may name; empty, no
+     - The roles whose devices ``correctors`` may name; empty, no
        ``correctors``.
    * - ``view_files``
      - Each file the kind adds to the model's pyAML view, by name, with its
@@ -225,7 +225,9 @@ The facts document (``data/facility_facts.json``) carries:
 
 Everything about a kind on a model is in that model's kind block,
 ``measurement_models.<model>.kinds.<kind>``: ``members`` (role to
-``{requirement, addresses}``), ``stepped_roles``, ``tool_keys``, ``tool``,
+``{requirement, addresses}``, and for a group role with an array ``devices``,
+each member device with the addresses a step of it writes), ``stepped_roles``,
+``tool_keys``, ``tool``,
 ``single_pass``, ``matrix``, ``takes_by``, ``corrector_roles``,
 ``view_files``, ``measure_plan`` and ``description``, plus:
 

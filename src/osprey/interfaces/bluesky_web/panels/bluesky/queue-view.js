@@ -39,6 +39,7 @@
  */
 
 import { openInfoPopover } from '/design-system/js/info-popover.js';
+import { renderState } from '/design-system/js/panel-state.js';
 import { writeTitle } from '/design-system/js/tooltip.js';
 
 import {
@@ -71,6 +72,7 @@ import {
   queueClearConfirmNote,
   queueControls,
   queueEmptyState,
+  queueUid,
   reduceQueueFrame,
   refusalTone,
   removalRecords,
@@ -205,11 +207,13 @@ export function createQueueView({
    * Separate from `stopConfirmArmed` on purpose: the two buttons sit next to
    * each other, and sharing one flag would let a click on one arm the other.
    *
-   * Cleared by the abort button's own handler, whenever a frame reports no
-   * running item (there is nothing left for the confirm to refer to), and
-   * whenever the stream drops (the panel can no longer see what it would be
-   * aborting). Every clearing path is in the SAFE direction — it costs a
-   * second click, it never fires an abort nobody asked for.
+   * Cleared by the abort button's own handler, whenever a frame that was read
+   * reports no running item (there is nothing left for the confirm to refer
+   * to), and whenever the stream drops (the panel can no longer see what it
+   * would be aborting). A frame that could not be read says nothing about the
+   * running item and leaves the confirm armed. Every clearing path is in the
+   * SAFE direction — it costs a second click, it never fires an abort nobody
+   * asked for.
    */
   let abortConfirmArmed = false;
 
@@ -234,6 +238,14 @@ export function createQueueView({
 
   /** The history Clear's "armed" flag — the same two-step as the queue's. */
   let historyClearConfirmArmed = false;
+
+  /**
+   * The running item of the last frame that was read. A frame that could not be
+   * read has none, which is not a run that finished.
+   *
+   * @type {import('./queue-client.js').QueueItem|null}
+   */
+  let lastRunning = null;
 
   /**
    * A success banner leaves by itself; a refusal stays until the next write.
@@ -520,7 +532,8 @@ export function createQueueView({
     const items = state.queue.items;
     queueList.replaceChildren();
     const empty = queueEmptyState(state.queue);
-    queueEmpty.textContent = empty.message;
+    if (empty.icon) renderState(queueEmpty, empty);
+    else queueEmpty.textContent = empty.message;
     queueEmpty.hidden = empty.hidden;
 
     items.forEach((item, index) => {
@@ -817,7 +830,6 @@ export function createQueueView({
   });
 
   startBtn.addEventListener('click', () => {
-    if (startBtn.disabled) return;
     // Bind the start to the queue that is on screen. The uid is read HERE, at
     // the click, so it is always the last frame's — the stream is the panel's
     // only reader of the queue, and a queue that moved has already delivered
@@ -830,15 +842,15 @@ export function createQueueView({
     // never retries — the panel waits, the stream brings the queue that is
     // actually there, and the operator's next click binds to that one.
     //
-    // A summary with no uid (a manager the bridge could not read) sends no
-    // expectation at all, which the bridge takes as "start what is there":
-    // the panel must not invent a token it never saw.
-    const uid = state.queue.status?.plan_queue_uid;
-    const body = typeof uid === 'string' && uid !== '' ? { expected_plan_queue_uid: uid } : {};
+    // A summary with no uid (a queue the bridge could not read) has Start
+    // disabled, and nothing is sent: a start that names no queue would run
+    // plans this panel never showed.
+    const uid = queueUid(state.queue.status);
+    if (startBtn.disabled || uid === null) return;
     void queueWrite(
       'POST',
       '/queue/start',
-      body,
+      { expected_plan_queue_uid: uid },
       'Queue started — it runs what is queued, and whatever is added.',
       writeOutcomeTone(true)
     );
@@ -989,17 +1001,17 @@ export function createQueueView({
   const stream = createQueueStream(api('/queue/events'), {
     onFrame(frame) {
       const previousStatus = state.queue.status;
-      const previousRunning = state.queue.runningItem;
       const next = reduceQueueFrame(state.queue, frame);
       if (next === state.queue) return;
       state.queue = next;
+      const known = next.status?.available === true;
       // An armed withdrawal confirm refers to a specific pending stop. Once
       // that stop is gone the confirm has nothing left to confirm, so it must
       // not sit armed and fire against whatever the queue does next.
       if (next.status?.queue_stop_pending !== true) stopConfirmArmed = false;
       // Same rule for the abort confirm: with no running item there is nothing
       // for it to refer to, so it must not sit armed over whatever runs next.
-      if (next.runningItem === null) abortConfirmArmed = false;
+      if (known && next.runningItem === null) abortConfirmArmed = false;
       // And the clear confirm: with nothing waiting there is nothing to clear.
       if (next.items.length === 0) clearConfirmArmed = false;
       renderQueue();
@@ -1017,7 +1029,9 @@ export function createQueueView({
       // is the panel's own housekeeping, so it fills the Results view without
       // moving anyone off the tab they chose. A manual pick or deep link
       // (state.selected non-null) always wins.
-      const finished = finishedRunId(previousRunning, next.runningItem);
+      if (!known) return;
+      const finished = finishedRunId(lastRunning, next.runningItem);
+      lastRunning = next.runningItem;
       if (finished !== null && state.selected === null) onSelectRun(finished, false);
     },
     onConnectionChange(connected) {

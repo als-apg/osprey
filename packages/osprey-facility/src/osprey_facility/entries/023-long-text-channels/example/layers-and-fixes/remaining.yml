@@ -1,0 +1,4 @@
+- '`imported/epics/channels.yaml` line 3: the `start` of `OPS:MESSAGE` is 44 bytes long, and the channel holds 39; give the channel a `shape` that holds it, or shorten the text'
+- '`provenance/fixes.yaml` line 7: the `start` of `OPS:NEXT` is 43 bytes long, and the channel holds 39; give the channel a `shape` that holds it, or shorten the text'
+- '`simulation/scenarios/dump.yaml` line 3: the override of `OPS:MESSAGE` is 44 bytes long, and the channel holds 39; give the channel a `shape` that holds it, or shorten the text'
+- '`simulation/scenarios/dump.yaml` line 7: the event''s `to` of `OPS:NEXT` is 45 bytes long, and the channel holds 39; give the channel a `shape` that holds it, or shorten the text'

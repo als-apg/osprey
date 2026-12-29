@@ -43,6 +43,7 @@ from osprey.cli.build_profile_deploy import (
 from osprey.deployment.compose_generator import resolve_image_axes
 from osprey.deployment.container_lifecycle import _resolve_prebuilt_images
 from osprey.deployment.web_terminals.roster import resolve_cards
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from tests._renders import tier_render
 from tests.cli._lifecycle_build import invoke_build, rendered_config
 
@@ -290,6 +291,7 @@ def _build(tmp_path: Path, deploy: dict[str, Any] | None, config: dict[str, Any]
     tier_file = tmp_path / "tiers" / "readwrite.yml"
     tier_file.parent.mkdir(exist_ok=True)
     tier_file.write_text(yaml.safe_dump({"name": "Demo (readwrite)"}), encoding="utf-8")
+    write_deployment_stamp(tmp_path, current_deployment_format())
     result = invoke_build(tmp_path)
     assert result.exit_code == 0, result.output
     return rendered_config(tmp_path)

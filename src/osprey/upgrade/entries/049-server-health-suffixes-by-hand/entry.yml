@@ -1,0 +1,9 @@
+row: deployment
+format: 49
+kind: guided
+refuse_from: "2026.12"
+files: ["profile.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  What `server-health-suffixes` leaves to you: each file that has to state
+  both `heartbeat` and `uptime`, as an ending or as `null`, so that a build
+  looks up the same channels as before.

@@ -1,0 +1,4 @@
+# Shared settings for every deployment of this facility.
+requires_osprey_version: ">=2026.8.0"
+config:
+  timezone: UTC

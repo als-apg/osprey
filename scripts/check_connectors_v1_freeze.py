@@ -189,7 +189,7 @@ ACCEPTED_NAMES: frozenset[str] = frozenset(
     }
 )
 
-#: Public names the tag has, removed after it. Each is a rename: its new name is in
+#: Public names the tag has, removed after it. A rename has its new name in
 #: ACCEPTED_NAMES, and the old spelling is refused rather than kept as an alias.
 ACCEPTED_REMOVALS: frozenset[str] = frozenset(
     {
@@ -212,6 +212,10 @@ ACCEPTED_REMOVALS: frozenset[str] = frozenset(
         "osprey_connectors.standin.live_standin_active",
         "osprey_connectors.standin.live_standin_port",
         "osprey_connectors.types.LIVE_STANDIN",
+        # Removed: `osprey upgrade` renames an old type name in the repository, and
+        # an old name in a config is refused as an unknown type.
+        "osprey_connectors.types.RETIRED_CONTROL_SYSTEM_TYPES",
+        "osprey_connectors.types.retired_type_message",
         # Renamed behaviour: a channel's simulation is its behaviour, never a seed.
         "osprey_connectors.simulation.records.SeedRecord",
         "osprey_connectors.simulation.records.SeedsDocument",
@@ -372,11 +376,6 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
         "(VIRTUAL_ACCELERATOR, STANDIN)",
     ),
     # Renamed standin: the stand-in's connector type is standin (was live_standin).
-    "osprey_connectors.types.RETIRED_CONTROL_SYSTEM_TYPES": (
-        "Attribute value was changed: {'mock': VIRTUAL_ACCELERATOR} -> {'mock': "
-        "VIRTUAL_ACCELERATOR, 'live_standin': STANDIN}",
-    ),
-    # Renamed standin: the stand-in's connector type is standin (was live_standin).
     "osprey_connectors.types.SET_CONTROL_SYSTEM_TYPES": (
         "Attribute value was changed: [*CLI_CONTROL_SYSTEM_TYPES, LIVE_STANDIN] -> "
         "[*CLI_CONTROL_SYSTEM_TYPES, STANDIN]",
@@ -430,10 +429,11 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
         "Parameter was removed: [positional or keyword] anchor: float = None -> None",
         "Parameter was added as required: None -> [positional or keyword] applied_at: float = None",
     ),
-    # The view's wiring records are one per quantity of a node.
+    # The view's wiring records are one per quantity of a node (/5), and a
+    # record of several inputs states its own setpoint as `setpoint` (/6).
     "osprey_connectors.simulation.view.VARIABLES_SCHEMA": (
         "Attribute value was changed: 'osprey.facility.simulator/4' -> "
-        "'osprey.facility.simulator/5'",
+        "'osprey.facility.simulator/6'",
     ),
 }
 

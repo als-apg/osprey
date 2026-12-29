@@ -27,8 +27,10 @@ from osprey.audit.call import call_scope
 from osprey.facility.views.outputs import render_facility_outputs
 from osprey.mcp_server.python_executor import executor, server
 from osprey.mcp_server.python_executor.executor import ExecutionResult
+from osprey.mcp_server.python_executor.tools import _pyaml_correction as records
 from osprey.mcp_server.python_executor.tools import pyaml_measure as tool
-from osprey.mcp_server.python_executor.tools._pyaml_measure_script import RESULT_TAG
+from osprey.mcp_server.python_executor.tools import pyaml_measure_preview as preview_tool
+from osprey.mcp_server.python_executor.tools._pyaml_measure_script import PREVIEW_TAG, RESULT_TAG
 from tests._facility_file import write_facility_document, write_facility_v4
 from tests.facility._pyaml_trees import built_document, measured_tree, with_correctors, with_rf
 
@@ -113,6 +115,7 @@ def test_the_tool_takes_the_request_and_the_two_approved_fields():
         "correctors",
         "modulation",
         "by",
+        "record",
         "approved_target",
         "approved_view_sha256",
     ]
@@ -132,7 +135,7 @@ def test_a_request_runs_its_script_readwrite_with_the_approved_fields(gated, ren
 
     _error(
         kind="orm",
-        correctors=["SCOR:H:SP"],
+        correctors=["SR/COR1"],
         approved_target="live",
         approved_view_sha256="cd" * 32,
     )
@@ -143,10 +146,60 @@ def test_a_request_runs_its_script_readwrite_with_the_approved_fields(gated, ren
     assert kwargs["approved_view_sha256"] == "cd" * 32
     script = kwargs["code"]
     assert 'KIND = "orm"\n' in script
-    assert 'CORRECTORS = ["SR_COR1_h"]\n' in script
+    # One device steering both planes is stepped in both.
+    assert 'CORRECTORS = ["SR_COR1_h", "SR_COR1_v"]\n' in script
     assert f'APPROVED_VIEW = "{"cd" * 32}"\n' in script
     assert f'RENDER_ROOT = "{rendered}"\n' in script
     assert "SETTLE = 0.25\n" in script and "N_AVG_MEAS = 3\n" in script
+
+
+def _one_plane_tree() -> dict[str, Any]:
+    """SR/COR1 steers both planes and is a horizontal corrector only; SR/COR2 is the vertical one."""
+    from osprey.apps.sdk.testing import Deck, calibrated_setting, measured_sr_deck
+
+    tree = _tree()
+    (deck,) = [name for name, held in tree.items() if isinstance(held, Deck) and "sr" in name]
+    tree[deck] = Deck(
+        lambda at: [*measured_sr_deck().elements(at), at.Corrector("VCOR", 0.0, [0.0, 0.0])]
+    )
+    tree["records/devices.yaml"].append({"id": "SR/COR2", "class": "VCorrector"})
+    tree["records/channels.yaml"].append(
+        {"id": "VCOR:V:SP", "role": "setpoint", "unit": "A", "on": {"device": "SR/COR2"}}
+    )
+    (vertical,) = [g for g in tree["records/groups.yaml"] if g["id"] == "SR/VCM"]
+    vertical["members"] = ["SR/COR2"]
+    (sr,) = [model for model in tree["simulation/models.yaml"] if model["name"] == "SR"]
+    sr["wiring"].append(calibrated_setting("VCOR:V:SP", "KickAngle", 1, element="VCOR"))
+    return tree
+
+
+def test_a_device_of_one_corrector_group_is_stepped_in_that_plane_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The script steps the magnets the approval prompt lists the setpoints of."""
+    from osprey.facility.views.facts import hook_measurement, read_facts
+
+    document, facility = built_document(tmp_path / "tree", _one_plane_tree())
+    render = tmp_path / "render"
+    render.mkdir()
+    render_facility_outputs(render, document, {}, facility)
+    (render / "config.yml").write_text("project_name: demo\n", encoding="utf-8")
+    gate = AsyncMock()
+    gate.side_effect = lambda **_kwargs: (_result(_line(kind="orm", refused="probe")), {})
+    monkeypatch.setattr(tool, "run_gated_execution", gate)
+    monkeypatch.setattr(tool, "enforce_posture_clamp", lambda mode, *, tool: None)
+    monkeypatch.setattr("osprey.utils.config_paths.resolve_config_dir", lambda: render)
+    monkeypatch.setattr(
+        "osprey_connectors.workspace.load_osprey_config",
+        lambda: {"python_executor": {"execution_timeout_seconds": 60}},
+    )
+
+    _error(kind="orm", correctors=["SR/COR1"])
+
+    assert 'CORRECTORS = ["SR_COR1_h"]\n' in gate.await_args.kwargs["code"]
+    listed = hook_measurement(read_facts(render, ""), render)["SR"]["devices"]
+    assert listed["hcor"]["SR/COR1"] == ["SCOR:H:SP"]
+    assert "SR/COR1" not in listed["vcor"]
 
 
 def test_an_argument_the_render_refuses_never_reaches_the_gate(gated):
@@ -212,7 +265,7 @@ def test_a_refusal_before_any_write_is_a_validation_error(gated):
     assert envelope["details"] == {"kind": "orm", "model": "SR"}
 
 
-def test_a_completed_orm_is_named_by_address_and_device(gated, monkeypatch):
+def test_a_completed_orm_is_named_by_device_and_address(gated, monkeypatch):
     saved: list[dict[str, Any]] = []
     monkeypatch.setattr(
         tool, "_save_measurement", lambda result, args, folder: saved.append(result)
@@ -236,12 +289,12 @@ def test_a_completed_orm_is_named_by_address_and_device(gated, monkeypatch):
         )
     )
 
-    answer = _call(kind="orm", correctors=["SCOR:H:SP"])
+    answer = _call(kind="orm", correctors=["SR/COR1"])
 
     assert answer["columns"] == [{"name": "SR_COR1_h", "address": "SCOR:H:SP", "device": "SR/COR1"}]
     assert [row["plane"] for row in answer["rows"]] == ["x", "y"]
     assert all(row["address"] for row in answer["rows"])
-    assert answer["deltas"] == {"SCOR:H:SP": 1e-5}
+    assert answer["deltas"] == {"SR_COR1_h": 1e-5}
     assert answer["moved"] == [{"address": "SCOR:H:SP", "device": "SR/COR1", "before": 0.25}]
     assert answer["restored"] == ["SCOR:H:SP"]
     assert answer["missing"] == {}
@@ -292,7 +345,7 @@ def test_the_measurement_file_saved_is_the_one_in_the_runs_own_folder(gated, sto
     measured.write_text('{"matrix": [[1.0], [2.0]]}', encoding="utf-8")
     gated.result = _result(_completed_orm_line(str(measured.resolve())), execution_folder=folder)
 
-    answer = _call(kind="orm", correctors=["SCOR:H:SP"])
+    answer = _call(kind="orm", correctors=["SR/COR1"])
 
     ((saved,),) = [store]
     assert saved["file_content"] == measured.read_bytes()
@@ -312,7 +365,7 @@ def test_a_printed_measurement_file_outside_the_runs_folder_is_never_opened(
     secret.write_text('{"token": "x"}', encoding="utf-8")
     gated.result = _result(_completed_orm_line(str(secret.resolve())), execution_folder=folder)
 
-    answer = _call(kind="orm", correctors=["SCOR:H:SP"])
+    answer = _call(kind="orm", correctors=["SR/COR1"])
 
     assert store == []
     assert answer["data_file"] is None
@@ -343,7 +396,7 @@ def test_a_run_notes_its_writes_on_the_call_record(gated, monkeypatch):
     )
 
     with call_scope("toolu_x", None) as call:
-        _call(kind="orm", correctors=["SCOR:H:SP"])
+        _call(kind="orm", correctors=["SR/COR1"])
 
     assert call.facts["channels"] == ["SCOR:H:SP"]
     assert call.facts["ca_user"] == pwd.getpwuid(os.getuid()).pw_name
@@ -354,7 +407,7 @@ def test_a_run_without_a_result_line_still_notes_its_writes(gated):
     gated.result = _result("", written_channels=["SCOR:H:SP"])
 
     with call_scope("toolu_x", None) as call:
-        _error(kind="orm", correctors=["SCOR:H:SP"])
+        _error(kind="orm", correctors=["SR/COR1"])
 
     assert call.facts["channels"] == ["SCOR:H:SP"]
 
@@ -370,7 +423,7 @@ def test_a_completed_run_whose_result_is_unreadable_names_its_saved_data(gated, 
     line = _completed_orm_line(str(measured.resolve()), observables=_PLANE_LESS)
     gated.result = _result(line, execution_folder=folder)
 
-    envelope = _error(kind="orm", correctors=["SCOR:H:SP"])
+    envelope = _error(kind="orm", correctors=["SR/COR1"])
 
     assert envelope["error_type"] == "execution_error"
     assert "ended without a usable result" in envelope["error_message"]
@@ -389,7 +442,7 @@ def test_a_failed_exit_after_the_run_saved_its_data_names_it(gated, tmp_path):
         line, "Traceback: the script failed", success=False, execution_folder=folder
     )
 
-    envelope = _error(kind="orm", correctors=["SCOR:H:SP"])
+    envelope = _error(kind="orm", correctors=["SR/COR1"])
 
     assert envelope["error_type"] == "execution_error"
     assert envelope["details"]["data_file"] == str(measured.resolve())
@@ -402,10 +455,13 @@ def test_a_run_that_saved_nothing_names_no_data_file(gated, tmp_path, success):
     folder.mkdir()
     gated.result = _result("", "the script failed", success=success, execution_folder=folder)
 
-    envelope = _error(kind="orm", correctors=["SCOR:H:SP"])
+    envelope = _error(kind="orm", correctors=["SR/COR1"])
 
     assert envelope["error_type"] == "execution_error"
     assert "data_file" not in envelope["details"]
+
+
+NOT_BACK = "the run stopped before it was written back"
 
 
 def _stopped_line(**changes: Any) -> str:
@@ -420,6 +476,7 @@ def _stopped_line(**changes: Any) -> str:
             "moved": [["SCOR:H:SP", 0.25]],
             "restored": [],
         }
+        | ({} if "restored" in changes else {"not_restored": {"SCOR:H:SP": NOT_BACK}})
         | changes
     )
 
@@ -433,6 +490,7 @@ def test_a_stopped_run_answers_what_it_did_not_measure_and_what_it_moved(gated):
     assert answer["missing"] == {"orm": None}
     assert answer["moved"] == [{"address": "SCOR:H:SP", "device": "SR/COR1", "before": 0.25}]
     assert answer["restored"] == [], "the setpoint is where the run stopped"
+    assert answer["not_restored"] == {"SCOR:H:SP": NOT_BACK}
     assert "restore" not in answer
 
 
@@ -532,6 +590,7 @@ def test_the_server_registers_both_tools_only_with_a_pyaml_view(rendered, tmp_pa
 
     assert {t.name for t in asyncio.run(with_view.list_tools())} == {
         "pyaml_measure",
+        "pyaml_measure_preview",
         "pyaml_correct",
         "pyaml_apply",
         "model_response_matrix",
@@ -568,7 +627,7 @@ def test_a_v3_facility_file_is_refused_before_any_write(gated, rendered, tmp_pat
     assert envelope["error_type"] == "validation_error"
     assert envelope["error_message"] == (
         f"{path} is osprey.facility.facility/3; this reader reads "
-        f"osprey.facility.facility/6 {REBUILD}"
+        f"osprey.facility.facility/7 {REBUILD}"
     )
     assert any("osprey build" in hint for hint in envelope["suggestions"])
     gated.assert_not_called()
@@ -583,3 +642,214 @@ def test_a_v4_facility_file_reaches_the_gate(gated, rendered, tmp_path, monkeypa
 
     assert envelope["error_message"] == "stopped here"
     gated.assert_called_once()
+
+
+# --- the preview and its record ---------------------------------------------------
+
+SUPPLIES = [
+    {"address": "SR:SH1:PS1:SP", "before": 1.0, "after": 0.25},
+    {"address": "SR:SH1:PS2:SP", "before": 0.0, "after": 0.75},
+]
+
+
+@pytest.fixture
+def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    folder = tmp_path / "state"
+    monkeypatch.setattr("osprey.mcp_server.control_system.target_state.state_dir", lambda: folder)
+    return folder
+
+
+@pytest.fixture
+def previewed(gated: AsyncMock, monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    """The preview tool on the same gate sequence and render."""
+    monkeypatch.setattr(preview_tool, "run_gated_execution", gated)
+    monkeypatch.setattr(preview_tool, "enforce_posture_clamp", lambda mode, *, tool: None)
+    return gated
+
+
+def _view_sha256(rendered: Path) -> str:
+    facts = json.loads((rendered / "data" / "facility_facts.json").read_text(encoding="utf-8"))
+    return str(facts["measurement_models"]["SR"]["sha256"])
+
+
+def _preview(rendered: Path, **changes: Any) -> dict[str, Any]:
+    line: dict[str, Any] = {
+        "kind": "orm",
+        "model": "SR",
+        "view_sha256": _view_sha256(rendered),
+        "deltas": {"SR_COR1_h": 1e-5},
+        "shared_supplies": SUPPLIES,
+    }
+    return line | changes
+
+
+def _stored(rendered: Path, **changes: Any) -> str:
+    """A preview record of ``orm`` on every corrector, bipolar, as the preview tool stores it."""
+    request = {"modulation": "bipolar", "by": None, "correctors": None}
+    return records.store_record({"tool": "measure", **request, **_preview(rendered), **changes})
+
+
+def _previewed(**arguments: Any) -> dict[str, Any]:
+    import asyncio
+
+    arguments.setdefault("model", "SR")
+    answer: dict[str, Any] = json.loads(
+        asyncio.run(preview_tool.pyaml_measure_preview(**arguments))
+    )
+    return answer
+
+
+def test_the_preview_takes_the_measurements_arguments_and_no_approved_field():
+    assert list(inspect.signature(preview_tool.pyaml_measure_preview).parameters) == [
+        "kind",
+        "model",
+        "correctors",
+        "modulation",
+        "by",
+    ]
+
+
+def test_the_server_registers_the_preview_with_a_view(rendered):
+    import asyncio
+
+    mcp = FastMCP("probe")
+    server.register_optional_tools(mcp, rendered)
+
+    assert "pyaml_measure_preview" in {t.name for t in asyncio.run(mcp.list_tools())}
+
+
+def test_the_preview_runs_the_measurement_script_readonly_and_stores_a_record(
+    previewed, state, rendered
+):
+    printed = _preview(rendered)
+    previewed.result = _result(f"{PREVIEW_TAG} {json.dumps(printed)}\n")
+
+    answer = _previewed(kind="orm", correctors=["SR/COR1"])
+
+    kwargs = previewed.await_args.kwargs
+    assert (kwargs["tool"], kwargs["execution_mode"]) == ("pyaml_measure_preview", "readonly")
+    assert "approved_target" not in kwargs and "approved_view_sha256" not in kwargs
+    script = kwargs["code"]
+    assert "PREVIEW = True\n" in script and "APPROVED_VIEW = None\n" in script
+    assert 'CORRECTORS = ["SR_COR1_h", "SR_COR1_v"]\n' in script
+    stored = json.loads((state / records.CORRECTIONS_DIR / f"{answer['record']}.json").read_bytes())
+    request = {"modulation": "bipolar", "by": None, "correctors": ["SR/COR1"]}
+    assert stored == {"tool": "measure", **printed, **request}
+    assert {key: answer[key] for key in stored} == stored
+
+
+def test_the_preview_script_meets_no_readonly_gate(previewed, state, rendered):  # noqa: ARG001
+    from osprey.services.python_executor.analysis.pattern_detection import (
+        detect_control_system_operations,
+    )
+    from osprey.services.python_executor.analysis.safety_checks import check_readonly_imports
+
+    previewed.result = _result(f"{PREVIEW_TAG} {json.dumps(_preview(rendered))}\n")
+    _previewed(kind="orm")
+    script = previewed.await_args.kwargs["code"]
+
+    assert check_readonly_imports(script) == []
+    assert (
+        detect_control_system_operations(script, control_system_type="mock")["has_writes"] is False
+    )
+
+
+def test_a_refused_preview_stores_nothing(previewed, state):
+    previewed.result = _result(f"{PREVIEW_TAG} {json.dumps({'kind': 'orm', 'refused': 'no'})}\n")
+
+    with pytest.raises(ToolError) as raised:
+        _previewed(kind="orm")
+
+    assert json.loads(str(raised.value))["error_message"] == "no"
+    assert not (state / records.CORRECTIONS_DIR).exists()
+
+
+def test_a_measurement_hands_its_script_the_records_supplies(gated, state, rendered):  # noqa: ARG001
+    name = _stored(rendered)
+    gated.result = _result(_line(kind="orm", refused="probe"))
+
+    _error(kind="orm", record=name)
+
+    script = gated.await_args.kwargs["code"]
+    (line,) = [row for row in script.splitlines() if row.startswith("RECORD_SUPPLIES = ")]
+    assert json.loads(line.partition(" = ")[2]) == SUPPLIES
+    assert "PREVIEW = False\n" in script
+
+
+def test_a_measurement_without_a_record_hands_its_script_none(gated):
+    gated.result = _result(_line(kind="orm", refused="probe"))
+
+    _error(kind="orm")
+
+    assert "RECORD_SUPPLIES = None\n" in gated.await_args.kwargs["code"]
+
+
+@pytest.mark.parametrize(
+    ("changes", "why"),
+    [
+        ({"kind": "trm"}, "is of kind trm, not orm"),
+        ({"view_sha256": "cd" * 32}, "the pyAML view of SR changed since preview record"),
+        ({"modulation": "unipolar"}, "is of modulation unipolar, not bipolar"),
+        ({"correctors": ["SR/COR1"]}, "is of correctors ['SR/COR1'], not None"),
+    ],
+)
+@pytest.mark.usefixtures("state")
+def test_a_record_of_another_measurement_is_refused_before_the_gate(
+    gated,
+    rendered,
+    changes,
+    why,
+):
+    name = _stored(rendered, **changes)
+
+    envelope = _error(kind="orm", record=name)
+
+    assert why in envelope["error_message"]
+    assert gated.await_count == 0
+
+
+def test_a_correction_record_is_no_preview_record(gated, state):  # noqa: ARG001
+    name = records.store_record({"tool": "tune", "setpoints": []})
+
+    envelope = _error(kind="orm", record=name)
+
+    assert envelope["error_message"] == f"preview record {name} is not a preview record"
+    assert gated.await_count == 0
+
+
+def test_a_killed_run_on_a_record_names_where_the_shared_supplies_were(gated, state, rendered):  # noqa: ARG001
+    name = _stored(rendered)
+    gated.result = _result(
+        "",
+        "Execution timed out after 60 seconds",
+        success=False,
+        failure_kind=executor.FAILURE_KIND_TIMEOUT,
+        written_channels=["SR:SH1:PS1:SP"],
+    )
+
+    envelope = _error(kind="orm", record=name)
+
+    assert envelope["details"]["shared_supplies"] == [
+        {"address": "SR:SH1:PS1:SP", "before": 1.0, "after": 0.25, "unit": None},
+        {"address": "SR:SH1:PS2:SP", "before": 0.0, "after": 0.75, "unit": None},
+    ]
+    assert (
+        "Before the run the shared supplies held: SR:SH1:PS1:SP 1.0, SR:SH1:PS2:SP 0.0"
+        in json.dumps(envelope)
+    )
+
+
+def test_a_run_the_timeout_stopped_answers_as_a_stopped_run_and_says_so(gated):
+    """The executor interrupts at the timeout; the script's own account is the answer."""
+    gated.result = _result(
+        _stopped_line(restored=["SCOR:H:SP"]),
+        "Execution timed out after 60 seconds; the script was interrupted and ended on its own.",
+        success=False,
+        failure_kind=executor.FAILURE_KIND_TIMEOUT,
+    )
+
+    answer = _call(kind="orm")
+
+    assert answer["timed_out"] is True
+    assert answer["completed"] is False
+    assert answer["restored"] == ["SCOR:H:SP"]

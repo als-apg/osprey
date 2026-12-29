@@ -1,0 +1,5 @@
+- {id: QD:SP, role: setpoint, on: {device: SR/QD}}
+- {id: QD:RB, on: {device: SR/QD}}
+- {id: BPM1:X, on: {device: SR/BPM1}}
+- {id: BPM1:X:RACK, on: {device: SR/BPM1}}
+- {id: HCM:SP, role: setpoint, 'on': {device: 'SR/HCM:SP'}}  # where is it?

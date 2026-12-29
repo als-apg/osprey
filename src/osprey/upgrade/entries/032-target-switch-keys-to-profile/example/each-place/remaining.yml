@@ -1,0 +1,6 @@
+- "`tiers/admin.yml` line 4 sets `control_system.target_switch.live_gateway_acknowledged`, which the deployment decides for every login: set it in `profile.yml` if it should hold there, and delete it here."
+- "`tiers/admin.yml` line 7 sets `bluesky.plan_dirs`, which the deployment decides for every login: set it in `profile.yml` if it should hold there, and delete it here."
+- "`tiers/broken.yml` is not valid YAML and seems to set a key the deployment decides: repair it, then run the upgrade again."
+- "`tiers/operator.yml` line 5 sets `control_system.target_switch.drain_timeout_s`, which the deployment decides for every login: set it in `profile.yml` if it should hold there, and delete it here."
+- "`tiers/operator.yml` line 8 sets `control_system.connector.epics.timeout`, which the deployment decides for every login: set it in `profile.yml` if it should hold there, and delete it here."
+- "`tiers/operator.yml` line 9 sets `modules.web_terminals.landing.notices`, which the deployment decides for every login: set it in `profile.yml` if it should hold there, and delete it here."

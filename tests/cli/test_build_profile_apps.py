@@ -32,6 +32,7 @@ from osprey.cli.build_profile_load import (
 from osprey.cli.build_profile_merge import _deep_merge
 from osprey.cli.build_profile_resolve import resolve_build_profile
 from osprey.cli.profile_root import ProfileKind
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from osprey_connectors.errors import BuildProfileError
 from tests.apps._contract import with_contract
 
@@ -374,29 +375,20 @@ def test_panel_hidden_and_access_are_keyed_by_members(tmp_path: Path) -> None:
 def test_a_boolean_shown_is_refused_naming_the_member_list(value: bool) -> None:
     message = _parse_refusal({"knob": {"shown": value}})
 
-    assert f"apps.knob.shown: {str(value).lower()}" in message
-    assert "[host, ...]" in message
-    assert "`host` to keep knob on the host render" in message
-    assert "`[]` for nobody" in message
-    assert "profile.yml" in message
-    assert "osprey init --revalidate" in message
+    assert f"apps.knob.shown is {value!r}" in message
 
 
 def test_a_boolean_panel_hidden_is_refused_naming_the_mapping() -> None:
     message = _parse_refusal({"knob": {"panel_hidden": True}})
 
-    assert "apps.knob.panel_hidden: true" in message
-    assert "mapping from member to true or false" in message
-    assert "osprey init --revalidate" in message
+    assert "apps.knob.panel_hidden must be a mapping from member to true or false" in message
 
 
 @pytest.mark.parametrize("access", [["roster"], "roster"])
 def test_a_single_access_set_is_refused_naming_the_mapping(access: Any) -> None:
     message = _parse_refusal({"knob": {"access": access}})
 
-    assert "apps.knob.access" in message
-    assert "mapping from member to the access set" in message
-    assert "osprey init --revalidate" in message
+    assert "apps.knob.access must be a mapping from member to its access set" in message
 
 
 @pytest.mark.parametrize(
@@ -488,10 +480,6 @@ def test_a_login_file_spelling_apps_is_refused_naming_the_profile() -> None:
 
     assert "tiers/ro.yml" in message
     assert "'apps' (legal only in the deployment's profile.yml)" in message
-    assert "apps.knob" in message
-    assert "a login file no longer selects applications" in message
-    assert "apps.<app>.shown: [host, tier:<tier>]" in message
-    assert "osprey init --revalidate" in message
 
 
 def test_a_login_file_spelling_apps_is_refused_when_loaded(tmp_path: Path) -> None:
@@ -503,8 +491,7 @@ def test_a_login_file_spelling_apps_is_refused_when_loaded(tmp_path: Path) -> No
 
     message = str(excinfo.value)
     assert "tiers/x.yml" in message
-    assert "profile.yml" in message
-    assert "apps.knob" in message
+    assert "'apps' (legal only in the deployment's profile.yml)" in message
 
 
 def test_a_login_files_boolean_shown_is_refused_naming_the_profile(tmp_path: Path) -> None:
@@ -516,9 +503,7 @@ def test_a_login_files_boolean_shown_is_refused_naming_the_profile(tmp_path: Pat
 
     message = str(excinfo.value)
     assert "tiers/x.yml" in message
-    assert "apps.knob.shown: true" in message
-    assert "profile.yml" in message
-    assert "osprey init --revalidate" in message
+    assert "'apps' (legal only in the deployment's profile.yml)" in message
 
 
 def test_validate_refuses_a_login_file_as_the_loader_does(tmp_path: Path, runner) -> None:
@@ -526,14 +511,15 @@ def test_validate_refuses_a_login_file_as_the_loader_does(tmp_path: Path, runner
 
     repo = _repo(tmp_path, {})
     layer = _write_yaml(repo / "tiers" / "ro.yml", {"name": "ro", "apps": {"knob": {"config": {}}}})
+    write_deployment_stamp(repo, current_deployment_format(), release=None)
 
     result = runner.invoke(validate, [str(layer)])
     with pytest.raises(BuildProfileError) as excinfo:
         load_profile_document(layer)
 
     assert result.exit_code == 2, result.output
-    assert "apps.knob" in result.output
-    assert "apps.knob" in str(excinfo.value)
+    for message in (" ".join(result.output.split()), str(excinfo.value)):
+        assert "'apps' (legal only in the deployment's profile.yml)" in message
 
 
 @pytest.mark.parametrize("key", ["exclude", "extends"])
@@ -589,9 +575,7 @@ def test_a_variant_overlays_boolean_shown_is_refused(tmp_path: Path) -> None:
         _resolve(repo, {"apps": {"knob": {"shown": True}}})
 
     message = str(excinfo.value)
-    assert "v0.yml" in message
-    assert "apps.knob.shown: true" in message
-    assert "osprey init --revalidate" in message
+    assert "apps.knob.shown is True" in message
 
 
 def test_a_variant_overlays_list_access_is_refused(tmp_path: Path) -> None:
@@ -601,18 +585,6 @@ def test_a_variant_overlays_list_access_is_refused(tmp_path: Path) -> None:
         _resolve(repo, {"apps": {"knob": {"access": ["roster"]}}})
 
 
-def test_an_extends_bases_boolean_shown_is_refused_even_when_replaced(tmp_path: Path) -> None:
-    _write_yaml(tmp_path / "base.yml", {"name": "base", "apps": {"knob": {"shown": True}}})
-    repo = _repo(tmp_path, {"extends": "./base.yml", "apps": {"knob": {"shown": ["host"]}}})
-
-    with pytest.raises(BuildProfileError) as excinfo:
-        load_profile_document(repo / "profile.yml")
-
-    message = str(excinfo.value)
-    assert "base.yml" in message
-    assert "apps.knob.shown: true" in message
-
-
 def test_a_set_pair_spelling_a_boolean_shown_is_refused(tmp_path: Path) -> None:
     repo = _repo(tmp_path, {"apps": {"knob": {}}})
 
@@ -620,8 +592,7 @@ def test_a_set_pair_spelling_a_boolean_shown_is_refused(tmp_path: Path) -> None:
         _resolve(repo, set_pairs=("apps.knob.shown=true",))
 
     message = str(excinfo.value)
-    assert "--set" in message
-    assert "apps.knob.shown=[host, tier:<tier>]" in message
+    assert "apps.knob.shown is True" in message
 
 
 # ---------------------------------------------------------------------------
@@ -800,3 +771,20 @@ def test_shown_app_panels_follow_the_selection(
     )
 
     assert set(profile.shown_app_panels(repo, selection)) == expected
+
+
+def test_a_deployment_running_the_lattice_app_opens_on_its_panel(tmp_path: Path) -> None:
+    import shutil
+
+    import osprey
+
+    bundled = Path(osprey.__file__).parent / "profiles" / "presets" / "apps" / "lattice"
+    repo = _repo(tmp_path, {"default_panel": "lattice", "apps": {"lattice": {}}})
+    # Bytecode directories of the installed package come and go with other processes.
+    shutil.copytree(
+        bundled, repo / "apps" / "lattice", ignore=shutil.ignore_patterns("__pycache__")
+    )
+
+    resolved, _ = resolve_build_profile(repo / "profile.yml", None)
+
+    assert resolved.default_panel == "lattice"

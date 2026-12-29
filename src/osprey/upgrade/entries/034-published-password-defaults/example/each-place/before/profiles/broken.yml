@@ -1,0 +1,4 @@
+env:
+  defaults:
+    OSPREY_AUTH_PW_CAROL: carol
+   TZ: UTC

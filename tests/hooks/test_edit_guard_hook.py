@@ -153,6 +153,12 @@ def test_a_relocated_config_dir_is_refused(edit, tmp_path: Path, monkeypatch) ->
         "profile.yml",
         "tiers/readonly.yml",
         "agent/hooks/facility_gate.py",
+        # Where an earlier release kept sources; `osprey upgrade` carries them on.
+        "rules/safety.md",
+        "hooks/facility_gate.py",
+        "data/facility/limits.yaml",
+        "services/site_api/docker-compose.yml",
+        "personas/readonly.yml",  # retired-spelling
         "var/spool/alice/segment.open",
         "var/agent_record/store.db",
         "var/state/session_holds/k/record.json",

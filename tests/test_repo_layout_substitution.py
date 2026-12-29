@@ -9,7 +9,7 @@ root in ``tmp_path`` laid out that way. Nothing in the repository moves.
 
 Expected: every location follows the move, and nothing keyed by identity does.
 The known-root set and the write boundary name the new top-level names, and the
-boundary keeps every old name the live layout declares as moved from; a rule is
+boundary keeps every name an earlier release kept sources under; a rule is
 read as an instruction piece from its moved path and a person's text from the
 moved context, and a rule's claim is unchanged but for its profile path;
 messages name the new paths; watchdogs are read from their new source and from
@@ -41,9 +41,9 @@ _MOVED: dict[str, str] = {
 #: The names the moved entries occupied at the root before the move.
 _OLD_NAMES = frozenset(_MOVED)
 
-#: The old names the live layout already declares as moved-from paths: an
-#: unmigrated tree may still hold them, so the write boundary keeps them.
-_DECLARED_OLD = _OLD_NAMES & {move.old for move in repo_layout.retired_moves()}
+#: The old names an earlier release kept sources under: a repo not brought
+#: forward still holds them, so the write boundary keeps them.
+_DECLARED_OLD = _OLD_NAMES & set(repo_layout.PROTECTED_FORMER_NAMES)
 
 #: What each moved entry occupies at the root in the moved layout.
 _NEW_TOP_LEVEL = frozenset(path.split("/", 1)[0] for path in _MOVED.values())

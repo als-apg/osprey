@@ -1,11 +1,11 @@
-"""A logged screen in the web terminal: reopening it, and restoring its values.
+"""A logged screen or tool view in the web terminal: opening it again.
 
-The logbook's reader asks the terminal whether a recorded screen can be opened
-again, and the viewer asks it for the values the screen can put back. The
-terminal reads the record from the logbook over HTTP. This module holds the
-parts of both that need no request: the source id, the comparison of control
-targets, and the answers made from a record. The record is one the logbook has
-checked against the record's schema.
+The logbook's reader asks the terminal whether a recorded view can be opened
+again. The viewer asks it for the values a screen can put back, or for the
+whole record of a tool. The terminal reads the record from the logbook over
+HTTP. This module holds the parts of both that need no request: the source id,
+the comparison of control targets, and the answers made from a record. The
+record is one the logbook has checked against the record's schema.
 
 An answer only lists values and URLs. What a screen can write of them, and every write,
 is the viewer's part.
@@ -27,22 +27,32 @@ __all__ = [
     "REFUSED_NOT_FOUND",
     "REFUSED_NOT_LIVE",
     "REFUSED_OTHER_TARGET",
+    "REFUSED_SETTINGS_VERSION",
+    "REFUSED_TOOL_MISSING",
     "SCREEN_DRAFT",
     "SCREEN_LIBRARY",
     "SCREEN_MISSING",
     "is_draft",
     "is_screen_record",
+    "is_tool",
     "parse_source",
+    "record_targets",
     "refused",
     "restore_reply",
     "same_target",
     "status_reply",
+    "tool_restore_reply",
+    "tool_status_reply",
 ]
 
 REFUSED_DRAFT_SCREEN = "draft_screen"
 REFUSED_NOT_FOUND = "not_found"
 REFUSED_NOT_LIVE = "not_live"
 REFUSED_OTHER_TARGET = "other_target"
+#: The viewer cannot open the recorded settings of the tool.
+REFUSED_SETTINGS_VERSION = "settings_version"
+#: The viewer does not have the tool, or the tool keeps no records.
+REFUSED_TOOL_MISSING = "tool_missing"
 
 #: What a recorded screen is now: an operator's draft, a screen of the
 #: library, or neither.
@@ -61,6 +71,11 @@ _LIBRARY_CATEGORY = "library"
 _VIEWER_PREFIX = "_canopy"
 _VIEW_PARAM = f"{_VIEWER_PREFIX}View"
 _RESTORE_PARAM = f"{_VIEWER_PREFIX}Restore"
+_RECORD_PARAM = f"{_VIEWER_PREFIX}Record"
+_SHOW_PARAM = f"{_VIEWER_PREFIX}Show"
+
+#: The kinds of an array channel. A record holds an array's shape, not its values.
+_ARRAY_KINDS = frozenset({"waveform", "image"})
 
 _SOURCE = re.compile(r"([1-9][0-9]*)-(.+)", re.DOTALL)
 
@@ -81,8 +96,13 @@ def parse_source(source: str) -> tuple[int, str] | None:
 
 
 def is_screen_record(document: Mapping[str, Any]) -> bool:
-    """Whether *document* states that it is a screen record."""
+    """Whether *document* states that it is a screen record, of a screen or of a tool."""
     return document.get("format") == _RECORD_FORMAT
+
+
+def is_tool(record: Mapping[str, Any]) -> bool:
+    """Whether *record* is of a tool's view. A record of a screen has no ``kind``."""
+    return record.get("kind") == "tool"
 
 
 def is_draft(record: Mapping[str, Any]) -> bool:
@@ -100,6 +120,26 @@ def same_target(binding: str | None, served: str | None) -> bool:
     """
     match = _BINDING.fullmatch(binding or "")
     return match is not None and match[1] == served
+
+
+def record_targets(record: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The control targets the data in a tool record was taken on, each once.
+
+    A curve measured in the view was taken on the record's own target, a
+    recorded curve on the one it names. The targets are in the order of the
+    curves. As in :func:`same_target` the generation does not count, and the
+    first one stands for the others. A curve without a target gives one whose
+    label and binding are ``None``: where it was taken is not known.
+    """
+    found: dict[tuple[Any, Any], dict[str, Any]] = {}
+    for curve in record["curves"]:
+        target = (record if curve["recorded"] is None else curve["recorded"])["target"]
+        target = target or {"label": None, "binding": None}
+        match = _BINDING.fullmatch(target["binding"] or "")
+        # A bare state name is kept apart from the target of the same name.
+        place = target["binding"] if match is None else (match[1],)
+        found.setdefault((target["label"], place), target)
+    return list(found.values())
 
 
 def refused(source: str, reason: str, target: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -200,6 +240,93 @@ def status_reply(
     }
 
 
+def tool_restore_reply(
+    source: str, record: Mapping[str, Any], served: str | None, config: Mapping[str, Any]
+) -> dict[str, Any]:
+    """What the viewer is told of a tool's *record*: the record, or why it cannot be opened.
+
+    The record is handed over on any control target; ``targets`` and
+    ``sameTarget`` say where its data was taken.
+
+    Args:
+        source: The source id the record was asked for with.
+        record: A tool record that passed the record's schema.
+        served: The target of the terminal's control context, or ``None``
+            without one.
+        config: The viewer's configuration.
+    """
+    targets = record_targets(record)
+    reason = _tool_refusal(record, config)
+    if reason is not None:
+        return {"source": source, "targets": targets, "refused": reason}
+    return {
+        "source": source,
+        "targets": targets,
+        "sameTarget": _all_on_target(targets, served),
+        "record": record,
+    }
+
+
+def tool_status_reply(
+    source: str,
+    record: Mapping[str, Any],
+    served: str | None,
+    *,
+    panel_url: str,
+    config: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """What the logbook's reader is told of the tool view in *record*.
+
+    ``panel`` is whether the caller has the CANOPY panel. ``sameTarget`` is
+    whether all data in the record was taken on the control target served now.
+    ``reopenUrl`` opens the tool with the recorded settings and live curves,
+    ``showUrl`` with the recorded curves alone. Both are ``None`` without the
+    panel, and when the viewer cannot open the record: ``reason`` then says why.
+
+    Args:
+        source: The source id the record was asked for with.
+        record: A tool record that passed the record's schema.
+        served: The target of the terminal's control context, or ``None``
+            without one.
+        panel_url: Where the caller's browser finds the CANOPY panel.
+        config: The viewer's configuration, or ``None`` for a caller without
+            the panel.
+    """
+    reason = None if config is None else _tool_refusal(record, config)
+    opens = config is not None and reason is None
+    tool = record["tool"]["id"]
+    return {
+        "source": source,
+        "panel": config is not None,
+        "kind": "tool",
+        "sameTarget": _all_on_target(record_targets(record), served),
+        "reason": reason,
+        "reopenUrl": _tool_url(panel_url, tool, source, "live") if opens else None,
+        "showUrl": _tool_url(panel_url, tool, source, "recorded") if opens else None,
+    }
+
+
+def _tool_refusal(record: Mapping[str, Any], config: Mapping[str, Any]) -> str | None:
+    """Why the viewer with *config* cannot open a tool's *record*, or ``None``."""
+    tool = record["tool"]
+    entry = config.get(tool["id"])
+    records = entry.get("records") if isinstance(entry, Mapping) else None
+    versions = records.get("settingsVersions") if isinstance(records, Mapping) else None
+    if not isinstance(versions, list) or not versions:
+        return REFUSED_TOOL_MISSING
+    return None if tool["settingsVersion"] in versions else REFUSED_SETTINGS_VERSION
+
+
+def _all_on_target(targets: Iterable[Mapping[str, Any]], served: str | None) -> bool:
+    return all(same_target(target["binding"], served) for target in targets)
+
+
+def _tool_url(panel_url: str, tool: str, source: str, show: str) -> str:
+    """The viewer's URL that opens *tool* from the record *source* names."""
+    query = urlencode({_RECORD_PARAM: source, _SHOW_PARAM: show}, errors="replace", quote_via=quote)
+    return f"{panel_url}/embed/@{quote(tool, safe='')}?{query}"
+
+
 def _library_screen(
     recorded: Mapping[str, Any], screens: Iterable[Any]
 ) -> Mapping[str, Any] | None:
@@ -233,7 +360,11 @@ def _screen_url(panel_url: str, record: Mapping[str, Any], *, restore: str | Non
 
 
 def _setpoint_values(widgets: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
-    """The recorded value of every control system channel a widget sets, by name."""
+    """The recorded value of every control system channel a widget sets, by name.
+
+    An array channel is named with its ``kind`` alone, so that the viewer can say
+    that it is not restored.
+    """
     recorded: dict[str, list[Mapping[str, Any]]] = {}
     for widget in widgets:
         for channel in widget["channels"]:
@@ -249,10 +380,13 @@ def _setpoint_values(widgets: Iterable[Mapping[str, Any]]) -> dict[str, dict[str
 def _channel_value(entries: list[Mapping[str, Any]]) -> dict[str, Any] | None:
     """One channel's value over its setpoint entries, or ``None`` without a usable one.
 
+    An array channel gives its ``kind`` and nothing else.
     ``bits`` is ``None`` when any entry sets the whole value. ``display`` is
     left out unless every entry shows the same text.
     """
     connected = [entry for entry in entries if entry["connected"] is True]
+    if connected and all(entry["kind"] in _ARRAY_KINDS for entry in connected):
+        return {"kind": connected[0]["kind"]}
     if not connected or not all(_usable(entry) for entry in connected):
         return None
     kind, raw = connected[0]["kind"], connected[0]["raw"]

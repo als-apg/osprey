@@ -246,6 +246,143 @@ def test_an_octupole_is_a_device_of_its_class_on_the_octupole_term() -> None:
 
 
 @pytest.mark.parametrize(
+    ("kind", "klass", "index"),
+    [
+        ("skewquad", "SkewQuadrupole", 1),
+        ("skewsext", "SkewSextupole", 2),
+        ("skewoctu", "SkewOctupole", 3),
+    ],
+)
+def test_a_skew_magnet_is_a_device_of_its_class_on_the_skew_term(
+    kind: str, klass: str, index: int
+) -> None:
+    skew = _quad(name="S1") | {"type": f"pyaml.magnet.{kind}"}
+    plan = map_configuration(_configuration(skew))
+
+    assert _gaps(plan) == []
+    assert plan.devices["S1"]["class"] == klass
+    assert plan.wiring[0]["engine"] == {"attribute": "PolynomA", "index": index}
+
+
+# -- combined-function magnets -----------------------------------------------------
+
+
+def _combined(name: str = "Q2", **model: Any) -> dict[str, Any]:
+    """A magnet of four strengths, each on a channel holding the strength itself."""
+    return {
+        "type": "pyaml.magnet.cfm_magnet",
+        "name": name,
+        "mapping": [["B0", "Q2-H"], ["A0", "Q2-V"], ["A1", "Q2-SQ"], ["B2", "Q2-S"]],
+        "model": {
+            "type": "pyaml.magnet.identity_cfm_model",
+            "multipoles": ["B0", "A0", "A1", "B2"],
+            "units": ["rad", "rad", "m-1", "m-2"],
+            "physics": ["M:H", "M:V", "M:SQ", "(M:S:RB, M:S)"],
+            **model,
+        },
+    }
+
+
+def _read_combined(section: dict[str, Any]) -> Configuration:
+    return _configuration(section, positions={str(section["name"]): _AT[str(section["name"])]})
+
+
+def test_a_combined_function_magnet_is_one_device_and_one_per_strength() -> None:
+    plan = map_configuration(_read_combined(_combined()))
+
+    assert _gaps(plan) == []
+    assert {name: record["class"] for name, record in plan.devices.items()} == {
+        "Q2": "CombinedFunctionMagnet",
+        "Q2-H": "HCorrector",
+        "Q2-V": "VCorrector",
+        "Q2-SQ": "SkewQuadrupole",
+        "Q2-S": "Sextupole",
+    }
+    assert plan.relations == [
+        {
+            "id": f"{strength}-part-of-Q2",
+            "type": "part_of",
+            "subject": {"device": strength},
+            "object": {"device": "Q2"},
+        }
+        for strength in ("Q2-H", "Q2-V", "Q2-SQ", "Q2-S")
+    ]
+
+
+def test_each_strength_is_a_channel_on_its_own_device_wired_to_the_one_element() -> None:
+    plan = map_configuration(_read_combined(_combined()))
+
+    assert {address: record["on"] for address, record in plan.channels.items()} == {
+        "M:H": {"device": "Q2-H"},
+        "M:V": {"device": "Q2-V"},
+        "M:SQ": {"device": "Q2-SQ"},
+        "M:S": {"device": "Q2-S"},
+        "M:S:RB": {"device": "Q2-S"},
+    }
+    assert plan.channels["M:S"]["pair"] == "M:S:RB"
+    assert plan.channels["M:SQ"]["unit"] == "m-1"
+    assert {record["element"] for record in plan.wiring} == {"Q2"}
+    assert {record["address"]: record["engine"] for record in plan.wiring} == {
+        "M:H": {"attribute": "KickAngle", "index": 0},
+        "M:V": {"attribute": "KickAngle", "index": 1},
+        "M:SQ": {"attribute": "PolynomA", "index": 1},
+        "M:S": {"attribute": "PolynomB", "index": 2},
+        "M:S:RB": {"attribute": "PolynomB", "index": 2},
+    }
+
+
+def test_a_strength_channel_holds_the_integrated_strength() -> None:
+    plan = map_configuration(_read_combined(_combined()))
+
+    gains = {
+        record["address"]: record["calibration"]["curve"]["linear"]["gain"]
+        for record in plan.wiring
+    }
+    # a kick is the channel's value; a multipole term is it over the element's 0.5 m
+    assert gains["M:H"] == gains["M:V"] == 1.0
+    assert gains["M:SQ"] == gains["M:S"] == pytest.approx(2.0)
+
+
+def test_an_array_names_a_strength_as_any_other_magnet() -> None:
+    read = _read_combined(_combined())
+    read.arrays = {"HCorr": ["Q2-H"], "All": ["Q2"]}
+
+    plan = map_configuration(read)
+
+    assert plan.groups["HCorr"] == {"id": "HCorr", "members": ["Q2-H"]}
+    assert _gaps(plan) == [(mapping.VIEW_SCOPE, "All")]
+
+
+@pytest.mark.parametrize(
+    ("section", "gap"),
+    [
+        (
+            _combined(type="pyaml.magnet.linear_cfm_model", matrix={"mat": [[1.0]]}),
+            mapping.MATRIX_CALIBRATION,
+        ),
+        (_combined(physics=None, powerconverters=["A", "B", "C", "D"]), mapping.COMBINED_FUNCTION),
+        (_combined(multipoles=["B0", "A0", "A1", "B2", "B3"]), mapping.COMBINED_FUNCTION),
+        (_combined(name="Q1"), mapping.COMBINED_FUNCTION),
+        (_combined(physics=["M:H", "M:V", "M:SQ", "WAVE@3"]), mapping.WAVEFORM_INDEX),
+    ],
+)
+def test_a_combined_function_magnet_the_file_cannot_hold_writes_nothing(
+    section: dict[str, Any], gap: str
+) -> None:
+    read = _read_combined(section)
+    read.arrays = {"HCorr": ["Q2-H"]}
+
+    plan = map_configuration(read)
+
+    assert (gap, section["name"]) in _gaps(plan)
+    assert plan.devices == {}
+    assert plan.relations == []
+    assert plan.wiring == []
+    # the strength an array names is reported with its magnet, not once more
+    assert [element for _, element in _gaps(plan) if element == "HCorr"] == ["HCorr"]
+
+
+@pytest.mark.parametrize(
     ("change", "gap"),
     [
         ({"crosstalk": 0.98}, mapping.CROSSTALK),
@@ -379,11 +516,7 @@ def test_the_tune_monitor_wires_the_models_tune() -> None:
 @pytest.mark.parametrize(
     ("section", "gap"),
     [
-        ({"type": "pyaml.magnet.skewquad", "name": "O1"}, mapping.MAGNET_ROLE),
-        (
-            {"type": "pyaml.magnet.cfm_magnet", "name": "O1", "mapping": []},
-            mapping.COMBINED_FUNCTION,
-        ),
+        ({"type": "pyaml.magnet.cfm_magnet", "name": "O1", "mapping": []}, mapping.UNSUPPORTED),
         ({"type": "pyaml.tuning_tools.bba", "name": "O1"}, mapping.MEASUREMENT_TOOL),
         ({"type": "my.own.thing", "name": "O1"}, mapping.UNSUPPORTED),
     ],

@@ -433,6 +433,38 @@ describe('steps', () => {
     );
   });
 
+  // Escape reaches the agent through the terminal only. In the chat the Stop
+  // button is what asks, so the card must not teach a key that does nothing.
+  test('in the chat the first card teaches Stop, and no key, for a running turn', () => {
+    mountFullShell();
+    startTour();
+
+    expect(document.querySelector('.tour-foot')?.textContent).toBe(
+      'Enter sends · While the agent works, Send becomes Stop, which asks it to stop its turn.'
+    );
+  });
+
+  test('on the terminal the first card teaches Esc, and says where to press it', () => {
+    document.documentElement.setAttribute('data-agent-surface', 'terminal');
+    mountFullShell();
+    startTour();
+
+    expect(document.querySelector('.tour-foot')?.textContent).toBe(
+      'Enter sends · While the agent works, Esc in the terminal asks it to stop its turn.'
+    );
+  });
+
+  test('a tour taken again after a change of surface teaches the one now shown', () => {
+    document.documentElement.setAttribute('data-agent-surface', 'terminal');
+    mountFullShell();
+    startTour();
+    closeTour();
+    document.documentElement.removeAttribute('data-agent-surface');
+    startTour();
+
+    expect(document.querySelector('.tour-foot')?.textContent).toContain('Send becomes Stop');
+  });
+
   test('steps with absent anchors drop out and the count adjusts', () => {
     document.body.innerHTML = '<div class="terminal-card"></div>';
     startTour();

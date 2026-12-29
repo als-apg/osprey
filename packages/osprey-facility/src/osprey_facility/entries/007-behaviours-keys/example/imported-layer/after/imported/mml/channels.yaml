@@ -1,0 +1,7 @@
+# Written by the importer from the MML export.
+- id: SR:VAC:CCG:01:PRESSURE:RB
+  description: 'Ring pressure, nominal: 1e-9 Torr'
+  simulation:
+    start: 1.0e-9  # Torr
+    clamp: [0.0, null]
+- {id: SR:DIAG:DCCT:01:CURRENT:RB, simulation: {start: 500.0}}

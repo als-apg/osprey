@@ -1,0 +1,15 @@
+- id: QD:SP
+  role: setpoint
+  signal: current_setpoint
+  unit: A
+  tolerance: {absolute: 0.05}
+  on: {device: SR/QD}
+- id: RACK3:QD:SP
+  role: setpoint   # as on QD:SP
+  pair: RACK3:QD:SP
+  signal: current_setpoint
+  unit: A
+  label: Rack 3
+  on: {device: SR/QD}
+- {id: QD:RB, signal: current_readback, unit: A, on: {device: SR/QD}}
+- {id: RACK3:QD:RB, role: readback, signal: current_readback, unit: A, on: {device: SR/QD}}

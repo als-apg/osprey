@@ -1,0 +1,7 @@
+name: Demo
+
+config:
+  # The panel that edits the agent's configuration.
+  web.config_panel.enabled: false
+  # The raw terminal beside the chat.
+  web.terminal:   false

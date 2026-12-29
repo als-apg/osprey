@@ -18,7 +18,7 @@ import pytest
 
 from osprey_facility.records import FacilityRecords
 from tests._builds import FRAMEWORK_CHECKS
-from tests._facility_file import FACILITY_V6
+from tests._facility_file import FACILITY_V7
 
 if TYPE_CHECKING:
     from tests.facility.conftest import BuiltProject
@@ -582,7 +582,7 @@ def test_a_render_that_selects_another_index_names_none(
 
     written = render_facility_outputs(
         tmp_path,
-        {"schema": FACILITY_V6, "channels": []},
+        {"schema": FACILITY_V7, "channels": []},
         {"channel_finder": {"pipeline_mode": "graph"}},
         tmp_path,
     )
@@ -716,7 +716,6 @@ def test_a_view_stop_names_the_file_that_states_its_record(
 ) -> None:
     from osprey.facility.views.channel_finder import hierarchical_document
     from osprey_facility.build import build_facility
-    from osprey_facility.combine import FIXES_HEADER
     from osprey_facility.errors import FacilityBuildError
     from tests.facility._synthetic_trees import plain_tree, write_tree
 
@@ -724,7 +723,7 @@ def test_a_view_stop_names_the_file_that_states_its_record(
     channel = {"id": "_LAB:TEMP"}
     if stated_in == "provenance/fixes.yaml":
         fix = {"op": "add", "kind": "channel", "id": channel["id"], "record": {}, "why": "A lab."}
-        tree["provenance/fixes.yaml"] = {"schema": FIXES_HEADER, "fixes": [fix]}
+        tree["provenance/fixes.yaml"] = {"fixes": [fix]}
     else:
         tree["records/channels.yaml"].append(channel)
     document = build_facility(

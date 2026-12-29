@@ -984,7 +984,7 @@ jobs:
 
     - name: Run ruff, import boundaries, tracked-ignored, mypy and actionlint
       # One call: check.py runs every check it names, whatever the earlier ones did.
-      run: uv run python scripts/check.py run ruff ruff-format import-contracts private-imports tracked-ignored mypy actionlint facility-public-names panels-public-names pyorbit-public-names dt4acc-public-names
+      run: uv run python scripts/check.py run ruff ruff-format import-contracts private-imports tracked-ignored ledger retired-names breaking-changes released-entries mypy actionlint facility-public-names panels-public-names pyorbit-public-names dt4acc-public-names
 
     - name: Run changelog-fragment guard
       # `!cancelled()` here and below: an earlier failure must not hide this one. The base reaches the
@@ -992,7 +992,7 @@ jobs:
       if: ${{ !cancelled() && github.event_name == 'pull_request' }}
       env:
         BASE: ${{ format('origin/{0}', github.event.pull_request.base.ref) }}
-      run: python3 scripts/check.py run changelog --base "$BASE"
+      run: python3 scripts/check.py run changelog upgrade-snapshots --base "$BASE"
 
     - name: Run plugin version-bump gate
       # On a push the base is the first parent. No fetch here: a shallow fetch would break the merge base.
@@ -1406,11 +1406,11 @@ jobs:
         claude plugin marketplace add "$GITHUB_WORKSPACE"
         claude plugin install osprey@osprey
 
-    - name: Check the plugin exposes all twelve skills
+    - name: Check the plugin exposes all thirteen skills
       run: |
         claude plugin details osprey@osprey | tee /tmp/details.txt
-        grep -q 'Skills (12)' /tmp/details.txt
-        for s in build-app contribute design-philosophy doc-sync facility-review housekeeping panel pre-commit release setup test-audit upstream-scout; do grep -q "$s" /tmp/details.txt; done
+        grep -q 'Skills (13)' /tmp/details.txt
+        for s in build-app contribute design-philosophy doc-sync facility-review housekeeping panel pre-commit release setup test-audit upgrade upstream-scout; do grep -q "$s" /tmp/details.txt; done
 
   stop-on-failed-cheap-lane:
     # A deterministic cheap lane failed, so the run cannot pass: cancel the rest. A job of its own, so the
@@ -1994,6 +1994,16 @@ jobs:
           module: tests/e2e/test_optimizer_deploy.py
           timeout: 60
           step_timeout: 55
+        # Three deployments, one after the other; each builds the project image.
+        - lane: optimizer-environments-e2e
+          name: Optimizer Environments
+          module: tests/e2e/test_optimizer_environments.py
+          cleanup: >-
+            --image osprey-e2e-optimizer-roster*:local --image osprey-e2e-optimizer-single*:local
+            --image osprey-e2e-optimizer-published*:local
+            osprey-e2e-optimizer-roster osprey-e2e-optimizer-single osprey-e2e-optimizer-published
+          timeout: 75
+          step_timeout: 70
         # Above the test's BUILD_TIMEOUT (1200 s), so the test kills a slow build and prints its log.
         - lane: execution-environment-parity-e2e
           name: Execution Environment Parity

@@ -39,6 +39,12 @@ ALLOWED: dict[tuple[str, str], str] = {
         "seals a fresh spool segment under a new name, as the record's writer does; "
         "never over an existing file"
     ),
+    ("packages/osprey-facility/src/osprey_facility/ledger.py", "PlanUndo.move"): (
+        "moves an existing entry where an upgrade step sends it, never over an existing file"
+    ),
+    ("packages/osprey-facility/src/osprey_facility/ledger.py", "PlanUndo.restore"): (
+        "moves an entry back where it lay when an upgrade step is undone"
+    ),
     ("src/osprey/agent_record/ingest/spool.py", "_quarantine"): (
         "moves a hostile spool entry aside as evidence"
     ),
@@ -77,18 +83,6 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("src/osprey/cli/init_cmd.py", "_replacing_source_zone"): (
         "moves existing entries to a stash and back"
     ),
-    ("src/osprey/cli/init_revalidate.py", "_git_move"): (
-        "moves an existing file where git does not track it"
-    ),
-    ("src/osprey/cli/init_revalidate.py", "_move_retired_layer_dir"): (
-        "moves an existing layer directory or its files where git does not track them"
-    ),
-    ("src/osprey/cli/init_revalidate.py", "_move_in_copy"): (
-        "moves a file inside a scratch copy of the tree, where the pending moves are tried out"
-    ),
-    ("packages/osprey-facility/src/osprey_facility/wiring_rewrite.py", "replace_files"): (
-        "puts several staged files in place together, after every one of them was written"
-    ),
     ("src/osprey/cli/scaffold_cmd.py", "claim_into_profile"): "moves an existing tree",
     ("src/osprey/deployment/container_lifecycle.py", "_generate_bluesky_curve_certs"): (
         "moves files a library minted in a scratch directory"
@@ -102,6 +96,26 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("packages/osprey-panels/src/osprey_panels/_files.py", "atomic_replace"): (
         "the panel engine's own copy of the one way; the package may not import osprey_connectors"
     ),
+    (
+        "packages/osprey-facility/tests/osprey_facility_tests/test_behaviours_entries.py",
+        "test_a_link_that_leads_nowhere_holds_what_depends_on_it",
+    ): "a test moves a written file aside to plant a link in its place",
+    (
+        "packages/osprey-facility/tests/osprey_facility_tests/test_wiring_by_hand_entry.py",
+        "test_a_layer_that_is_not_this_repositorys_is_named",
+    ): "a test moves a written layer aside to plant a link in its place",
+    (
+        "packages/osprey-facility/tests/osprey_facility_tests/test_wiring_entry.py",
+        "test_a_linked_layer_is_never_rewritten_through_the_link",
+    ): "a test moves a written layer aside to plant a link in its place",
+    (
+        "packages/osprey-facility/tests/osprey_facility_tests/test_wiring_entry.py",
+        "test_a_quantity_whose_fixes_are_elsewhere_stays",
+    ): "a test moves a written fixes file aside to plant a link in its place",
+    (
+        "packages/osprey-facility/tests/osprey_facility_tests/test_wiring_entry.py",
+        "test_nothing_moves_while_a_file_cannot_be_opened",
+    ): "a test moves a written file aside to plant a link in its place",
     (
         "packages/osprey-panels/tests/osprey_panels_tests/test_emit_safety.py",
         "test_a_symlinked_view_directory_is_refused_and_nothing_outside_is_touched",

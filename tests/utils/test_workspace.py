@@ -401,12 +401,17 @@ def _module_level_profile_names() -> set[tuple[str, str]]:
 
     A name whose whole value is the file name: a table listing several root
     entries is not a name for the file, and a row key passed to a lookup is an
-    identity, not an assignment.
+    identity, not an assignment. An upgrade entry is not read: it imports
+    nothing from the framework and keeps the names of the release it leaves.
     """
     import ast
 
+    from osprey.upgrade.stamp import DEPLOYMENT_ENTRIES
+
     found: set[tuple[str, str]] = set()
     for path in sorted(_FRAMEWORK_SRC.rglob("*.py")):
+        if path.is_relative_to(DEPLOYMENT_ENTRIES):
+            continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for statement in tree.body:
             if isinstance(statement, ast.Assign):

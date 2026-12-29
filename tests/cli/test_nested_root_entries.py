@@ -176,7 +176,6 @@ report["health_present"] = [row.status.value, row.message, row.details]
 ci = deploy_scaffold_templates.CIContext(
     facility_name="nested",
     osprey_version="0.0.0",
-    requirement="osprey-framework",
     registry_url="registry.example.org/nested",
     registry_host="registry.example.org",
     registry_token_var="REGISTRY_TOKEN",

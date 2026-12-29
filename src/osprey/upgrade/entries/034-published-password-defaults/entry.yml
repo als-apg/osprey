@@ -1,0 +1,11 @@
+row: deployment
+format: 34
+kind: guided
+refuse_from: "2026.12"
+files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  A web login's password no longer stands in `env.defaults` as
+  `OSPREY_AUTH_PW_<USER>`. Write one that is meant to be public as `password:`
+  on the login's entry under `modules.web_terminals.users`. One that was meant
+  to be private is no longer private: set a new one with `osprey users passwd
+  <user>`.

@@ -446,11 +446,9 @@ class TemplateManager:
 
         # Everything the Claude Code templates read out of config.yml, through
         # the same helper the build's own render path uses. Without it this path
-        # left `control_system_write_tools` (and the declared-hook wiring)
-        # undefined, and the non-strict Jinja environment rendered that as
-        # nothing: a hook_config.json whose write-kill-switch list was empty,
-        # with no error to say so. setdefault, so an explicit caller-supplied
-        # value still wins.
+        # would leave the declared-hook wiring undefined, and the non-strict
+        # Jinja environment renders that as nothing, with no error to say so.
+        # setdefault, so an explicit caller-supplied value still wins.
         for key, value in claude_code.config_derived_context(rendered_config, project_dir).items():
             ctx.setdefault(key, value)
 
@@ -492,9 +490,7 @@ class TemplateManager:
         ctx["mixed_read_write_tools"] = mixed_read_write_tools(ctx["servers"])
         # The plan-mode deny list, derived exactly as build_claude_code_context
         # derives it, for the same reason.
-        ctx["plan_mode_denied_tools"] = plan_mode_denied_tools(
-            ctx["servers"], ctx.get("control_system_write_tools") or []
-        )
+        ctx["plan_mode_denied_tools"] = plan_mode_denied_tools(ctx["servers"])
 
         # Resolve allowed outputs from THIS render's effective artifact selection —
         # `artifacts` above, already the caller's own selection where it supplied

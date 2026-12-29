@@ -1,0 +1,9 @@
+project_name: ring
+scaffold:
+  user_owned:
+    - rules/safety
+    - rules/beam-operations
+    - rules/timezone
+    - skills/beam-check
+  # The assistant's workspace.
+  theme: main

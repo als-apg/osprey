@@ -1,0 +1,1 @@
+config: {web: {scaffold_gallery: {write_enabled: true}, terminal: false}}

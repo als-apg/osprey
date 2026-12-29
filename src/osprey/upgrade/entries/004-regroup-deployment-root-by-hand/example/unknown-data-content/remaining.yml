@@ -1,0 +1,2 @@
+- '`data/` still holds `data/notes.md`; place each outside `data/` (content the render must see goes under
+  `facility/`) and delete the directory'

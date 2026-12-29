@@ -44,7 +44,8 @@ first and the last:
    is always asked. Stopping a plan is never refused.
 
 2. **Is the value within limits?** (``osprey_limits``) --- checks a channel write against the
-   limits database: that the channel is in it, that it may be written, and the allowed range.
+   limits database: that it may be written, and the allowed range. A channel the database does
+   not list is refused unless ``limits_checking.mode`` is ``optional``.
    The step size is left to the connector, the only layer that can read the channel first.
    Channel writes only.
 
@@ -250,9 +251,11 @@ or a chromaticity routine; pyAML, the Python accelerator middle layer, calls the
 its own Python and queues plans for that. It is the one path on which the executor runs code
 OSPREY ships rather than code the agent wrote: the pyAML view the build rendered from the
 facility description, with the tool's settings from ``facility/simulation/measurement/``. The call
-passes the write verdict and the approval prompt. The prompt lists the model, the kind, the
-digest of the view the tool runs on and every setpoint the call steps; a call that would step
-more setpoints than a prompt can list is refused without asking. The tool then runs in the
+passes the write verdict and the approval prompt. The prompt lists the model, the kind,
+every setpoint the call steps and the digest of the view the tool runs on; a call that would step
+more setpoints than a prompt can list is refused without asking. A measurement that writes
+the shared supplies of a magnet runs on a preview record, and the prompt shows each supply's
+setpoint before and after the first step. The tool then runs in the
 same sandbox as the agent's Python, under the same guards, and each setpoint it moves is an
 ordinary write through the connector --- under the target's run lock; the result lists each
 setpoint the call moved with its value before the call
@@ -373,8 +376,9 @@ on an external-worker lane takes no lock.
 runs writes the setpoint it was stepping back itself when it stops or fails; a measurement
 OSPREY steps itself (unipolar ``orm`` and ``dispersion``, ``trm`` and ``crm`` by group)
 leaves the machine where it stopped. The result lists each setpoint
-the tool moved with its value before the call and names those written back; a run killed
-outright, at its time limit or otherwise, lists only the channels it attempted.
+the tool moved with its value before the call and names those written back. A run that
+reaches its time limit is interrupted and reports as a stopped one; a run killed outright
+lists only the channels it attempted.
 :ref:`reference-guarded-run` has the lock and what a run reports.
 
 .. _architecture-safety-chain-shared:
@@ -533,8 +537,10 @@ the client library altogether is not stopped: a ``libca`` handle loaded through 
 raw socket, a user-installed pyepics' callback under ``PREEMPTIVE_CALLBACK=False`` run inside a
 connector's waiting put, or a connector subclass written in the run itself.
 
-The store check matches the store's path as the code spells it, case-sensitively: code that
-assembles the path at run time is not caught.
+The store check matches the store's path as the code spells it, case-sensitively: the record's
+file name anywhere, and the directory's name as a whole word in a string or a comment. The
+directory's name as a variable, a keyword argument, a dict key, a subscript key or the key of a
+``.get()`` call is not the store. Code that assembles the path at run time is not caught.
 
 A notebook kernel's block refuses the client library itself: client imports and Python's two
 loaders (``ctypes`` and ``cffi``) are refused. What remains is the OS loader itself (an extension

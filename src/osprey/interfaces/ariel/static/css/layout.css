@@ -145,8 +145,9 @@
 }
 
 /* Screen records (screen-record.js): the capture's facts, its notices and the
-   writes made through the screen. A long or wide write list scrolls in its
-   card; its size containment keeps it from widening the reader. */
+   writes made through the screen, or the signals of a tool's view. A long or
+   wide list scrolls in its card; its size containment keeps it from widening
+   the reader. */
 .screen-record {
   display: flex;
   flex-direction: column;
@@ -184,17 +185,17 @@
   font-size: var(--text-sm);
 }
 
-.screen-record-writes {
+:is(.screen-record-writes, .screen-record-signals) {
   contain: inline-size;
   max-height: 40vh;
   overflow: auto;
 }
 
-.screen-record-writes table {
+:is(.screen-record-writes, .screen-record-signals) table {
   font-size: var(--text-md);
 }
 
-.screen-record-writes :is(th, td) {
+:is(.screen-record-writes, .screen-record-signals) :is(th, td) {
   padding: var(--space-2);
 }
 

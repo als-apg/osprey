@@ -352,7 +352,7 @@ def test_asking_which_targets_are_configured_does_not_mutate_the_section():
 
 
 # ---------------------------------------------------------------------------
-# After the tier rewrite — the block `osprey init --revalidate` emptied
+# After the tier rewrite — the block `osprey upgrade` emptied
 # ---------------------------------------------------------------------------
 
 
@@ -360,8 +360,8 @@ def test_a_block_the_tier_rewrite_emptied_is_left_as_an_empty_mapping_and_not_co
     """The rewrite drops the retired arming leaf and leaves ``{}`` where the block was.
 
     A pre-tier profile often wrote a simulator block for one reason: to arm
-    writes on it. `osprey init --revalidate` removes that leaf and writes the tier key
-    beside the section instead; the block it emptied stays in the document as
+    writes on it. `osprey upgrade` removes that leaf and writes the tier key beside
+    the section instead; the block it emptied stays in the document as
     ``{}`` rather than being pruned. This pins what the enumeration makes of
     that shape: an empty mapping configures nothing, so the target is not on
     the roster, the deployment is no longer switch-capable, and the deploy

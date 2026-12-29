@@ -20,10 +20,10 @@ field.
 Every substituted value and every display line is escaped twice: a character
 that is invisible or reshapes the text around it (a control, a format character
 such as a bidi override or a zero-width space, a line or paragraph separator, a
-private-use or unassigned code point) becomes a visible ``\\x`` token carrying
-its codepoint (:func:`escape_control`), so a value can never forge a line or
-reorder what the approver reads, and HTML specials become entities
-(:func:`escape_html`). Each value and each display line is capped on its own,
+private-use code point or one that is never drawn) becomes a visible ``\\x``
+token carrying its codepoint (:func:`escape_control`), so a value can never forge
+a line or reorder what the approver reads, and HTML specials but ``>`` become
+entities (:func:`escape_html`). Each value and each display line is capped on its own,
 never mid-escape, so the template's own text always shows; a prompt still over
 :data:`MAX_OUTPUT_CHARS` is refused rather than cut. The number of display lines
 is capped too.
@@ -42,7 +42,6 @@ import hashlib
 import html
 import json
 import re
-import unicodedata
 from collections.abc import Iterable, Mapping
 
 __all__ = [
@@ -77,10 +76,23 @@ MAX_LISTED_CHARS = 12000
 #: Appended where a cap cut text short.
 TRUNCATION_MARK = " …[truncated]"
 
-#: Unicode categories escaped to a visible token: controls (C0 and C1), format
+#: The characters escaped to a visible token: controls (C0 and C1), format
 #: characters (bidi overrides, zero-width marks), line and paragraph separators,
-#: private-use and unassigned code points.
-_ESCAPED_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp", "Co", "Cn"})
+#: private-use code points, and the unassigned ones that Unicode never assigns or
+#: reserves to be drawn as nothing. Listed and not looked up, since each Python
+#: knows another version of Unicode and a prompt must read the same under all.
+_ESCAPED = re.compile(
+    "[\x00-\x1f\x7f-\x9f"
+    "\xad\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u180e\u200b-\u200f\u202a-\u202e"
+    "\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb\U000110bd\U000110cd\U00013430-\U0001343f"
+    "\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0001\U000e0020-\U000e007f"
+    "\u2028\u2029"
+    "\ue000-\uf8ff\U000f0000-\U000ffffd\U00100000-\U0010fffd"
+    "\u2065\ufff0-\ufff8\U000e0000\U000e0002-\U000e001f\U000e0080-\U000e00ff\U000e01f0-\U000e0fff"
+    "\ufdd0-\ufdef"
+    + "".join(f"{chr(p + 0xFFFE)}{chr(p + 0xFFFF)}" for p in range(0, 0x110000, 0x10000))
+    + "]"
+)
 _ROOTS = ("input", "state")
 
 #: Text shown bare in a listed entry; any other text is quoted, and so are the
@@ -103,30 +115,48 @@ class PromptTemplateError(ValueError):
     """The template uses a construct the renderer refuses, or a value it cannot show."""
 
 
-def _control_token(ch: str) -> str:
-    if unicodedata.category(ch) in _ESCAPED_CATEGORIES:
-        return f"\\x{ord(ch):02x}"
-    return ch
+#: A backslash that would read as the start of a spelled-out character, on its own
+#: or with the text put after the value.
+_SPELLING_BACKSLASH = re.compile(r"\\(?=x|\Z)")
+
+
+def _control_tokens(text: str) -> list[str]:
+    """The characters of *text*, each as it is shown."""
+    literal = {match.start() for match in _SPELLING_BACKSLASH.finditer(text)}
+    return [
+        (f"\\x{ord(ch):02x}" if ord(ch) < 0x100 else f"\\x{{{ord(ch):x}}}")
+        if i in literal or _ESCAPED.match(ch)
+        else ch
+        for i, ch in enumerate(text)
+    ]
 
 
 def escape_control(text: object) -> str:
     """Escape every invisible or text-reshaping character to a visible ``\\x`` token.
 
-    The token carries the full codepoint (``\\x0a``, ``\\x85``, ``\\x202e``). Keeps
-    every value on one line, in the order it was written, and makes tampering
-    legible to the approver rather than silently dropped.
+    The token carries the full codepoint: ``\\x0a``, ``\\x85``, and ``\\x{202e}`` past
+    two digits. A backslash of the text that would read as a token is escaped as
+    well, so different texts never read alike. Keeps every value on one line, in
+    the order it was written, and makes tampering legible to the approver rather
+    than silently dropped.
     """
-    return "".join(_control_token(ch) for ch in str(text))
+    return "".join(_control_tokens(str(text)))
 
 
 def escape_html(text: object) -> str:
-    """Escape HTML specials, quotes included."""
-    return html.escape(str(text), quote=True)
+    """Escape HTML specials, quotes included, but for ``>``.
+
+    Every surface shows the text as text, so an entity is read as it is spelled
+    and the escaping only holds a value inert should one ever parse it. A ``>``
+    opens nothing while every ``<`` is escaped, and an arrow is what most display
+    lines carry.
+    """
+    return html.escape(str(text), quote=True).replace("&gt;", ">")
 
 
 def _escaped_capped(text: str, limit: int) -> str:
     """Escape *text* and cap it at *limit* characters, never splitting an escape."""
-    tokens = [escape_html(_control_token(ch)) for ch in text]
+    tokens = [escape_html(token) for token in _control_tokens(text)]
     if sum(len(token) for token in tokens) <= limit:
         return "".join(tokens)
     budget = limit - len(TRUNCATION_MARK)

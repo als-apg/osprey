@@ -34,7 +34,13 @@ from typing import cast
 import click
 
 from osprey.repo_layout import entry as root_entry
-from osprey_connectors.types import TIER_WORDS
+from osprey_connectors.types import (
+    IN_PROCESS,
+    SERVING_KEY,
+    STANDIN,
+    TIER_WORDS,
+    VIRTUAL_ACCELERATOR,
+)
 
 from .output import note, report, warn
 from .repo_resolver import PROFILE_FILENAME, repo_option
@@ -54,6 +60,18 @@ GATEWAY_KEY_PREFIX = "config.control_system.connector.epics.gateways"
 #: The two spellings that state a control-system type on this command line.
 _TYPE_KEYS = ("connector", "config.control_system.type")
 
+#: The type names this command line refuses, each with what to pass instead.
+_RETIRED_TYPE_NAMES: dict[str, str] = {
+    "mock": (
+        f"the simulator in process is `control_system.type: {VIRTUAL_ACCELERATOR}` with "
+        f"`{SERVING_KEY}: {IN_PROCESS}`:\n"
+        f"  osprey set connector={VIRTUAL_ACCELERATOR} config.{SERVING_KEY}={IN_PROCESS}"
+    ),
+    "live_standin": (
+        f"the stand-in's connector type is `{STANDIN}`:\n  osprey set connector={STANDIN}"
+    ),
+}
+
 
 def _refuse_retired_shorthands(pairs: tuple[str, ...]) -> None:
     """Refuse retired spellings before anything is written.
@@ -64,16 +82,12 @@ def _refuse_retired_shorthands(pairs: tuple[str, ...]) -> None:
     before the shared parser sees anything, so the refusal costs no partial
     write: the whole command line is rejected the way a malformed pair is.
     """
-    from osprey_connectors.types import RETIRED_CONTROL_SYSTEM_TYPES, retired_type_message
-
     for pair in pairs:
         key, separator, value = pair.partition("=")
-        if (
-            separator
-            and key.strip() in _TYPE_KEYS
-            and value.strip() in RETIRED_CONTROL_SYSTEM_TYPES
-        ):
-            raise click.UsageError(retired_type_message(value.strip()))
+        if separator and key.strip() in _TYPE_KEYS and value.strip() in _RETIRED_TYPE_NAMES:
+            raise click.UsageError(
+                f"`{value.strip()}` is retired: {_RETIRED_TYPE_NAMES[value.strip()]}"
+            )
         if separator and key.strip() == RETIRED_GATEWAY_KEY:
             raise click.UsageError(
                 f"`{RETIRED_GATEWAY_KEY}=` named a facility out of a gateway table "
@@ -698,7 +712,7 @@ def set(pairs: tuple[str, ...], repo: Path | None) -> None:
     from ruamel.yaml.error import YAMLError
 
     from osprey.deployment.staleness import check_drift
-    from osprey.repo_retired import deployment_root
+    from osprey.repo_roots import deployment_root
     from osprey_connectors.errors import BuildProfileError
 
     from .build_profile import write_back_cli_overrides
@@ -746,16 +760,6 @@ def set(pairs: tuple[str, ...], repo: Path | None) -> None:
             )
 
     unrecognized = _unrecognized_top_level_keys(pairs, profile_path)
-    # The retired app-template key is unknown for a REASON the generic advice
-    # gets wrong: prefixing it with `config.` writes a key nothing reads, and
-    # what the operator actually wants is the verb that fills the profile in.
-    # Its own message says so, and it is the same one the loader refuses with.
-    from .build_profile_load import _RETIRED_APP_TEMPLATE_REFUSAL
-    from .build_profile_presets import PRESET_DATA_BUNDLE_KEY
-
-    if PRESET_DATA_BUNDLE_KEY in unrecognized:
-        unrecognized.remove(PRESET_DATA_BUNDLE_KEY)
-        warn(f"Not a profile key: {PRESET_DATA_BUNDLE_KEY}", _RETIRED_APP_TEMPLATE_REFUSAL)
     if unrecognized:
         warn(
             f"Not a profile key: {', '.join(unrecognized)}",

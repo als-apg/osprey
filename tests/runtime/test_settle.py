@@ -258,7 +258,7 @@ def test_a_v3_facility_file_is_refused_naming_the_rebuild(repo: Path, served: Re
 
     assert str(info.value) == (
         f"{path} is osprey.facility.facility/3; this reader reads "
-        "osprey.facility.facility/6 -- rebuild with osprey build"
+        "osprey.facility.facility/7 -- rebuild with osprey build"
     )
     assert served.reads == []
 

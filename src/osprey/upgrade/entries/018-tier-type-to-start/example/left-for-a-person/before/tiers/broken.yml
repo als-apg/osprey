@@ -1,0 +1,3 @@
+config:
+  control_system.type: epics
+   control_system.writes: never

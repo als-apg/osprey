@@ -66,6 +66,22 @@ def git_init(directory: Path) -> None:
     git("config", "user.name", "Test", cwd=directory)
 
 
+def git_refusal(directory: Path) -> str:
+    """What git says of *directory*, whose ``.git`` entry it cannot follow.
+
+    Asked for, never spelled out: the wording differs between git releases.
+    """
+    result = subprocess.run(
+        ["git", "-C", str(directory), "rev-parse", "--show-toplevel"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    said = result.stderr.strip()
+    assert result.returncode != 0 and said, f"git answers for {directory}: {result.stdout}"
+    return said
+
+
 def commit_all(directory: Path, message: str = "commit") -> None:
     """Stage and commit everything in *directory*."""
     git("add", "-A", cwd=directory)

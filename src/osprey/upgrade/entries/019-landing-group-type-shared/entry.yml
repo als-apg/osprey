@@ -1,0 +1,9 @@
+row: deployment
+format: 19
+kind: automatic
+title: 'The landing section of the shared logins is `type: shared`'
+refuse_from: "2026.12"
+files: ["profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml"]
+note: >-
+  The landing page section of the shared logins is now `type: shared`,
+  formerly `type: apps`.

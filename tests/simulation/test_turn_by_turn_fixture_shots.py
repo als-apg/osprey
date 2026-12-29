@@ -29,8 +29,11 @@ import yaml
 
 from osprey.simulation.engines import pyat as engine
 from osprey.simulation.engines.pyat_turn_readout import TurnReadout
-from osprey.simulation.engines.pyat_turn_state import ShotStatus
+from osprey.simulation.engines.pyat_turn_state import ShotStatus, TurnByTurnModel
+from osprey_connectors.simulation import engine_proxy
 from osprey_connectors.simulation.composite import Composite
+from osprey_connectors.simulation.engine_runtime import EngineRoute, engine_route, parse_inventory
+from osprey_facility.errors import FacilityBuildError
 from tests.facility._turn_by_turn_fixture import (
     ARMED,
     ARMS,
@@ -106,6 +109,27 @@ def readout(block: Any) -> TurnReadout:
 @pytest.fixture(scope="module")
 def view(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return turn_by_turn_view(tmp_path_factory.mktemp("turn_by_turn_shots"))
+
+
+def test_the_view_states_a_float_records_start_value_as_a_float_and_no_type(view: Path) -> None:
+    """A client's JSON tells 0 from 0.0, so the start value keeps its type in the view."""
+    document = json.loads((view / "variables.json").read_text())
+    (ring,) = [model for model in document["models"] if model["name"] == RING]
+    entries = {
+        entry["address"]: entry
+        for record in ring["wiring"]
+        for side in ("inputs", "reads")
+        for entry in record.get(side, [])
+    }
+    scalars = [
+        *ARMS.values(),
+        *ARMED.values(),
+        *(TURNS_TRACKED, TURNS_SURVIVED, MONITORS_REACHED, SHOT_STATUS, PILOT_TONE),
+    ]
+    for address in scalars:
+        entry = entries[address]
+        assert (type(entry["default"]), entry["default"]) == (float, 0.0), address
+        assert "value_type" not in entry and "options" not in entry, address
 
 
 class _Clock:
@@ -569,3 +593,293 @@ def test_where_the_sum_is_at_the_floor_x_and_y_read_as_noise(
         assert abs(noise.mean()) < 0.1 * readout.floor_noise
         # Much larger than the noise on a beam the monitor sees.
         assert noise.std() > 50 * readout.position_noise
+
+
+# -- the channels of a real monitor: a labelled arm, a status word, counters --------
+
+WORD = "SR:DIAG:BPM:01:WORD"
+STARTED, COMPLETED = "SR:DIAG:BPM:01:STARTED", "SR:DIAG:BPM:01:COMPLETED"
+TORO = "SR:DIAG:BPM:02:CHARGE"
+DELAY = "SIM:DELIVERY:DELAY"
+
+#: The scenarios that set the labelled arm, and how each states it.
+SWITCHED_ON: dict[str, Any] = {"by-label": "Arm", "by-boolean": True}
+
+
+def _with_real_channels(facility_dir: Path) -> None:
+    """Give the first monitor a labelled arm, a whole-number flag, a word and two counters."""
+    channels_file = facility_dir / "records" / "channels.yaml"
+    channels = yaml.safe_load(channels_file.read_text())
+    by_id = {channel["id"]: channel for channel in channels}
+    by_id[ARMS["BPM01"]].update(value_type="bool", options=["Disarm", "Arm"])
+    for address in (ARMED["BPM01"], SHOT_STATUS):
+        by_id[address]["value_type"] = "int"
+    device = by_id[ARMED["BPM01"]]["on"]
+    channels += [
+        *({"id": name, "value_type": "int", "on": device} for name in (WORD, STARTED, COMPLETED)),
+        {"id": TORO, "on": by_id[ARMED["BPM02"]]["on"]},
+        {"id": DELAY, "role": "setpoint", "on": device},
+    ]
+    channels_file.write_text(yaml.safe_dump(channels, sort_keys=False))
+    models_file = facility_dir / "simulation" / "models.yaml"
+    models = yaml.safe_load(models_file.read_text())
+    (ring,) = [model for model in models if model["name"] == RING]
+    ring["wiring"] += [
+        {
+            "reads": [{"address": WORD}],
+            "element": "BPM01",
+            "engine": {"signal": "armed_word", "bit": 5, "background": 2},
+        },
+        {
+            "reads": [{"address": STARTED}, {"address": COMPLETED}],
+            "element": "BPM01",
+            "engine": {"signal": "record_count"},
+        },
+        {
+            "reads": [{"address": TORO}],
+            "element": "BPM02",
+            "engine": {"signal": "element_charge"},
+        },
+        {"inputs": [{"address": DELAY}], "engine": {"signal": "delivery_delay"}},
+    ]
+    models_file.write_text(yaml.safe_dump(models, sort_keys=False))
+    limits_file = facility_dir / "limits.yaml"
+    limits = yaml.safe_load(limits_file.read_text())
+    limits["records"] += [
+        {"address": ARMS["BPM01"], "writable": True},
+        {"address": DELAY, "writable": True, "min_value": 0.0, "max_value": 60.0},
+    ]
+    limits_file.write_text(yaml.safe_dump(limits, sort_keys=False))
+    scenarios = facility_dir / "simulation" / "scenarios"
+    scenarios.mkdir()
+    for name, value in SWITCHED_ON.items():
+        scenario = {"description": "The switch is on.", "overrides": {ARMS["BPM01"]: value}}
+        (scenarios / f"{name}.yaml").write_text(yaml.safe_dump(scenario))
+
+
+@pytest.fixture(scope="module")
+def real_view(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return turn_by_turn_view(tmp_path_factory.mktemp("real_channels"), _with_real_channels)
+
+
+def _typed(ring: _Ring, *names: str) -> list[tuple[type, Any]]:
+    return [(type(value), value) for value in map(ring.read, names)]
+
+
+@pytest.mark.parametrize("on", [1, True, "Arm"], ids=repr)
+def test_a_real_monitors_channels_follow_a_shot(real_view: Path, on: Any) -> None:
+    ring = _Ring(real_view)
+    arm, armed = ARMS["BPM01"], ARMED["BPM01"]
+    assert _typed(ring, arm, armed, WORD, STARTED, COMPLETED) == [
+        (str, "Disarm"),
+        (int, 0),
+        (int, 2),
+        (int, 0),
+        (int, 0),
+    ]
+    assert {armed, WORD} <= ring.write({arm: on})
+    assert _typed(ring, arm, armed, WORD) == [(str, "Arm"), (int, 1), (int, 34)]
+
+    landed = ring.shoot()
+    assert {TURN_X["BPM01"], SHOT_STATUS, TORO} <= landed
+    assert not landed & {armed, WORD, STARTED, COMPLETED}
+    assert _typed(ring, SHOT_STATUS) == [(int, 1)]
+    assert ring.read(TORO) == pytest.approx(1.5 * 0.8 * 0.6)
+    assert {armed, WORD, STARTED, COMPLETED} <= ring.settle()
+    assert _typed(ring, armed, WORD, STARTED, COMPLETED) == [(int, 0), (int, 2), (int, 1), (int, 1)]
+
+    ring.write({arm: "Disarm"})
+    assert ring.read(arm) == "Disarm"
+
+
+def test_an_unarmed_shot_posts_a_wired_charge_by_itself(real_view: Path) -> None:
+    ring = _Ring(real_view)
+    for _ in range(2):
+        landed = ring.shoot()
+        assert {TORO, SHOT_STATUS} <= landed
+        assert not ARRAYS & landed
+    assert ring.settle() == frozenset()
+
+
+def test_a_delayed_delivery_is_a_deadline_of_the_simulator(real_view: Path) -> None:
+    """No chain step and no write falls on the delivery: the deadline alone brings it."""
+    ring = _Ring(real_view)
+    ring.write({DELAY: 30.0})
+    ring.write({ARMS["BPM01"]: "Arm"})
+    landed = ring.shoot()
+    assert {ARMED["BPM01"], WORD, SHOT_STATUS} <= landed
+    assert not landed & {*ARRAYS, STARTED}
+    due = ring.clock.t_s + 30.0
+    steps = []
+    while (deadline := ring.composite.next_deadline()) is not None and deadline <= due:
+        ring.clock.t_s = max(ring.clock.t_s, deadline)
+        if names := ring.settle() & {*ARRAYS, STARTED, COMPLETED, ARMED["BPM01"]}:
+            steps.append((ring.clock.t_s, names))
+    arrays = {each["BPM01"] for each in (TURN_X, TURN_Y, TURN_SUM)}
+    assert steps == [(pytest.approx(due), arrays), (pytest.approx(due), {STARTED, COMPLETED})]
+
+
+@pytest.mark.parametrize("value", [-1.0, 60.5])
+def test_the_build_stops_on_a_scenario_whose_delay_no_model_takes(
+    tmp_path: Path, value: float
+) -> None:
+    """Limits that allow the value do not help: the active scenario would fail the ring."""
+
+    def edit(facility_dir: Path) -> None:
+        _with_real_channels(facility_dir)
+        limits_file = facility_dir / "limits.yaml"
+        limits = yaml.safe_load(limits_file.read_text())
+        limits["records"][-1].update(min_value=-100.0, max_value=100.0)
+        limits_file.write_text(yaml.safe_dump(limits, sort_keys=False))
+        scenario = {"description": "Late.", "overrides": {DELAY: value}}
+        (facility_dir / "simulation" / "scenarios" / "late.yaml").write_text(
+            yaml.safe_dump(scenario)
+        )
+
+    with pytest.raises(FacilityBuildError) as caught:
+        turn_by_turn_view(tmp_path, edit)
+    assert (caught.value.record_id, caught.value.record_kind) == ("late", "scenario")
+    assert f"`overrides.{DELAY}`: {value} is no delivery_delay" in caught.value.detail
+
+
+def test_a_scenario_change_drops_a_delivery_to_come(real_view: Path, tmp_path: Path) -> None:
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    ring = _Ring(real_view, state_dir=state_dir)
+    ring.write({DELAY: 5.0})
+    ring.write({ARMS["BPM01"]: "Arm"})
+    ring.shoot()
+    _activate(state_dir, "by-label")
+    ring.later(10.0)
+    assert ring.read(COMPLETED) == 0
+    ring.settle()
+    ring.later(10.0)
+    assert not ring.settle() & {*ARRAYS, STARTED, COMPLETED}
+    assert not np.any(ring.read(TURN_SUM["BPM01"]))
+
+
+def test_a_failed_model_shows_in_the_alarm_alone_where_a_channel_is_no_float(
+    real_view: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What a client that waits for ``armed`` to read 0 must know."""
+    ring = _Ring(real_view)
+    ring.write({ARMS["BPM01"]: "Arm", ARMS["BPM02"]: 1.0})
+    ring.shoot()
+    ring.settle()
+    arrays = [ring.read(TURN_X["BPM01"]).copy(), ring.read(TURN_SUM["BPM01"]).copy()]
+    whole = (ARMED["BPM01"], WORD, STARTED, COMPLETED)
+    served = _typed(ring, *whole)
+    names = [ARMS["BPM01"], *whole, ARMED["BPM02"], TORO, TURN_X["BPM01"], TURN_SUM["BPM01"]]
+    assert ring.composite.output_severity(names) == {}
+
+    def failing(*_args: Any) -> Any:
+        raise RuntimeError("the model broke")
+
+    monkeypatch.setattr(TurnByTurnModel, "_get", failing)
+    ring.read(ARMED["BPM02"])
+    ring.write({ARMS["BPM01"]: "Arm"})
+
+    # The write is taken; the flag reads 0, the count and the arrays are the old shot's.
+    assert ring.read(ARMS["BPM01"]) == "Arm"
+    assert _typed(ring, *whole) == served == [(int, 0), (int, 2), (int, 1), (int, 1)]
+    np.testing.assert_array_equal(ring.read(TURN_X["BPM01"]), arrays[0])
+    np.testing.assert_array_equal(ring.read(TURN_SUM["BPM01"]), arrays[1])
+    assert np.isnan([ring.read(ARMED["BPM02"]), ring.read(TORO)]).all()
+    assert ring.composite.output_severity(names) == {name: {"condition": "udf"} for name in names}
+
+
+def test_a_switch_takes_no_other_value(real_view: Path) -> None:
+    ring = _Ring(real_view)
+    for value in (2, 0.5, "arm"):
+        with pytest.raises(Exception, match="not a valid bool"):
+            ring.composite.set({ARMS["BPM01"]: value})
+    assert ring.read(ARMS["BPM01"]) == "Disarm"
+
+
+@pytest.mark.parametrize("scenario", SWITCHED_ON)
+def test_a_scenario_sets_a_switch_and_the_ring_still_serves(
+    real_view: Path, tmp_path: Path, scenario: str
+) -> None:
+    state_dir = tmp_path / "state"
+    state_dir.mkdir()
+    ring = _Ring(real_view, state_dir=state_dir)
+    _activate(state_dir, scenario)
+    ring.later()
+    assert _typed(ring, ARMS["BPM01"], ARMED["BPM01"], WORD) == [(str, "Arm"), (int, 0), (int, 2)]
+    # The model was built again with the scenario's value and takes the next shot.
+    ring.write({ARMS["BPM02"]: 1.0})
+    assert TURN_X["BPM02"] in ring.shoot()
+
+
+# -- the same channels, built with the engine in a process of its own ---------------
+
+_HOST = (sys.executable, "-m", "osprey_connectors.simulation._engine_host")
+
+
+@pytest.fixture(scope="module")
+def hosted(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict[str, Any]]:
+    """The real channels' view built through an engine host, and the start values it answered."""
+    done = subprocess.run(
+        [*_HOST, "--inventory"], capture_output=True, text=True, timeout=120, check=True
+    )
+    route = EngineRoute(
+        key="image@sha256:real-channels",
+        image="va-image:real-channels",
+        inventory=parse_inventory(json.loads(done.stdout)),
+        declared={"pyat": "osprey-framework"},
+        declared_packages=(),
+        mounts=(),
+        launcher=lambda _route: [*_HOST, "--serve"],
+    )
+    starts: dict[str, Any] = {}
+    real = engine_proxy.EngineHostSession.call
+
+    def call(self: Any, engine: str, fn: str, args: Any, kwargs: Any) -> object:
+        answer = real(self, engine, fn, args, kwargs)
+        if (engine, fn) == ("pyat", "start_values"):
+            starts.update(answer)  # type: ignore[call-overload]
+        return answer
+
+    with pytest.MonkeyPatch.context() as patch, engine_route(route):
+        patch.setattr(engine_proxy.EngineHostSession, "call", call)
+        view = turn_by_turn_view(tmp_path_factory.mktemp("hosted"), _with_real_channels)
+    return view, starts
+
+
+def test_an_engine_host_answers_whole_and_float_start_values_as_such(
+    hosted: tuple[Path, dict[str, Any]],
+) -> None:
+    _, starts = hosted
+    whole = {ARMS["BPM01"]: 0, ARMED["BPM01"]: 0, SHOT_STATUS: 0, WORD: 2, STARTED: 0, COMPLETED: 0}
+    floats = (ARMS["BPM02"], ARMED["BPM02"], TURNS_TRACKED, TORO)
+    assert {name: starts[name] for name in whole} == whole
+    assert {type(starts[name]) for name in whole} == {int}
+    assert {type(starts[name]) for name in floats} == {float}
+
+
+def test_a_view_built_through_an_engine_host_is_the_same_bytes(
+    hosted: tuple[Path, dict[str, Any]], real_view: Path
+) -> None:
+    def files(view: Path) -> dict[str, bytes]:
+        return {
+            path.relative_to(view).as_posix(): path.read_bytes()
+            for path in sorted(view.rglob("*"))
+            if path.is_file()
+        }
+
+    routed, in_process = files(hosted[0]), files(real_view)
+    assert "variables.json" in in_process
+    assert sorted(routed) == sorted(in_process)
+    assert [name for name in routed if routed[name] != in_process[name]] == []
+
+
+def test_a_view_built_through_an_engine_host_takes_a_shot(
+    hosted: tuple[Path, dict[str, Any]],
+) -> None:
+    ring = _Ring(hosted[0])
+    arm, armed = ARMS["BPM01"], ARMED["BPM01"]
+    ring.write({arm: "Arm"})
+    assert _typed(ring, arm, armed, WORD) == [(str, "Arm"), (int, 1), (int, 34)]
+    assert TURN_X["BPM01"] in ring.shoot()
+    ring.settle()
+    assert _typed(ring, armed, WORD, STARTED, COMPLETED) == [(int, 0), (int, 2), (int, 1), (int, 1)]

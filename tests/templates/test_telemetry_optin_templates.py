@@ -8,7 +8,7 @@ retention, and nothing a user has to switch on first.
 
 The record is the one place that data lives, so a preset states no
 ``claude_code.telemetry`` block and none of the services the record replaced
-(:data:`~osprey.agent_record.config.RETIRED_DEPLOYED_SERVICES`), neither
+(:data:`_RETIRED_SERVICES`), neither
 declared nor in ``deployed_services``: no preset opts out of the record or
 keeps a second store beside it.
 """
@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import osprey.profiles
-from osprey.agent_record.config import BACKENDS, RETIRED_DEPLOYED_SERVICES
+from osprey.agent_record.config import BACKENDS
 from osprey.cli.build_profile_archiver import _expand_dotted
 from osprey.cli.build_profile_resolve import resolve_build_profile
 
@@ -27,7 +27,7 @@ from osprey.cli.build_profile_resolve import resolve_build_profile
 _DEPLOYING_PRESETS = ("hello-world", "demo")
 
 #: Service names a second store beside the record would take.
-_RETIRED_SERVICES = tuple(sorted(RETIRED_DEPLOYED_SERVICES))
+_RETIRED_SERVICES = ("telemetry_gateway", "telemetry_store")
 
 
 def _resolved(preset: str):

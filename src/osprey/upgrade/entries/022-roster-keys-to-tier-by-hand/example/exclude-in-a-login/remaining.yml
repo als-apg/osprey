@@ -1,0 +1,1 @@
+- '`tiers/readonly.yml` line 2 states `exclude`, but a login cannot take anything away from the deployment: keep the entries out as the guide shows, then delete it.'

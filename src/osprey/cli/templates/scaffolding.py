@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from osprey import repo_layout
 from osprey.cli.templates._rendering import render_template
 from osprey_facility import source_tree
-from osprey_facility.roots import is_vcs_metadata
+from osprey_facility.roots import is_tree_metadata, is_vcs_metadata
 
 if TYPE_CHECKING:
     from osprey_facility.roots import FacilityRoots
@@ -415,7 +415,8 @@ def copy_template_data(
             Symlinks inside a source are dereferenced into real files: a
             built project is self-contained and must not depend on paths
             under the deployment root surviving. Version-control metadata
-            (``.git``) is never copied, at any depth. The benchmark query
+            (``.git``) is never copied, at any depth, nor the facility stamp
+            at the facility source's root. The benchmark query
             sources inside the facility source reach a render only through
             the benchmarks view, so they are not copied here.
         facility_roots: The deployment's resolved facility roots. When
@@ -456,17 +457,19 @@ def _skip_vcs(directory: str, names: list[str]) -> set[str]:  # noqa: ARG001 - c
 def _skip_benchmark_queries(facility_dir: Path):
     """The copytree ignore for the facility source rooted at *facility_dir*.
 
-    Beside the version-control skip, the entry leading to the benchmark query
-    sources is not copied, nor the top-level directory above it when it holds
-    nothing else.
+    Beside the version-control skip and the facility stamp at the tree root
+    (:func:`~osprey_facility.roots.is_tree_metadata`), the entry leading to the
+    benchmark query sources is not copied, nor the top-level directory above it
+    when it holds nothing else.
     """
     query_parts = PurePosixPath(source_tree.path("benchmark_queries")).parts
     benchmarks = facility_dir / query_parts[0]
     queries_holder = facility_dir.joinpath(*query_parts[:2])
 
     def _ignore(directory: str, names: list[str]) -> set[str]:
-        vcs = _skip_vcs(directory, names)
         here = Path(directory)
+        rel = here.relative_to(facility_dir)
+        vcs = {name for name in names if is_tree_metadata(PurePosixPath(rel, name))}
         if (
             here == benchmarks.parent
             and benchmarks.name in names

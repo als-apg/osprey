@@ -374,15 +374,16 @@ _SPELLED_SERVERS: dict[str, ServerDefinition] = {
         # tool. A row that followed the view would make the write floor, the
         # deny list and the approval set depend on it, and a server that
         # registers the tool while the render left its row out would serve an
-        # ungated write. model_response_matrix only reads the model and
-        # pyaml_correct runs read-only, so their allow rows follow the view
-        # like their registration.
-        permissions_allow=["model_response_matrix", "pyaml_correct"],
+        # ungated write. model_response_matrix only reads the model, and
+        # pyaml_correct and pyaml_measure_preview run read-only, so their allow
+        # rows follow the view like their registration.
+        permissions_allow=["model_response_matrix", "pyaml_correct", "pyaml_measure_preview"],
         permissions_ask=["execute", "execute_file", "pyaml_measure", "pyaml_apply"],
         optional_tools={
             "pyaml_measure": OptionalTool("pyaml_view_present"),
             "pyaml_apply": OptionalTool("pyaml_view_present"),
             "pyaml_correct": OptionalTool("pyaml_view_present"),
+            "pyaml_measure_preview": OptionalTool("pyaml_view_present"),
             "model_response_matrix": OptionalTool("pyaml_view_present"),
         },
         hooks_pre=[
@@ -1175,6 +1176,37 @@ def framework_write_tools() -> list[str]:
     ]
 
 
+def framework_tool_names() -> dict[str, frozenset[str]]:
+    """Every tool of every framework server, by its short name, without importing a server.
+
+    Read from the registry's own declarations: the permission lists, the
+    ``hooks_pre`` matchers that name one tool, and for ``channel-finder`` the
+    tools of every pipeline. ``tests/registry/test_tool_classification_drift.py``
+    holds the result equal to what the servers register. An optional tool counts
+    whether or not a render offers it.
+
+    Returns:
+        One entry per :data:`FRAMEWORK_SERVERS` name.
+    """
+    names: dict[str, frozenset[str]] = {}
+    for name, server in FRAMEWORK_SERVERS.items():
+        prefix = f"mcp__{name}__"
+        qualified = (
+            *server.fixed_allow,
+            *server.fixed_ask,
+            *(rule.matcher for rule in server.hooks_pre),
+        )
+        tools = {
+            *server.permissions_allow,
+            *server.permissions_ask,
+            *(entry.removeprefix(prefix) for entry in qualified if entry.startswith(prefix)),
+        }
+        if name == "channel-finder":
+            tools.update(*CHANNEL_FINDER_TOOLS_BY_PIPELINE.values())
+        names[name] = frozenset(tool for tool in tools if not _TOOL_PATTERN_CHARS & set(tool))
+    return names
+
+
 def framework_server_prefixes(servers: list[dict]) -> list[str]:
     """The ``mcp__<server>__`` prefix of every framework server one render enables.
 
@@ -1392,20 +1424,17 @@ def _server_plan_mode_denied(sdef: ServerDefinition) -> list[str]:
     return out
 
 
-def plan_mode_denied_tools(servers: list[dict], extra_write_tools: list[str]) -> list[str]:
+def plan_mode_denied_tools(servers: list[dict]) -> list[str]:
     """Every tool of one render that plan mode refuses, fully qualified.
 
     Computed at render time from resolved servers because only there are
     ``extends`` clones renamed and custom servers resolved. The result is the
-    ``plan_mode_denied`` list of each enabled server, in resolved order, then
-    each of *extra_write_tools* (the project's ``control_system.write_tools``)
-    not already present. A custom server's tool is in it when the server lists
-    it under ``permissions.ask`` or declares it in ``writes``; a tool in
-    neither is not.
+    ``plan_mode_denied`` list of each enabled server, in resolved order. A
+    custom server's tool is in it when the server lists it under
+    ``permissions.ask`` or declares it in ``writes``; a tool in neither is not.
 
     Args:
         servers: Output of :func:`resolve_servers`.
-        extra_write_tools: The project's declared write tools.
 
     Returns:
         Deduplicated, in a stable order, so a rebuilt project's hook config
@@ -1418,9 +1447,6 @@ def plan_mode_denied_tools(servers: list[dict], extra_write_tools: list[str]) ->
         for name in server.get("plan_mode_denied") or []:
             if name not in tools:
                 tools.append(name)
-    for name in extra_write_tools:
-        if name not in tools:
-            tools.append(name)
     return tools
 
 

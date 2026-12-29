@@ -1,0 +1,7 @@
+still:
+  - {model: SR, engine_role: monitor}
+  - SR:DIAG:DCCT:01:CURRENT:RB
+channel_faults:
+  unreachable:
+    - model: BR
+      signal: current_setpoint

@@ -8,8 +8,9 @@
  * into transport calls. All rendering and sanitisation live in the renderer;
  * all networking and SSE parsing live in the client; what the live feed's
  * frames mean for the log lives in chat-follow.js, and the copy for refusals
- * and failures lives in chat-notices.js. This file holds no innerHTML and no
- * parsing, so the interesting logic stays in the unit-tested modules.
+ * and failures lives in chat-notices.js; asking the agent to stop a turn is
+ * chat-stop.js. This file holds no innerHTML and no parsing, so the
+ * interesting logic stays in the unit-tested modules.
  *
  * The console does not mint a conversation of its own. The chat and the
  * terminal are windows onto one session key, held in the browser by
@@ -32,7 +33,6 @@ import {
   fetchCommands,
   fetchHistory,
   followChat,
-  interrupt,
   requestHandoff,
   sendPrompt,
 } from './chat-client.js';
@@ -45,6 +45,7 @@ import { createTurnFollower } from './chat-follow.js';
 import { initChatFeatures } from './chat-features.js';
 import { handoffRefusal, HANDOFF_FALLBACK, transportNotice } from './chat-notices.js';
 import { createChatQueue } from './chat-queue.js';
+import { createTurnStop } from './chat-stop.js';
 import {
   buildEmptyState,
   onKindChange,
@@ -97,15 +98,16 @@ export function enterFromTerminal(options = {}) {
 /**
  * The mounted console's turn controls, bound by {@link initChat}; null while
  * no console is mounted (the session model reaches them from outside).
- * @type {{ streaming: () => boolean, stop: () => Promise<void>, newConversation: () => void } | null}
+ * @type {{ streaming: () => boolean, stop: () => Promise<boolean>, newConversation: () => void } | null}
  */
 let controls = null;
 
 /** Whether a turn streams in the console (a live handle or a followed turn; a hand-off is not). */
 export const isStreaming = () => controls?.streaming() ?? false;
 
-/** Stop the streaming turn (interrupt, then abort); resolves once asked, not once it ended. */
-export const stopTurn = () => controls?.stop() ?? Promise.resolve();
+/** Ask the agent to stop the streaming turn; false when it did not take the stop, true once
+ * asked (not once the turn ended). */
+export const stopTurn = () => controls?.stop() ?? Promise.resolve(true);
 
 /** Start a conversation on a new session key (the session model's `switchTo({new: true})`). */
 export const newConversation = () => controls?.newConversation();
@@ -176,7 +178,15 @@ export function initChat(containerId = 'operator-container') {
       emptyState = null;
       renderer.replay(turns);
       syncInvitation();
+      turnStop.redrawn();
     },
+  });
+
+  /** Stopping the turn on screen: what is asked, for which turn, and what came of it. */
+  const turnStop = createTurnStop(stopBtn, {
+    key: () => boundKey,
+    withdraw: () => handle?.abort(),
+    notify: showNotice,
   });
 
   /** Whether a turn is streaming. */
@@ -191,6 +201,7 @@ export function initChat(containerId = 'operator-container') {
     autoResize,
     key: () => boundKey,
     streaming: () => streaming,
+    interrupt: () => turnStop.ask({ sendQueued: true }),
     send,
     transforms: sendTransforms,
     reread: () => follower.reread(),
@@ -293,7 +304,6 @@ export function initChat(containerId = 'operator-container') {
     sendBtn.disabled = transitioning;
     sendBtn.hidden = streaming;
     stopBtn.hidden = !streaming;
-    stopBtn.disabled = false;
     if (blocked) slash.close();
     emitChat('busy', { busy: blocked });
   }
@@ -454,9 +464,7 @@ export function initChat(containerId = 'operator-container') {
     stopTicker();
     setOverlayMessage(refusal.message, false);
     if (refusal.action === 'interrupt') {
-      setOverlayAction(HANDOFF_INTERRUPT_LABEL, () => {
-        void runHandoff(true);
-      });
+      setOverlayAction(HANDOFF_INTERRUPT_LABEL, () => void runHandoff(true));
     } else if (refusal.action === 'retry') {
       setOverlayAction(HANDOFF_RETRY_LABEL, () => {
         void runHandoff(false);
@@ -497,6 +505,7 @@ export function initChat(containerId = 'operator-container') {
   function resetLog() {
     // The queue is the session's: the next one's feed says what it holds.
     queue.reset();
+    turnStop.reset();
     handle?.abort();
     handle = null;
     follower.logChanged();
@@ -547,11 +556,13 @@ export function initChat(containerId = 'operator-container') {
         // A closed feed can still hand over a frame it had already read.
         if (feed !== mine || boundKey !== key) return;
         if (frame.type === 'hello') queue.hello(frame);
+        turnStop.frame(frame);
         follower.frame(frame);
       },
       onNoAgent: (model) => {
         if (feed !== mine || boundKey !== key) return;
         queue.noAgent();
+        turnStop.reset();
         follower.noAgent(model);
       },
     });
@@ -675,6 +686,7 @@ export function initChat(containerId = 'operator-container') {
     scrollToBottom();
 
     pauseFeed();
+    turnStop.reset();
     follower.logChanged();
     const sent = made ?? sendTransforms.reduce((text, transform) => transform(text), prompt);
     /** Whether any frame of the turn came back: the agent has the prompt. */
@@ -682,6 +694,7 @@ export function initChat(containerId = 'operator-container') {
     const current = sendPrompt(boundKey, sent, {
       onEvent: (event) => {
         answered = true;
+        turnStop.frame(event);
         if (event.type !== 'turn_start') draw(event);
       },
       // Another tab's turn was already running: the server queued the prompt
@@ -714,30 +727,12 @@ export function initChat(containerId = 'operator-container') {
     handle = current;
   }
 
-  /** Stop the in-flight turn: interrupt server-side first, then abort locally. */
-  async function cutTurn() {
-    const current = handle;
-    if (!current && !follower.following()) return;
-    stopBtn.disabled = true;
-    // Interrupt the server turn first, then abort the local fetch. Either
-    // arrival order is safe server-side; the abort makes the client stop
-    // reading immediately. A failed interrupt still falls through to abort.
-    // A turn this tab is only following has no fetch of its own: the
-    // interrupt's result arrives on the feed and ends it here.
-    try {
-      await interrupt(boundKey);
-    } catch {
-      // Non-2xx or network failure — nothing to surface; abort regardless.
-    }
-    current?.abort();
-  }
-
   /**
    * The operator's own Stop: an operator who stops wants control back, so the
    * server holds the queue back with the interrupt, and what was queued returns
    * to the box here rather than going out.
    */
-  const stop = () => queue.recallAfter(cutTurn);
+  const stop = () => queue.recallAfter(turnStop.stop);
 
   /**
    * Start a conversation on a new session key. The pointer is the shared slot,

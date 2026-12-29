@@ -123,6 +123,17 @@ def test_orchestrator_relays_the_handed_back_identifiers_in_full(rendered_projec
     assert "a range or a pattern" in tail
 
 
+def test_orchestrator_reads_the_artifact_before_calling_a_fact_missing(rendered_project):
+    """A hand-back is a pointer: a fact it leaves in the artifact is read there, not re-asked."""
+    rule = _artifacts_skill(rendered_project)
+    tail = " ".join(rule.split("## Subagent Hand-Backs", 1)[1].split("\n## ", 1)[0].split())
+
+    assert "read the artifact with `artifact_read(artifact_id)` before you answer" in tail
+    assert "quote the rows that answer the question" in tail
+    assert "while an artifact you have not read holds it" in tail
+    assert "only when the next step needs" not in tail
+
+
 def test_orchestrator_delegates_the_operators_question(rendered_project):
     """A delegation carries the operator's question, not only the parent's next sub-step.
 

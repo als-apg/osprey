@@ -336,8 +336,6 @@ class ConnectorFactory:
                 connector_class = _dotted_class(connector_type, _control_system_class)
                 cls._control_system_connectors[connector_type] = connector_class
             else:
-                if connector_type in types.RETIRED_CONTROL_SYSTEM_TYPES:
-                    raise ValueError(types.retired_type_message(connector_type))
                 available = list(cls._control_system_connectors.keys())
                 raise ValueError(
                     f"Unknown control system type: '{connector_type}'. "

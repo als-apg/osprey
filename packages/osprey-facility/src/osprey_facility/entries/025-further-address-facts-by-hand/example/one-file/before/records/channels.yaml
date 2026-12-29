@@ -1,0 +1,4 @@
+- &supply {id: QD:SP, role: setpoint, signal: current_setpoint, unit: A, on: {device: SR/QD}}
+- {<<: *supply, id: RACK3:QD:SP, tags: [rack]}
+- {id: QD:RB, signal: current_readback, unit: A, on: {device: SR/QD}}
+- {id: RACK3:QD:RB, precision: 3, on: {device: SR/QD}}

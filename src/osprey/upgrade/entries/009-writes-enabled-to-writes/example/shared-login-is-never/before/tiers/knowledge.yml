@@ -1,0 +1,2 @@
+config:
+  control_system.connector.epics.writes_enabled: true

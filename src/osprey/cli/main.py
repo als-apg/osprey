@@ -150,6 +150,7 @@ class LazyGroup(click.Group):
             "watchdog": "osprey.cli.watchdog_cmd",  # Replay labelled prompts through watchdogs
             # Approve, list, revoke a program's bounded write authorization
             "write-authorization": "osprey.cli.write_authorization_cmd",
+            "upgrade": "osprey.cli.upgrade_cmd",  # Bring the repo to the formats this release reads
         }
 
         if cmd_name not in commands:
@@ -230,6 +231,7 @@ class LazyGroup(click.Group):
             "feedback",
             "watchdog",
             "write-authorization",
+            "upgrade",
         ]
 
 

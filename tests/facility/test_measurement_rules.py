@@ -160,6 +160,7 @@ def _family_beside_the_magnets_own(endpoints: list[str]) -> dict[str, Any]:
     for setpoint, device in (("QF:SP", "SR/QF"), ("QD:SP", "SR/QD")):
         record = _record_of(_sr(tree), setpoint)
         record["inputs"].append({"address": "Q:FAMILY:SP"})
+        record["setpoint"] = setpoint
         record["on"] = {"device": device}
     return tree
 
@@ -200,10 +201,9 @@ def test_a_trim_and_a_feed_forward_term_stay_out_of_the_role(tmp_path: Path) -> 
         tree["records/channels.yaml"].append(
             {"id": address, "role": "setpoint", "on": {"device": "SR/QF"}}
         )
-    _record_of(_sr(tree), "QF:SP")["inputs"] += [
-        {"address": "QF:TRIM"},
-        {"address": "QF:FF", "weight": "QF:FF:GAIN"},
-    ]
+    record = _record_of(_sr(tree), "QF:SP")
+    record["inputs"] += [{"address": "QF:TRIM"}, {"address": "QF:FF", "weight": "QF:FF:GAIN"}]
+    record["setpoint"] = "QF:SP"
     document, _ = built_document(tmp_path, tree)
     assert measurement_groups(FacilityRecords(document), "SR")["quad"] == ["QD:SP", "QF:SP"]
 

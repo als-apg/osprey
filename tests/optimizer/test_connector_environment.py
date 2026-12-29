@@ -4,6 +4,8 @@ import math
 
 import pytest
 
+from osprey_connectors.v2.limits import LimitsVerdict
+from osprey_optimizer.environments import limits_state
 from osprey_optimizer.environments.connector_env import ConnectorEnvironment, reduce_values
 from osprey_optimizer.environments.interface import pool_section
 from osprey_optimizer.environments.spec import EnvironmentFile
@@ -250,78 +252,76 @@ def test_pool_section_turns_fresh_reads_on_in_every_connector_block():
 # -- channel limits --------------------------------------------------------------
 
 
-class _Limit:
-    def __init__(self, min_value=None, max_value=None, writable=True, max_step=None):
-        self.min_value, self.max_value, self.writable = min_value, max_value, writable
-        self.max_step = max_step
+@pytest.fixture
+def limits(monkeypatch):
+    """The verdicts the environment is told, by channel; and the targets it asked for."""
+    told: dict[str, LimitsVerdict] = {}
+    asked: list[str] = []
 
-
-def _limited(limits, target="va"):
-    return ConnectorEnvironment(
-        {"spec": SPEC, "control_target": target}, limits_lookup=lambda t: limits
-    )
-
-
-def test_variable_ranges_narrow_to_the_channel_limits():
-    env = _limited({"VCM1:SP": _Limit(-5.0, 20.0)})
-    assert (env.variables["VCM1"].min_value, env.variables["VCM1"].max_value) == (-5.0, 12.0)
-    assert (env.variables["VCM2"].min_value, env.variables["VCM2"].max_value) == (-12.0, 12.0)
-
-
-def test_a_write_outside_the_narrowed_range_is_refused_before_any_write(fake):
-    env = ConnectorEnvironment(
-        {"spec": SPEC, "control_target": "va"},
-        interface_factory=lambda t, m: fake,
-        limits_lookup=lambda t: {"VCM1:SP": _Limit(-5.0, 5.0)},
-    )
-    with pytest.raises(VariableOutOfBoundsError):
-        env.set_variables({"VCM1": 8.0})
-    assert fake.writes == []
-
-
-def test_a_read_only_setpoint_is_refused():
-    with pytest.raises(ValueError, match="read-only"):
-        _limited({"VCM1:SP": _Limit(writable=False)})
-
-
-def test_a_range_that_misses_the_channel_limits_is_refused():
-    with pytest.raises(ValueError, match="does not meet"):
-        _limited({"VCM1:SP": _Limit(20.0, 30.0)})
-
-
-def test_unlisted_channels_and_no_limits_leave_the_ranges_alone():
-    assert _limited({})._all_variables == _limited(None)._all_variables == SPEC.variable_metadata()
-
-
-def test_the_limits_asked_for_are_the_targets():
-    asked = []
-
-    def lookup(target):
+    def channel_limits(channels, *, target):
         asked.append(target)
+        return {channel: told.get(channel, LimitsVerdict(state="none")) for channel in channels}
 
-    ConnectorEnvironment({"spec": SPEC, "control_target": "live"}, limits_lookup=lookup)
-    ConnectorEnvironment({"spec": SPEC}, limits_lookup=lookup)
-    assert asked == ["live", None]  # None: the most restrictive across targets
+    monkeypatch.setattr(limits_state, "channel_limits", channel_limits)
+    return told, asked
 
 
-def test_the_channel_max_step_is_carried_on_the_variable():
-    env = _limited({"VCM1:SP": _Limit(max_step=0.5)})
+def _known(**stated):
+    return LimitsVerdict(state="known", writable=True, **stated)
+
+
+@pytest.mark.parametrize(
+    "verdict",
+    [
+        pytest.param(_known(low=-5.0, high=5.0), id="narrower"),
+        pytest.param(_known(low=20.0, high=30.0), id="apart"),
+        pytest.param(LimitsVerdict(state="known", writable=False, reason="no"), id="not_writable"),
+        pytest.param(LimitsVerdict(state="refused", reason="no"), id="refused"),
+        pytest.param(LimitsVerdict(state="unreadable", reason="no"), id="unreadable"),
+    ],
+)
+def test_limits_never_change_a_range_or_fail_a_load(fake, limits, verdict):
+    limits[0]["VCM1:SP"] = verdict
+    env, _ = _env(fake)
+    assert env.variables == SPEC.variable_metadata()
+    assert env.get_setpoints(["VCM1"])["VCM1"].value == 0.0
+
+
+def test_the_largest_step_is_the_targets_and_carried_on_the_variable(fake, limits):
+    told, asked = limits
+    told["VCM1:SP"] = _known(largest_step=0.5)
+    env, _ = _env(fake, control_target="live")
+    assert asked == ["live"]
     assert env.variables["VCM1"].max_step == 0.5
     assert env.variables["VCM2"].max_step is None
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        pytest.param({}, id="no_target"),
+        pytest.param({"control_target": "va", "execution_mode": "readonly"}, id="readonly"),
+    ],
+)
+def test_an_environment_that_makes_no_write_asks_for_no_limits(limits, config):
+    told, asked = limits
+    told["VCM1:SP"] = _known(largest_step=0.5)
+    env = ConnectorEnvironment({"spec": SPEC, **config})
+    assert env.variables == SPEC.variable_metadata()
+    assert asked == []
 
 
 @pytest.mark.parametrize(
     ("window", "refused"),
     [pytest.param(0.5, False, id="window_equal_to_max_step"), pytest.param(0.6, True, id="wider")],
 )
-def test_a_search_window_wider_than_max_step_is_refused_at_resolution(fake, window, refused):
+def test_a_search_window_wider_than_max_step_is_refused_at_resolution(
+    fake, limits, window, refused
+):
     """The engine moves a variable in one write, so a window the step limit cuts
     would have moves inside it refused mid-run: refuse it when the run is resolved."""
-    env = ConnectorEnvironment(
-        {"spec": SPEC, "control_target": "va"},
-        interface_factory=lambda t, m: fake,
-        limits_lookup=lambda t: {"VCM1:SP": _Limit(max_step=0.5)},
-    )
+    limits[0]["VCM1:SP"] = _known(largest_step=0.5)
+    env, _ = _env(fake)
     config = OptimizationConfig(
         environment_name="orbit",
         control_target="va",

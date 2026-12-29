@@ -327,18 +327,6 @@ _OPTIONAL_INT_KEYS: tuple[str, ...] = (
     "waveform_reduced_cadence_sec",
 )
 
-#: Keys the block no longer takes, and what a profile that still states one
-#: is told. ``waveform_cadence_sec`` set one cadence for every archived
-#: waveform; it is refused rather than read as its successor, which slows the
-#: reduced waveforms alone.
-_RETIRED_KEYS: dict[str, str] = {
-    "waveform_cadence_sec": (
-        "'waveform_cadence_sec' is now 'waveform_reduced_cadence_sec': it is the cadence "
-        "of a waveform stored as block means, and a waveform stored whole is archived at "
-        "tail_cadence_sec."
-    ),
-}
-
 _STRING_KEYS: tuple[str, ...] = (
     "database",
     "collection",
@@ -962,9 +950,6 @@ def _reject_unknown_keys(block: dict[str, Any], problems: list[str]) -> None:
         return
     known = sorted(_KNOWN_VA_ARCHIVER_KEYS)
     for key in unknown:
-        if key in _RETIRED_KEYS:
-            problems.append(_RETIRED_KEYS[key])
-            continue
         close = difflib.get_close_matches(str(key), known, n=1)
         suggestion = f" (did you mean '{close[0]}'?)" if close else ""
         problems.append(

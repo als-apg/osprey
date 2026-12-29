@@ -11,7 +11,7 @@
     "description": "SPEAR3, the 3 GeV storage-ring light source of SSRL at SLAC National Accelerator Laboratory. The export covers the storage ring, taken from the Middle Layer in simulator mode; the Middle Layer stages a few transfer-line and beamline signals under the same system."
   },
   "counts": {
-    "classes": 10,
+    "classes": 9,
     "devices": 723,
     "channels": 1370,
     "groups": 38,
@@ -34,7 +34,6 @@
       "MachineStatus": "47142a2357356949",
       "OrbitInterlock": "4f5833ea5255199d",
       "QuadrupoleShunt": "63580535da6320b5",
-      "SkewQuadrupole": "f2e4d6082c5851c1",
       "TuneMonitor": "7d41c91c21407314"
     },
     "devices": {

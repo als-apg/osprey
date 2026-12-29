@@ -250,10 +250,8 @@ artifact for wiring, checks and the brief, and supplies only the content.
 Listing both in one render is a build error. A skill an always-read rule names
 (``diagnose``, ``control-system-connections``) cannot be replaced; the build
 asks for another name. A path naming no file fails the build; a file no list names
-reaches no render, and the build warns. On a profile whose lists name nothing by path
-yet, ``osprey init --revalidate`` turns a bare entry into the path wherever the
-repo ships the file, and names every other unnamed one in ``profile.yml`` and
-each login, so its renders stay as they were.
+reaches no render, and the build warns. ``osprey scaffold claim`` turns
+the bare entry into the path for you.
 
 A ``hooks:`` list names a ``hooks/<file>`` only to replace an OSPREY hook; any
 other entry is refused. Your own hooks are wired, and copied, by their
@@ -330,7 +328,7 @@ When an OSPREY upgrade changes a text a copy was taken from, every
 Your copy keeps rendering as it is. To take out a text of your own, delete its
 file. A ``rules:`` or ``claude_md_template:`` key, or an ``exclude:`` entry
 ``rules:``, is refused in ``profile.yml`` and in a login file;
-``osprey init --revalidate`` deletes them.
+``osprey upgrade`` deletes them (:ref:`upgrading-osprey`).
 
 .. _profile-reserved-paths:
 
@@ -774,8 +772,7 @@ each pick a file in ``tiers/``. Each renders to
 ``build/<project_name>-<name>``. ``osprey up`` renders nothing: a login missing
 from ``build/`` stops the start and points at ``osprey build``.
 ``osprey scaffold tiers`` writes the preset's login files again, leaving any
-you edited alone. A repository that still keeps a login in ``apps/`` moves it
-with ``osprey init --revalidate`` (:doc:`/reference/cli`).
+you edited alone.
 
 .. _profile-person-files:
 
@@ -1196,141 +1193,10 @@ materialized from is refused or listed. When the preset bundled with your
 OSPREY has changed since the repository last took it, ``validate`` and
 ``osprey build`` print one line saying so.
 
-.. _upgrading-osprey:
-
 Upgrading OSPREY
 ----------------
 
-.. code-block:: bash
-
-   pip install -U osprey-framework
-   osprey init --revalidate      # applies the presets' changes, prints the diff
-   # review the diff; drop any change you do not want; commit
-   osprey validate
-   osprey build
-
-``osprey init --revalidate`` applies only what the presets changed since the
-repository last took them, and only where you kept the preset's old value. Your
-own edits are left alone, and anything you deleted stays deleted. When a preset
-has gained a bundled application, revalidate adds its entry to ``profile.yml``
-and copies the application into ``apps/``. If you already have a directory of
-that name, revalidate keeps yours and tells you so. A change you
-drop from the diff before committing is not offered again; to take it later,
-copy it from the preset by hand. An ``apps:`` block in a login file becomes the
-application's ``shown`` line in ``profile.yml``, written so every login keeps
-the applications it showed; what it cannot carry over is listed under "left
-for you".
-
-.. _profile-root-migration:
-
-A repository at a retired layout
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-An upgrade can change where a deployment repository keeps its sources. A
-repository that still holds an entry at a retired path is refused until the
-entry is at its current one:
-
-.. list-table::
-   :header-rows: 1
-   :widths: 50 50
-
-   * - Retired path
-     - Current path
-   * - ``rules/``, ``skills/``, ``agents/``, ``commands/``,
-       ``output-styles/``, ``hooks/``, ``watchdogs/``, ``mcp_servers/``
-     - the same name under ``agent/``
-   * - ``web-terminal-context/``
-     - ``agent/context/``
-   * - ``data/code_review/``
-     - ``agent/code_review/``
-   * - ``services/``, ``project/``, ``scripts/``, ``osprey.service``,
-       ``ci-extra.yml``
-     - the same name under ``ops/``
-   * - ``data/.runtime/``
-     - ``var/runtime/``
-   * - ``data/<lane>_curve/``
-     - ``var/runtime/<lane>_curve/``
-   * - ``data/facility/``
-     - ``facility/``
-   * - ``data/canopy/library/``, ``data/canopy/collections/``,
-       ``data/canopy/theme/``
-     - the same name under ``web/canopy/``
-   * - ``data/landing/``
-     - ``web/landing/``
-   * - *Inside a facility tree:*
-     -
-   * - ``classes.yaml``, ``signals.yaml``
-     - the same name under ``vocabulary/``
-   * - ``models.yaml``, ``scenarios/``, ``measurement/``, ``decks/``
-     - the same name under ``simulation/``
-   * - ``seeds.yaml``, ``simulation/seeds.yaml``
-     - ``simulation/behaviours.yaml``
-   * - ``fixes.yaml``, ``documents.yaml``, ``policy.yaml``
-     - the same name under ``provenance/``
-   * - ``benchmarks/cross_paradigm/queries/``
-     - ``benchmarks/channel_finder/``
-
-``data/`` itself is gone, and so is the profile's ``data:`` key: the render
-assembles ``build/data/`` from ``facility/`` and ``web/`` alone. A ``deck:``
-value that begins ``decks/`` is rewritten to begin ``simulation/decks/``, and a
-behaviour's ``nominal`` and ``nominal_file`` become ``start`` and ``start_file``,
-in the behaviours file and in the channel records of ``records/`` and of every
-imported layer. ``osprey init --revalidate`` also rewrites a scenario's
-``faults`` and ``stopped_servers``, a ``channel_faults`` keyed by address and a
-``still`` selection that names a model. A scenario marked ``start: true`` is
-listed under ``simulation.default_scenarios`` in ``profile.yml`` instead. A
-``start_on``, or an entry that the facility and the profile do not decide,
-leaves its scenario as it was and is listed as a step to do by hand.
-
-Every command that reads the sources, ``osprey build``, ``osprey up`` and
-``osprey validate`` among them, stops before it reads or writes anything and
-prints the commands that move the repository. ``osprey down``,
-``osprey status`` and ``osprey logs`` keep working, so a running stack can still
-be stopped and watched. This repository also holds a file of its own,
-``data/notes.md``:
-
-.. code-block:: text
-
-   # The deployment repo at /srv/my-facility still holds sources at retired paths; nothing was read.
-   # Paste this whole block to move them to their current paths, then place by hand what is listed below it; the repo is refused until both are done:
-   cd /srv/my-facility
-   git mv data/facility facility
-   git mv data/code_review agent/code_review
-   git mv mcp_servers agent/mcp_servers
-   git mv ci-extra.yml ops/ci-extra.yml
-   perl -ni -e 'print unless $. == 636 && m{^data: data\r?$}' profile.yml
-   rmdir data 2>/dev/null || true
-   # Host steps, once the files moved:
-   #   osprey build
-   # Check by hand; the paths inside these are not rewritten:
-   #   ops/ci-extra.yml
-   # Still in data/, place by hand:
-   #   data/notes.md
-   # Content the render must see goes under facility/.
-   osprey init --revalidate /srv/my-facility
-
-Paste the block whole into a shell, or run ``osprey init --revalidate``, which
-makes the same moves and prints the same lists. Tracked files move with
-``git mv``, and the lines of ``profile.yml``, ``.gitlab-ci.yml`` and
-``.dockerignore`` that name a moved path are rewritten. Three lists are left to
-you:
-
-- **Host steps.** Run each on every host the repository is deployed on. Where
-  ``osprey scaffold systemd`` wrote the unit or the boot hook, the steps install
-  it again from ``ops/``.
-- **Check by hand.** Paths inside a moved file (your CI jobs, a service's
-  Dockerfile, your scripts) are not rewritten, and neither is a value that
-  cannot be rewritten safely, such as a lifecycle ``run:`` command.
-- **Still in data/.** Nothing chooses a place for a file of your own. Move what
-  the render must see under ``facility/`` and the rest wherever you keep it; the
-  repository is refused until ``data/`` holds nothing.
-
-A file at both its retired and its current path is named instead of moved: keep
-one and delete the other.
-
-Upgrade OSPREY on every host that deploys the repository before you commit the
-move: an older OSPREY does not read the moved entries. A machine repository
-shared by several deployments has :ref:`its own order <machine-repository-upgrade>`.
+To bring a repository to a new OSPREY release, see :ref:`upgrading-osprey`.
 
 
 What the build does
@@ -1339,27 +1205,26 @@ What the build does
 1. Find the repository's ``profile.yml`` (the nearest one at or above the
    working directory, or the one under ``--repo``) and read it.
 2. Resolve and validate the profile, including any tier merged over it.
-3. Check ``requires_osprey_version``; abort if unsatisfied.
-4. Start the new render in ``build/.tmp``. Until it succeeds, the previous
+3. Start the new render in ``build/.tmp``. Until it succeeds, the previous
    ``build/`` (apart from its venv) stays as it was, so a failed build leaves
    the last good one in place.
-5. Run ``pre_build`` commands.
-6. Create the project venv and install OSPREY plus the profile's dependencies.
-7. Render the base template and assemble ``data/`` from ``facility/`` and
+4. Run ``pre_build`` commands.
+5. Create the project venv and install OSPREY plus the profile's dependencies.
+6. Render the base template and assemble ``data/`` from ``facility/`` and
    ``web/``. No env file is
    carried in: the repository's own ``.env.shared`` and ``.env`` stay where
    they are, and the containers are handed them at start time.
-8. Apply the ``config:`` overrides.
-9. Copy service templates and inject the profile's own services.
-10. Apply the convention directories, and register what was copied as yours.
-11. Persist ``mcp_servers:`` into ``config.yml``.
-12. Write the sources file (``settings-sources.json``), naming where each key of
+7. Apply the ``config:`` overrides.
+8. Copy service templates and inject the profile's own services.
+9. Apply the convention directories, and register what was copied as yours.
+10. Persist ``mcp_servers:`` into ``config.yml``.
+11. Write the sources file (``settings-sources.json``), naming where each key of
     the finished ``config.yml`` came from.
-13. Stamp the manifest (``.osprey-manifest.json``), including the fingerprint
+12. Stamp the manifest (``.osprey-manifest.json``), including the fingerprint
     ``osprey up`` compares the profile against before it starts anything.
-14. Re-render the agent artifacts against the complete config, and validate that
+13. Re-render the agent artifacts against the complete config, and validate that
     every tool an agent declares is backed by a permission.
-15. Run ``post_build`` and ``validate`` commands on the project venv, then swap
+14. Run ``post_build`` and ``validate`` commands on the project venv, then swap
     the finished render in as ``build/``.
 
 The venv is created before rendering so templates can reference the resolved
@@ -1486,9 +1351,6 @@ description in :doc:`/reference/cli` lists.
 deployment repo is one directory that holds nothing else, so ``osprey init``
 will not write into a directory that is already someone's. Choose an empty or
 new path; ``--force`` does not apply here.
-
-**"OSPREY X does not satisfy requires_osprey_version"** — upgrade OSPREY, or
-relax the constraint in the profile.
 
 
 .. seealso::

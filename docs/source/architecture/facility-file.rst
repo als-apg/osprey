@@ -337,13 +337,24 @@ The views
 **pyAML.** One configuration per measured model: its arrays, magnets, BPMs,
 RF plant and tools, read from the facility file and the model's measurement
 file, beside the deck its design simulator runs on; a model solved
-``single_pass`` has none. Each corrector, quadrupole, sextupole, octupole and
-BPM the model wires is an element, named after its device id with each run of
+``single_pass`` has none. Each corrector, quadrupole, sextupole, octupole,
+upright or skew, and BPM the model wires is an element, named after its device
+id with each run of
 characters pyAML does not take replaced by ``_`` (``SR/QF1`` is ``SR_QF1``),
 and typed by its class. A device with one steering setpoint per plane is two
 magnets, ``<id>_h`` and ``<id>_v``; a setpoint several devices share is one
 magnet per device; any other device with several strength setpoints stops the
-build. Every group holding an element is one array, named after the group; the
+build. Magnets whose devices are ``part_of`` one ``CombinedFunctionMagnet``, by
+the accepted claim, are written as one ``cfm_magnet`` named after that device,
+each strength under the name its own magnet would have, so arrays and tools
+name it as before; a contested claim stops the build. pyAML finds such a magnet
+by its name and holds one channel per strength only where the channel is the
+integrated strength, so the view writes it when every strength drives the one
+lattice element named as the magnet and each channel holds its strength as is.
+Otherwise each strength stays a magnet of its own on the shared element. A
+magnet whose strengths are set from shared supplies is written with pyAML's
+matrix model where the calibration of each strength is a strictly monotone
+table and no other magnet is set from one of its supplies, and left out otherwise. The build notes either on stderr. Every group holding an element is one array, named after the group; the
 array of a group one role names holds the role's members alone, a group both
 corrector roles name also gives ``<group>_h`` and ``<group>_v``, and a role
 naming several groups is one array named after the role. A periodic model whose
@@ -513,14 +524,22 @@ A model without ``inputs`` builds and serves as before.
 ``turn_by_turn`` block naming at least the ``injection_element``; its inputs
 are an injection chain's records with ``engine: {signal: shot}``,
 ``{signal: charge}`` and ``{signal: stored_current}``; and its wiring adds
-records with the signals ``arm``, ``armed``, ``turn_x``, ``turn_y`` and
-``turn_sum``, each naming a monitor ``element``, and ``turns_tracked``,
-``turns_survived``, ``monitors_reached``, ``shot_status``, ``rf_switch``, ``pilot_tone``, ``stored`` and the injected beam's
-``offset_<coordinate>`` and ``mismatch_<plane>``, and a ``pulsed_kick`` record
-per pulsed magnet, naming its ``element`` and stating ``plane`` and optionally
-``scale``, ``pulse`` and ``start``. Each array channel is declared
+records with the signals ``arm``, ``armed``, ``armed_word`` (stating its
+``bit`` and optionally a ``background``), ``record_count``, ``turn_x``,
+``turn_y`` and ``turn_sum``, each naming a monitor ``element``, and
+``turns_tracked``, ``turns_survived``, ``monitors_reached``, ``shot_status``,
+``rf_switch``, ``pilot_tone``, ``stored`` and the injected beam's
+``offset_<coordinate>`` and ``mismatch_<plane>``, an ``element_charge`` record
+per element whose passing charge is read, naming any ``element`` of the deck,
+and a ``pulsed_kick`` record per pulsed magnet, naming its ``element`` and
+stating ``plane`` and optionally ``scale``, ``pulse`` and ``start``. A
+``shot_fault`` record, a setting the simulator alone has, names a monitor or an
+element whose charge is read and makes it miss a shot; a ``delivery_delay``
+record, another, serves a shot's arrays late. Each array channel is declared
 ``value_type: waveform`` with ``shape: [<samples>]``,
-``trigger_sample + turns`` unless the block states more. Each
+``trigger_sample + turns`` unless the block states more; an ``arm`` may be a
+``bool``, the flag, word, count and shot read-outs an ``int``, and everything
+else is a float. Each
 ``arm`` and the chain's ``request`` are marked ``command`` by their engines. The build
 stops ``engine-invalid`` on a malformed block, a malformed pickup statement,
 a malformed ``levels`` item, a level stated for an element no turn array is

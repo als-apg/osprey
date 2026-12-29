@@ -1,0 +1,8 @@
+extends: ../profile.yml
+config:
+  web.terminal: true
+  # EPICS stays read-only
+  control_system.connector.epics.writes_enabled: false
+  # the simulator is armed
+  control_system.connector.virtual_accelerator.writes_enabled: true
+  web.control_target_picker: true

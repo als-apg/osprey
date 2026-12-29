@@ -1,0 +1,2 @@
+- id: SR:DIAG:MCA:03:SPECTRUM
+  simulation: {start_file: simulation/values/mca_03.csv}

@@ -184,71 +184,25 @@ def _settings(project_dir, **kwargs) -> dict:
     return json.loads((project_dir / ".claude" / "settings.json").read_text())
 
 
-def _writes_check_matchers(settings: dict) -> list[str]:
-    """Every rendered PreToolUse matcher whose hooks run osprey_writes_check.py."""
-    return [
-        rule["matcher"]
-        for rule in settings.get("hooks", {}).get("PreToolUse", [])
-        if any("osprey_writes_check.py" in h.get("command", "") for h in rule.get("hooks", []))
-    ]
-
-
-def _gated_per_call(settings: dict, tool: str) -> bool:
-    return any(re.fullmatch(m, tool) for m in _writes_check_matchers(settings))
-
-
-def test_never_keeps_control_system_write_tools_out_of_the_deny(project):
-    ctx = _ctx(project, writes="never", write_tools=["mcp__controls__tune_knob"])
-    assert "mcp__controls__tune_knob" not in claude_code._rendered_deny_list(ctx)
-
-
-def test_never_keeps_an_uncovered_write_tools_entry_in_ask(project):
-    """No writes-check rule matches the entry, so its static ask is its only gate."""
-    settings = _settings(
-        project,
-        writes="never",
-        servers={"dumb": _DUMB},
-        write_tools=["mcp__dumb__poke"],
-        extra={"permissions": {"allow": ["mcp__dumb"]}},
-    )
-    perms = settings["permissions"]
-    assert not _gated_per_call(settings, "mcp__dumb__poke")
-    assert "mcp__dumb__poke" in perms["ask"]
-    assert "mcp__dumb__poke" not in perms["deny"]
-
-
-def test_never_keeps_an_uncovered_framework_named_write_tools_entry_in_ask(project):
-    ctx = _ctx(project, writes="never", write_tools=["mcp__controls__tune_knob"])
-    assert "mcp__controls__tune_knob" not in ctx["facility_permissions"]["remove_ask"]
-
-
-def test_never_unasks_a_write_tools_entry_only_when_writes_check_fires_on_it(project):
-    """Every entry pulled from ask is matched by a wired writes-check rule."""
-    write_tools = ["mcp__python__execute", "mcp__dumb__poke", "mcp__controls__tune_knob"]
-    manager, project_dir, config = _configure(
-        project, writes="never", servers={"dumb": _DUMB}, write_tools=write_tools
-    )
-    ctx = claude_code.build_claude_code_context(
-        manager.template_root, manager.jinja_env, project_dir, config
-    )
-    manager.regenerate_claude_code(project_dir)
-    settings = json.loads((project_dir / ".claude" / "settings.json").read_text())
-    remove_ask = ctx["facility_permissions"]["remove_ask"]
-    # The covered entry leaves ask and is gated per call by the rendered hook.
-    assert "mcp__python__execute" in remove_ask
-    for tool in write_tools:
-        if tool in remove_ask:
-            assert _gated_per_call(settings, tool), f"{tool} left ask with no writes-check"
-        else:
-            assert not _gated_per_call(settings, tool)
-
-
-@pytest.mark.parametrize("word", ARMING)
-def test_an_arming_tier_keeps_an_uncovered_write_tools_entry_in_ask(project, word):
-    settings = _settings(
+@pytest.mark.parametrize("word", ["never", *ARMING])
+def test_a_config_listing_write_tools_leaves_the_rendered_gates_as_they_are(project, word):
+    """A re-render would drop the gates an older release's render gave the listed tools."""
+    manager, project_dir, _config = _configure(
         project, writes=word, servers={"dumb": _DUMB}, write_tools=["mcp__dumb__poke"]
     )
-    assert "mcp__dumb__poke" in settings["permissions"]["ask"]
+    rendered = {
+        path: path.read_bytes() for path in (project_dir / ".claude").rglob("*") if path.is_file()
+    }
+    assert rendered
+
+    with pytest.raises(BuildProfileError, match="mcp__dumb__poke.*control_system.write_tools"):
+        manager.regen_if_drift(project_dir)
+
+    assert {path: path.read_bytes() for path in rendered} == rendered
+
+
+def test_a_config_with_an_empty_write_tools_list_renders(project):
+    assert _ctx(project, writes="never", write_tools=[])["governed_tools"]
 
 
 def test_never_deny_cannot_be_lifted_by_remove_deny(project):
@@ -380,18 +334,6 @@ def test_the_permission_validator_rejects_a_regex():
 def test_never_without_writes_check_refuses_a_mixed_tool(project):
     with pytest.raises(BuildProfileError, match="writes-check"):
         _ctx(project, writes="never", drop_hooks=("writes-check",))
-
-
-def test_never_without_writes_check_refuses_a_write_tools_entry(project):
-    """A never render cannot leave a write_tools entry callable with no gate."""
-    with pytest.raises(BuildProfileError, match="control_system.write_tools"):
-        _ctx(
-            project,
-            writes="never",
-            write_tools=["mcp__controls__tune_knob"],
-            servers={"python": {"enabled": False}},
-            drop_hooks=("writes-check",),
-        )
 
 
 def test_never_without_writes_check_still_builds_for_facility_write_tools(project):

@@ -73,12 +73,10 @@ with the layer and file each of its fields came from, the fields the build
 filled and the fixes applied. Both are described in full under
 :ref:`cli-osprey-facility`.
 
-A tree that still holds a file at a retired path is refused before anything is
-read, with the commands that move it (:ref:`profile-root-migration`).
-So is a tree that states one wiring record per address, as an earlier OSPREY
-had it (:ref:`facility-models-and-decks`). ``osprey init --revalidate`` makes
-the moves and rewrites the wiring
-(:ref:`--revalidate <cli-osprey-init-revalidate>`).
+A tree in an older format is refused before anything is read. Run
+``osprey upgrade`` (:ref:`upgrading-osprey`): it moves and rewrites the files,
+and lists what it leaves to you. ``osprey init --revalidate`` refuses such a
+tree too (:ref:`--revalidate <cli-osprey-init-revalidate>`).
 
 Identity
 ========
@@ -377,9 +375,10 @@ add a channel to a record another layer states: the hand-kept
 setpoint, to a quantity an imported layer wires, and the build says nothing.
 Two layers that contradict each other still stop the build with
 ``layer-conflict``: one address stated with a different ``calibration``,
-``weight`` or ``also``, or ``inputs`` that start with different addresses,
-because the first input of a record is its setpoint. A layer that adds an
-input therefore restates the setpoint first and puts its own channel after it.
+``weight`` or ``also``, or ``inputs`` that start with different addresses.
+A layer that adds an input therefore restates the setpoint first, puts its own
+channel after it, and states which input is the record's ``setpoint``, as
+every record of several inputs does.
 Where an imported layer wires ``inputs: [{address: QD:SP}]``, the hand-kept
 file adds a trim like this:
 
@@ -388,12 +387,13 @@ file adds a trim like this:
    - name: SR
      wiring:
        - element: QD
+         setpoint: QD:SP         # stays the quantity's own setpoint
          inputs:
            - address: QD:SP      # the record's setpoint, as the import states it
            - address: TRIM:SP    # the input this layer adds
 
 With ``TRIM:SP`` alone under ``inputs``, the build stops and names both
-addresses. The build does not notice a layer that still wires a channel another layer has
+addresses; without ``setpoint`` it stops. The build does not notice a layer that still wires a channel another layer has
 stopped wiring, as long as the channel record exists.
 A channel's behaviour (``simulation``, which ``simulation/behaviours.yaml`` states too) is joined
 per key: one layer may state ``follows`` and another the behaviour's values, and
@@ -619,7 +619,6 @@ channel list above:
 
 .. code-block:: yaml
 
-   schema: osprey.facility.fixes/1
    fixes:
      - op: set
        kind: channel
@@ -1315,6 +1314,30 @@ reads the sum. Only the ``pyat`` engine sums: on ``injection``, ``ladder``,
 ``pyorbit`` and ``dt4acc`` a record takes one input of weight 1, and the build
 stops with ``engine-invalid`` on any other.
 
+A record's one input of weight 1 is its own setpoint: the channel the quantity
+is written by name. A record of several inputs says which of them is, with
+``setpoint``:
+
+.. code-block:: yaml
+
+   - setpoint: SR:MAG:QF:01:CURRENT:SP
+     inputs:
+     - {address: SR:MAG:QF:01:CURRENT:SP}
+     - {address: SR:MAG:QF:01:TRIM:SP}
+     - {address: SR:MAG:QF:FF:SP, weight: 0.1}
+     element: QF01
+     engine:
+       attribute: PolynomB
+       index: 1
+
+The other inputs add to it. The build stops with ``pair-invalid`` when the key
+is missing or does not name one of the record's inputs, one of weight 1, and with
+``wiring-conflict`` when it names the setpoint of another record of the model.
+A record of several inputs that has no setpoint of its own says so with
+``setpoint: null``: it is set from its inputs alone and named by its ``id``,
+as a strength a few supplies share is. A record of one input cannot state
+null: its input is its setpoint.
+
 Channels no simulated model wires are served by the behaviour model from
 their behaviours. Which models a deployment serves, and what a failed one looks like, is
 in :ref:`architecture-simulation-models`.
@@ -1418,9 +1441,62 @@ unless its channel names the magnet in ``endpoint_of``.
 The build stops on a magnet
 role naming a setpoint that supplies a device that is no corrector, quadrupole,
 sextupole or
-octupole (a device stating no class is a corrector when its setpoint steers a
-plane), and on the ``bpm`` role naming a device that is no BPM. The tools
-that run these measurements are in :doc:`pyaml/index`.
+octupole, upright or skew (a device stating no class is a corrector when its
+setpoint steers a plane), and on the ``bpm`` role naming a device that is no
+BPM. The tools that run these measurements are in :doc:`pyaml/index`.
+
+A magnet with several strengths, such as a sextupole with corrector and skew
+quadrupole windings, is one device per strength, since a magnet is named and
+typed by its device. The magnet itself is a device of class
+``CombinedFunctionMagnet`` in ``records/devices.yaml``:
+
+.. code-block:: yaml
+
+   - id: SR/SH1
+     class: CombinedFunctionMagnet
+   - id: SR/SH1-S
+     class: Sextupole
+   - id: SR/SH1-H
+     class: HCorrector
+
+and each strength device states a ``part_of`` relation to it in
+``records/relations.yaml``:
+
+.. code-block:: yaml
+
+   - id: SH1-S-part-of-SH1
+     type: part_of
+     subject: {device: SR/SH1-S}
+     object: {device: SR/SH1}
+   - id: SH1-H-part-of-SH1
+     type: part_of
+     subject: {device: SR/SH1-H}
+     object: {device: SR/SH1}
+
+Each strength device carries its own setpoint, and the model wires each to the
+one lattice element, on its own engine quantity. pyAML sets one strength of
+such a magnet by writing the channel of every strength, the others at the
+strength they hold.
+
+Some magnets have no setpoint per strength: a few supplies feed the windings
+together, and each strength is a weighted sum of their currents. The supply
+setpoints are then channels of the magnet device, and a strength device holds
+no channel. Its wiring record names it with ``on: {device: SR/SH1-S}``, takes
+the supplies as ``inputs``, each with its ``weight``, and converts their sum
+by its ``calibration``. A measurement role holds such a strength by its
+device, which is why ``pyaml_measure`` takes a corrector by its device id.
+The pyAML view holds the magnet when all its strengths drive the one lattice
+element that carries the magnet's name in the view (``SR_SH1``) and the
+calibration of each is a strictly monotone ``table``; any other magnet is left
+out of the view, with the reason in a build note.
+
+pyAML sets one strength of such a magnet by writing every supply of the
+magnet, with the smallest currents that give the magnet's strengths, so the
+first step of a measurement moves supplies that hold another split of those
+strengths. State a ``max_step`` for each supply (`Limits`_): the measurement
+holds each supply to half of it, that move included, and refuses a supply
+without one. The two calls such a measurement takes are in
+:ref:`how-to-pyaml-shared-supplies`.
 
 Scenarios
 =========
@@ -1430,7 +1506,7 @@ the base scenario: value overrides, errors, channel faults, its own motion
 (drivers, couplings, noise), archive history and logbook entries. The
 simulator activates the scenarios the profile lists under
 ``simulation.default_scenarios`` when it first comes up. A scenario file that
-states ``start`` or ``start_on`` stops the build, naming the list. A deployment that runs the stand-in has two
+states ``start`` or ``start_on`` stops the build. A deployment that runs the stand-in has two
 simulator targets, and ``{va: [...], standin: [...]}`` gives each its own
 list, so one target starts clean and the other with a set of errors.
 Writing and applying them is in :ref:`how-to-run-scenarios`.

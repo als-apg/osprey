@@ -632,16 +632,22 @@ def hook_measurement(facts: Mapping[str, Any], render_root: Path) -> dict[str, d
 
     Returns:
         ``{model: {kinds: {kind: {role: name}}, groups: {role: [address]},
-        rf: [address], by_kinds: [kind], corrector_roles: {kind: [role]},
-        view_sha256}}`` for each pyAML view, sorted by model: ``kinds`` each
+        devices: {role: {device: [address]}},
+        rf: [address], shared_supplies: [address], by_kinds: [kind],
+        corrector_roles: {kind: [role]}, view_sha256}}`` for each pyAML view, sorted by model: ``kinds`` each
         kind the file allows that steps a role, with the view name of each
         stepped role (``rf`` the RF plant), the role itself where the view has
         none; ``groups`` each group role a kind uses with the addresses its
         array's members stand for, and every other stepped role but the RF,
         group or instrument, with its members' addresses; ``rf`` the
         setpoint each of the view's RF plants steps, empty when it has none;
+        ``devices`` each corrector role's member devices with the addresses a
+        step of that device writes, which ``correctors`` names them by;
+        ``shared_supplies``, present where the view holds a matrix magnet,
+        the supplies of such magnets, which a step of any strength of their
+        magnet re-splits;
         ``by_kinds`` the kinds that take ``by``; ``corrector_roles`` the roles
-        whose setpoints ``correctors`` may name, for each kind that takes them.
+        whose devices ``correctors`` may name, for each kind that takes them.
     """
     del render_root
     block: dict[str, dict[str, Any]] = {}
@@ -652,6 +658,7 @@ def hook_measurement(facts: Mapping[str, Any], render_root: Path) -> dict[str, d
         arrays = [str(role) for role in names if role not in instruments]
         stepped: dict[str, dict[str, str]] = {}
         groups: dict[str, list[str]] = {}
+        devices: dict[str, dict[str, list[str]]] = {}
         for kind, entry in sorted(kinds.items()):
             roles = [str(role) for role in entry.get("stepped_roles") or []]
             if roles:
@@ -659,11 +666,22 @@ def hook_measurement(facts: Mapping[str, Any], render_root: Path) -> dict[str, d
             for role, member in (entry.get("members") or {}).items():
                 if role in arrays or (role in roles and role != _RF_ROLE):
                     groups[str(role)] = list(member.get("addresses") or [])
+                if role in (entry.get("corrector_roles") or []) and member.get("devices"):
+                    devices[str(role)] = {
+                        str(device): [str(address) for address in addresses]
+                        for device, addresses in member["devices"].items()
+                    }
         ordered = [*(role for role in arrays if role in groups), *sorted(set(groups) - set(arrays))]
         block[str(model)] = {
             "kinds": stepped,
             "groups": {role: groups[role] for role in ordered},
+            "devices": {role: devices[role] for role in ordered if role in devices},
             "rf": list(record.get("rf") or []),
+            **(
+                {"shared_supplies": list(record["shared_supplies"])}
+                if record.get("shared_supplies")
+                else {}
+            ),
             "by_kinds": sorted(str(k) for k, e in kinds.items() if e.get("takes_by")),
             "corrector_roles": {
                 str(k): list(e["corrector_roles"])

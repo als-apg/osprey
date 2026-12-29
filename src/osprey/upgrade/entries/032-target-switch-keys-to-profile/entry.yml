@@ -1,0 +1,11 @@
+row: deployment
+format: 32
+kind: guided
+refuse_from: "2026.12"
+files: ["tiers/*.yml"]
+note: >-
+  A login file in `tiers/` may no longer set a `config:` key that holds for
+  the whole deployment, such as
+  `control_system.target_switch.drain_timeout_s`, `bluesky.plan_dirs` or
+  `modules.web_terminals.users`. Decide on the one value the deployment uses
+  and set it in `profile.yml`.

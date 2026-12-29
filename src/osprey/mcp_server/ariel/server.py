@@ -228,14 +228,25 @@ def screen_record_fields(metadata: Any) -> dict[str, int]:
     return {"record_count": record_count, "channel_count": channel_count}
 
 
+def _without_channel_lists(digest: Mapping[str, Any]) -> dict[str, Any]:
+    kept = {key: value for key, value in digest.items() if key not in ("channels", "curves")}
+    if isinstance(digest.get("curves"), list):
+        kept["curve_count"] = len(digest["curves"])
+    return kept
+
+
 def without_channel_names(metadata: Any) -> Any:
-    """An entry's metadata, its screen record digests without their channel lists."""
+    """An entry's metadata, its record digests without the lists that name channels.
+
+    ``channels`` is left out, and a tool's ``curves`` gives way to ``curve_count``. A
+    tool's ``title`` and ``summary`` stay as the tool showed them.
+    """
     from osprey.services.ariel_search.attachments import SCREEN_RECORDS_KEY
 
     if not isinstance(metadata, dict) or not isinstance(metadata.get(SCREEN_RECORDS_KEY), list):
         return metadata
     digests = [
-        {key: value for key, value in digest.items() if key != "channels"}
+        _without_channel_lists(digest)
         for digest in metadata[SCREEN_RECORDS_KEY]
         if isinstance(digest, dict)
     ]

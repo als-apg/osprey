@@ -17,6 +17,8 @@ import osprey
 from osprey.cli.app_cmd import app
 from osprey.interfaces.design_system.panels.page_ready import READY_IMPORT, WRITER_TAG
 from osprey.interfaces.design_system.panels.validator import refusing, validate_entry
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
+from osprey_facility.format_stamp import current_facility_format, write_facility_stamp
 from tests._scoped_stdlib import scoped
 from tests.apps import _installed
 from tests.apps._contract import CONTRACT
@@ -52,6 +54,12 @@ def _manifest(name: str) -> str:
     )
 
 
+def _stamp_current(repo: Path) -> None:
+    """Stamp both rows at the formats this release reads, so no format notice prints."""
+    write_deployment_stamp(repo, current_deployment_format(), release=None)
+    write_facility_stamp(repo / "facility", current_facility_format())
+
+
 def _no_applications(repo: Path) -> None:
     """Take the preset's shipped application out: no ``apps/`` directory, nothing listed."""
     shutil.rmtree(repo / "apps", ignore_errors=True)
@@ -73,6 +81,7 @@ def test_with_no_apps_directory_there_is_nothing_to_check(
     runner: CliRunner, lifecycle_repo: Path
 ) -> None:
     _no_applications(lifecycle_repo)
+    _stamp_current(lifecycle_repo)
 
     result = _check(runner, lifecycle_repo)
 
@@ -85,6 +94,7 @@ def test_an_unlisted_directory_is_reported_and_left_unchecked(
     runner: CliRunner, lifecycle_repo: Path
 ) -> None:
     _no_applications(lifecycle_repo)
+    _stamp_current(lifecycle_repo)
     unlisted = lifecycle_repo / "apps" / "helper"
     unlisted.mkdir(parents=True)
     (unlisted / "app.yml").write_text("name: [\n", encoding="utf-8")
@@ -642,6 +652,7 @@ def test_a_deployment_apps_output_is_unchanged_with_nothing_installed(
     runner: CliRunner, lifecycle_repo: Path
 ) -> None:
     _app(lifecycle_repo)
+    _stamp_current(lifecycle_repo)
 
     result = _check(runner, lifecycle_repo)
 

@@ -122,7 +122,6 @@ class TestProjects:
                     {"id": "dwg-1", "title": "Cable schedule", "kind": "drawing"},
                 ],
                 "provenance/policy.yaml": {
-                    "schema": "osprey.facility.policy/1",
                     "relations": {"precedence": {"located_in": ["spec", "drawing"]}},
                 },
             },
@@ -233,7 +232,6 @@ class TestStatedPlacesWin:
             **{
                 "imported/mml/devices.yaml": [{"id": "PS1", "place": "HALL/RK2"}],
                 "provenance/fixes.yaml": {
-                    "schema": "osprey.facility.fixes/1",
                     "fixes": [
                         {
                             "op": "set",

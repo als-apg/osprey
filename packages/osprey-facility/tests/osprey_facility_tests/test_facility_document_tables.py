@@ -66,7 +66,7 @@ def _built(tmp_path: Path, signals: list[dict[str, Any]] | None) -> dict[str, An
 
 
 def test_the_document_carries_the_current_header(tmp_path: Path) -> None:
-    assert FACILITY_HEADER == "osprey.facility.facility/6"
+    assert FACILITY_HEADER == "osprey.facility.facility/7"
     assert _built(tmp_path, None)["schema"] == FACILITY_HEADER
 
 

@@ -307,9 +307,10 @@ meant to start on the real machine. Its login file names that target:
 The value is ``va``, ``live`` or ``standin``, and a target this deployment
 configures; ``osprey build`` refuses anything else, naming the line. It also
 refuses the key in ``profile.yml``, where ``control_system.type`` is the
-start, and ``control_system.type`` in a login file. ``osprey init
---revalidate`` moves a login file's ``control_system.type`` of ``epics``,
-``virtual_accelerator`` or ``standin`` to the matching start.
+start, and ``control_system.type`` in a login file. ``osprey upgrade`` rewrites
+that type to the matching start (``epics`` to ``live``, ``virtual_accelerator``
+to ``va``, ``standin`` unchanged) and lists the login files it leaves for you to
+change (:ref:`upgrading-osprey`).
 
 The start is a switch, not a second default. When the login opens and nobody
 has switched it yet, the start is asked for once, and the same gates answer
@@ -388,10 +389,9 @@ on your list, and the key in ``profile.yml``. Each refusal names the file and
 line. A login with no list may be on every target the deployment configures,
 as before.
 
-``osprey init --revalidate`` still moves a login file's ``control_system.type:
-epics`` to ``start: live`` and does not add a list. The old type let the login
-switch to the other targets too, so whether a login should be kept to the live
-machine is your decision for each login file.
+When ``osprey upgrade`` rewrites a login file's ``control_system.type`` to a
+start (:ref:`upgrading-osprey`), it does not add a list. Decide for
+each login file whether to add one, for example to keep the login to the live machine.
 
 From the Web Terminal
 ---------------------
@@ -732,24 +732,58 @@ The agent narrating a failure, and any script asserting on one, can attribute
 it to the right target from the payload alone. Neither has to reconstruct the
 answer from memory.
 
+.. _control-target-in-prompts:
+
 Knowing which target you are on
 ===============================
 
 OSPREY tells you which control target you are on at every step:
 
-- **Every approval prompt names the target**, not only the write prompts. A
-  queue start, a patch or an execution all carry the line too, so you never
-  learn to read its absence as safe. The prompt names:
+- **Every approval prompt names the target in its first row**, not only the
+  write prompts. A queue start, a patch or an execution all name it too, so you
+  never learn to read its absence as safe. The prompt names:
 
   - the live machine as ``Live — writes move hardware``, with the gateway the
-    deployment actually holds;
+    deployment actually holds (a ``host:port`` longer than 63 characters is cut
+    there, the words before it never are);
   - the stand-in as ``Rehearsal — nothing moves``;
   - the virtual accelerator as ``Virtual — nothing moves``.
 
-  If the target cannot be read at all, the line says so explicitly instead of
+  If the target cannot be read at all, the row says so explicitly instead of
   disappearing. The web terminal names the same targets by what they are
   (*Live*, *Rehearsal*, *Virtual*, or the deployment's own configured names)
   and keeps these technical labels on its tooltips.
+
+  Below that row and the one that names the tool, every line that describes the
+  call starts with ``>``. A line that reads like the prompt's own, a target or
+  a closing sentence, but stands behind a ``>`` is text of the call. A line too
+  long for one row goes on behind ``> ↳``, so its tail does not pass for a line
+  of its own. The blanks it is broken at start that next row. A blank that ends a
+  line is shown as ``\x20``, and a long run of blanks by its count,
+  ``[25 blanks]``.
+
+  A prompt shows a character as it is only where Claude Code's dialog was
+  measured to draw it so: Latin, Greek and Cyrillic letters, Chinese, Japanese
+  and Korean, punctuation, mathematics, the arrows ``← ↑ → ↓ ⇒`` and most
+  symbols. Any other is shown by its code point, ``\x{e1c}`` for a Thai letter. A
+  name in Thai, Hindi, Hebrew or Arabic, an accent typed as a character of its
+  own, or a blank other than the space bar's therefore reads as code points. A
+  backslash that would read as such a spelling is spelled out too, ``\x5c``. So
+  the prompt does not make two names look alike that a terminal would draw
+  differently.
+
+  Letters of different scripts can still look alike: ``SR01A`` with a Latin A and
+  ``SR01А`` with a Cyrillic one read the same. Do not tell them apart by eye. Where
+  :ref:`limits checking <limits-checking-config>` is ``exclusive``, a write to a
+  channel that is not in the limits database is refused, whatever its name looks
+  like.
+
+  A terminal shows only the first ten rows of a prompt, and fewer where they hold
+  very many characters. A prompt it may cut says so in its third row, with its
+  length: ``LONG: 28 lines.`` Decline it and ask again in the web chat, which
+  shows the whole prompt. The marks and the count are for
+  a window at least 140 columns wide. In a narrower one a line can go on without
+  its mark, and a prompt can be cut without saying so.
 - **Results and artifacts are stamped.** Archive reads carry the control
   target and the archiver that served them, so a saved plot still says what it
   is about a week later.

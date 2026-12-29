@@ -37,9 +37,10 @@ from osprey.utils.workspace import TIERS_DIRNAME
 from osprey_connectors.simulation.state import STILL_SCENARIO
 from osprey_facility.build import build_facility
 from osprey_facility.errors import KINDS, FacilityBuildError
+from osprey_facility.format_stamp import FORMAT_STAMP_NAME
 from osprey_facility.records import FacilityRecords
 from tests._builds import FRAMEWORK_CHECKS, init_project, run_build
-from tests._facility_file import FACILITY_V6
+from tests._facility_file import FACILITY_V7
 from tests.facility._synthetic_trees import (
     BPM,
     LINE_TWISS,
@@ -207,9 +208,7 @@ _DOCUMENTS = [{"id": "spec-1", "title": "Magnet list"}]
 
 
 def fixes(*entries: dict[str, Any]) -> Edit:
-    return put(
-        "provenance/fixes.yaml", {"schema": "osprey.facility.fixes/1", "fixes": list(entries)}
-    )
+    return put("provenance/fixes.yaml", {"fixes": list(entries)})
 
 
 def limits(*records: dict[str, Any]) -> Edit:
@@ -3722,12 +3721,14 @@ def _clear_facility_records(facility: Path) -> None:
 
     A knowledge page links records of the machine it ships with, so it leaves
     with that machine; a case that tests a page link writes its own page. The
-    ``knowledge`` directory stays, empty: the profile binds it.
+    ``knowledge`` directory stays, empty: the profile binds it. The format stamp
+    stays too: a case's tree is written in the current format, so no format
+    notice precedes its line.
     """
     for entry in facility.iterdir():
         if entry.is_dir() and not entry.is_symlink():
             shutil.rmtree(entry)
-        else:
+        elif entry.name != FORMAT_STAMP_NAME:
             entry.unlink()
     (facility / "knowledge").mkdir()
 
@@ -3745,7 +3746,7 @@ def _repo(initialised: Path, tmp_path: Path, case: str) -> Path:
         mirrored = repo / "ops" / "project" / rel
         mirrored.parent.mkdir(parents=True, exist_ok=True)
         # The build refuses the mirror by its path, whatever it holds.
-        mirrored.write_text(json.dumps({"schema": FACILITY_V6}) + "\n", encoding="utf-8")
+        mirrored.write_text(json.dumps({"schema": FACILITY_V7}) + "\n", encoding="utf-8")
     edit = PROFILE_EDITS.get(case)
     if edit is not None:
         edit(repo)

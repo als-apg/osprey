@@ -232,7 +232,7 @@ def test_hook_config_template_derives_write_tools_and_approval_prefix():
     env = jinja2.Environment()
     template = env.from_string(template_path.read_text(encoding="utf-8"))
     bluesky = _resolve_bluesky(cfg={"servers": {"bluesky": {"enabled": True}}})
-    rendered = template.render(servers=[bluesky], control_system_write_tools=[])
+    rendered = template.render(servers=[bluesky])
 
     import json
 

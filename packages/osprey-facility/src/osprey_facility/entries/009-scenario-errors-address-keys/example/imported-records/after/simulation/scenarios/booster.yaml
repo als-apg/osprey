@@ -1,0 +1,3 @@
+errors:
+  channels:
+    BR:DIAG:BPM:02:POSITION:X: {polarity: -1}

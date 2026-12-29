@@ -7,11 +7,12 @@ nor pyAT.
 What maps, by pyAML type:
 
 * ``hcorrector``, ``vcorrector``, ``quadrupole``, ``sextupole``,
-  ``octupole``: a device of
+  ``octupole``, ``skewquad``, ``skewsext``, ``skewoctu``: a device of
   the matching shared class, id the element's name; its setpoint (and its
   readback, where the reference names one) a channel on it; both wired to
   the element's lattice elements on the engine block of the magnet
-  (``KickAngle`` 0 or 1, ``PolynomB`` 1, 2 or 3). A magnet on a setpoint an
+  (``KickAngle`` 0 or 1, ``PolynomB`` 1, 2 or 3, ``PolynomA`` 1, 2 or 3 for
+  a skew magnet). A magnet on a setpoint an
   earlier magnet of its kind is on shares that wiring record, each slice
   naming its device and carrying the ratio of the two calibrations as its
   factor. A ``linear_model`` becomes a
@@ -24,6 +25,24 @@ What maps, by pyAML type:
   the sum of the lattice elements' lengths, or their count for a corrector
   or a magnet of zero-length elements, as the pyAML view scales it back, and
   ``brho`` the configuration's energy over the speed of light.
+* ``cfm_magnet`` with an ``identity_cfm_model`` on ``physics`` channels: a
+  device of class ``CombinedFunctionMagnet``, id the magnet's name, and one
+  device per pair of its ``mapping``, id the name the pair gives the
+  strength, class the one of its multipole (``B0`` ``HCorrector``, ``A0``
+  ``VCorrector``, ``B1`` ``Quadrupole``, ``A1`` ``SkewQuadrupole``, ``B2``
+  ``Sextupole``, ``A2`` ``SkewSextupole``, ``B3`` ``Octupole``, ``A3``
+  ``SkewOctupole``). Each strength device is ``part_of`` the magnet, carries
+  its own strength channel and is wired to the magnet's one lattice element
+  as a magnet of its kind is. A magnet over several lattice elements, on
+  power converters, or with a multipole its ``mapping`` leaves out is
+  reported.
+* ``cfm_magnet`` with a ``linear_cfm_model``: the same devices and
+  relations, each power converter a setpoint on the magnet, and each strength
+  device, which holds no channel, one wiring record ``on`` it: the supplies
+  under ``inputs``, each weighted by the strength's row of the matrix over its
+  pseudo factor, converted by the strength's curve. A magnet with pseudo
+  offsets, or whose lattice element holds a strength its supplies at zero do
+  not give, is reported as a matrix calibration.
 * ``bpm``: a device of class ``BeamPositionMonitor``, its ``x_pos`` and
   ``y_pos`` readbacks wired as the monitor of its one lattice element.
 * ``rf_plant``: a ``RadioFrequency`` device, its ``masterclock`` a setpoint
@@ -67,7 +86,6 @@ __all__ = [
     "CROSSTALK",
     "CURVE_MODEL",
     "GAPS",
-    "MAGNET_ROLE",
     "MATRIX_CALIBRATION",
     "MEASUREMENT_TOOL",
     "RF_TRANSMITTER",
@@ -87,7 +105,9 @@ __all__ = [
 
 # -- gaps ---------------------------------------------------------------------
 
-#: One device driving several multipoles (``cfm_magnet``).
+#: A combined-function magnet (``cfm_magnet``) the facility file cannot hold:
+#: over several lattice elements, on power converters, or with a multipole
+#: its ``mapping`` names no element for.
 COMBINED_FUNCTION = "combined-function"
 #: A calibration through a matrix with pseudo factors.
 MATRIX_CALIBRATION = "matrix-calibration"
@@ -107,8 +127,6 @@ VIEW_SCOPE = "view-scope"
 VIEW_ORDER = "view-order"
 #: A magnet model other than linear (with or without a curve) or identity.
 CURVE_MODEL = "curve-model"
-#: A magnet type with no device class: the skew magnets.
-MAGNET_ROLE = "magnet-role"
 #: Two magnets on one setpoint that one wiring record cannot hold: of two
 #: kinds, or calibrated by curves that are not multiples of each other.
 SHARED_SETPOINT = "shared-setpoint"
@@ -129,7 +147,6 @@ GAPS: tuple[str, ...] = (
     VIEW_SCOPE,
     VIEW_ORDER,
     CURVE_MODEL,
-    MAGNET_ROLE,
     SHARED_SETPOINT,
     MEASUREMENT_TOOL,
     UNSUPPORTED,
@@ -137,18 +154,24 @@ GAPS: tuple[str, ...] = (
 
 # -- what each pyAML type becomes --------------------------------------------
 
-#: Each single-function magnet type and its group role; an octupole, which
-#: no group role names, goes by :data:`OCTUPOLE`.
+#: The key an octupole and each skew magnet goes by where the other magnets
+#: go by their group role; no group role names one of them.
+OCTUPOLE = "octupole"
+SKEW_QUADRUPOLE = "skew quadrupole"
+SKEW_SEXTUPOLE = "skew sextupole"
+SKEW_OCTUPOLE = "skew octupole"
+
+#: Each single-function magnet type and its group role, or its key above.
 MAGNET_ROLES: dict[str, str] = {
     "pyaml.magnet.hcorrector": "hcor",
     "pyaml.magnet.vcorrector": "vcor",
     "pyaml.magnet.quadrupole": "quad",
     "pyaml.magnet.sextupole": "sext",
-    "pyaml.magnet.octupole": "octupole",
+    "pyaml.magnet.octupole": OCTUPOLE,
+    "pyaml.magnet.skewquad": SKEW_QUADRUPOLE,
+    "pyaml.magnet.skewsext": SKEW_SEXTUPOLE,
+    "pyaml.magnet.skewoctu": SKEW_OCTUPOLE,
 }
-
-#: The key an octupole goes by where the other magnets go by their group role.
-OCTUPOLE = "octupole"
 
 #: Each of those keys and the shared class its devices take.
 ROLE_CLASSES: dict[str, str] = {
@@ -157,27 +180,48 @@ ROLE_CLASSES: dict[str, str] = {
     "quad": "Quadrupole",
     "sext": "Sextupole",
     OCTUPOLE: "Octupole",
+    SKEW_QUADRUPOLE: "SkewQuadrupole",
+    SKEW_SEXTUPOLE: "SkewSextupole",
+    SKEW_OCTUPOLE: "SkewOctupole",
 }
 
-#: Each group role and the engine block its setpoint drives.
+#: Each of those keys and the engine block its setpoint drives.
 ENGINE_BLOCKS: dict[str, tuple[str, int]] = {
     "hcor": ("KickAngle", 0),
     "vcor": ("KickAngle", 1),
     "quad": ("PolynomB", 1),
     "sext": ("PolynomB", 2),
     OCTUPOLE: ("PolynomB", 3),
+    SKEW_QUADRUPOLE: ("PolynomA", 1),
+    SKEW_SEXTUPOLE: ("PolynomA", 2),
+    SKEW_OCTUPOLE: ("PolynomA", 3),
 }
 
-#: Magnet types the facility file has no device class for.
-CLASSLESS_MAGNETS = frozenset(
-    {
-        "pyaml.magnet.skewquad",
-        "pyaml.magnet.skewsext",
-        "pyaml.magnet.skewoctu",
-    }
-)
+#: Each multipole a combined-function magnet's ``mapping`` names, and the key
+#: of the magnet that strength is.
+MULTIPOLE_ROLES: dict[str, str] = {
+    "B0": "hcor",
+    "A0": "vcor",
+    "B1": "quad",
+    "A1": SKEW_QUADRUPOLE,
+    "B2": "sext",
+    "A2": SKEW_SEXTUPOLE,
+    "B3": OCTUPOLE,
+    "A3": SKEW_OCTUPOLE,
+}
+
+#: The shared class of a combined-function magnet's body, and the relation
+#: each of its strength devices states to it.
+CFM_CLASS = "CombinedFunctionMagnet"
+PART_OF = "part_of"
+
+#: How far, as a fraction of its curve's largest value, a matrix strength's
+#: design value may lie from what its supplies at zero give.
+MATRIX_REST_BAND = 1.0e-6
 
 CFM_TYPE = "pyaml.magnet.cfm_magnet"
+IDENTITY_CFM_MODEL = "pyaml.magnet.identity_cfm_model"
+LINEAR_CFM_MODEL = "pyaml.magnet.linear_cfm_model"
 BPM_TYPE = "pyaml.diagnostics.bpm"
 RF_PLANT_TYPE = "pyaml.rf.rf_plant"
 TUNE_MONITOR_TYPE = "pyaml.diagnostics.tune_monitor"
@@ -329,7 +373,13 @@ class Plan:
         devices: Device records by id, in configuration order.
         channels: Channel records by address, in configuration order.
         groups: Group records by id.
-        wiring: The model's wiring records, in configuration order.
+        relations: Relation claims, in configuration order: each strength
+            device of a combined-function magnet ``part_of`` the magnet.
+        wiring: What each wired channel names, in configuration order; the
+            import joins them into one wiring record per quantity.
+        records: The wiring records of the strengths that hold no channel of
+            their own, each set from the supplies of its combined-function
+            magnet; they follow the joined ones.
         deck_names: The new ``FamName`` of each lattice element the wiring
             names, by deck position.
         roles: Each group role the measurement file names, and its group.
@@ -345,7 +395,9 @@ class Plan:
     devices: dict[str, dict[str, Any]] = field(default_factory=dict)
     channels: dict[str, dict[str, Any]] = field(default_factory=dict)
     groups: dict[str, dict[str, Any]] = field(default_factory=dict)
+    relations: list[dict[str, Any]] = field(default_factory=list)
     wiring: list[dict[str, Any]] = field(default_factory=list)
+    records: list[dict[str, Any]] = field(default_factory=list)
     deck_names: dict[int, str] = field(default_factory=dict)
     roles: dict[str, str] = field(default_factory=dict)
     instruments: dict[str, str] = field(default_factory=dict)
@@ -439,6 +491,8 @@ class _Mapper:
         self.roles: dict[str, str] = {}  # setpoint address -> group role
         self.setpoint_of: dict[str, str] = {}  # setpoint address -> its first device's id
         self.supplied: dict[str, list[str]] = {}  # setpoint address -> every device on it
+        self.body_of: dict[str, str] = {}  # strength device -> its combined-function magnet
+        self.device_roles: dict[str, str] = {}  # strength device of no channel -> group role
         self.tools: list[tuple[dict[str, Any], str]] = []
         self.rf: dict[str, Any] | None = None
         self.tune: dict[str, Any] | None = None
@@ -485,17 +539,10 @@ class _Mapper:
         name = str(section.get("name") or kind or "device")
         if kind in MAGNET_ROLES:
             self.magnet(name, section, MAGNET_ROLES[kind])
-        elif kind in CLASSLESS_MAGNETS:
-            self.miss(name, MAGNET_ROLE, f"{kind} has no device class in the facility file")
         elif kind == CFM_TYPE:
-            self.miss(name, COMBINED_FUNCTION, "one device driving several multipoles")
-            # each multipole pyAML names after it stands for this device in an array
-            self.reported.update(multipole_names(section))
-            model = section.get("model")
-            if not isinstance(model, dict):
-                model = {}
-            if model.get("matrix") is not None or model.get("pseudo_factors") is not None:
-                self.miss(name, MATRIX_CALIBRATION, "calibrated through a matrix")
+            if not self.combined(name, section):
+                # each multipole pyAML names after it stands for this device in an array
+                self.reported.update(multipole_names(section))
         elif kind == BPM_TYPE:
             self.bpm(name, section)
         elif kind == RF_PLANT_TYPE:
@@ -632,6 +679,327 @@ class _Mapper:
             self.plan.bands[address] = (entry.low, entry.high)
         self.count(f"{role} magnets")
 
+    def combined(self, name: str, section: dict[str, Any]) -> bool:
+        """Map a combined-function magnet; whether it was, after reporting why not.
+
+        The magnet is one device and each strength of its ``mapping`` a device
+        of its own that is part of it, so a strength is named, grouped and
+        measured as a magnet of its kind is. Nothing is written unless every
+        strength maps.
+        """
+        self.extra_keys(name, section, {"type", "class", "name", "description", "mapping", "model"})
+        model = section.get("model")
+        if not isinstance(model, dict):
+            self.miss(name, UNSUPPORTED, "no magnet model")
+            return False
+        model_type = section_type(model)
+        if model_type == LINEAR_CFM_MODEL:
+            return self.matrix_combined(name, section, model)
+        if model.get("matrix") is not None or model.get("pseudo_factors") is not None:
+            self.miss(name, MATRIX_CALIBRATION, "calibrated through a matrix")
+            return False
+        if model_type != IDENTITY_CFM_MODEL:
+            self.miss(name, CURVE_MODEL, f"magnet model {model_type or 'untyped'}")
+            return False
+        self.extra_keys(name, model, {"type", "class", "multipoles", "physics", "units"})
+        multipoles = [str(m) for m in model.get("multipoles") or []]
+        physics = model.get("physics")
+        units = model.get("units")
+        if not isinstance(physics, list) or len(physics) != len(multipoles):
+            self.miss(name, COMBINED_FUNCTION, "no strength channel per multipole (`physics`)")
+            return False
+        pairs = [
+            (str(pair[0]), str(pair[1]))
+            for pair in section.get("mapping") or []
+            if isinstance(pair, list | tuple) and len(pair) == 2
+        ]
+        mapped = [multipole for multipole, _ in pairs]
+        unknown = [m for m in mapped if m not in MULTIPOLE_ROLES or m not in multipoles]
+        if unknown or len(set(mapped)) != len(mapped):
+            self.miss(name, COMBINED_FUNCTION, f"mapping names {', '.join(unknown or mapped)}")
+            return False
+        unmapped = [m for m in multipoles if m not in mapped]
+        if unmapped or not pairs:
+            self.miss(
+                name,
+                COMBINED_FUNCTION,
+                f"the mapping names no element for {', '.join(unmapped) or 'any multipole'}",
+            )
+            return False
+        positions = self.located(name)
+        if positions is None:
+            return False
+        if len(positions) != 1:
+            self.miss(name, COMBINED_FUNCTION, f"drives {len(positions)} lattice elements, not one")
+            return False
+        length = self.read.elements[positions[0]].length
+        strengths: list[tuple[str, str | None, str, str, str | None, Any]] = []
+        for multipole, strength in pairs:
+            at = multipoles.index(multipole)
+            role = MULTIPOLE_ROLES[multipole]
+            reference = parse_reference(physics[at])
+            if reference is None:
+                self.miss(name, UNSUPPORTED, f"channel reference {physics[at]!r} follows no form")
+                return False
+            if reference.index is not None:
+                self.miss(name, WAVEFORM_INDEX, f"{reference.address}@{reference.index}")
+                return False
+            address, readback, unit, entry = self.resolve(reference)
+            taken = self.setpoint_of.get(address) or next(
+                (other for held, _, _, other, _, _ in strengths if held == address), None
+            )
+            if taken is not None:
+                self.miss(name, SHARED_SETPOINT, f"shares setpoint {address} with {taken}")
+                return False
+            if strength == name or strength in self.plan.devices:
+                self.miss(name, UNSUPPORTED, f"{strength} names another element too")
+                return False
+            stated = units[at] if isinstance(units, list) and at < len(units) else None
+            strengths.append(
+                (
+                    address,
+                    readback,
+                    role,
+                    strength,
+                    unit or (str(stated) if stated else None),
+                    entry,
+                )
+            )
+        for named in (name, *(strength for _, _, _, strength, _, _ in strengths)):
+            if _view_name(named) != named:
+                self.miss(named, VIEW_NAME, f"the view names it {_view_name(named)}")
+        self.plan.devices[name] = _device(name, CFM_CLASS, section)
+        (element,) = self.claim(positions, name)
+        for address, readback, role, strength, unit, entry in strengths:
+            scale = 1.0 if role in ("hcor", "vcor") or not length else float(length)
+            self.plan.devices[strength] = {"id": strength, "class": ROLE_CLASSES[role]}
+            self.plan.relations.append(
+                {
+                    "id": f"{strength}-part-of-{name}",
+                    "type": PART_OF,
+                    "subject": {"device": strength},
+                    "object": {"device": name},
+                }
+            )
+            self.body_of[strength] = name
+            self.setpoint_of[address] = strength
+            self.supplied[address] = [strength]
+            self.roles[address] = role
+            self.channel(address, strength, unit, setpoint=True)
+            if readback is not None and readback != address:
+                self.plan.channels[address]["pair"] = readback
+                self.channel(readback, strength, unit, setpoint=False)
+            attribute, index = ENGINE_BLOCKS[role]
+            for wired in dict.fromkeys(w for w in (address, readback) if w is not None):
+                self.plan.wiring.append(
+                    {
+                        "address": wired,
+                        "element": element,
+                        "engine": {"attribute": attribute, "index": index},
+                        "calibration": {"curve": {"linear": {"gain": 1.0 / scale, "offset": 0.0}}},
+                    }
+                )
+            if entry is not None and (entry.low is not None or entry.high is not None):
+                self.plan.bands[address] = (entry.low, entry.high)
+            self.count(f"{role} strengths of combined-function magnets")
+        self.count("combined-function magnets")
+        return True
+
+    def matrix_combined(self, name: str, section: dict[str, Any], model: dict[str, Any]) -> bool:
+        """Map a combined-function magnet whose strengths share its supplies.
+
+        Each supply is a setpoint on the magnet. Each strength is a device of
+        its own that is part of the magnet and holds no channel: its wiring
+        record takes the supplies as inputs, each weighted by the strength's
+        row of the matrix over its pseudo factor, and converts their sum by the
+        strength's curve. Nothing is written unless every strength maps.
+        """
+        self.extra_keys(
+            name,
+            model,
+            {
+                "type",
+                "class",
+                "multipoles",
+                "curves",
+                "powerconverters",
+                "hardware_units",
+                "calibration_factors",
+                "calibration_offsets",
+                "pseudo_factors",
+                "pseudo_offsets",
+                "matrix",
+                "units",
+            },
+        )
+        multipoles = [str(m) for m in model.get("multipoles") or []]
+        supplies = model.get("powerconverters")
+        if not multipoles or not isinstance(supplies, list) or not supplies:
+            self.miss(name, MATRIX_CALIBRATION, "no multipoles or no power converters")
+            return False
+        if model.get("pseudo_offsets") is not None:
+            self.miss(name, MATRIX_CALIBRATION, "pseudo offsets are not carried")
+            return False
+        if name in self.read.unread_curves:
+            self.miss(name, CURVE_MODEL, f"curve: {self.read.unread_curves[name]}")
+            return False
+        curves = self.read.strength_curves.get(name) or []
+        matrix = self.read.matrices.get(name)
+        if matrix is None and len(supplies) == len(multipoles):
+            matrix = [[float(row == column) for column in multipoles] for row in multipoles]
+        if (
+            len(curves) != len(multipoles)
+            or matrix is None
+            or len(matrix) != len(multipoles)
+            or any(len(row) != len(supplies) for row in matrix)
+        ):
+            self.miss(name, MATRIX_CALIBRATION, "curves or matrix do not match the multipoles")
+            return False
+        pairs = [
+            (str(pair[0]), str(pair[1]))
+            for pair in section.get("mapping") or []
+            if isinstance(pair, list | tuple) and len(pair) == 2
+        ]
+        mapped = [multipole for multipole, _ in pairs]
+        unknown = [m for m in mapped if m not in MULTIPOLE_ROLES or m not in multipoles]
+        if unknown or len(set(mapped)) != len(mapped):
+            self.miss(name, COMBINED_FUNCTION, f"mapping names {', '.join(unknown or mapped)}")
+            return False
+        unmapped = [m for m in multipoles if m not in mapped]
+        if unmapped or not pairs:
+            self.miss(
+                name,
+                COMBINED_FUNCTION,
+                f"the mapping names no element for {', '.join(unmapped) or 'any multipole'}",
+            )
+            return False
+        positions = self.located(name)
+        if positions is None:
+            return False
+        if len(positions) != 1:
+            self.miss(name, COMBINED_FUNCTION, f"drives {len(positions)} lattice elements, not one")
+            return False
+        length = self.read.elements[positions[0]].length
+        hardware_units = model.get("hardware_units")
+        held: list[tuple[str, str | None, str | None, Any]] = []
+        for at, stated in enumerate(supplies):
+            reference = parse_reference(stated)
+            if reference is None:
+                self.miss(name, UNSUPPORTED, f"channel reference {stated!r} follows no form")
+                return False
+            if reference.index is not None:
+                self.miss(name, WAVEFORM_INDEX, f"{reference.address}@{reference.index}")
+                return False
+            address, readback, unit, entry = self.resolve(reference)
+            taken = self.setpoint_of.get(address) or (
+                name if address in [a for a, _, _, _ in held] else None
+            )
+            if taken is not None or address in self.plan.channels:
+                self.miss(name, SHARED_SETPOINT, f"shares {address} with {taken or 'a channel'}")
+                return False
+            if unit is None and isinstance(hardware_units, list) and at < len(hardware_units):
+                unit = str(hardware_units[at]) if hardware_units[at] else None
+            held.append((address, readback, unit, entry))
+        factors = model.get("calibration_factors") or [1.0] * len(multipoles)
+        offsets = model.get("calibration_offsets") or [0.0] * len(multipoles)
+        pseudo = model.get("pseudo_factors") or [1.0] * len(multipoles)
+        if any(len(stated) != len(multipoles) for stated in (factors, offsets, pseudo)):
+            self.miss(name, MATRIX_CALIBRATION, "factors do not match the multipoles")
+            return False
+        records: list[tuple[str, str, dict[str, Any]]] = []
+        for multipole, strength in pairs:
+            row = multipoles.index(multipole)
+            role = MULTIPOLE_ROLES[multipole]
+            if strength == name or strength in self.plan.devices:
+                self.miss(name, UNSUPPORTED, f"{strength} names another element too")
+                return False
+            fold = _float(pseudo[row], 1.0)
+            inputs = [
+                {"address": address} | ({} if weight / fold == 1.0 else {"weight": weight / fold})
+                for (address, _, _, _), weight in zip(held, matrix[row], strict=True)
+                if weight != 0.0 and fold != 0.0
+            ]
+            if not inputs:
+                self.miss(name, MATRIX_CALIBRATION, f"no supply sets {multipole}")
+                return False
+            scale = 1.0 if role in ("hcor", "vcor") or not length else float(length)
+            grid = [x for x, _ in curves[row]]
+            values = [
+                (y * _float(factors[row], 1.0) + _float(offsets[row], 0.0)) / (scale * self.brho)
+                for _, y in curves[row]
+            ]
+            if len(grid) < 2 or not (_monotone(grid) and _monotone(values)):
+                self.miss(name, CURVE_MODEL, f"curve of {multipole} is not strictly monotone")
+                return False
+            attribute, index = ENGINE_BLOCKS[role]
+            design = self.design_value(positions[0], attribute, index)
+            at_rest = _interpolate(grid, values, 0.0)
+            band = MATRIX_REST_BAND * max(abs(value) for value in values)
+            if at_rest is None or abs(design - at_rest) > band:
+                self.miss(
+                    name,
+                    MATRIX_CALIBRATION,
+                    f"the lattice holds {multipole} at {design:g}, which its supplies at zero "
+                    "do not give",
+                )
+                return False
+            records.append(
+                (
+                    strength,
+                    role,
+                    {
+                        "on": {"device": strength},
+                        "engine": {"attribute": attribute, "index": index},
+                        "inputs": inputs,
+                        # A strength its magnet's supplies share has no setpoint of its own.
+                        **({"setpoint": None} if len(inputs) > 1 else {}),
+                        "calibration": {
+                            "curve": {"table": {"grid": grid, "values": values}},
+                            "inverse": {"table": {"grid": values, "values": grid}},
+                        },
+                    },
+                )
+            )
+        for named in (name, *(strength for strength, _, _ in records)):
+            if _view_name(named) != named:
+                self.miss(named, VIEW_NAME, f"the view names it {_view_name(named)}")
+        self.plan.devices[name] = _device(name, CFM_CLASS, section)
+        (element,) = self.claim(positions, name)
+        for address, readback, unit, entry in held:
+            self.setpoint_of[address] = name
+            self.channel(address, name, unit, setpoint=True)
+            if readback is not None and readback != address:
+                self.plan.channels[address]["pair"] = readback
+                self.channel(readback, name, unit, setpoint=False)
+            if entry is not None and (entry.low is not None or entry.high is not None):
+                self.plan.bands[address] = (entry.low, entry.high)
+        for strength, role, record in records:
+            self.plan.devices[strength] = {"id": strength, "class": ROLE_CLASSES[role]}
+            self.plan.relations.append(
+                {
+                    "id": f"{strength}-part-of-{name}",
+                    "type": PART_OF,
+                    "subject": {"device": strength},
+                    "object": {"device": name},
+                }
+            )
+            self.body_of[strength] = name
+            self.device_roles[strength] = role
+            self.plan.records.append({"on": record["on"], "element": element, **record})
+            self.count(f"{role} strengths of combined-function magnets")
+        self.count("combined-function magnets")
+        return True
+
+    def design_value(self, position: int, attribute: str, index: int) -> float:
+        """What the lattice element at ``position`` holds on one engine block; 0 where none."""
+        held = getattr(self.read.deck[position], attribute, None)
+        if held is None:
+            return 0.0
+        try:
+            return float(held[index])
+        except (TypeError, IndexError, ValueError):
+            return 0.0
+
     def shared_magnet(
         self,
         name: str,
@@ -652,6 +1020,10 @@ class _Mapper:
         """
         positions = list(positions)
         first = self.setpoint_of[address]
+        if address not in self.roles:
+            # A supply of a combined-function magnet: the setpoint of no one strength.
+            self.miss(name, SHARED_SETPOINT, f"shares {address} with {first}")
+            return
         records = [w for w in self.plan.wiring if w["address"] == address]
         paired = self.plan.channels[address].get("pair")
         ratio = _curve_ratio(calibration["curve"], records[0]["calibration"]["curve"])
@@ -871,6 +1243,14 @@ class _Mapper:
             if not written:
                 self.miss(array, UNSUPPORTED, "no member could be expressed")
                 continue
+            bodies = [m for m in written if self.plan.devices[m]["class"] == CFM_CLASS]
+            if bodies:
+                self.miss(
+                    array,
+                    VIEW_SCOPE,
+                    f"the view's array holds a combined-function magnet's strengths and "
+                    f"leaves out {_shown(bodies)}",
+                )
             self.plan.groups[array] = {"id": array, "members": written}
             self.count("groups")
 
@@ -939,6 +1319,8 @@ class _Mapper:
         for address, role in self.roles.items():
             for device in self.supplied[address]:
                 played.setdefault(device, set()).add(role)
+        for device, role in self.device_roles.items():
+            played.setdefault(device, set()).add(role)
         for array, record in self.plan.groups.items():
             if _view_name(array) != array:
                 self.miss(array, VIEW_NAME, f"the view names the array {_view_name(array)}")
@@ -984,7 +1366,7 @@ class _Mapper:
             self.starts = [0.0]
             for element in self.read.elements:
                 self.starts.append(self.starts[-1] + element.length)
-        return self.starts[min(self.read.positions[device])]
+        return self.starts[min(self.read.positions[self.body_of.get(device, device)])]
 
     def rename_collisions(self) -> None:
         """Rename each element whose name a claimed element now carries."""
@@ -1080,6 +1462,15 @@ def _curve_ratio(curve: Mapping[str, Any], reference: Mapping[str, Any]) -> floa
 def _shown(names: list[str]) -> str:
     """The first three of ``names``, with an ellipsis when there are more."""
     return ", ".join(names[:3]) + (", …" if len(names) > 3 else "")
+
+
+def _interpolate(grid: list[float], values: list[float], at: float) -> float | None:
+    """A strictly monotone table's value at ``at``; ``None`` outside its grid."""
+    knots = sorted(zip(grid, values, strict=True))
+    for (x0, y0), (x1, y1) in zip(knots, knots[1:], strict=False):
+        if x0 <= at <= x1:
+            return y0 + (y1 - y0) * (at - x0) / (x1 - x0)
+    return None
 
 
 def _monotone(points: list[float]) -> bool:

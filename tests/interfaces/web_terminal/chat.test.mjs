@@ -31,6 +31,7 @@ import { test, expect, describe, beforeEach, afterEach, vi } from 'vitest';
 
 import {
   HANDOFF_FALLBACK,
+  stopNotice,
   transportNotice,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/chat-notices.js';
 import { HANDOFF_RESTART_BUDGET_MS } from '../../../src/osprey/interfaces/web_terminal/static/js/terminal-handoff.js';
@@ -890,7 +891,10 @@ describe('a message sent during a turn', () => {
     expect(action().textContent).toBe('Interrupting…');
     await settle();
 
-    expect(transport.interrupt).toHaveBeenCalledWith('K1', { sendQueued: true });
+    expect(transport.interrupt).toHaveBeenCalledWith(
+      'K1',
+      expect.objectContaining({ sendQueued: true, turn: 1 })
+    );
     // The stream is left to close by itself, and the agent has the message:
     // this tab sends nothing more.
     expect(abort).not.toHaveBeenCalled();
@@ -907,6 +911,7 @@ describe('a message sent during a turn', () => {
     expect(action().disabled).toBe(false);
     expect(action().textContent).toBe('Interrupt and ask now');
     expect(textOf('.op-queued-text')).toBe('and the tunes?');
+    expect(textOf('.op-system')).toBe(stopNotice(new Error('network down')));
   });
 
   test('take-back puts the text back in the box, ahead of what was typed since', async () => {
@@ -931,7 +936,10 @@ describe('a message sent during a turn', () => {
     await settle();
 
     // A plain interrupt: the server holds the queue back.
-    expect(transport.interrupt).toHaveBeenCalledWith('K1', { sendQueued: false });
+    expect(transport.interrupt).toHaveBeenCalledWith(
+      'K1',
+      expect.objectContaining({ sendQueued: false, turn: 1 })
+    );
     expect(transport.takeBackQueued).toHaveBeenCalledWith('K1', 'a');
     expect(textarea().value).toBe('and the tunes?');
     expect(transport.sendPrompt).toHaveBeenCalledTimes(1);
@@ -1330,6 +1338,203 @@ describe('following a turn on the live feed', () => {
     expect(trayNames()).toEqual([]);
     expect(transport.removeChatAttachment).toHaveBeenCalledTimes(1);
     expect(transport.removeChatAttachment.mock.calls[0][0]).toBe('K1');
+  });
+});
+
+describe('Stop', () => {
+  const stopBtn = () => /** @type {HTMLButtonElement} */ (one('.op-stop-btn'));
+  /** Whether the console shows a turn running, with a Stop that takes a press. */
+  const running = () => !stopBtn().hidden && !stopBtn().disabled;
+  const notices = () => [...container.querySelectorAll('.op-system')].map((el) => el.textContent);
+  const settle = async () => {
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  };
+  /** One frame on the feed this tab follows. @param {Record<string, any>} frame */
+  const feed = (frame) => transport.followChat.mock.calls.at(-1)?.[1].onEvent(frame);
+  /** The callbacks of the prompt this tab sent last. */
+  const sent = () => transport.sendPrompt.mock.calls.at(-1)?.[2];
+  /** The turns the stops so far were meant for, in order. */
+  const asked = () => transport.interrupt.mock.calls.map((call) => call[1].turn);
+  /** An interrupt the server never answers; the signal of the request. */
+  const hangs = () => transport.interrupt.mockReturnValue(new Promise(() => {}));
+  const signal = (/** @type {number} */ n) => transport.interrupt.mock.calls[n][1].signal;
+
+  /** Send a prompt from this tab. Its turn has not started yet. */
+  async function send() {
+    const abort = vi.fn();
+    transport.sendPrompt.mockReturnValue({ abort, aborted: false });
+    await mountChat({ pointer: 'K1' });
+    /** @type {HTMLTextAreaElement} */ (one('textarea')).value = 'ramp the magnets';
+    /** @type {HTMLButtonElement} */ (one('.op-send-btn')).click();
+    return abort;
+  }
+
+  const TURN = { type: 'turn_start', prompt: 'ramp the magnets', seq: 7 };
+  const RESULT = { type: 'result', ends_turn: true, is_error: false, duration_ms: 1, seq: 9 };
+
+  /**
+   * The two ways a tab shows turn 7: it sent the prompt, or it follows the turn
+   * on the feed. `end` is the turn's end as that tab hears it.
+   */
+  const tabs = [
+    {
+      tab: 'the tab that sent the turn',
+      async start() {
+        const abort = await send();
+        sent().onEvent(TURN);
+        return {
+          abort,
+          end() {
+            sent().onEvent(RESULT);
+            sent().onClose();
+          },
+        };
+      },
+    },
+    {
+      tab: 'a tab that follows the turn',
+      async start() {
+        await mountChat({ pointer: 'K1' });
+        feed({ type: 'hello', seq: 8, turn: 7, in_flight: true, pending: [] });
+        return { abort: vi.fn(), end: () => feed(RESULT) };
+      },
+    },
+  ];
+
+  describe.each(tabs)('$tab', ({ start }) => {
+    test.each([
+      ['the agent refused it', () => transportError(502, 'interrupt_failed')],
+      ['the server failed', () => transportError(500)],
+      ['the network failed', () => new TypeError('Failed to fetch')],
+    ])('%s: keeps following, says so, and Stop asks again', async (_why, failure) => {
+      const err = failure();
+      transport.interrupt.mockRejectedValue(err);
+      const { abort } = await start();
+      stopBtn().click();
+      await settle();
+
+      expect(running()).toBe(true);
+      expect(stopBtn().hasAttribute('aria-busy')).toBe(false);
+      expect(abort).not.toHaveBeenCalled();
+      expect(notices()).toEqual([stopNotice(err)]);
+
+      stopBtn().click();
+      await settle();
+      expect(asked()).toEqual([7, 7]);
+    });
+
+    test('no answer by the deadline: says it is not known, and drops the request', async () => {
+      hangs();
+      const { abort } = await start();
+      vi.useFakeTimers();
+      stopBtn().click();
+      await vi.advanceTimersByTimeAsync(9_900);
+      expect(notices()).toEqual([]);
+      expect(stopBtn().getAttribute('aria-busy')).toBe('true');
+
+      await vi.advanceTimersByTimeAsync(200);
+      expect(notices()).toEqual([stopNotice(new Error('no answer'))]);
+      expect(signal(0).aborted).toBe(true);
+      expect(running()).toBe(true);
+      expect(stopBtn().hasAttribute('aria-busy')).toBe(false);
+      expect(abort).not.toHaveBeenCalled();
+
+      stopBtn().click();
+      expect(asked()).toEqual([7, 7]);
+    });
+
+    test('taken: the turn shows running until its end arrives', async () => {
+      const { abort, end } = await start();
+      stopBtn().click();
+      await settle();
+
+      expect(running()).toBe(true);
+      expect(stopBtn().getAttribute('aria-busy')).toBe('true');
+      expect(abort).not.toHaveBeenCalled();
+      expect(notices()).toEqual([]);
+
+      end();
+      await settle();
+      expect(stopBtn().hidden).toBe(true);
+      expect(/** @type {HTMLElement} */ (one('.op-send-btn')).hidden).toBe(false);
+      expect(stopBtn().hasAttribute('aria-busy')).toBe(false);
+      expect(notices()).toEqual([]);
+    });
+
+    test('the turn ends first: the request is dropped, and nothing more is sent or said', async () => {
+      hangs();
+      const { end } = await start();
+      vi.useFakeTimers();
+      stopBtn().click();
+      end();
+      expect(signal(0).aborted).toBe(true);
+
+      // Another turn starts, and the deadline of that stop goes by.
+      feed({ type: 'turn_start', prompt: 'and the tunes?', seq: 10 });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(running()).toBe(true);
+      expect(asked()).toEqual([7]);
+      expect(notices()).toEqual([]);
+
+      stopBtn().click();
+      expect(asked()).toEqual([7, 10]);
+    });
+  });
+
+  test('the notice outlives the log being drawn again when the feed comes back', async () => {
+    const err = new TypeError('Failed to fetch');
+    transport.interrupt.mockRejectedValue(err);
+    await tabs[1].start();
+    stopBtn().click();
+    await settle();
+    // Frames of the same turn went by while the network was down.
+    feed({ type: 'hello', seq: 20, turn: 7, in_flight: true, pending: [] });
+    await settle();
+    expect(transport.fetchHistory).toHaveBeenCalledTimes(2);
+    expect(notices()).toEqual([stopNotice(err)]);
+
+    // It belongs to the running turn: the transcript of the finished one is clean.
+    feed({ ...RESULT, seq: 21 });
+    await settle();
+    expect(notices()).toEqual([]);
+  });
+
+  test("losing the turn's own stream is not its end: the stop stays on its way", async () => {
+    hangs();
+    await tabs[0].start();
+    vi.useFakeTimers();
+    stopBtn().click();
+    sent().onError(new TypeError('network error'));
+    sent().onClose();
+    expect(signal(0).aborted).toBe(false);
+
+    // The feed shows the same turn still running, and the stop had no answer.
+    feed({ type: 'hello', seq: 8, turn: 7, in_flight: true, pending: [] });
+    await vi.advanceTimersByTimeAsync(10_100);
+    expect(running()).toBe(true);
+    expect(notices().at(-1)).toBe(stopNotice(new Error('no answer')));
+  });
+
+  test('pressed before the turn starts: the prompt is withdrawn', async () => {
+    const abort = await send();
+    stopBtn().click();
+    await settle();
+
+    expect(asked()).toEqual([null]);
+    expect(abort).toHaveBeenCalledTimes(1);
+  });
+
+  test('a move to another session drops the stop', async () => {
+    hangs();
+    await tabs[1].start();
+    stopBtn().click();
+    const pointer =
+      await import('../../../src/osprey/interfaces/web_terminal/static/js/session-pointer.js');
+    pointer.setPointer('K2');
+    await settle();
+
+    expect(signal(0).aborted).toBe(true);
+    expect(notices()).toEqual([]);
   });
 });
 

@@ -1979,22 +1979,3 @@ async def test_no_read_is_made_at_an_instant_no_waveform_is_due(tmp_path: Path) 
 
     assert asked == [["T:RB"]]
     assert writer.calls == []
-
-
-def test_the_key_that_slowed_every_waveform_stops_the_recorder(tmp_path: Path) -> None:
-    _image_view(tmp_path)
-    config = tmp_path / "config.yml"
-    _write_config(config)
-    rendered = yaml.safe_load(config.read_text(encoding="utf-8"))
-    rendered["va_archiver"]["waveform_cadence_sec"] = 3600
-    config.write_text(yaml.safe_dump(rendered), encoding="utf-8")
-
-    for refused in (
-        lambda: load_settings(config),
-        lambda: resolve_channel_addresses(tmp_path, config_path=config),
-    ):
-        with pytest.raises(RecorderConfigError) as excinfo:
-            refused()
-        assert "waveform_cadence_sec is now" in str(excinfo.value)
-        assert "waveform_reduced_cadence_sec" in str(excinfo.value)
-        assert "osprey build" in str(excinfo.value)

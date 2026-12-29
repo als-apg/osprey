@@ -1,0 +1,5 @@
+name: Demo
+config:
+  web.scaffold_gallery: {}
+
+  web.terminal: false

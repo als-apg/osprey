@@ -304,6 +304,11 @@ _ECHO_ALLOWLIST: dict[str, tuple[int, str]] = {
         "on stderr and this is the one document on stdout. It does not route "
         "through the renderer precisely so the document lands on real stdout.",
     ),
+    "cli/upgrade_cmd.py": (
+        1,
+        "The `upgrade --check --json` document, which scripts parse; the bytes "
+        "are the contract and land on stdout unwrapped.",
+    ),
     "cli/users_cmd.py": (
         2,
         "The users-env byte render, which a caller redirects to a file, and the "

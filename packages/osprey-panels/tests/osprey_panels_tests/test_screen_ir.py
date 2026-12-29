@@ -29,7 +29,7 @@ CONSTANT_LINE = 'SCREEN_IR_VERSION = "1.1"'
 #: per file the fixture's ``write`` put in ``out`` (60 screens and ``index.json``),
 #: sorted by path. The output must not change unnoticed: a change of what the engine
 #: writes, or of the fixture document it reads, moves this digest in the same commit.
-PARITY_DIGEST = "53f0d3c63fdc21c2d77f8369ae0854109522b07beed2038efaf14c8db238bf73"
+PARITY_DIGEST = "f247c871411581dd966456f971db3fe816a03cc890af5716f887321b72291415"
 PARITY_FILES = 61
 
 

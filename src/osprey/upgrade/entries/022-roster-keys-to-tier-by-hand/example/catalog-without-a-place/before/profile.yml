@@ -1,0 +1,15 @@
+name: Example deployment
+config:
+  modules.web_terminals:
+    default_tier: readonly
+    personas:
+      readonly:
+        image: registry.example.org/readonly:2
+      logbook:
+        landing_group: Standalone deployments
+        colour: blue
+      night:
+        seed_base: false
+      operator:
+        build_profile: personas/readwrite.yml
+        extra_mounts: [/opt/data:/data:ro]

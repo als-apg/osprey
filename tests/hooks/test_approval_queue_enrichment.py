@@ -51,7 +51,7 @@ from osprey import bluesky_tool_names as bsky
 from osprey.registry import mcp as mcp_registry
 from osprey_connectors_tests._harness import pin_identity, state_dir_under, write_control_context
 from tests._stub_http import serving
-from tests.hooks.conftest import ask_reason
+from tests.hooks.conftest import ask_text, unwrapped
 
 SCAN_HOOK_CONFIG = {
     "server_prefixes": ["mcp__bluesky__"],
@@ -206,7 +206,7 @@ def test_matching_revision_renders_shipped_plan_and_source(
     assert result is not None
     output = result["hookSpecificOutput"]
     assert output["permissionDecision"] == "ask"
-    reason = output["permissionDecisionReason"]
+    reason = unwrapped(output["permissionDecisionReason"])
 
     assert "matches pinned revision 7" in reason
     assert "DRAFT CHANGED" not in reason
@@ -258,7 +258,7 @@ def test_matching_revision_labels_unvalidated_session_plan_as_untrusted(
         result = _run_queue_add(hook_runner, config, tmp_path, draft_revision=3)
 
     assert result is not None
-    reason = result["hookSpecificOutput"]["permissionDecisionReason"]
+    reason = unwrapped(result["hookSpecificOutput"]["permissionDecisionReason"])
 
     assert "matches pinned revision 3" in reason
     assert "Plan: sneaky_plan" in reason
@@ -310,7 +310,7 @@ def test_matching_revision_reports_validated_session_plan_as_passed(
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
         result = _run_queue_add(hook_runner, config, tmp_path, draft_revision=2)
 
-    reason = result["hookSpecificOutput"]["permissionDecisionReason"]
+    reason = unwrapped(result["hookSpecificOutput"]["permissionDecisionReason"])
     assert "Validation status: PASSED" in reason
     # A passing hash never launders the trust tier: still agent-authored.
     assert "AGENT-AUTHORED, NOT REVIEWED BY A HUMAN" in reason
@@ -345,7 +345,7 @@ def test_newline_in_plan_name_cannot_forge_an_enrichment_line(
         result = _run_queue_add(hook_runner, config, tmp_path, draft_revision=1)
 
     assert result is not None
-    reason = result["hookSpecificOutput"]["permissionDecisionReason"]
+    reason = unwrapped(result["hookSpecificOutput"]["permissionDecisionReason"])
 
     # The embedded newline is escaped to a visible token — the name stays on
     # one line, so the spoofed text can never begin its own line.
@@ -395,7 +395,7 @@ def test_changed_revision_renders_loud_drift_warning(
         result = _run_queue_add(hook_runner, config, tmp_path, draft_revision=8)
 
     assert result is not None
-    reason = result["hookSpecificOutput"]["permissionDecisionReason"]
+    reason = unwrapped(result["hookSpecificOutput"]["permissionDecisionReason"])
 
     assert "DRAFT CHANGED" in reason
     # Both the pinned and the current revision are named.
@@ -419,7 +419,7 @@ def test_empty_draft_renders_explicit_empty_line(tmp_path, hook_runner, make_con
     assert result is not None
     output = result["hookSpecificOutput"]
     assert output["permissionDecision"] == "ask"
-    reason = output["permissionDecisionReason"]
+    reason = unwrapped(output["permissionDecisionReason"])
 
     assert "Draft: EMPTY" in reason
     assert "Plan:" not in reason
@@ -442,7 +442,7 @@ def test_unreachable_bridge_fails_open(
     assert result is not None
     output = result["hookSpecificOutput"]
     assert output["permissionDecision"] == "ask"
-    reason = output["permissionDecisionReason"]
+    reason = unwrapped(output["permissionDecisionReason"])
     assert "Tool: queue_add" in reason
     assert "Approval policy: always" in reason
     assert "Plan:" not in reason
@@ -462,7 +462,7 @@ def test_malformed_draft_response_fails_open(tmp_path, hook_runner, make_config,
     assert result is not None
     output = result["hookSpecificOutput"]
     assert output["permissionDecision"] == "ask"
-    reason = output["permissionDecisionReason"]
+    reason = unwrapped(output["permissionDecisionReason"])
     assert "Tool: queue_add" in reason
     assert "Plan:" not in reason
     assert "Draft:" not in reason
@@ -501,7 +501,7 @@ def test_queue_add_onto_a_running_queue_warns_that_it_executes_immediately(
 
     with serving_bridge(routes) as base_url:
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
-        reason = ask_reason(_run_queue_add(hook_runner, config, tmp_path, draft_revision=2))
+        reason = ask_text(_run_queue_add(hook_runner, config, tmp_path, draft_revision=2))
 
     assert "A PLAN IS ALREADY RUNNING" in reason
     assert "executing_queue" in reason
@@ -523,7 +523,7 @@ def test_queue_add_onto_an_idle_queue_does_not_cry_wolf(
 
     with serving_bridge(routes) as base_url:
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
-        reason = ask_reason(_run_queue_add(hook_runner, config, tmp_path, draft_revision=2))
+        reason = ask_text(_run_queue_add(hook_runner, config, tmp_path, draft_revision=2))
 
     assert "ALREADY RUNNING" not in reason
     assert "THE QUEUE IS STARTED" not in reason
@@ -544,7 +544,7 @@ def test_queue_add_reports_out_of_band_autostart(tmp_path, hook_runner, make_con
 
     with serving_bridge(routes) as base_url:
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
-        reason = ask_reason(_run_queue_add(hook_runner, config, tmp_path, draft_revision=2))
+        reason = ask_text(_run_queue_add(hook_runner, config, tmp_path, draft_revision=2))
 
     assert "THE QUEUE IS STARTED" in reason
     assert "no further approval" in reason
@@ -574,7 +574,7 @@ def test_queue_start_names_every_item_it_would_run(tmp_path, hook_runner, make_c
 
     with serving_bridge(routes) as base_url:
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
-        reason = ask_reason(_run_queue_tool(hook_runner, config, tmp_path, "queue_start"))
+        reason = ask_text(_run_queue_tool(hook_runner, config, tmp_path, "queue_start"))
 
     assert "EVERY pending item" in reason
     assert "1. orm" in reason
@@ -589,7 +589,7 @@ def test_queue_start_on_an_empty_queue_says_so(tmp_path, hook_runner, make_confi
 
     with serving_bridge({"/queue": _IDLE_QUEUE}) as base_url:
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
-        reason = ask_reason(_run_queue_tool(hook_runner, config, tmp_path, "queue_start"))
+        reason = ask_text(_run_queue_tool(hook_runner, config, tmp_path, "queue_start"))
 
     assert "Pending items: none" in reason
     assert "AGENT-AUTHORED" not in reason
@@ -610,7 +610,7 @@ def test_queue_stop_cancel_renders_the_loud_withdrawal_warning(
 
     with serving_bridge(routes) as base_url:
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
-        reason = ask_reason(
+        reason = ask_text(
             _run_queue_tool(hook_runner, config, tmp_path, "queue_stop", {"cancel": True})
         )
 
@@ -632,7 +632,7 @@ def test_plain_queue_stop_is_described_as_a_halt(tmp_path, hook_runner, make_con
 
     with serving_bridge({"/queue": _IDLE_QUEUE}) as base_url:
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
-        reason = ask_reason(_run_queue_tool(hook_runner, config, tmp_path, "queue_stop"))
+        reason = ask_text(_run_queue_tool(hook_runner, config, tmp_path, "queue_stop"))
 
     assert "Requests a stop" in reason
     assert "WITHDRAWS" not in reason
@@ -654,7 +654,7 @@ def test_stop_run_renders_the_abort_prompt_end_to_end(
 
     with serving_bridge({"/queue": _IDLE_QUEUE}) as base_url:
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
-        reason = ask_reason(_run_queue_tool(hook_runner, config, tmp_path, "stop_run"))
+        reason = ask_text(_run_queue_tool(hook_runner, config, tmp_path, "stop_run"))
 
     assert "ABORTS THE PLAN THAT IS RUNNING NOW" in reason
     assert "one without keeps moving to its target" in reason
@@ -668,7 +668,7 @@ def test_queue_start_with_an_unreachable_bridge_says_the_queue_is_unseen(
     config = _queue_config(make_config)
     monkeypatch.setenv("BLUESKY_BRIDGE_URL", f"http://127.0.0.1:{reserve_port()}")
 
-    reason = ask_reason(_run_queue_tool(hook_runner, config, tmp_path, "queue_start"))
+    reason = ask_text(_run_queue_tool(hook_runner, config, tmp_path, "queue_start"))
 
     assert "Tool: queue_start" in reason
     assert "unavailable" in reason
@@ -737,7 +737,7 @@ def test_queue_add_renders_triggered_channels_under_their_own_headline(
 
     with serving_bridge(routes, posted) as base_url:
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
-        reason = ask_reason(_run_queue_add(hook_runner, config, tmp_path, draft_revision=4))
+        reason = ask_text(_run_queue_add(hook_runner, config, tmp_path, draft_revision=4))
 
     lines = [line.strip() for line in reason.splitlines()]
     move = lines.index("Channels this launch would move: SR:C01:COR:SP")
@@ -773,7 +773,7 @@ def test_queue_add_renders_the_bounded_trajectory_and_declared_channels(
 
     with serving_bridge(routes, posted) as base_url:
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
-        reason = ask_reason(_run_queue_add(hook_runner, config, tmp_path, draft_revision=4))
+        reason = ask_text(_run_queue_add(hook_runner, config, tmp_path, draft_revision=4))
 
     # The declared channels, grouped by role, in the bridge's own words.
     assert "Channels this launch would move: SR:C01:COR:SP, SR:C02:COR:SP" in reason
@@ -821,7 +821,7 @@ def test_queue_add_renders_the_writes_list_beside_the_trajectory(
 
     with serving_bridge(routes) as base_url:
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
-        reason = ask_reason(_run_queue_add(hook_runner, config, tmp_path, draft_revision=5))
+        reason = ask_text(_run_queue_add(hook_runner, config, tmp_path, draft_revision=5))
 
     lines = reason.splitlines()
     hazard = lines.index("Hazard: this launch writes 6 values to 2 channels.")
@@ -878,7 +878,7 @@ def test_queue_start_states_each_items_hazard_from_its_walk(
 
     with serving_bridge(routes) as base_url:
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
-        reason = ask_reason(_run_queue_tool(hook_runner, config, tmp_path, "queue_start"))
+        reason = ask_text(_run_queue_tool(hook_runner, config, tmp_path, "queue_start"))
 
     hazards = [line.strip() for line in reason.splitlines() if line.strip().startswith("Hazard:")]
     assert hazards == [
@@ -925,7 +925,7 @@ def test_queue_add_prints_the_resolved_arguments_the_pre_flight_answered(
 
     with serving_bridge(routes) as base_url:
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
-        reason = ask_reason(_run_queue_add(hook_runner, config, tmp_path, draft_revision=4))
+        reason = ask_text(_run_queue_add(hook_runner, config, tmp_path, draft_revision=4))
 
     assert f"Plan args: {json.dumps(resolved)}" in reason
     assert 'Plan args: {"span": 1.0}' not in reason
@@ -956,7 +956,7 @@ def test_queue_add_prints_the_staged_arguments_when_none_resolved(
 
     with serving_bridge(routes) as base_url:
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
-        reason = ask_reason(_run_queue_add(hook_runner, config, tmp_path, draft_revision=4))
+        reason = ask_text(_run_queue_add(hook_runner, config, tmp_path, draft_revision=4))
 
     assert 'Plan args (as typed): {"span": 20.0}' in reason
     assert not any(line.startswith("Plan args: ") for line in reason.splitlines())
@@ -971,7 +971,7 @@ def test_queue_add_labels_the_arguments_as_typed_when_no_pre_flight_answers(
 
     with serving_bridge(routes) as base_url:
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
-        reason = ask_reason(_run_queue_add(hook_runner, config, tmp_path, draft_revision=4))
+        reason = ask_text(_run_queue_add(hook_runner, config, tmp_path, draft_revision=4))
 
     assert 'Plan args (as typed): {"span": 20.0}' in reason
     assert not any(line.startswith("Plan args: ") for line in reason.splitlines())
@@ -1002,7 +1002,7 @@ def test_queue_add_states_the_exact_total_when_the_pre_flight_truncated(
 
     with serving_bridge(routes) as base_url:
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
-        reason = ask_reason(_run_queue_add(hook_runner, config, tmp_path, draft_revision=5))
+        reason = ask_text(_run_queue_add(hook_runner, config, tmp_path, draft_revision=5))
 
     assert "41337 moves in total" in reason
     assert "(truncated)" in reason
@@ -1041,9 +1041,9 @@ def test_queue_add_renders_trajectory_unavailable_without_blocking_approval(
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
         result = _run_queue_add(hook_runner, config, tmp_path, draft_revision=6)
 
-    # `ask_reason` asserts the decision is still "ask"; `hook_runner` asserts the
+    # `ask_text` asserts the decision is still "ask"; `hook_runner` asserts the
     # hook exited zero, so the degradation neither blocks nor crashes.
-    reason = ask_reason(result)
+    reason = ask_text(result)
     assert "Setpoint trajectory: unavailable (reason: function_timeout)" in reason
     assert "approval is not blocked" in reason
     assert "had not finished in time" in reason
@@ -1062,7 +1062,7 @@ def test_queue_add_survives_a_bridge_with_no_pre_flight_route(
 
     with serving_bridge({"/draft": _draft_route("orm", {"num_points": 5}, 7)}) as base_url:
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
-        reason = ask_reason(_run_queue_add(hook_runner, config, tmp_path, draft_revision=7))
+        reason = ask_text(_run_queue_add(hook_runner, config, tmp_path, draft_revision=7))
 
     assert "Setpoint trajectory: unavailable — the pre-flight could not be reached" in reason
     assert "Plan: orm" in reason
@@ -1096,7 +1096,7 @@ def test_a_newline_in_a_previewed_channel_cannot_forge_a_prompt_line(
 
     with serving_bridge(routes) as base_url:
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
-        reason = ask_reason(_run_queue_add(hook_runner, config, tmp_path, draft_revision=8))
+        reason = ask_text(_run_queue_add(hook_runner, config, tmp_path, draft_revision=8))
 
     assert "\\x0a" in reason
     hazards = [line for line in reason.splitlines() if line.startswith("Hazard:")]
@@ -1136,7 +1136,7 @@ def test_queue_start_renders_the_trajectory_of_the_items_it_would_run(
 
     with serving_bridge(routes, posted) as base_url:
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
-        reason = ask_reason(_run_queue_tool(hook_runner, config, tmp_path, "queue_start"))
+        reason = ask_text(_run_queue_tool(hook_runner, config, tmp_path, "queue_start"))
 
     assert "1. grid_scan" in reason
     assert "Setpoint trajectory — 3 moves in total:" in reason
@@ -1188,7 +1188,7 @@ def test_queue_start_previews_only_the_first_three_items_of_a_larger_queue(
 
     with serving_bridge(routes) as base_url:
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
-        reason = ask_reason(_run_queue_tool(hook_runner, config, tmp_path, "queue_start"))
+        reason = ask_text(_run_queue_tool(hook_runner, config, tmp_path, "queue_start"))
 
     assert reason.count("Setpoint trajectory") == 3
     assert "1. orm1" in reason
@@ -1474,7 +1474,7 @@ def test_declared_channels_survives_a_non_list_channels_field(
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
         result = _run_queue_add(hook_runner, config, tmp_path, draft_revision=9)
 
-    reason = ask_reason(result)
+    reason = ask_text(result)
     assert "Channels: none declared for these parameters." in reason
     assert "Setpoint trajectory: no moves" in reason
     # The rest of the prompt (this is the part a raised TypeError would have
@@ -1509,7 +1509,7 @@ def test_declared_channels_survives_entries_missing_expected_keys(
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
         result = _run_queue_add(hook_runner, config, tmp_path, draft_revision=10)
 
-    reason = ask_reason(result)
+    reason = ask_text(result)
     # The malformed entry degrades to a rendered-but-empty label pair rather
     # than raising — the rest of the prompt is unaffected either way.
     assert "Plan: grid_scan" in reason
@@ -1538,7 +1538,7 @@ def test_preview_fetch_survives_a_plan_name_with_a_lone_surrogate(
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
         result = _run_queue_add(hook_runner, config, tmp_path, draft_revision=11)
 
-    reason = ask_reason(result)
+    reason = ask_text(result)
     # The rest of the block — proof the exception never propagated out of
     # `_fetch_preview` and wiped everything downstream of it.
     assert "matches pinned revision 11" in reason
@@ -1576,7 +1576,7 @@ def test_role_reason_and_detail_sanitize_embedded_newlines(
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
         result = _run_queue_add(hook_runner, config, tmp_path, draft_revision=12)
 
-    reason = ask_reason(result)
+    reason = ask_text(result)
     lines = reason.splitlines()
 
     # Escaped to a visible token, never a raw line break.
@@ -1616,7 +1616,7 @@ def test_target_sanitizes_embedded_newlines(tmp_path, hook_runner, make_config, 
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
         result = _run_queue_add(hook_runner, config, tmp_path, draft_revision=13)
 
-    reason = ask_reason(result)
+    reason = ask_text(result)
     lines = reason.splitlines()
 
     assert "\\x0a" in reason
@@ -1682,7 +1682,7 @@ def test_the_rendered_start_prompt_leaves_its_queue_token_stamped_on_disk(
 
     with serving_bridge(routes) as base_url:
         monkeypatch.setenv("BLUESKY_BRIDGE_URL", base_url)
-        reason = ask_reason(_run_queue_tool(hook_runner, config, tmp_path, "queue_start"))
+        reason = ask_text(_run_queue_tool(hook_runner, config, tmp_path, "queue_start"))
 
     assert "1. orm" in reason
     stamps = _queue_start_stamps(state_dir)
@@ -1709,7 +1709,7 @@ def test_a_start_prompt_that_reached_no_bridge_nulls_the_stamped_queue_token(
     )
 
     monkeypatch.setenv("BLUESKY_BRIDGE_URL", f"http://127.0.0.1:{reserve_port()}")
-    reason = ask_reason(_run_queue_tool(hook_runner, config, tmp_path, "queue_start"))
+    reason = ask_text(_run_queue_tool(hook_runner, config, tmp_path, "queue_start"))
 
     assert "the bridge could not be reached" in reason
     assert json.loads(stamp.read_text(encoding="utf-8"))["plan_queue_uid"] is None

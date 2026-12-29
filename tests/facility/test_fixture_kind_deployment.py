@@ -410,7 +410,7 @@ def test_the_measure_tool_resolves_and_advertises_the_kind(built) -> None:
     args = resolve_measure_args(
         KIND,
         "SR",
-        ["SCOR:V:SP"],
+        ["SR/COR1"],
         None,
         None,
         config_path=built.build_dir / "config.yml",
@@ -420,7 +420,7 @@ def test_the_measure_tool_resolves_and_advertises_the_kind(built) -> None:
     pyaml_measure.register(server, built.build_dir)
     (tool,) = asyncio.run(server.list_tools())
 
-    assert args.correctors == ("SCOR:V:SP",)
+    assert args.correctors == ("SR/COR1",)
     assert args.matrix is True
     assert args.plan == json.loads(json.dumps(dict(kinds.registered()[KIND].measure_plan)))
     assert KIND in tool.parameters["properties"]["kind"]["enum"]

@@ -1078,7 +1078,6 @@ def test_the_classes_of_the_storage_tree_land(spear3: Path) -> None:
         "MachineStatus": "Instrumentation",
         "OrbitInterlock": "Instrumentation",
         "QuadrupoleShunt": "Instrumentation",
-        "SkewQuadrupole": "Quadrupole",
         "TuneMonitor": "Instrumentation",
     }
 
@@ -1183,8 +1182,9 @@ def test_a_facility_block_beside_an_identity_file_is_reported_and_left(
 
 # --- the build ----------------------------------------------------------------------
 
-#: The devices each tree's build stops on while ``classes.yaml`` is not seeded.
-UNKNOWN_CLASS_DEVICES = {"spear3": 130, "nsls2": 32}
+#: The devices each tree's build stops on while ``classes.yaml`` is not seeded;
+#: a skew quadrupole is none, its class being the vocabulary's.
+UNKNOWN_CLASS_DEVICES = {"spear3": 58, "nsls2": 2}
 
 #: The nsls2 transport quadrupoles the deck holds at the other sign from the
 #: export: the export states their currents positive and inside the band, the

@@ -39,7 +39,7 @@ and title) and the relation types.
 Python API, and importing the engine no longer loads click, the build stack and
 ``osprey.simulation``.
 
-*Phase:* 2, done. *Today:* the engine reads ``facility.json`` at ``/4`` and
+*Phase:* 2, done. *Today:* the engine reads ``facility.json`` at ``/7`` and
 imports no description module; the build writes the ``signals`` and
 ``relation_types`` tables.
 
@@ -59,7 +59,7 @@ reader has to compare.
 
 *Phase:* the panel engine checks the version in phase 2, the framework readers
 in phase 3 with the write guard first, and the schema ships in the package in
-phase 4. *Today:* the build writes ``/4``, a test pins the schema against the
+phase 4. *Today:* the build writes ``/7``, a test pins the schema against the
 floor of each ``N``, the schema ships in the ``osprey-facility`` wheel, and
 every reader refuses any other version. The exact rules and the reader table
 are in :ref:`reference-facility-json`.

@@ -100,6 +100,15 @@ guides are the better starting point.
       The number an app declares in ``app.yml``: what it covers, the rule for
       raising it, the refusal, and the history of numbers.
 
+   .. grid-item-card:: Everything OSPREY Versions
+      :link: versioned-things
+      :link-type: doc
+      :shadow: md
+
+      Every number OSPREY versions in one table: where it is set, what reads
+      it, what a mismatch does, and the format stamp ``osprey upgrade --check``
+      compares.
+
    .. grid-item-card:: Bridge Dispatch Payload
       :link: bridge-dispatch
       :link-type: doc
@@ -156,6 +165,7 @@ guides are the better starting point.
    facility-json
    facility-kinds
    app-contract
+   versioned-things
    guarded-run
    audit-trail
    watchdog

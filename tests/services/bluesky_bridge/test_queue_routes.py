@@ -2815,6 +2815,129 @@ async def test_sse_reports_manager_outage_as_unavailable() -> None:
     assert frame["items"] == []
 
 
+def _queue_doc(uid: str, *names: str) -> dict[str, Any]:
+    """The manager's answer to `queue_get`: the list, and the uid of that list."""
+    return {
+        "success": True,
+        "items": [{"name": name, "item_uid": f"u-{name}"} for name in names],
+        "running_item": {},
+        "plan_queue_uid": uid,
+    }
+
+
+def _subscribed(manager: FakeManager) -> asyncio.Queue[Any]:
+    app_module.set_queue_backend(QueueBackend(manager))
+    subscriber: asyncio.Queue[Any] = asyncio.Queue()
+    queue._subscribers.add(subscriber)
+    return subscriber
+
+
+def _assert_unknown(frame: dict[str, Any], reason: str) -> None:
+    """The frame claims nothing about the queue, and names none to start."""
+    assert frame["status"]["available"] is False
+    assert frame["status"]["reason"] == reason
+    assert frame["status"]["retryable"] is True
+    assert frame["status"]["plan_queue_uid"] is None
+    assert frame["items"] == []
+    assert frame["running_item"] is None
+
+
+async def test_sse_reports_an_unread_list_as_unknown_until_it_is_read() -> None:
+    """The status never changes here, so only the frame that went out, and not
+    the status behind it, may decide whether the list is still owed."""
+    unanswered = RequestTimeoutError("no answer", {})
+    manager = FakeManager(
+        status=status_doc(items_in_queue=2, plan_queue_uid="q-7"),
+        queue_get=[unanswered, unanswered, _queue_doc("q-7", "grid_scan", "orm")],
+    )
+    subscriber = _subscribed(manager)
+
+    for _ in range(4):
+        await queue._poll_once()
+
+    frames = [subscriber.get_nowait() for _ in range(subscriber.qsize())]
+    # The outage is said once, the list once, and then nothing changed.
+    assert len(frames) == 2
+    _assert_unknown(frames[0], qb.REASON_MANAGER_UNREACHABLE)
+    assert "queue_get" in frames[0]["status"]["detail"]
+    assert frames[1]["status"]["available"] is True
+    assert frames[1]["status"]["plan_queue_uid"] == "q-7"
+    assert [item["name"] for item in frames[1]["items"]] == ["grid_scan", "orm"]
+
+
+async def test_sse_hello_reports_an_unread_list_as_unknown() -> None:
+    manager = FakeManager(
+        status=status_doc(items_in_queue=2, plan_queue_uid="q-7"),
+        queue_get=RequestTimeoutError("no answer", {}),
+    )
+    app_module.set_queue_backend(QueueBackend(manager))
+
+    resp = await queue.queue_events()
+    gen = resp.body_iterator
+    try:
+        hello = _parse_frame(await gen.__anext__())
+    finally:
+        await gen.aclose()
+
+    assert hello["type"] == "hello"
+    _assert_unknown(hello, qb.REASON_MANAGER_UNREACHABLE)
+
+
+async def test_sse_never_pairs_a_list_with_the_uid_of_another_queue() -> None:
+    manager = FakeManager(
+        status=status_doc(items_in_queue=1, plan_queue_uid="q-7"),
+        queue_get=_queue_doc("q-8", "grid_scan", "orm"),
+    )
+    subscriber = _subscribed(manager)
+
+    await queue._poll_once()
+
+    _assert_unknown(subscriber.get_nowait(), qb.REASON_QUEUE_CHANGED_WHILE_READ)
+
+    # The status names the queue that was listed: the list goes out.
+    manager.responses["status"] = status_doc(items_in_queue=2, plan_queue_uid="q-8")
+    await queue._poll_once()
+
+    frame = subscriber.get_nowait()
+    assert frame["status"]["plan_queue_uid"] == "q-8"
+    assert [item["name"] for item in frame["items"]] == ["grid_scan", "orm"]
+
+
+async def test_sse_a_queue_that_moved_between_the_two_reads_is_read_again_at_once() -> None:
+    """An ordinary change can land between the status read and the list read.
+    The panel gets the new queue in that same tick, not a second of unknown."""
+    manager = FakeManager(
+        status=[
+            status_doc(items_in_queue=1, plan_queue_uid="q-7"),
+            status_doc(items_in_queue=2, plan_queue_uid="q-8"),
+        ],
+        queue_get=_queue_doc("q-8", "grid_scan", "orm"),
+    )
+    subscriber = _subscribed(manager)
+
+    await queue._poll_once()
+    await queue._poll_once()
+
+    assert subscriber.qsize() == 1
+    frame = subscriber.get_nowait()
+    assert frame["status"]["plan_queue_uid"] == "q-8"
+    assert frame["status"]["items_in_queue"] == 2
+    assert len(frame["items"]) == 2
+
+
+async def test_sse_an_empty_queue_is_known_and_names_its_uid() -> None:
+    subscriber = _subscribed(
+        FakeManager(status=status_doc(plan_queue_uid="q-7"), queue_get=_queue_doc("q-7"))
+    )
+
+    await queue._poll_once()
+
+    frame = subscriber.get_nowait()
+    assert frame["status"]["available"] is True
+    assert frame["status"]["plan_queue_uid"] == "q-7"
+    assert frame["items"] == []
+
+
 async def test_sse_reports_a_bridge_with_no_queue_server_as_not_retryable() -> None:
     app_module.set_queue_backend(QueueBackend(None))
     subscriber: asyncio.Queue[Any] = asyncio.Queue()

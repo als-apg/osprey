@@ -155,6 +155,7 @@ BUTTON_GAIN_ATTRIBUTE_PREFIX = "readout_gain_button_"
 #: (time lag) offset.
 SUPPLY_FIELDS: dict[str, tuple[str, ...]] = {
     "PolynomB": ("cal_factor", "cal_offset", "polarity"),
+    "PolynomA": ("cal_factor", "cal_offset", "polarity"),
     "KickAngle": ("cal_factor", "cal_offset", "polarity"),
     "Frequency": ("cal_offset",),
     "Voltage": ("cal_factor",),
@@ -182,8 +183,10 @@ ERROR_BOUNDS: dict[str, tuple[float, float]] = {
 #: The misalignment fields of an element error, each at its identity.
 MISALIGNMENT_IDENTITY: dict[str, float] = {"dx": 0.0, "dy": 0.0, "roll": 0.0}
 
-#: The largest transverse offset an element error may state, in metres.
-MAX_ELEMENT_OFFSET_M = 0.01
+#: The largest transverse offset an element error may state, in metres. A guard
+#: against a value typed in the wrong unit, not a physical aperture: it leaves
+#: room to move a vacuum chamber's wall to the beam.
+MAX_ELEMENT_OFFSET_M = 0.02
 #: The largest roll an element error may state, in radians.
 MAX_ELEMENT_ROLL_RAD = 0.1
 
@@ -535,7 +538,8 @@ def error_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, Er
     is also a wired address carries none, so the two keyings never share a
     name, and neither does a wired monitor's element, whether it is read by
     position or turn by turn only (a record whose ``signal`` is one of
-    :data:`~osprey.simulation.engines.pyat_turn_settings.MONITOR_SIGNALS`). A model that is not
+    :data:`~osprey.simulation.engines.pyat_turn_settings.MONITOR_SIGNALS`). A record that only
+    reads the beam at an element, its charge, gives that element none. A model that is not
     ``single_pass`` also carries the one ``lattice``-scope slot,
     :data:`CIRCUMFERENCE_ERROR`. Nothing is imported and no deck is read.
 
@@ -569,7 +573,12 @@ def error_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, Er
             slot = ErrorSlot(address, field, ERROR_BOUNDS.get(field), element=element)
         slots[f"{address}{ERROR_SEPARATOR}{field}"] = slot
 
-    from osprey.simulation.engines.pyat_turn_settings import MONITOR_SIGNALS, stated_counts
+    from osprey.simulation.engines.pyat_turn_settings import (
+        ELEMENT_CHARGE,
+        MONITOR_SIGNALS,
+        SHOT_FAULT,
+        stated_counts,
+    )
 
     turn_monitors: set[str] = set()
     for record in wired_channels(wiring):
@@ -588,6 +597,8 @@ def error_variables(wiring: Iterable[Any], settings: Any = None) -> dict[str, Er
             sums.setdefault(element, address)
         if signal in MONITOR_SIGNALS:
             turn_monitors.add(element)
+            continue
+        if signal in (ELEMENT_CHARGE, SHOT_FAULT):
             continue
         if not (attribute is None and axis in _AXES):
             polynomial = attribute in MULTIPOLE_PREFIXES.values()

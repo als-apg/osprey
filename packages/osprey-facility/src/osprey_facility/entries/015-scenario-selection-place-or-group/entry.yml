@@ -1,0 +1,10 @@
+row: facility
+format: 15
+kind: guided
+refuse_from: "2026.12"
+files: ["simulation/scenarios/*.yaml"]
+note: >-
+  What `scenario-servers-and-selections` leaves of the selections by `model`:
+  each one the facility's own files do not answer, such as one by
+  `engine_role` or `plane`. Name the place or the group that holds the
+  channels, or list them by address.

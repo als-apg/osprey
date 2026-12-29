@@ -30,14 +30,14 @@ _DEMO_BYTES: bytes | None = None
 #: The header of the facility document the readers read, spelled here so this
 #: module imports nothing of osprey; ``tests/facility/test_reading.py`` holds it
 #: in ``osprey_facility.reading.READS``.
-FACILITY_V6 = "osprey.facility.facility/6"
+FACILITY_V7 = "osprey.facility.facility/7"
 
 #: The name of the facility file at the root of a render.
 _FACILITY_FILE = "facility.json"
 
 
 def write_facility_document(
-    root: Path | str, document: object, *, schema: str | None = FACILITY_V6
+    root: Path | str, document: object, *, schema: str | None = FACILITY_V7
 ) -> Path:
     """Write any payload as the facility file at the root of *root*.
 
@@ -70,7 +70,7 @@ def write_facility_v4(root: Path | str, document: Mapping[str, Any] | None = Non
     """Write a ``/4`` facility document at the root of *root*.
 
     The form for a test whose document a reader reads: the header is always
-    :data:`FACILITY_V6`. No build runs, so the tables are the test's own.
+    :data:`FACILITY_V7`. No build runs, so the tables are the test's own.
 
     Args:
         root: The directory that holds ``facility.json``, normally a render root.
@@ -85,12 +85,12 @@ def write_facility_v4(root: Path | str, document: Mapping[str, Any] | None = Non
             writes it with :func:`write_facility_document`.
     """
     document = dict(document or {})
-    if document.get("schema", FACILITY_V6) != FACILITY_V6:
+    if document.get("schema", FACILITY_V7) != FACILITY_V7:
         raise ValueError(
-            f"write_facility_v4 writes {FACILITY_V6}, not {document['schema']!r}; "
+            f"write_facility_v4 writes {FACILITY_V7}, not {document['schema']!r}; "
             "use write_facility_document for another header"
         )
-    return write_facility_document(root, document, schema=FACILITY_V6)
+    return write_facility_document(root, document, schema=FACILITY_V7)
 
 
 def channel_tree(

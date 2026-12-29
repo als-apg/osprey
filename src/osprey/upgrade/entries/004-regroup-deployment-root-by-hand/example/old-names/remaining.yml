@@ -1,0 +1,3 @@
+- '`profile.yml` line 3 names `{project_root}/data/code_review/reviewer.md`; change it to `{project_root}/agent/code_review/reviewer.md`'
+- '`profile.yml` line 6 runs a command naming `scripts/run.sh`; change it to `ops/scripts/run.sh`'
+- '`.dockerignore` line 1 names `scripts/private`; change it to `ops/scripts/private`'

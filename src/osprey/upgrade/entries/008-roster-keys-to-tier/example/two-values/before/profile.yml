@@ -1,0 +1,16 @@
+name: Example deployment
+config:
+  modules.web_terminals:
+    default_persona: readonly
+    default_tier: readwrite
+    users:
+      - name: alice
+        persona: readonly
+        tier: readwrite
+      - name: bob
+        persona: readonly
+    authorization:
+      roles:
+        operator:
+          persona: readwrite
+          tier: readonly

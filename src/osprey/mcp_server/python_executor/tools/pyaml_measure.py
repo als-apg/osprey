@@ -14,7 +14,7 @@ One call:
 1. refuses when the session's posture refuses writes, before anything is read;
 2. resolves the arguments against the render
    (:func:`~._pyaml_measure_args.resolve_measure_args`) and each corrector
-   address to its pyAML magnet name through the view's one name mapping;
+   device to its pyAML magnet names through the view's one name mapping;
 3. renders the measurement script (:func:`~._pyaml_measure_script.build_measure_script`)
    and runs it through :func:`~._execution_gates.run_gated_execution` in
    ``readwrite`` mode, so it meets every gate ``execute`` meets, carrying the
@@ -24,7 +24,7 @@ One call:
    record names (:func:`~osprey.mcp_server.python_executor.executor._check_approved_call`);
 4. notes who the run wrote as and which channels it attempted on the call's
    audit record, then parses what the script printed, names every row, column
-   and step by its address and device id, and copies a completed run's saved
+   and step by its device id and, where it has one, its address, and copies a completed run's saved
    measurement, read from the run's own execution folder under its fixed
    name, into the artifact store.
 
@@ -44,6 +44,7 @@ import functools
 import inspect
 import json
 import logging
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal, NoReturn
 
@@ -196,11 +197,16 @@ def _facility(render_root: Path) -> dict[str, Any]:
         _refuse(str(exc), remedy)
 
 
-def _script(args: MeasureArgs, approved_view_sha256: str | None) -> MeasureScript:
+def _script(
+    args: MeasureArgs,
+    approved_view_sha256: str | None,
+    *,
+    preview: bool = False,
+    record_supplies: list[dict[str, Any]] | None = None,
+) -> MeasureScript:
     """The script inputs: the request plus the names and waits the render states."""
     from osprey.facility.views.pyaml import view_names
     from osprey_facility.records import FacilityRecords
-    from pyaml_cs_osprey.names import UnmappedName
 
     document = _facility(args.render_root)
     record: dict[str, Any] = next(
@@ -210,10 +216,20 @@ def _script(args: MeasureArgs, approved_view_sha256: str | None) -> MeasureScrip
     names = None
     if args.correctors is not None:
         mapping = view_names(FacilityRecords(document), args.model)
-        try:
-            names = [name for address in args.correctors for name in mapping.magnet_names(address)]
-        except UnmappedName as exc:
-            _refuse(str(exc), f"Use the corrector setpoints of {args.model}'s pyAML view.")
+        stepped = _array_members(args, mapping.arrays)
+        names = []
+        for wanted in args.correctors:
+            found = [
+                name
+                for (device, _), name in mapping.magnets.items()
+                if device == wanted and name in stepped
+            ]
+            if not found:
+                _refuse(
+                    f"{wanted} is no magnet of {args.model}'s corrector arrays",
+                    f"Use the corrector devices of {args.model}'s pyAML view.",
+                )
+            names.extend(found)
     waits = {key: measurement.get(key, default) for key, default in _SETTLE_KEYS.items()}
     return MeasureScript(
         kind=args.kind,
@@ -228,7 +244,54 @@ def _script(args: MeasureArgs, approved_view_sha256: str | None) -> MeasureScrip
         n_avg_meas=int(waits["n_avg_meas"]),
         sleep_between_meas=float(waits["sleep_between_meas"]),
         plan=args.plan,
+        shared_supplies=args.shared_supplies,
+        preview=preview,
+        record_supplies=record_supplies,
     )
+
+
+def _preview_supplies(record: str | None, args: MeasureArgs) -> list[dict[str, Any]] | None:
+    """The ``shared_supplies`` of the preview record a call named, refused unless it is of this call."""
+    from osprey.mcp_server.python_executor.tools._pyaml_correction import load_record
+
+    if record is None:
+        return None
+    stored = load_record(record, preview=True)
+    again = "Run pyaml_measure_preview with the arguments of this call and pass its record."
+    from osprey.mcp_server.python_executor.tools.pyaml_measure_preview import request_of
+
+    asked_for = {"kind": args.kind, "model": args.model, **request_of(args)}
+    for key, asked in asked_for.items():
+        if stored[key] != asked:
+            _refuse(f"preview record {record} is of {key} {stored[key]}, not {asked}", again)
+    if stored["view_sha256"] != args.view_sha256:
+        _refuse(
+            f"the pyAML view of {args.model} changed since preview record {record} was computed",
+            again,
+        )
+    rows = stored["shared_supplies"]
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        _refuse(f"preview record {record} is not a preview record", again)
+    return rows
+
+
+def _array_members(args: MeasureArgs, arrays: Mapping[str, str]) -> set[str]:
+    """The magnets of the arrays the kind's corrector roles name, as the view lists them.
+
+    A device that steers both planes has one magnet per plane; a step of it
+    writes the plane of each array it is a member of and no other, which is
+    what the approval prompt lists for it.
+    """
+    from osprey_connectors import yaml_loader
+
+    configuration = yaml_loader.safe_load(args.config_path.read_text(encoding="utf-8")) or {}
+    wanted = {arrays[role] for role in args.corrector_roles if role in arrays}
+    return {
+        str(member)
+        for array in configuration.get("arrays") or []
+        if str(array.get("name")) in wanted
+        for member in array.get("elements") or []
+    }
 
 
 def _description(args: MeasureArgs) -> str:
@@ -241,7 +304,11 @@ def _description(args: MeasureArgs) -> str:
 
 
 def _raise_unparsed(
-    exec_result: Any, error: MeasureResultError, kind: str, folder: Path | None
+    exec_result: Any,
+    error: MeasureResultError,
+    kind: str,
+    folder: Path | None,
+    supplies: list[dict[str, Any]] | None = None,
 ) -> NoReturn:
     """Raise the envelope for a run that left no usable result line.
 
@@ -250,7 +317,8 @@ def _raise_unparsed(
     the envelope names that file and never reads as a refusal. A failed run
     could not list its setpoints, so its envelope names the channels it
     attempted (``written_channels``) and says it does not know which were
-    written back.
+    written back; for a run on a preview record it also names each shared
+    supply as the record has it (``shared_supplies``: address, before, after, unit).
     """
     from osprey.mcp_server.python_executor.tools._response_builder import (
         SUBSYSTEM,
@@ -272,8 +340,18 @@ def _raise_unparsed(
         )
     written = list(exec_result.written_channels)
     payload["written_channels"] = written
+    held = ""
+    if supplies:
+        # A killed run wrote nothing back; the record says where the shared supplies were.
+        payload["shared_supplies"] = [
+            {key: row.get(key) for key in ("address", "before", "after", "unit")}
+            for row in supplies
+        ]
+        held = "\nBefore the run the shared supplies held: " + ", ".join(
+            f"{row.get('address')} {row.get('before')!r}" for row in supplies
+        )
     stderr = exec_result.stderr or ""
-    _raise_failure(exec_result, f"{_attempted(written)}\n{stderr}".rstrip(), payload)
+    _raise_failure(exec_result, f"{_attempted(written)}{held}\n{stderr}".rstrip(), payload)
     raise AssertionError("unreachable: _raise_failure always raises")
 
 
@@ -352,6 +430,7 @@ async def pyaml_measure(
     correctors: list[str] | None = None,
     modulation: Literal["bipolar", "unipolar"] | None = None,
     by: Literal["magnet", "group"] | None = None,
+    record: str | None = None,
     approved_target: str | None = None,
     approved_view_sha256: str | None = None,
 ) -> str:
@@ -377,7 +456,7 @@ async def pyaml_measure(
     Args:
         kind: The measurement kind; one of the kinds the measured model lists.
         model: The model measured; omit when exactly one model has a pyAML view.
-        correctors: Corrector setpoint addresses to step, for a kind that steps
+        correctors: Corrector device ids to step, for a kind that steps
             correctors; omit for every corrector.
         modulation: ``bipolar`` steps each setting to both sides of its present
             value, ``unipolar`` to one; omit for bipolar, or for unipolar with
@@ -386,6 +465,9 @@ async def pyaml_measure(
             of the group by the same integrated strength as one column (a
             kind that takes ``by`` only); group stepping is unipolar and refuses
             ``bipolar``; omit for magnet.
+        record: The preview record's name, as ``pyaml_measure_preview``
+            returned it; required when the measurement writes shared supplies
+            of a magnet, refused otherwise.
         approved_target: Set by the approval hook; a value you pass is
             overwritten.
         approved_view_sha256: Set by the approval hook; a value you pass is
@@ -393,15 +475,23 @@ async def pyaml_measure(
 
     Returns:
         JSON summary: ``kind``, ``model``, ``completed``, ``sha256`` of the view,
-        ``modulation`` (and ``by``), the steps used by address or group, and for
-        a completed run ``rows`` and ``columns`` named by address and device id,
+        ``modulation`` (and ``by``), the steps used by device id or group, and for
+        a completed run ``rows`` and ``columns`` named by device id and, where
+        one exists, address (a corrector set from shared supplies has none),
         ``shape``, ``data_file`` and ``artifact_id``; a ``data_file`` that is not
         the run's own measurement file is answered as ``null`` with
         ``data_file_refused``; every result has ``moved``, each entry
         ``{address, device, before}``, ``restored``, the addresses of
         ``moved`` whose last write put ``before`` back (every other one is
-        where the run left it), and ``missing``: ``{}`` for a
-        completed run; for a stopped run each setpoint address not measured,
+        where the run left it), ``resplit``, each shared supply of a matrix
+        magnet the first step moved to pyAML's split as
+        ``{address, device, before, after}`` (the run writes each back when
+        it completes, stops or fails), ``timed_out`` (``true``, only for a run the execution timeout
+        stopped), ``not_restored``, present when a setpoint of ``moved`` is not
+        back: each such address mapped to why, so it and ``restored`` cover
+        ``moved``, and ``missing``:
+        ``{}`` for a
+        completed run; for a stopped run each device not measured,
         or the kind when none is left, mapped to the first line of what
         stopped the run, or ``null`` when nothing raised.
     """
@@ -427,7 +517,8 @@ async def pyaml_measure(
         config_path=Path(config_dir) / _CONFIG_FILE,
         timeout=_timeout(config),
     )
-    script = build_measure_script(_script(args, approved_view_sha256))
+    supplies = _preview_supplies(record, args)
+    script = build_measure_script(_script(args, approved_view_sha256, record_supplies=supplies))
 
     exec_result, _patterns = await run_gated_execution(
         tool=TOOL_NAME,
@@ -447,7 +538,7 @@ async def pyaml_measure(
             exec_result.stdout, args.kind, matrix=args.matrix, scalar=args.plan.get("scalar")
         )
     except MeasureResultError as error:
-        _raise_unparsed(exec_result, error, args.kind, exec_result.execution_folder)
+        _raise_unparsed(exec_result, error, args.kind, exec_result.execution_folder, supplies)
 
     if "refused" in result:
         make_error(
@@ -458,5 +549,10 @@ async def pyaml_measure(
         )
 
     labelled = label_result(result, measure_labels(args.render_root, args.model, args.config_path))
+    from osprey.mcp_server.python_executor.executor import FAILURE_KIND_TIMEOUT
+
+    if exec_result.failure_kind == FAILURE_KIND_TIMEOUT:
+        # Stopped by the execution timeout, not by a person: the same call would stop again.
+        labelled["timed_out"] = True
     _save_measurement(labelled, args, exec_result.execution_folder)
     return json.dumps(labelled)

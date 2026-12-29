@@ -1,0 +1,3 @@
+# Start the dipole current near nominal.
+"SR:B:CURRENT:SP":
+  start: 500.0

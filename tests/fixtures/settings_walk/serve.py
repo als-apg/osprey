@@ -160,13 +160,19 @@ def _environment(
     return env
 
 
-def _probe(url: str, login: str) -> str:
-    """What one readiness probe of ``login``'s terminal got: ``"200"`` once it answers."""
+def _probe(url: str, login: str, timeout: float) -> str:
+    """What one readiness probe of ``login``'s terminal got: ``"200"`` once it answers.
+
+    ``timeout`` is all the time the start has left. The terminal computes the
+    page on its event loop, so a request given up early still runs to its end
+    there and the next one waits behind it: on a host that needs longer than a
+    short timeout, no probe would ever be answered.
+    """
     try:
         response = httpx.get(
             f"{url}/api/settings",
             headers={"x-osprey-terminal-secret": operator_secret(login)},
-            timeout=5.0,
+            timeout=timeout,
         )
     except httpx.HTTPError as exc:
         return type(exc).__name__
@@ -341,7 +347,7 @@ def _start(walk: Walk, store_root: Path, services: dict[str, str | None], stack:
     for login, entry in started.items():
         url = f"http://127.0.0.1:{entry['port']}{_mount(login)}"
         probes: list[tuple[float, str]] = []
-        while (outcome := _probe(url, login)) != "200":
+        while (outcome := _probe(url, login, max(deadline - time.monotonic(), 1.0))) != "200":
             if not probes or probes[-1][1] != outcome:
                 probes.append((time.monotonic() - began, outcome))
             if entry["process"].poll() is not None:

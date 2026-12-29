@@ -59,6 +59,13 @@ logger = get_logger("deployment.staleness")
 
 _MANIFEST_FILENAME = ".osprey-manifest.json"
 
+#: The first OSPREY release that speaks the login vocabulary (``tiers/``,
+#: ``users[].tier``, ``default_tier``, ``shared:``). A render stamped by an
+#: older release read the repo's roster only in part, so it is refused rather
+#: than trusted. Pinned by test: raising it would refuse renders made by
+#: releases that already speak the vocabulary.
+LOGIN_VOCABULARY_RELEASE = "2026.10.0"
+
 #: Where ``osprey build`` renders the deployment repo's output zone. The
 #: manifest sits at its root: ``build/`` *is* the rendered project, so there is
 #: exactly one place a repo's build provenance can be. Aliased to
@@ -426,14 +433,11 @@ def _version_skew(stamped: Any) -> VersionSkew | None:
 def predates_vocabulary(stamped: Any) -> TypeGuard[str]:
     """Whether a render stamped *stamped* was made before the login vocabulary.
 
-    The vocabulary release is the profile-schema floor
-    (:data:`~osprey.cli.build_profile_load._PROFILE_SCHEMA_MIN_OSPREY`). The
-    stamp is the rendering release's *lineage*, which between releases sits
-    behind the floor it already honours — so a stamp equal to the installed
-    lineage counts as the floor, exactly as ``osprey build`` treats its own
-    lineage as ``max(lineage, floor)``. A stamp that is missing, ``unknown``
-    or not a PEP 440 version is not judged here: "cannot compare" must never
-    read as "too old".
+    The vocabulary release is :data:`LOGIN_VOCABULARY_RELEASE`. The stamp is the
+    rendering release's *lineage*, which between releases sits behind the
+    release that ships the code, so a stamp equal to the installed lineage is
+    never judged older. A stamp that is missing, ``unknown`` or not a PEP 440
+    version is not judged here: "cannot compare" must never read as "too old".
 
     Known limitation: the exemption compares lineage strings, so between
     releases a development install also accepts a render by the published
@@ -448,14 +452,12 @@ def predates_vocabulary(stamped: Any) -> TypeGuard[str]:
     """
     from packaging.version import InvalidVersion, Version
 
-    from osprey.cli.build_profile_load import _PROFILE_SCHEMA_MIN_OSPREY
-
     if not isinstance(stamped, str) or not stamped or stamped == "unknown":
         return False
     if stamped == _installed_version():
         return False
     try:
-        return Version(stamped) < Version(_PROFILE_SCHEMA_MIN_OSPREY)
+        return Version(stamped) < Version(LOGIN_VOCABULARY_RELEASE)
     except InvalidVersion:
         return False
 
@@ -534,9 +536,9 @@ def check_drift(repo_root: Path) -> DriftReport:
 
     stamped_version = creation.get("osprey_version")
     if predates_vocabulary(stamped_version):
-        # Judged before the fingerprint on purpose: a profile spelled the
-        # retired way hashes identically to its login-vocabulary rewrite, so the hash
-        # would read CLEAN over a render whose config still says the old words.
+        # Judged before the fingerprint on purpose: a render this old is not
+        # trusted whatever the hash says, because its own config still spells
+        # words this release does not read.
         return report(
             DriftState.UNRESOLVABLE,
             pre_vocabulary_message(stamped_version),

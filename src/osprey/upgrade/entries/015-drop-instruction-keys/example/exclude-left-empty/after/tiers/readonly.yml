@@ -1,0 +1,2 @@
+name: Read only
+exclude: {skills: [diagnose]}

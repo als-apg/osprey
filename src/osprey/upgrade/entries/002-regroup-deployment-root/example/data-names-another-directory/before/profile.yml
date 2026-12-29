@@ -1,0 +1,4 @@
+name: Example
+data: content   # the rendered sources
+config:
+  facility_knowledge.bundle_path: ./content/facility/knowledge

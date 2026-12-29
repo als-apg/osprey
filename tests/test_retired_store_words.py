@@ -140,15 +140,13 @@ STORE = WordGroup(
     ),
     allowed={
         GUARD: GUARD_REASON,
-        "src/osprey/agent_record/config.py": (
-            "the refusal code: RETIRED_CONFIG_KEYS and RETIRED_DEPLOYED_SERVICES name each "
-            "retired key and service so a profile that spells one is refused"
+        "tests/cli/test_retired_keys.py": "proves the manifest lists every retired key as deleted",
+        "src/osprey/cli/build_profile_resolve.py": (
+            "the keys a `--set` pair is refused for, since nothing would read them"
         ),
-        "tests/cli/test_retired_keys.py": "proves every retired key and service is refused",
-        "tests/e2e/test_agent_record_e2e.py": (
-            "FR6's profile: carries a retired key so the replay e2e proves the refusal, "
-            "then the edit, build and up it directs"
-        ),
+        "tests/cli/test_retired_set_keys.py": "the refusal of a `--set` pair spelling one",
+        "tests/profiles/test_preset_default_readers.py": "a guard: no preset states one",
+        "tests/templates/test_telemetry_optin_templates.py": "a guard: no preset declares one",
         "src/osprey/profiles/config_key_manifest.yml": (
             "the retired keys are recorded under deleted:, so none of them can come back"
         ),

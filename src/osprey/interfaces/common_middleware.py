@@ -1586,9 +1586,8 @@ def admin_owner(
     """The admin behind ``request``, or a 403 naming why there is none.
 
     The owner is the one :data:`OWNER_STATE_KEY` holds, read through
-    :func:`~osprey.utils.owner_header.owner_from_header`. When
-    ``OSPREY_SETTINGS_ADMINS`` is set, only a login it lists is admitted; when it
-    is blank, every named owner is.
+    :func:`~osprey.utils.owner_header.owner_from_header`. Only a login
+    ``OSPREY_SETTINGS_ADMINS`` lists is admitted; a blank list admits nobody.
 
     Args:
         request: The admitted request.
@@ -1602,7 +1601,7 @@ def admin_owner(
     """
     # Deferred: the settings store pulls in the settings registry, which every
     # service that only needs the middleware would otherwise load.
-    from osprey.settings_changes.store import ADMINS_ENV, admins_from
+    from osprey.settings_changes.store import admins_from
     from osprey.utils.owner_header import owner_from_header
 
     owner = owner_from_header(getattr(request.state, OWNER_STATE_KEY, None))
@@ -1610,7 +1609,7 @@ def admin_owner(
         raise HTTPException(
             status_code=403, detail=f"the terminal named no admin; nothing was {untouched}"
         )
-    if environ.get(ADMINS_ENV, "").strip() and owner not in admins_from(environ):
+    if owner not in admins_from(environ):
         raise HTTPException(status_code=403, detail=refused)
     return owner
 

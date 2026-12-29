@@ -39,6 +39,7 @@ VIEWER = "http://127.0.0.1:9999"
 LOGBOOK = "http://127.0.0.1:9998"
 ROUTE = "/panel/canopy/screen-log"
 CONFIG = "/panel/canopy/config.json"
+TOOL_RECORDS = Path(__file__).parents[2] / "services/ariel_search/fixtures/tool-records"
 PNG = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + b"\x00" * 24
 
 
@@ -153,6 +154,37 @@ def test_a_logged_screen_becomes_a_draft_with_picture_and_record(client) -> None
     )
 
 
+def test_a_logged_tool_becomes_a_draft_with_picture_and_record(client) -> None:
+    record = (TOOL_RECORDS / "waveform.json").read_bytes()
+    draft_id = _draft_of(_log(client, record=record))
+
+    assert _files(client, draft_id) == [PNG, record]
+    draft = _draft(client, draft_id)
+    assert draft["subject"] == "Waveform: Orbit X, SR01:BPM:ORBIT:Y"
+    assert draft["details"].startswith(
+        "Tool: Waveform (Orbit)\nControl target: Production\nData: 2026-12-21 08:01:40 PST"
+    )
+
+
+def test_a_tool_and_a_screen_share_one_draft(client) -> None:
+    record = (TOOL_RECORDS / "waveform.json").read_bytes()
+    draft_id = _draft_of(_log(client))
+
+    assert _draft_of(_log(client, record=record, draft=draft_id)) == draft_id
+
+    assert _files(client, draft_id) == [PNG, _record(), PNG, record]
+    assert _draft(client, draft_id)["subject"] == "RF overview"
+
+
+def test_the_checks_before_the_logbook_hold_for_a_tool(client) -> None:
+    record = (TOOL_RECORDS / "waveform.json").read_bytes()
+    large = record + b" " * screen_log.MAX_RECORD_BYTES
+
+    assert _refusal(_log(client, record=large)) == (413, "invalid_record")
+    assert _refusal(_log(client, record=record, image=b"<svg/>")) == (422, "invalid_image")
+    assert client.upstream.await_count == 0
+
+
 def test_the_logbook_is_asked_as_the_caller(client) -> None:
     client.post(
         ROUTE,
@@ -210,6 +242,9 @@ def test_a_screen_without_a_live_target_says_so(client) -> None:
         _record(capturedAt="yesterday"),
         # Enough for the draft's text, but no record: the logbook refuses it.
         _record(format="something-else"),
+        b'{"kind": "tool"}',
+        # The same for a tool, whose record has no such field.
+        (TOOL_RECORDS / "waveform.json").read_bytes().replace(b'"mode"', b'"modes"', 1),
     ],
 )
 def test_an_invalid_record_is_refused_and_leaves_no_draft(client, record: bytes) -> None:

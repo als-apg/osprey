@@ -131,7 +131,7 @@ def test_a_v3_build_facility_file_refuses_the_deploy_naming_the_rebuild(tmp_path
 
     assert str(raised.value) == (
         f"{path} is osprey.facility.facility/3; this reader reads "
-        "osprey.facility.facility/6 -- rebuild with osprey build"
+        "osprey.facility.facility/7 -- rebuild with osprey build"
     )
 
 

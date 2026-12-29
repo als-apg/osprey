@@ -1,0 +1,4 @@
+name: Read only
+apps:
+  viewer:
+    shown: true

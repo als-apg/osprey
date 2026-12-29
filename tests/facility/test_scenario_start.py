@@ -6,9 +6,8 @@ the start set, also for a deployment that mounts a machine root. The build
 derives nothing from the facility; it checks a stated value against the
 scenarios the facility has.
 
-A scenario that still states ``start`` or ``start_on`` is refused, naming the
-scenario to list under ``simulation.default_scenarios``. Neither is a slot of
-the schema, the version 5 floor included.
+``start`` and ``start_on`` are slots of no scenario, the version 5 floor
+included, so a scenario stating one is refused for an unknown key.
 """
 
 from __future__ import annotations
@@ -105,7 +104,7 @@ def test_a_start_set_naming_no_scenario_is_refused(tmp_path: Path, stated: Any) 
     assert "`hot`" in stop.value.detail
 
 
-# --- a scenario that still marks itself -----------------------------------------------
+# --- a scenario that marks itself ----------------------------------------------------
 
 
 def _validated(tmp_path: Path, scenario: dict[str, Any]):
@@ -124,40 +123,15 @@ def _validated(tmp_path: Path, scenario: dict[str, Any]):
 
 
 @pytest.mark.parametrize(
-    ("scenario", "key", "remedy"),
-    [
-        ({"start": True}, "start", "list `warm` under `simulation.default_scenarios`"),
-        ({"start": False}, "start", "list `warm` under `simulation.default_scenarios`"),
-        (
-            {"start_on": ["standin"]},
-            "start_on",
-            "list `warm` under `simulation.default_scenarios.standin`",
-        ),
-        (
-            {"start_on": ["va", "standin"]},
-            "start_on",
-            "list `warm` under `simulation.default_scenarios.va` and "
-            "`simulation.default_scenarios.standin`",
-        ),
-        ({"start_on": "standin"}, "start_on", "list `warm` under `simulation.default_scenarios`"),
-    ],
-    ids=["start-true", "start-false", "start-on-one", "start-on-both", "start-on-malformed"],
+    ("key", "value"), [("start", True), ("start", False), ("start_on", ["standin"])]
 )
-def test_a_scenario_stating_a_start_mark_is_refused_naming_the_start_set(
-    tmp_path: Path, scenario: dict[str, Any], key: str, remedy: str
-) -> None:
-    report = _validated(tmp_path, scenario)
+def test_a_scenario_stating_a_start_mark_is_refused(tmp_path: Path, key: str, value: Any) -> None:
+    report = _validated(tmp_path, {key: value})
 
-    assert not report.ok
-    rel = source_tree.keyed_file("scenarios", "warm")
-    errors = [error for error in report.errors if f"`{key}`" in error.detail]
-    assert [(error.kind, error.record_kind) for error in errors] == [("source-invalid", "path")]
-    (error,) = errors
-    assert error.record_id == f"scenarios.0.{key}"
-    assert error.detail == (
-        f"`{key}` is no scenario key: the start set is `simulation.default_scenarios`"
-    )
-    assert error.remedy == f"remove `{key}` from {rel} and {remedy} in the deployment's profile"
+    (error,) = report.errors
+    assert (report.failed, error.kind) == ("load", "source-invalid")
+    assert error.record_id == source_tree.keyed_file("scenarios", "warm")
+    assert error.detail == f"unknown key `{key}`"
 
 
 def test_a_scenario_without_a_mark_validates(tmp_path: Path) -> None:

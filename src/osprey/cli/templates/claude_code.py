@@ -444,6 +444,28 @@ def panel_declared_context(declares_panel: Callable[[str], bool]) -> dict[str, b
     }
 
 
+def _refuse_listed_write_tools(control_system: Mapping[str, Any]) -> None:
+    """Refuse a ``config.yml`` that lists tools under ``control_system.write_tools``.
+
+    No hook gates a tool named there, so artifacts written from such a config
+    would drop the gates an older release's render gave those tools. Stopping
+    leaves the artifacts on disk, and their gates, as they are.
+
+    Raises:
+        BuildProfileError: When the list is spelled and not empty.
+    """
+    tools = control_system.get("write_tools")
+    if not tools:
+        return
+    listed = ", ".join(map(str, tools)) if isinstance(tools, list) else str(tools)
+    raise BuildProfileError(
+        f"config.yml lists {listed} under `control_system.write_tools`, which gates nothing. "
+        "Name each tool in its server's `mcp_servers.<server>.writes` in profile.yml, then "
+        "rebuild with `osprey build`. Until then the agent's files stay as the last build "
+        "wrote them, and an edit of this config.yml does not reach them."
+    )
+
+
 def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
     """The template-context keys read out of a project's ``config.yml`` and facts file.
 
@@ -464,6 +486,8 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
             its ``data/facility_facts.json``.
 
     Raises:
+        BuildProfileError: *config* lists ``control_system.write_tools``
+            (:func:`_refuse_listed_write_tools`).
         FacilityFileError: The render has no usable facts file and its facility
             file cannot be read or carries a header this reader does not read;
             the message names the rebuild (:func:`read_facts`).
@@ -477,6 +501,7 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
     from osprey_connectors.workspace import agent_data_base_dir
 
     control_system = config.get("control_system", {}) or {}
+    _refuse_listed_write_tools(control_system)
     declared_hooks = _build_declared_hook_rules(config, project_dir)
     # What the build wrote about this render's facility. A render with no facts
     # file is read as a facility with no sources, so the facts and the
@@ -514,8 +539,6 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # The agent's own trees it may Edit, spelled like the Read globs (see
         # agent_output_edit_globs).
         "agent_output_edit_globs": agent_output_edit_globs(config, project_dir),
-        # Write tools blocked by the writes kill switch (for hook_config.json)
-        "control_system_write_tools": control_system.get("write_tools", []),
         # Write tools the kill switch stops short of gating on the session's
         # control target: a queue operation binds to a plan lane, not to the
         # target this session points at, so the writes-check hook leaves it to
@@ -1148,10 +1171,11 @@ _ALWAYS_ON_AUDIENCES = frozenset({"everyone", "main"})
 _RULE_SOURCES = PurePosixPath("rules")
 _FRONTMATTER = re.compile(r"\A---\n.*?\n---\n+", re.DOTALL)
 
-#: Where a render of an earlier release held its rule files. Nothing is written
-#: there: every render removes what it finds, and the regen refuses while one of
-#: the files is the deployment's own (see :func:`refuse_owned_rule_files`).
-RETIRED_RULES_DIR = PurePosixPath(".claude/rules")
+#: Where a session reads rule files from. OSPREY writes none: a rule is a piece
+#: of the instructions, and a copy left here would be read beside them, so every
+#: render removes what it finds except the deployment's own (see
+#: :func:`owned_rule_files`).
+RENDER_RULES_DIR = PurePosixPath(".claude/rules")
 
 
 def base_fact(text: str) -> str:
@@ -1196,12 +1220,6 @@ def piece_form(text: str, based_on: str | None) -> str:
     return f"---\nbased_on: {based_on}\n---\n\n{body}"
 
 
-def rule_piece_slot(rel_path: str) -> str:
-    """The profile slot a render rule file's text belongs in: ``agent/rules/<name>.md``."""
-    tail = PurePosixPath(rel_path).relative_to(RETIRED_RULES_DIR)
-    return repo_layout.display_path("rules", tail.as_posix())
-
-
 def _manifest_user_owned(project_dir: Path) -> list[str]:
     """The names the render's manifest records a claim for."""
     path = project_dir / manifest_mod.MANIFEST_FILENAME
@@ -1212,9 +1230,9 @@ def _manifest_user_owned(project_dir: Path) -> list[str]:
     return list(owned) if isinstance(owned, dict) else []
 
 
-#: The facility description an earlier release created once and never
-#: overwrote: the deployment's own whatever its ownership entries say.
-_RETIRED_FACILITY_RULE = f"{RETIRED_RULES_DIR}/facility.md"
+#: The facility description: the deployment's own once its text is edited,
+#: whatever the ownership entries say.
+_FACILITY_RULE = f"{RENDER_RULES_DIR}/facility.md"
 
 
 def _words(text: str) -> str:
@@ -1222,9 +1240,9 @@ def _words(text: str) -> str:
     return " ".join(_FRONTMATTER.sub("", text, count=1).split())
 
 
-#: The digest (sha256 of :func:`_words`) of every body an earlier release seeded
-#: its facility description with: one without, one with the
-#: facility-knowledge-graph helper.
+#: The digest (sha256 of :func:`_words`) of every body OSPREY itself put in a
+#: facility description: one without, one with the facility-knowledge-graph
+#: helper.
 _SEEDED_FACILITY_RULES = frozenset(
     {
         "7c00979772228c22eeecfad74dcdcdaf3655fc85909c57dad6dc42cf1a74f719",
@@ -1234,7 +1252,7 @@ _SEEDED_FACILITY_RULES = frozenset(
 
 
 def _is_own_facility_rule(path: Path) -> bool:
-    """Whether the render's facility description holds text other than what seeding wrote."""
+    """Whether the render's facility description holds text OSPREY did not put there."""
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
@@ -1243,14 +1261,40 @@ def _is_own_facility_rule(path: Path) -> bool:
     return digest not in _SEEDED_FACILITY_RULES
 
 
+#: How every name begins under which a deployment claims ``CLAUDE.md``.
+_CLAUDE_MD_CLAIM = "claude-md"
+
+
+def claude_md_claims(project_dir: Path, user_owned: Iterable[str]) -> list[str]:
+    """The names that claim the ``CLAUDE.md`` standing in the render at *project_dir*.
+
+    A claimed file is the deployment's text and no render writes it, for the
+    reason :func:`owned_rule_files` gives: the build may hold the only copy.
+
+    Args:
+        project_dir: The render.
+        user_owned: The render's ``scaffold.user_owned`` names.
+
+    Returns:
+        The claims *user_owned* or the render's manifest holds; none when the
+        render has no ``CLAUDE.md``.
+    """
+    if not (project_dir / "CLAUDE.md").is_file():
+        return []
+    names = dict.fromkeys([*user_owned, *_manifest_user_owned(project_dir)])
+    return [name for name in names if str(name).startswith(_CLAUDE_MD_CLAIM)]
+
+
 def owned_rule_files(project_dir: Path, user_owned: Iterable[str]) -> list[str]:
     """The rule files the render at *project_dir* holds as the deployment's own.
 
-    A file under :data:`RETIRED_RULES_DIR` is the deployment's when
+    A file under :data:`RENDER_RULES_DIR` is the deployment's when
     ``scaffold.user_owned`` (*user_owned*) or the render's manifest claims it.
-    The facility description is the deployment's unless it still holds the
-    text seeding wrote: an earlier release created it once and never
-    overwrote it, so an edit there needs no claim to be the operator's.
+    The facility description needs no claim: it is the deployment's unless it
+    still holds a text OSPREY put there. No render writes or removes one of
+    these files: ``osprey web`` regenerates a build before ``osprey upgrade``
+    has moved such a text to ``agent/rules/``, and the build may hold the only
+    copy.
 
     Args:
         project_dir: The render.
@@ -1259,7 +1303,7 @@ def owned_rule_files(project_dir: Path, user_owned: Iterable[str]) -> list[str]:
     Returns:
         Their render-relative paths, sorted.
     """
-    rules = project_dir / RETIRED_RULES_DIR
+    rules = project_dir / RENDER_RULES_DIR
     if not rules.is_dir():
         return []
     ctx = {"user_owned": [*user_owned, *_manifest_user_owned(project_dir)]}
@@ -1268,40 +1312,30 @@ def owned_rule_files(project_dir: Path, user_owned: Iterable[str]) -> list[str]:
         for path in rules.rglob("*")
         if path.is_file()
         for rel in (path.relative_to(project_dir).as_posix(),)
-        if is_user_owned(rel, ctx)
-        or (rel == _RETIRED_FACILITY_RULE and _is_own_facility_rule(path))
+        if is_user_owned(rel, ctx) or (rel == _FACILITY_RULE and _is_own_facility_rule(path))
     )
 
 
-class OwnedRuleFileError(RuntimeError):
-    """The render holds a rule file of the deployment's own, which no render may remove."""
+def _remove_rule_files(project_dir: Path, user_owned: Iterable[str]) -> None:
+    """Remove what the render's :data:`RENDER_RULES_DIR` holds, except the deployment's own.
 
-
-def refuse_owned_rule_files(project_dir: Path, ctx: Mapping[str, Any]) -> None:
-    """Refuse to render while a rule file of the deployment's own remains.
-
-    Raises:
-        OwnedRuleFileError: Naming each file, where its text belongs, and the
-            command that moves it there.
+    Args:
+        project_dir: The render.
+        user_owned: The render's ``scaffold.user_owned`` names.
     """
-    owned = owned_rule_files(project_dir, ctx.get("user_owned") or [])
-    if not owned:
+    rules = project_dir / RENDER_RULES_DIR
+    if not rules.is_dir():
         return
-    moves = "\n".join(f"  {rel} -> {rule_piece_slot(rel)}" for rel in owned)
-    raise OwnedRuleFileError(
-        f"{project_dir} holds rule files of the deployment's own in {RETIRED_RULES_DIR}/, "
-        "which nothing reads any more:\n"
-        f"{moves}\n"
-        "  Run `osprey init --revalidate`, which moves each into the profile's "
-        f"`{repo_layout.display_path('rules')}/` with `based_on`, then regenerate."
-    )
-
-
-def _remove_rule_files(project_dir: Path) -> None:
-    """Remove every file under the render's :data:`RETIRED_RULES_DIR`, and the directory."""
-    rules = project_dir / RETIRED_RULES_DIR
-    if rules.is_dir():
+    owned = {project_dir / rel for rel in owned_rule_files(project_dir, user_owned)}
+    if not owned:
         shutil.rmtree(rules)
+        return
+    for path in sorted(rules.rglob("*"), reverse=True):
+        if path.is_dir() and not path.is_symlink():
+            if not any(path.iterdir()):
+                path.rmdir()
+        elif path not in owned:
+            path.unlink()
 
 
 #: The line ``CLAUDE.md`` opens with: the file is the build's composition of
@@ -1622,9 +1656,7 @@ def build_claude_code_context(
     ctx["mixed_read_write_tools"] = mixed_read_write_tools(ctx["servers"])
     # The tools plan mode refuses, from the same resolved servers and for the
     # same reason; unconditional as well, since plan mode is not a posture.
-    ctx["plan_mode_denied_tools"] = plan_mode_denied_tools(
-        ctx["servers"], ctx.get("control_system_write_tools") or []
-    )
+    ctx["plan_mode_denied_tools"] = plan_mode_denied_tools(ctx["servers"])
     # The facility write set, from its one producer, unconditionally for the
     # same reason: hook_config.json renders it verbatim, and both write-target
     # twins send exactly those tools to `live` under either posture.
@@ -1699,15 +1731,11 @@ def build_claude_code_context(
     #   writes-check-gated framework matchers, every facility write tool
     #   `facility_write_tools` produces (exact names). The deny takes the tool out of the agent's view and
     #   no profile `remove_deny` can lift it (see `killswitch_deny` below).
-    #   Read/write-mixed tools (python's execute, execute_file) and
-    #   `control_system.write_tools` entries keep their reads: they stay out of
-    #   the deny, are pulled from `ask`, and the writes-check hook refuses their
-    #   writes per call. A `write_tools` entry leaves `ask` only when a wired
-    #   writes-check rule actually matches it — writes-check is server-attached,
-    #   so an entry no enabled server's rule covers keeps its static `ask`
-    #   rather than run ungated. WHICH tools are mixed is the registry's call
-    #   (`is_mixed_matcher`), the same entry hook_config.json and the audit
-    #   middleware classify off.
+    #   Read/write-mixed tools (python's execute, execute_file) keep their
+    #   reads: they stay out of the deny, are pulled from `ask`, and the
+    #   writes-check hook refuses their writes per call. WHICH tools are mixed
+    #   is the registry's call (`is_mixed_matcher`), the same entry
+    #   hook_config.json and the audit middleware classify off.
     # * `asked`, `allowed` — one render, the difference between them is the
     #   ceiling the switch reads at run time, never a settings.json line. Nothing
     #   is denied: the runtime switch decides each call.
@@ -1778,10 +1806,6 @@ def build_claude_code_context(
     # Mixed matchers pulled from `ask`, keyed matcher -> (server-instance
     # prefix, hook-command set): the only tools the re-grant may promote.
     mixed_policy_units: dict[str, tuple[str, frozenset[str]]] = {}
-    # Every PreToolUse matcher this render wires writes-check onto: the only
-    # tools a `control_system.write_tools` entry may rely on for its per-call
-    # refusal once it leaves `ask`.
-    writes_check_matchers: list[str] = []
 
     for srv in ctx["servers"]:
         if not srv["enabled"]:
@@ -1800,7 +1824,6 @@ def build_claude_code_context(
                 matcher = rule.matcher
                 if matcher.startswith(old_prefix):
                     matcher = new_prefix + matcher[len(old_prefix) :]
-                writes_check_matchers.append(matcher)
                 both_hooks = rule_carries_both_write_hooks(_hook_rule_to_dict(rule)["hooks"])
                 if is_mixed_matcher(template, matcher):
                     if never or both_hooks:
@@ -1824,7 +1847,6 @@ def build_claude_code_context(
         for rule in srv.get("hooks_pre") or []:
             if not rule_carries_writes_check(rule["hooks"]):
                 continue
-            writes_check_matchers.append(rule["matcher"])
             if never:
                 continue
             if not rule_carries_both_write_hooks(rule["hooks"]):
@@ -1837,16 +1859,6 @@ def build_claude_code_context(
         # The facility set from its one producer (C-FW), never inferred here.
         for matcher in ctx["facility_write_tools"]:
             _deny(matcher)
-        # `control_system.write_tools` entries keep their reads and are never
-        # denied. One leaves `ask` only when a wired writes-check rule matches
-        # it — that hook is then what refuses its writes per call. An entry no
-        # rule covers keeps its static `ask`: pulling it would leave the tool
-        # with no gate at all on the tier that promises no writes.
-        for tool in control_system.get("write_tools") or []:
-            if not isinstance(tool, str) or not tool:
-                continue
-            if any(_hook_matcher_covers(m, tool) for m in writes_check_matchers):
-                _unask(tool)
 
     # Approval-only tools (no writes check: nothing the switch decides). The
     # approval hook's policy is the whole answer for these, and a static `ask`
@@ -2618,11 +2630,10 @@ def _lint_write_gates_are_selected(ctx: dict, control_system: dict) -> None:
     not have.
 
     On a ``never`` tier the static deny covers the write-only tools — the
-    framework write matchers and every facility write tool — but not the ones
-    refused per call: read/write-mixed tools and ``control_system.write_tools``
-    entries. Those are refused only by the writes-check hook, so a ``never``
-    render that has any of them must select it, or its writes would run
-    ungated.
+    framework write matchers and every facility write tool — but not the
+    read/write-mixed tools. Those are refused per call, only by the
+    writes-check hook, so a ``never`` render that has any of them must select
+    it, or its writes would run ungated.
 
     Args:
         ctx: The render context, read for ``servers``, ``selected_hooks``,
@@ -2641,18 +2652,14 @@ def _lint_write_gates_are_selected(ctx: dict, control_system: dict) -> None:
     if not tier_allows(control_system):
         if "writes-check" in selection:
             return
-        guarded: list[str] = []
-        if control_system.get("write_tools"):
-            guarded.append("the `control_system.write_tools` entries")
-        if ctx.get("mixed_read_write_tools"):
-            guarded.append("the read/write tools " + ", ".join(ctx["mixed_read_write_tools"]))
-        if not guarded:
+        mixed = ctx.get("mixed_read_write_tools")
+        if not mixed:
             return
         raise BuildProfileError(
             "This deployment pins writes off (`control_system.writes: never`), and the "
             "'writes-check' hook that refuses these tools' writes per call is not in the "
-            "profile's `hooks:` list:\n  "
-            + "\n  ".join(guarded)
+            "profile's `hooks:` list:\n  the read/write tools "
+            + ", ".join(mixed)
             + "\nAdd `writes-check` to `hooks:`."
         )
 
@@ -4124,9 +4131,6 @@ def create_claude_code_integration(
     # because both funnel through here, and before any file is written so a
     # failing profile never lands a half-rendered .claude/ tree.
     _lint_write_tools_are_gated(ctx, fw_pre)
-    # Every rule file is removed below (step 2b): one of the deployment's own
-    # stops the render before anything is written.
-    refuse_owned_rule_files(project_dir, ctx)
 
     files_created = 0
 
@@ -4139,9 +4143,13 @@ def create_claude_code_integration(
     # 2. Compose CLAUDE.md from the always-on pieces this login places. Each
     #    person's own text is a file of its own beside it, and CLAUDE.md
     #    imports the link a container start points at the signed-in login's.
+    #    A CLAUDE.md the deployment claimed stays as it stands.
     people = person_texts(pieces) if pieces is not None else {}
     place_person_texts(project_dir, people)
-    if not is_user_owned("CLAUDE.md", ctx):
+    if not (
+        is_user_owned("CLAUDE.md", ctx)
+        or claude_md_claims(project_dir, ctx.get("user_owned") or [])
+    ):
         (project_dir / "CLAUDE.md").write_text(
             CLAUDE_MD_HEADER
             + compose_pieces(jinja_env, always_on_pieces(ctx, catalog), ctx, texts)
@@ -4156,10 +4164,9 @@ def create_claude_code_integration(
         project_dir, jinja_env, ctx, allowed_outputs, catalog, texts
     )
 
-    # 2b. Nothing is kept in the retired rules directory: a rule is a piece,
-    #     composed into CLAUDE.md and the helpers above and below. A file of
-    #     the deployment's own there was refused above, never removed.
-    _remove_rule_files(project_dir)
+    # 2b. No rule file of OSPREY's stays in the render: a rule is a piece,
+    #     composed into CLAUDE.md and the helpers above and below.
+    _remove_rule_files(project_dir, ctx.get("user_owned") or [])
 
     # 3. Recursively copy/render claude/ -> .claude/ (dotless to dotted)
     #    Files with .j2 extension are rendered as Jinja2 templates. The rule
@@ -4429,12 +4436,14 @@ def regenerate_claude_code(
         runtime_venv_dir=runtime_venv_dir,
         runtime_interpreter=runtime_interpreter,
     )
-    # Every rule file is removed below, so one of the deployment's own stops
-    # the regen, dry run or not, before anything is compared or written.
-    refuse_owned_rule_files(project_dir, ctx)
     if pieces is None:
         pieces = standing_deployment_pieces(project_dir, project_root_override)
     ctx.update(pieces.context())
+    # The comparison directory of a dry run holds no manifest, so the context
+    # carries the claim on CLAUDE.md wherever it is recorded.
+    user_owned = ctx.get("user_owned") or []
+    own_claude_md = claude_md_claims(project_dir, user_owned)
+    ctx["user_owned"] = list(dict.fromkeys([*user_owned, *own_claude_md]))
 
     # Resolve allowed_outputs from .osprey-manifest.json artifact list.
     # Fall back to the recorded preset's own declarations for a project without
@@ -4492,12 +4501,15 @@ def regenerate_claude_code(
                 rel = f".claude/agents/{agent_file.name}"
                 if rel not in claude_code_files:
                     claude_code_files.append(rel)
-    # Every file the retired rules directory holds is one this regen removes.
-    rules_dir = project_dir / RETIRED_RULES_DIR
+    # This regen removes every rule file but the deployment's own, which it
+    # neither writes nor removes.
+    own_rules = owned_rule_files(project_dir, ctx.get("user_owned") or [])
+    claude_code_files = [rel for rel in claude_code_files if rel not in own_rules]
+    rules_dir = project_dir / RENDER_RULES_DIR
     if rules_dir.is_dir():
         for rule_file in sorted(rules_dir.rglob("*")):
             rel = rule_file.relative_to(project_dir).as_posix()
-            if rule_file.is_file() and rel not in claude_code_files:
+            if rule_file.is_file() and rel not in (*claude_code_files, *own_rules):
                 claude_code_files.append(rel)
 
     old_checksums = {}
@@ -4523,7 +4535,11 @@ def regenerate_claude_code(
                 src = project_dir / rel_path
                 if not src.exists():
                     continue
-                if is_user_owned(rel_path, ctx) or rel_path in _app_agent_files(ctx):
+                if (
+                    is_user_owned(rel_path, ctx)
+                    or rel_path in _app_agent_files(ctx)
+                    or (rel_path == "CLAUDE.md" and own_claude_md)
+                ):
                     dst = tmp_dir / rel_path
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(src, dst)

@@ -76,11 +76,8 @@ def _chat_provider_class(provider: str) -> type[BaseProvider]:
     :return: The provider's adapter class
     """
     # Lightweight registry (no RegistryManager dependency)
-    from osprey.models.provider_registry import get_provider_registry, retired_provider_notice
+    from osprey.models.provider_registry import get_provider_registry
 
-    notice = retired_provider_notice(provider)
-    if notice:
-        raise ValueError(notice)
     registry = get_provider_registry()
     if not registry.is_chat(provider):
         raise ValueError(f"{provider} serves embeddings only")

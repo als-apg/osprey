@@ -2,9 +2,9 @@
 
 A model id with a cloud suffix (``<model>@<vendor>``) goes upstream as written,
 since MAG reads the cloud from it. These tests check that, that no request
-carries a temperature, and that the retired ``amsc-i2`` name is refused with a
-pointer to ``amsc-mag`` (chat, health check, embedding modules, agent launch).
-Nothing here touches the network.
+carries a temperature, and that ``amsc-i2``, a name no longer built in, is
+refused like any other unknown one (chat, health check, embedding modules, agent
+launch). Nothing here touches the network.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from osprey.models.provider_registry import retired_provider_notice
+from osprey.models.provider_registry import get_provider_registry
 from osprey.models.providers.amsc_mag import AMSCMAGProviderAdapter
 from osprey.models.providers.litellm_adapter import execute_litellm_completion
 
@@ -50,45 +50,38 @@ class TestRequests:
         assert "temperature" not in kwargs
 
 
-class TestTheRetiredName:
-    def test_the_notice_names_the_replacement_and_its_key(self):
-        notice = retired_provider_notice("amsc-i2")
-        assert notice is not None
-        assert "amsc-mag" in notice
-        assert "AMSC_MAG_API_KEY" in notice
-        assert "claude-sonnet-5-5" in notice
+@pytest.mark.parametrize("name", ["amsc-i2", "no-such-gateway"])
+class TestAnUnknownName:
+    def test_the_registry_does_not_hold_it(self, name):
+        assert get_provider_registry().get_provider(name) is None
 
-    def test_a_chat_call_naming_it_is_refused_with_the_notice(self):
+    def test_a_chat_call_is_refused(self, name):
         from osprey.models.completion import get_chat_completion
 
-        with pytest.raises(ValueError, match="amsc-mag"):
-            get_chat_completion("hi", provider="amsc-i2", model_id="claude-haiku")
+        with pytest.raises(ValueError, match=f"^Unknown provider: {name}$"):
+            get_chat_completion("hi", provider=name, model_id="claude-haiku")
 
-    async def test_the_health_canary_reports_the_notice(self):
+    async def test_the_health_canary_warns(self, name):
         from osprey.health.models import Status
         from osprey.health.probes import ProbeContext
         from osprey.health.probes.provider_canary import run
         from osprey.health.runtime import HealthRuntime
 
-        # An api.providers block left by an old build must not turn it into a skip.
-        config = {"api": {"providers": {"amsc-i2": {"base_url": "https://i2.example/v1"}}}}
-        ctx = ProbeContext(runtime=HealthRuntime({}), config=config)
-        result = await run({"name": "amsc-i2"}, ctx)
+        ctx = ProbeContext(runtime=HealthRuntime({}), config={"api": {"providers": {}}})
+        result = await run({"name": name}, ctx)
 
-        assert result.status is Status.WARNING
-        assert result.message == retired_provider_notice("amsc-i2")
+        assert (result.status, result.message) == (Status.WARNING, "Unknown provider")
 
-    def test_an_embedding_module_naming_it_is_refused_with_the_notice(self):
+    def test_an_embedding_module_is_refused(self, name):
         from osprey.services.ariel_search.enhancement.provider_resolver import resolve_provider
         from osprey.services.ariel_search.exceptions import ModuleConfigError
 
         key = "ariel.enhancement_modules.text_embedding.provider"
-        with pytest.raises(ModuleConfigError, match="amsc-mag"):
-            resolve_provider("amsc-i2", provider_key=key, default=None)
+        with pytest.raises(ModuleConfigError, match=f"'{name}' is not a provider that serves"):
+            resolve_provider(name, provider_key=key, default=None)
 
-    def test_the_agent_launch_is_refused_with_the_notice(self):
+    def test_the_agent_launch_is_refused(self, name):
         from osprey.agent_runner.provider_env import ClaudeCodeModelResolver
 
-        api_providers = {"amsc-i2": {"base_url": "https://i2.example/v1"}}
-        with pytest.raises(ValueError, match="amsc-mag"):
-            ClaudeCodeModelResolver.resolve({"provider": "amsc-i2"}, api_providers)
+        with pytest.raises(ValueError, match=f"^Unknown Claude Code provider '{name}'"):
+            ClaudeCodeModelResolver.resolve({"provider": name}, {})

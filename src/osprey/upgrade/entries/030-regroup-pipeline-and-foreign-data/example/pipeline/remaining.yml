@@ -1,0 +1,6 @@
+- '`.gitlab-ci.yml` line 3 names `ci-extra.yml`; change it to `ops/ci-extra.yml`'
+- '`.gitlab-ci.yml` line 6 names `ci-extra.yml`; change it to `ops/ci-extra.yml`'
+- '`.gitlab-ci.yml` line 9 names `scripts`; change it to `ops/scripts`'
+- '`.gitlab-ci.yml` line 10 names `data/facility`; change it to `facility`'
+- '`.gitlab-ci.yml` line 11 holds the bare name `osprey.service`; change it to `ops/osprey.service` where
+  it names the file, or end the line with the comment `# not ops/osprey.service`'

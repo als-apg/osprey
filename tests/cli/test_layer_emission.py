@@ -30,9 +30,9 @@ from osprey.cli.build_profile import resolve_build_profile
 from osprey.cli.build_profile_merge import compute_preset_hash
 from osprey.cli.init_cmd import init
 from osprey.cli.profile_cmd import profile
-from osprey.utils.workspace import RETIRED_LAYER_DIRS
 from osprey_connectors.errors import BuildProfileError
 from tests._builds import BuiltProject, strip_machine
+from tests._former_root_layout import FORMER_LOGIN_DIR
 from tests.cli._lifecycle_build import invoke_build, rendered_config
 from tests.fixtures.lifecycle_repo import (
     EXEMPLAR_DIRNAME,
@@ -80,8 +80,8 @@ def test_init_writes_the_exemplar_layer_byte_for_byte(exemplar_repo: Path, relat
 
 
 def test_init_writes_exactly_the_exemplar_layer_set(exemplar_repo: Path) -> None:
-    """One file per tier and app the roster names, nothing else; no legacy
-    retired layer directory beside them."""
+    """One file per tier and app the roster names, nothing else; no
+    former login directory beside them."""
     written = sorted(
         f"{folder}/{path.name}"
         for folder in ("tiers",)
@@ -90,8 +90,7 @@ def test_init_writes_exactly_the_exemplar_layer_set(exemplar_repo: Path) -> None
 
     assert written == sorted(EXEMPLAR_LAYER_FILES)
     assert _layer_names(exemplar_repo, "apps") == {"panel-builder"}
-    for retired in RETIRED_LAYER_DIRS:
-        assert not (exemplar_repo / retired).exists()
+    assert not (exemplar_repo / FORMER_LOGIN_DIR).exists()
 
 
 @pytest.mark.parametrize("relative", EXEMPLAR_LAYER_FILES)
@@ -114,11 +113,11 @@ def test_exemplar_layers_carry_no_pointer_into_the_package(
 
 @pytest.mark.parametrize("relative", EXEMPLAR_LAYER_FILES)
 def test_exemplar_layers_restate_nothing_the_host_owns(exemplar_repo: Path, relative: str) -> None:
-    """The host's data tree, provider, model and floor are its own: a tier or
-    app file laid over it never carries a competing value."""
+    """The host's data tree, provider and model are its own: a tier or app
+    file laid over it never carries a competing value."""
     parsed = yaml.safe_load((exemplar_repo / relative).read_text(encoding="utf-8"))
 
-    for host_key in ("data", "app_template", "provider", "model", "requires_osprey_version"):
+    for host_key in ("data", "app_template", "provider", "model"):
         assert host_key not in parsed, host_key
 
 
@@ -185,7 +184,7 @@ def test_the_emitter_names_a_nested_profile_path_in_its_hint() -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["readonly", "tiers/", *(f"{d}/readonly" for d in RETIRED_LAYER_DIRS), "tiers/a/b"]
+    "name", ["readonly", "tiers/", f"{FORMER_LOGIN_DIR}/readonly", "tiers/a/b"]
 )
 def test_the_emitter_refuses_a_name_that_is_not_a_kind_qualified_layer(name: str) -> None:
     from osprey.cli.build_profile_emit import emit_layer_delta_yaml

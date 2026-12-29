@@ -41,7 +41,7 @@ def _model(name: str, **extra: Any) -> dict[str, Any]:
 
 
 def test_the_writer_identifier_is_five() -> None:
-    assert VARIABLES_SCHEMA == "osprey.facility.simulator/5"
+    assert VARIABLES_SCHEMA == "osprey.facility.simulator/6"
 
 
 def test_inputs_round_trip(tmp_path: Path) -> None:
@@ -83,8 +83,8 @@ def test_a_model_without_inputs_has_none(tmp_path: Path) -> None:
     [
         "osprey.facility.simulator/2",
         "osprey.facility.simulator/3",
-        "osprey.facility.simulator/4",
-        "osprey.facility.simulator/6",
+        "osprey.facility.simulator/5",
+        "osprey.facility.simulator/7",
         None,
     ],
     ids=["older", "released", "previous", "newer", "absent"],

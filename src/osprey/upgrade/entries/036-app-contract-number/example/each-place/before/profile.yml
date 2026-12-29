@@ -1,0 +1,6 @@
+name: beamline
+apps:
+  beam-notes: {}
+  logbook-viewer: {}
+  quoted: {}
+  shift-plan: {}

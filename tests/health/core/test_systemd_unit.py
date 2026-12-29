@@ -18,7 +18,6 @@ import pytest
 from osprey.health.core import systemd_unit as mod
 from osprey.health.core.systemd_unit import systemd_unit
 from osprey.health.models import Status
-from osprey.repo_layout import former_locations
 from tests._scoped_stdlib import scoped
 
 _UNIT = "osprey.service"
@@ -86,12 +85,15 @@ def _install_dir(monkeypatch, tmp_path: Path, *, installed: bool) -> Path:
 class TestRetiredPaths:
     """Boot wiring left naming the unit or the boot hook where the layout retired them."""
 
-    def test_the_retired_locations_come_from_the_layout(self):
+    def test_the_retired_locations_are_the_ones_an_earlier_release_wrote(self, tmp_path):
         assert mod._UNIT_PATH == "ops/osprey.service"
         assert mod._UNIT_NAME == "osprey.service"
         assert mod._BOOT_HOOK_PATH == "ops/scripts/osprey-boot-hook.sh"
-        assert former_locations(mod._UNIT_PATH) == ("osprey.service",)
-        assert former_locations(mod._BOOT_HOOK_PATH) == ("scripts/osprey-boot-hook.sh",)
+        root = tmp_path.resolve()
+        assert mod._retired_paths(root) == (
+            str(root / "osprey.service"),
+            str(root / "scripts" / "osprey-boot-hook.sh"),
+        )
 
     async def test_a_unit_linked_to_its_retired_path_is_warning(self, monkeypatch, tmp_path):
         _stub_run(monkeypatch, raises=AssertionError("must not run systemctl"))

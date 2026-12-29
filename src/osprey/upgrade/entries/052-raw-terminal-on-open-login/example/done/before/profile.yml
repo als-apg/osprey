@@ -1,0 +1,7 @@
+name: Demo Light Source
+extends: demo
+config:
+  modules.web_terminals:
+    users:
+      - {name: control-room, index: 3, tier: readwrite, access: any}
+      - {name: dave, index: 4, tier: admin}

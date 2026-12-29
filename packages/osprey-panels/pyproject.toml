@@ -43,11 +43,16 @@ raw-options = { root = "../..", version_scheme = "post-release", scm = { git = {
 # revision listed must stay in `reads`, `emits` or `retired`; tests/osprey_panels_tests/test_stability_table.py
 # holds both the code and that history to this table.
 [tool.osprey-panels.compat]
-reads = ["osprey.facility.facility/6"]
+reads = ["osprey.facility.facility/7"]
 emits = "1.1"
 # /4: facility.json renamed a channel's simulation.nominal to start at /5.
 # /5: a wiring record names its channels under inputs and reads at /6.
-retired = ["osprey.facility.facility/4", "osprey.facility.facility/5"]
+# /6: a wiring record of several inputs states its own setpoint as `setpoint` at /7.
+retired = [
+    "osprey.facility.facility/4",
+    "osprey.facility.facility/5",
+    "osprey.facility.facility/6",
+]
 
 [tool.hatch.build.hooks.vcs]
 version-file = "src/osprey_panels/_version.py"

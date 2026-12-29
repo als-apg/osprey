@@ -1,0 +1,1 @@
+- '`profile.yml` line 6 states `control_system.connector.virtual_accelerator.response_delay_ms`, which only the simulator in process reads: `profile.yml` alone runs it in process; `profiles/control-room.yml` runs it in its container. Keep the key only where the simulator runs in process.'

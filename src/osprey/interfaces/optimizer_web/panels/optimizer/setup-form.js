@@ -14,7 +14,6 @@
  */
 
 import { icon } from '/design-system/js/icons.js';
-import { wireSegmented } from '/design-system/js/components/segmented.js';
 import {
   ALGORITHMS,
   initialSamples,
@@ -23,9 +22,11 @@ import {
 } from './approval-model.js';
 import { observableLabel } from './config-sections.js';
 import { ON_COMPLETE_OPTIONS, parseNumber } from './draft-model.js';
+import { field, issueLine, seg } from './form-parts.js';
 import { h } from './hyperscript.js';
 import { directionAfter, ownDirection, withUnlisted } from './setup-model.js';
-import { TARGETS } from './shell.js';
+import { unusableList } from './setup-notices.js';
+import { TARGETS } from './targets.js';
 import { DIRECTIONS, STOP_WORDS, directionWord, endWords, methodLabel } from './words.js';
 
 /**
@@ -48,93 +49,6 @@ import { DIRECTIONS, STOP_WORDS, directionWord, endWords, methodLabel } from './
  *   changed: (structural: boolean) => void,
  * }} FieldsHooks
  */
-
-/**
- * One reason a save was refused, under the field it names.
- *
- * @param {string} text
- * @returns {HTMLElement}
- */
-export function issueLine(text) {
-  return h(
-    'span',
-    { class: 'opt-flag is-err opt-field-issue' },
-    icon('triangle-alert', { size: 12 }),
-    text
-  );
-}
-
-/**
- * A field: its label line, its control, its identifier line and the reasons
- * a save was refused for it.
- *
- * @param {string} label
- * @param {Node} control
- * @param {{ key: string, unit?: string|null, raw?: string|null, help?: string|null,
- *   issues?: string[], wide?: boolean }} options
- */
-export function field(
-  label,
-  control,
-  { key, unit = null, raw = null, help = null, issues = [], wide = false }
-) {
-  return h(
-    'div',
-    {
-      class: `osprey-field${wide ? ' wide' : ''}${issues.length ? ' is-err' : ''}`,
-      'data-field': key,
-    },
-    h(
-      'div',
-      { class: 'osprey-field-label' },
-      h('span', { class: 'osprey-field-name', text: label }),
-      unit ? h('span', { class: 'osprey-field-unit', text: unit }) : null,
-      help
-        ? h(
-            'span',
-            {
-              class: 'osprey-mini opt-help',
-              tabindex: '0',
-              'data-tip': label,
-              'data-tip-detail': help,
-            },
-            icon('info')
-          )
-        : null
-    ),
-    control,
-    raw ? h('span', { class: 'opt-raw', text: raw }) : null,
-    ...issues.map(issueLine)
-  );
-}
-
-/**
- * A segmented control.
- *
- * @param {string} id
- * @param {[string, string, string?][]} options  value, label, tooltip
- * @param {string} value  the pressed value ('' presses none unless an option is '')
- * @param {(value: string) => void} onChange
- * @param {{ label: string, block?: boolean }} props
- */
-export function seg(id, options, value, onChange, { label, block = true }) {
-  const el = h(
-    'div',
-    { class: `osprey-seg sm${block ? ' block' : ''}`, role: 'group', 'aria-label': label, id },
-    ...options.map(([v, text, tip]) =>
-      h('button', {
-        type: 'button',
-        id: `${id}-${v || 'default'}`,
-        'data-value': v,
-        'aria-pressed': v === value ? 'true' : 'false',
-        title: tip || null,
-        text,
-      })
-    )
-  );
-  wireSegmented(el, onChange);
-  return el;
-}
 
 /**
  * A select. A value the options do not hold (a model file the service no
@@ -190,6 +104,7 @@ function numberInput(id, value, onInput, props = {}) {
  * @param {FieldsHooks} hooks
  */
 export function whereFields(c, hooks) {
+  const usable = new Set(c.environments.filter((e) => e.valid !== false).map((e) => e.name));
   return [
     field(
       'Environment',
@@ -198,14 +113,17 @@ export function whereFields(c, hooks) {
         c.environment,
         [
           ['', 'Pick an environment…', true],
-          ...c.environments.map(
-            (e) =>
-              /** @type {[string, string, boolean]} */ ([
-                e.name,
-                e.display_name || e.name,
-                e.valid === false,
-              ])
-          ),
+          // A name can be listed twice: the usable one is the one a save names.
+          ...c.environments
+            .filter((e) => e.valid !== false || !usable.has(e.name))
+            .map(
+              (e) =>
+                /** @type {[string, string, boolean]} */ ([
+                  e.name,
+                  e.display_name || e.name,
+                  e.valid === false,
+                ])
+            ),
         ],
         (value) => hooks.where(value, c.target),
         'Environment'
@@ -213,6 +131,7 @@ export function whereFields(c, hooks) {
       { key: 'environment', raw: c.environment || null, issues: c.issues.environment }
     ),
     c.unread.environments,
+    unusableList(c.environments, c.environment),
     field(
       'Control target',
       seg(

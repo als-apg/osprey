@@ -1,0 +1,12 @@
+- '`agent/rules/Beam_Dump.md` has a name the build refuses; rename it to lower-case words joined by hyphens,
+  for example `beam-operations.md`'
+- '`agent/rules/beam-operations.md` has frontmatter the build refuses; remove `paths` (it may state only
+  `audience`, `read`, `description`, `logins`)'
+- '`agent/rules/handover.md` has frontmatter the build refuses; `read: on-demand` needs `audience: main`'
+- '`agent/rules/night-shift.md` has no text; write the text, or delete the file'
+- '`agent/rules/person-anna.md` has a name kept for a person''s own text; move that text to `agent/context/anna/extra.md`,
+  or rename the file'
+- '`agent/rules/ring.md` holds the template mark `{{`, and no template is filled in here; write the plain
+  text'
+- '`agent/rules/timezone.md` replaces OSPREY''s text of that name, so its frontmatter may state only `based_on`;
+  remove `audience`, or rename the file to add a text of your own'

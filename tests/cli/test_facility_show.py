@@ -187,7 +187,7 @@ def _with_fixed_unit(repo: Path) -> None:
         "why": "The unit is micrometres.",
     }
     (facility / "provenance" / "fixes.yaml").write_text(
-        yaml.safe_dump({"schema": "osprey.facility.fixes/1", "fixes": [fix]}, sort_keys=False),
+        yaml.safe_dump({"fixes": [fix]}, sort_keys=False),
         encoding="utf-8",
     )
 
@@ -334,7 +334,6 @@ def test_a_build_error_exits_1_with_an_empty_stdout(tmp_path: Path) -> None:
     fixes.write_text(
         yaml.safe_dump(
             {
-                "schema": "osprey.facility.fixes/1",
                 "fixes": [{"op": "drop", "kind": "device", "id": "SR/Q9", "why": "gone"}],
             },
             sort_keys=False,

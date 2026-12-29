@@ -210,17 +210,8 @@ def _waveform_reduced_cadence(knobs: dict[str, Any], config_path: Path) -> int |
 
     Raises:
         RecorderConfigError: It is not a whole multiple of the tail cadence, so a
-            trace would be recorded at an instant the seed stores none at. Also
-            when the config states ``waveform_cadence_sec``, the key that set
-            one cadence for every waveform: the seed refuses it too.
+            trace would be recorded at an instant the seed stores none at.
     """
-    if knobs.get("waveform_cadence_sec") is not None:
-        raise RecorderConfigError(
-            f"cannot record: {config_path}: {_KNOBS_PREFIX}.waveform_cadence_sec is now "
-            "waveform_reduced_cadence_sec, the cadence of a waveform stored as block means. "
-            "Rename the key in the build profile's `va_archiver` block and rebuild the "
-            "project with `osprey build`."
-        )
     if knobs.get("waveform_reduced_cadence_sec") is None:
         return None
     cadence = _int_key(knobs, "waveform_reduced_cadence_sec", _KNOBS_PREFIX, config_path)

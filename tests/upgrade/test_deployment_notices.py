@@ -1,0 +1,271 @@
+"""The notices of the deployment row that no other module covers.
+
+A notice asks for nothing the upgrade can check, so each test here shows that what
+the notice tells its reader is so in the running code.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import at
+import pytest
+import yaml
+from click.testing import CliRunner
+
+from osprey.cli.build_cmd import _copy_service_templates
+from osprey.cli.main import cli
+from osprey.deployment.compose_generator import prepare_compose_files
+from osprey.facility.views.pyaml import check_view_elements
+from osprey.simulation.engines import pyat as pyat_engine
+from osprey.simulation.targets import active_scenarios
+from osprey.upgrade.stamp import (
+    DEPLOYMENT_ENTRIES,
+    current_deployment_format,
+    write_deployment_stamp,
+)
+from osprey_facility.errors import FacilityBuildError
+from osprey_facility.ledger import load_ledger
+from tests._simulator_view import write_scenarios_view
+from tests.cli._lifecycle_build import invoke_build, stub_build
+from tests.facility._pyaml_trees import measured_tree, view_inputs
+from tests.upgrade.entry_steps import write_files
+from tests.upgrade.test_upgrade_from_2026_11 import UNEDITED, _unpack, _upgrade_to_current
+
+TERMINAL, ADMIN = "web.terminal", "web.config_panel.enabled"
+
+
+@pytest.mark.parametrize(
+    "folder",
+    [
+        "053-web-terminal-and-admin-off",
+        "054-scenarios-per-simulator",
+        "055-login-image-base",
+        "056-pyaml-names",
+        "057-blank-bind-address",
+        "058-line-tracks-one-turn",
+    ],
+)
+def test_the_entry_is_a_notice(folder: str) -> None:
+    entries, problems = load_ledger(DEPLOYMENT_ENTRIES, "deployment")
+    assert problems == []
+    [entry] = [entry for entry in entries if entry.path.name == folder]
+    assert entry.kind == "notice"
+
+
+# --- 053-web-terminal-and-admin-off -------------------------------------------
+
+
+def _stated(document: Path) -> dict[str, Any]:
+    """What *document* states of the two keys."""
+    config = yaml.safe_load(document.read_text(encoding="utf-8"))["config"]
+    return {key: config[key] for key in (TERMINAL, ADMIN) if key in config}
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("preset", "upgraded", "revalidated"),
+    [
+        ("hello-world", {"profile.yml": {}}, {"profile.yml": {TERMINAL: True, ADMIN: True}}),
+        (
+            "demo",
+            {"profile.yml": {ADMIN: False}, "tiers/admin.yml": {ADMIN: True}},
+            {
+                "profile.yml": {TERMINAL: False, ADMIN: False},
+                "tiers/admin.yml": {TERMINAL: True, ADMIN: True},
+            },
+        ),
+    ],
+)
+def test_revalidate_turns_them_on_after_the_upgrade_left_them_off(
+    tmp_path: Path, preset: str, upgraded: dict[str, Any], revalidated: dict[str, Any]
+) -> None:
+    snapshot = f"{preset}-2026.11.1"
+    repo = _unpack(snapshot, tmp_path)
+    _upgrade_to_current(repo, UNEDITED[snapshot])
+    assert {rel: _stated(repo / rel) for rel in upgraded} == upgraded
+
+    result = CliRunner().invoke(cli, ["init", str(repo), "--revalidate"])
+    assert result.exit_code == 0, result.output
+    assert {rel: _stated(repo / rel) for rel in revalidated} == revalidated
+
+
+# --- 054-scenarios-per-simulator ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("default", "moved", "kept"), [("live", "va", "standin"), ("standin", "standin", "va")]
+)
+def test_apply_without_a_target_moves_one_simulator(
+    tmp_path: Path, default: str, moved: str, kept: str
+) -> None:
+    config = {
+        "claude_code": {"provider": "anthropic"},
+        "deployed_services": ["virtual_accelerator", "standin"],
+        "control_system": {"type": default, "connector": {default: {}}},
+    }
+    write_files(tmp_path, {"profile.yml": "extends: hello-world\n"})
+    render = stub_build(tmp_path, config=yaml.safe_dump(config))
+    write_scenarios_view(render, {"nominal": {}, "warm": {}, "cold": {}})
+
+    def apply(*args: str) -> None:
+        command = ["sim", "apply", "--yes", "--no-seed", *args, "--repo", str(tmp_path)]
+        result = CliRunner().invoke(cli, command)
+        assert result.exit_code == 0, result.output
+
+    apply("--target", "va", "cold")
+    apply("--target", "standin", "cold")
+    apply("warm")
+    assert active_scenarios(config, tmp_path, moved) == ["warm"]
+    assert active_scenarios(config, tmp_path, kept) == ["cold"]
+
+
+# --- 055-login-image-base -----------------------------------------------------
+
+
+def test_the_image_of_a_login_starts_from_the_argument_and_has_no_default(tmp_path: Path) -> None:
+    profile = {
+        "name": "Demo",
+        "project_name": "demo",
+        "extends": "hello-world",
+        "provider": "anthropic",
+        "model": "claude-haiku-4-5",
+        "config": {
+            TERMINAL: False,
+            "modules.web_terminals": {
+                "enabled": True,
+                "image_source": "local",
+                "default_tier": "ops",
+                "auth": {"method": "password", "allow_insecure_http": True},
+                "users": [{"name": "bob", "index": 0}],
+            },
+        },
+    }
+    write_files(
+        tmp_path,
+        {"profile.yml": yaml.safe_dump(profile, sort_keys=False), "tiers/ops.yml": "name: Ops\n"},
+    )
+    write_deployment_stamp(tmp_path, current_deployment_format())
+    result = invoke_build(tmp_path)
+    assert result.exit_code == 0, result.output
+
+    def base(project: str) -> list[str]:
+        """The Dockerfile of *project* up to its first ``FROM``, without comments."""
+        dockerfile = tmp_path / "build" / ".image" / project / "build" / "Dockerfile"
+        lines = [
+            line
+            for line in dockerfile.read_text(encoding="utf-8").splitlines()
+            if line and not line.startswith("#")
+        ]
+        [first, *_] = [at for at, line in enumerate(lines) if line.startswith("FROM ")]
+        return lines[: first + 1]
+
+    assert base("demo-ops") == [
+        "ARG OSPREY_DEPLOYMENT_IMAGE",
+        "FROM ${OSPREY_DEPLOYMENT_IMAGE}",
+    ]
+    assert not any("OSPREY_DEPLOYMENT_IMAGE" in line for line in base("demo"))
+
+
+# --- 056-pyaml-names ----------------------------------------------------------
+
+
+def _two_strengths_on_one_magnet(tree: dict[str, Any]) -> None:
+    [setpoint] = [c for c in tree["records/channels.yaml"] if c["id"] == "QD:SP"]
+    setpoint["on"] = {"device": "SR/QF"}
+
+
+def _no_class(tree: dict[str, Any]) -> None:
+    [device] = [d for d in tree["records/devices.yaml"] if d["id"] == "SR/QD"]
+    del device["class"]
+
+
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        (_two_strengths_on_one_magnet, "device SR/QF has 2 strength setpoints"),
+        (_no_class, r"device SR/QD, whose class \(none stated\) is no magnet class"),
+    ],
+)
+def test_the_build_of_a_pyaml_view_stops_and_names_the_device(
+    tmp_path: Path, change: Any, said: str
+) -> None:
+    """2026.11.1 built the demo facility with either change."""
+    tree = measured_tree()
+    check_view_elements(view_inputs(tmp_path / "unchanged", tree))
+    change(tree)
+    with pytest.raises(FacilityBuildError, match=said):
+        check_view_elements(view_inputs(tmp_path / "changed", tree))
+
+
+# --- 057-blank-bind-address ---------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("deployment", "published_on"),
+    [
+        ({"bind_address": ""}, "127.0.0.1"),
+        ({}, "127.0.0.1"),
+        ({"bind_address": "0.0.0.0"}, "0.0.0.0"),
+    ],
+)
+def test_a_blank_address_publishes_where_an_unset_one_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, deployment: dict[str, str], published_on: str
+) -> None:
+    config = {
+        "project_name": "demo",
+        "project_root": str(tmp_path),
+        "build_dir": str(tmp_path / "build"),
+        "system": {"timezone": "UTC"},
+        "deployment": deployment,
+        "services": {"postgresql": {"path": "./services/postgresql", "port_host": 15432}},
+        "deployed_services": ["postgresql"],
+    }
+    write_files(tmp_path, {"config.yml": yaml.safe_dump(config)})
+    _copy_service_templates(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    prepare_compose_files(str(tmp_path / "config.yml"))
+
+    rendered = tmp_path / "build" / "services" / "postgresql" / "docker-compose.yml"
+    services = yaml.safe_load(rendered.read_text(encoding="utf-8"))["services"]
+    assert services["postgresql"]["ports"] == [f"{published_on}:15432:5432"]
+
+
+# --- 058-line-tracks-one-turn -------------------------------------------------
+
+
+def _line_settings(**block: Any) -> dict[str, Any]:
+    twiss = {"beta": [10.0, 10.0], "alpha": [0.0, 0.0]}
+    return {"pyat": {"solve": "single_pass", "twiss_in": twiss, "turn_by_turn": block}}
+
+
+@pytest.fixture
+def line_deck(tmp_path: Path) -> Path:
+    elements = [at.Marker("START"), at.Drift("D1", 1.0), at.Monitor("BPM1")]
+    path = tmp_path / "LINE.json"
+    at.save_json(at.Lattice(elements, energy=2.0e9, periodicity=1), str(path))
+    return path
+
+
+@pytest.mark.parametrize(
+    ("block", "said"),
+    [
+        ({"injection_element": "START", "turns": 250}, "turns is 250 on a single_pass model"),
+        ({"injection_element": "D1"}, "injection_element D1 is not the first element"),
+    ],
+)
+def test_the_build_of_a_line_stops_at_what_the_notice_names(
+    line_deck: Path, block: dict[str, Any], said: str
+) -> None:
+    """2026.11.1 built both."""
+    with pytest.raises(FacilityBuildError, match=said):
+        pyat_engine.prepare(line_deck, _line_settings(**block), model="LINE")
+
+
+def test_the_samples_the_notice_states_keep_the_length_of_the_arrays(line_deck: Path) -> None:
+    """2026.11.1 gave an array its 10 samples before the shot and one for each of its 250 turns."""
+    settings = _line_settings(injection_element="START", samples=10 + 250)
+    block = pyat_engine.prepare(line_deck, settings, model="LINE").turn_by_turn
+    assert block is not None
+    assert (block.trigger_sample, block.turns, block.samples) == (10, 1, 260)

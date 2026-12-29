@@ -7,9 +7,9 @@ each person's text in a file of its own, and ``CLAUDE.md`` imports the one the
 signed-in login is given at container start. No person file is needed; a
 shared login can never have its own text, so its text belongs in the shared
 base. The shared base ``agent/context/base.md`` replaces the body of the bundled
-``web-terminal-base`` piece like any copy of a bundled piece. The retired flat
-``<user>.md`` and a ``<user>/skills/`` directory are refused with the place
-their content goes now. Build and ``osprey validate`` share the one judge
+``web-terminal-base`` piece like any copy of a bundled piece. A
+``<user>/skills/`` directory and a loose ``<user>.md`` are refused with the
+place their content goes. Build and ``osprey validate`` share the one judge
 (:func:`~osprey.cli.build_profile_person.judge_person_files`).
 """
 
@@ -142,16 +142,15 @@ def test_text_for_a_shared_login_goes_into_the_shared_base(tmp_path, login):
     assert "users/" not in refusal
 
 
-def test_the_retired_flat_layout_is_refused_with_the_move(tmp_path):
+def test_a_loose_file_named_for_a_person_is_refused_with_the_place_it_is_read_from(tmp_path):
+    """Skipping it would drop a person's text without a word."""
     _context(tmp_path, "alice.md")
     _person_file(tmp_path, "alice")
 
-    (refusal,) = _refusals(tmp_path)
-
-    assert refusal == (
-        "agent/context/alice.md is 'alice''s text in a layout OSPREY no longer reads.\n"
-        "  Move it to agent/context/alice/extra.md (`osprey init --revalidate` moves it)."
-    )
+    assert _refusals(tmp_path) == []
+    with pytest.raises(BuildProfileError, match=r"alice\.md is a file") as refused:
+        validate_convention_sources(tmp_path)
+    assert "(agent/context/<user>/extra.md)" in str(refused.value)
 
 
 def test_a_loose_file_naming_no_person_is_the_convention_validators(tmp_path):
@@ -231,10 +230,9 @@ def test_the_judge_refuses_each_text_once_and_only_over_the_whole_deployment(tmp
 
 def test_the_load_leaves_per_user_text_to_the_judge(tmp_path):
     """The convention check runs before the config resolves, so it cannot tell a
-    shared login from a person: it accepts the text and the flat layout."""
+    shared login from a person: it accepts the text of either."""
     _context(tmp_path, "alice", "extra.md")
-    _context(tmp_path, "bob.md")
-    _person_file(tmp_path, "bob")
+    _context(tmp_path, "logbook", "extra.md")
 
     validate_convention_sources(tmp_path)
 

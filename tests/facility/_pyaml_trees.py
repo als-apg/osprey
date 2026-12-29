@@ -42,8 +42,8 @@ __all__ = [
 def with_written_input(tree: dict[str, Any]) -> dict[str, Any]:
     """``tree`` with ``QD:TRIM`` on SR's ``SR/QD``: a written input its supply sums.
 
-    The record of ``QD:SP`` names it as a further input; ``QD:SP`` stays the one
-    setpoint that sets the magnet.
+    The record of ``QD:SP`` names it as a further input and states ``QD:SP``
+    as its setpoint, the one that sets the magnet.
     """
     tree["records/channels.yaml"].append(
         {"id": "QD:TRIM", "role": "setpoint", "on": {"device": "SR/QD"}}
@@ -51,6 +51,7 @@ def with_written_input(tree: dict[str, Any]) -> dict[str, Any]:
     (sr,) = [model for model in tree["simulation/models.yaml"] if model["name"] == "SR"]
     (strength,) = [entry for entry in sr["wiring"] if "QD:SP" in record_addresses(entry)]
     strength["inputs"].append({"address": "QD:TRIM"})
+    strength["setpoint"] = "QD:SP"
     return tree
 
 

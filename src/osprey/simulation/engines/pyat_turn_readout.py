@@ -378,12 +378,14 @@ def monitor_turn_arrays(
     pickup: Pickup | None = None,
     button_gains: Sequence[float] | None = None,
     samples: int | None = None,
+    beam_leaves: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """One monitor's ``x``, ``y`` and ``sum`` arrays for one shot.
 
     A record longer than ``trigger_sample`` plus the tracked turns reads the
     beam, after the last tracked turn, as that turn left it: the same alive
-    share and centroid, each sample with its own noise.
+    share and centroid, each sample with its own noise. Where ``beam_leaves``,
+    those samples read no bunch.
 
     Args:
         alive: The share of the bunch alive at the monitor, one per turn.
@@ -411,6 +413,8 @@ def monitor_turn_arrays(
             is 1 on every button.
         samples: The samples of each array, ``trigger_sample`` plus the
             tracked turns or more; ``None`` is exactly that many.
+        beam_leaves: Whether the bunch is gone after the last tracked turn,
+            as on a line, rather than still circulating, as in a ring.
 
     Returns:
         ``(x, y, sum)``, float64 arrays of ``samples`` samples, no NaN.
@@ -437,7 +441,13 @@ def monitor_turn_arrays(
             f"a record of {samples} samples is shorter than the trigger sample "
             f"{trigger_sample} plus the {alive.shape[0]} tracked turns"
         )
-    if held and alive.shape[0]:
+    if held and beam_leaves:
+        alive = np.pad(alive, (0, held))
+        centroid_x, centroid_y = (
+            np.pad(per_turn, (0, held), constant_values=np.nan)
+            for per_turn in (centroid_x, centroid_y)
+        )
+    elif held and alive.shape[0]:
         alive, centroid_x, centroid_y = (
             np.pad(per_turn, (0, held), mode="edge") for per_turn in (alive, centroid_x, centroid_y)
         )

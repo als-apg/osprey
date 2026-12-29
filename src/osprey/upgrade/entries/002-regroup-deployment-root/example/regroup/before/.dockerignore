@@ -1,0 +1,4 @@
+# Not for the image.
+scripts/private/
+/services
+*.pyc

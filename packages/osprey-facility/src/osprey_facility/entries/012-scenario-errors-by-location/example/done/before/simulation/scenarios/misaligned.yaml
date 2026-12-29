@@ -1,0 +1,6 @@
+description: The faults of a misaligned lattice.
+errors:
+  elements:
+    SR: {QF03: {dx: 0.0002}}
+  places:
+    SR: {circumference_error: 0.0001}

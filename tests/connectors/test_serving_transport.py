@@ -15,7 +15,6 @@ from pathlib import Path
 
 import pytest
 
-from osprey_connectors import types
 from osprey_connectors.types import (
     CONTAINER,
     DOOCS,
@@ -113,20 +112,6 @@ def test_in_process_simulator_beside_a_live_block_is_switchable():
     assert resolve_target(section, TARGET_LIVE) == EPICS
 
 
-def test_retired_message_names_the_new_spelling():
-    message = types.retired_type_message("mock")
-    assert "`mock` is retired" in message
-    assert "control_system.connector.virtual_accelerator.serving: in_process" in message
-    assert (
-        "osprey set connector=virtual_accelerator "
-        "config.control_system.connector.virtual_accelerator.serving=in_process"
-    ) in message
-    assert types.RETIRED_CONTROL_SYSTEM_TYPES == {
-        "mock": VIRTUAL_ACCELERATOR,
-        "live_standin": STANDIN,
-    }
-
-
 # ---------------------------------------------------------------------------
 # The factory builds the venue the leaf names, and stamps its wire
 # ---------------------------------------------------------------------------
@@ -173,13 +158,11 @@ def test_factory_builds_the_venue_the_leaf_names(config, class_name, transport):
 
 
 @pytest.mark.usefixtures("builtin_connectors")
-def test_factory_refuses_mock_with_the_new_spelling():
+def test_factory_refuses_a_type_it_does_not_know():
     from osprey_connectors.factory import ConnectorFactory
 
-    with pytest.raises(ValueError) as caught:
+    with pytest.raises(ValueError, match="Unknown control system type: 'mock'"):
         ConnectorFactory.build_control_system_connector({"type": "mock"})
-
-    assert str(caught.value) == types.retired_type_message("mock")
 
 
 def test_an_unbuilt_connector_names_no_transport():

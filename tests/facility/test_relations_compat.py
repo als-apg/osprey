@@ -104,7 +104,6 @@ def _with_relations(tree: dict[str, Any]) -> dict[str, Any]:
         {"id": "dwg-1", "title": "Rack layout", "kind": "drawing"},
     ]
     tree["provenance/policy.yaml"] = {
-        "schema": "osprey.facility.policy/1",
         "relations": {"precedence": {"default": ["spec", "drawing"]}},
     }
     tree["records/relations.yaml"] = [

@@ -1308,6 +1308,19 @@ class ControlSystemConnector(ABC):
         """
         return True
 
+    def _limits_name(self, channel_address: str) -> str:
+        """The name the limits database holds this channel under.
+
+        For the limits lookup and the confirmation policy alone: the name a
+        write is authorized, sent and reported under stays the one it was given.
+        This default is the address itself; a connector whose protocol spells
+        one channel several ways overrides it.
+
+        Raises:
+            ValueError: The database holds more than one entry for the channel.
+        """
+        return channel_address
+
     def _resolve_confirm(self, channel_address: str) -> bool:
         """Whether a write to this channel must be confirmed by re-reading it.
 
@@ -1318,7 +1331,7 @@ class ControlSystemConnector(ABC):
         """
         if self._limits_validator is None:
             return True
-        return bool(self._limits_validator.resolve_confirm(channel_address))
+        return bool(self._limits_validator.resolve_confirm(self._limits_name(channel_address)))
 
     @abstractmethod
     async def connect(self, config: dict[str, ContractAny]) -> None:
@@ -1616,8 +1629,9 @@ class ControlSystemConnector(ABC):
         """One write's name, and the refusal this connector answers before the limits.
 
         The checks :meth:`write_channel` makes without touching the control
-        system, ahead of limits validation. The name is the one the limits,
-        the send and the result use for the channel.
+        system, ahead of limits validation. The name is the one the send and
+        the result use for the channel; the limits are looked up under
+        :meth:`_limits_name` of it.
         """
         return channel_address, None
 
@@ -1661,10 +1675,11 @@ class ControlSystemConnector(ABC):
             named.append((name, value))
             refusals.append(refusal)
 
-        times = Counter(name for name, _ in named)
-        for index, (name, value) in enumerate(named):
-            if times[name] > 1 and refusals[index] is None:
-                refusals[index] = _repeated_refusal(name, value, times[name])
+        keys = [self.channel_key(name) for name, _ in named]
+        times = Counter(keys)
+        for index, ((name, value), key) in enumerate(zip(named, keys, strict=True)):
+            if times[key] > 1 and refusals[index] is None:
+                refusals[index] = _repeated_refusal(name, value, times[key])
 
         validator = self._limits_validator
         if not validator:
@@ -1672,7 +1687,7 @@ class ControlSystemConnector(ABC):
 
         def measured(name: str) -> bool:
             try:
-                return bool(validator.measures_step(name))
+                return bool(validator.measures_step(self._limits_name(name)))
             except Exception:
                 return True  # cannot tell: read it
 
@@ -1683,18 +1698,24 @@ class ControlSystemConnector(ABC):
         ]
         held: Mapping[str, object] | None = await self._current_values(stepped) if stepped else {}
 
-        def read_current(name: str) -> object:
-            current = held.get(name) if held is not None else None
-            if isinstance(current, BaseException):
-                raise current
-            return current
+        def reader_of(name: str) -> "CurrentValueReader | None":
+            """What the written name held, whichever name the limits ask for it by."""
+            if held is None:
+                return None
+            current = held.get(name)
 
-        reader = None if held is None else read_current
+            def read_current(_limits_name: str) -> object:
+                if isinstance(current, BaseException):
+                    raise current
+                return current
+
+            return read_current
+
         for index, (name, value) in enumerate(named):
             if refusals[index] is not None:
                 continue
             try:
-                validator.validate(name, value, read_current=reader)
+                validator.validate(self._limits_name(name), value, read_current=reader_of(name))
             except ChannelLimitsViolationError as exc:
                 refusals[index] = _limits_refusal(name, value, exc)
             except Exception as exc:

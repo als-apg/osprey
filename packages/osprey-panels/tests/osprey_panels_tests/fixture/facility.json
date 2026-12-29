@@ -2014,7 +2014,7 @@
     }
   ],
   "scenarios": [],
-  "schema": "osprey.facility.facility/6",
+  "schema": "osprey.facility.facility/7",
   "signals": [
     {
       "aliases": [],

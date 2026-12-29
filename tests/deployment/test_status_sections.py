@@ -687,6 +687,21 @@ def test_the_artifact_check_mirrors_the_arguments_the_build_renders_with(
 
 
 @pytest.mark.usefixtures("runtime")
+def test_a_config_the_renderer_refuses_is_reported_with_its_reason(lifecycle_repo):
+    """An operator whose config edits no longer reach the agent is told so, and why."""
+    render_build(
+        lifecycle_repo,
+        config=_RENDERED_CONFIG + "control_system:\n  write_tools: [mcp__beamline__move]\n",
+    )
+
+    text = " ".join(report(lifecycle_repo).split())
+
+    assert "artifacts: not rendered from build/config.yml" in text
+    assert "mcp__beamline__move under `control_system.write_tools`" in text
+    assert "does not reach them" in text
+
+
+@pytest.mark.usefixtures("runtime")
 def test_a_config_without_project_root_falls_back_to_the_repo_root(lifecycle_repo, monkeypatch):
     """The fallback, tested as a fallback rather than as an accident.
 

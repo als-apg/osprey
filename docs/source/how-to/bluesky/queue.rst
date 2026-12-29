@@ -41,7 +41,10 @@ One queue, three ways to drive it
         your click the start is refused with the bridge's own sentence, and
         nothing is started. The panel's live stream brings the new list in, and
         a click sends whatever the stream has delivered by then — so a click
-        that follows the refusal immediately can meet it a second time.
+        that follows the refusal immediately can meet it a second time. While
+        the queue cannot be read, the list says *Queue contents unknown* and
+        Start is off; *Nothing queued* always means the queue was read and is
+        empty.
       - **Stop** and **Abort** (BLUESKY) — never disabled. Stop lets the
         current plan finish; Abort stops it right now, after a second,
         confirming click. A device with a stop command is sent it; one
@@ -130,7 +133,9 @@ One queue, three ways to drive it
       started. The refusal reports the queue's current uid so a client can say
       what moved; it is not a uid to start with. Read ``GET /queue`` again, let
       somebody look at what it now holds, and send the uid from that read. Omit
-      the field and the start arms whatever is queued now.
+      the field and the start arms whatever is queued now. Only the bridge
+      itself takes a start without it: the BLUESKY panel's own server refuses
+      one with ``400``.
 
       Every refusal comes back with a ``detail`` object of the form
       ``{"code": ..., "detail": ..., "retryable": ...}`` — a stable code for

@@ -51,7 +51,9 @@ from tests.mcp_server.conftest import assert_raises_error
 
 VA_BUILD = {"type": "virtual_accelerator"}
 LIVE_BUILD = {"type": "epics"}
-FACILITY = {"type": "channelfinder", "settings": {"url": "http://cf.example", "timeout_s": 0.5}}
+#: The fakes answer at once and no test here waits for a deadline, so the bound is one
+#: no loaded host reaches: a short one failed a lookup that a busy runner had held up.
+FACILITY = {"type": "channelfinder", "settings": {"url": "http://cf.example", "timeout_s": 60.0}}
 PUT_LOG = {"type": "caputlog", "settings": {"url": "http://pl.example"}}
 PANEL = "/panel/channel-finder/#/"
 SIGNAL = SERVED_SIGNAL_PROPERTY

@@ -1,0 +1,3 @@
+- '`imported/mml/channels.yaml` line 2: `SR:VAC:CCG:01:PRESSURE:RB` states `nominal` and `start`; keep one, as `start` or `start_file`'
+- '`provenance/fixes.yaml` line 5: `fields.simulation` of the fix on `SR:VAC:CCG:01:PRESSURE:RB` states `nominal`; rename the key to `start`'
+- '`provenance/fixes.yaml` line 6: `was.simulation.mml` of the fix on `SR:VAC:CCG:01:PRESSURE:RB` states `nominal` and `start`; make it repeat what the layer `mml` states after your change'

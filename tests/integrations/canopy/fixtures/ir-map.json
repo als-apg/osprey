@@ -7,6 +7,14 @@
     "category": "container",
     "supportsChildren": true
   },
+  "analog-clock": {
+    "consumes": [],
+    "verbatim": true,
+    "displayName": "Analog Clock",
+    "description": "Analog clock showing local time or the time a PV last updated.",
+    "category": "indicator",
+    "supportsChildren": false
+  },
   "arc": {
     "consumes": [],
     "verbatim": true,
@@ -69,6 +77,32 @@
     "displayName": "Line",
     "description": "Straight or polyline segment.",
     "category": "drawing",
+    "supportsChildren": false
+  },
+  "live-image": {
+    "consumes": [],
+    "verbatim": true,
+    "displayName": "Live Image",
+    "description": "Camera image drawn from a PV with its width and height, with levels, colour maps and ROI markers.",
+    "category": "chart",
+    "supportsChildren": false
+  },
+  "macro-chooser": {
+    "consumes": [
+      "macroName",
+      "entry",
+      "choices",
+      "pv",
+      "reloadOnChange",
+      "addsMissingMacro",
+      "nameChannel",
+      "valueChannel",
+      "indexChannel"
+    ],
+    "verbatim": false,
+    "displayName": "Macro Chooser",
+    "description": "Chooses the value of one of the screen's macros from a list, a channel or typed text, and can reload the screen with it.",
+    "category": "input",
     "supportsChildren": false
   },
   "polygon": {
@@ -232,6 +266,14 @@
     "category": "input",
     "supportsChildren": false
   },
+  "pv-table": {
+    "consumes": [],
+    "verbatim": true,
+    "displayName": "PV Table",
+    "description": "Table with one row per PV: its name, value and units.",
+    "category": "display",
+    "supportsChildren": false
+  },
   "pv-tabs": {
     "consumes": [],
     "verbatim": true,
@@ -352,12 +394,28 @@
     "category": "drawing",
     "supportsChildren": false
   },
+  "waterfall-plot": {
+    "consumes": [],
+    "verbatim": true,
+    "displayName": "Waterfall Plot",
+    "description": "Image of a waveform PV's history, one row per update, newest on top.",
+    "category": "chart",
+    "supportsChildren": false
+  },
   "waveform-plot": {
     "consumes": ["title", "curves", "yAxes", "xLabels"],
     "verbatim": false,
     "displayName": "Waveform Plot",
     "description": "Time or waveform plot of one or more PVs.",
     "category": "chart",
+    "supportsChildren": false
+  },
+  "waveform-table": {
+    "consumes": [],
+    "verbatim": true,
+    "displayName": "Waveform Table",
+    "description": "Grid of a waveform PV's elements, one per cell; optionally editable.",
+    "category": "display",
     "supportsChildren": false
   },
   "xy-plot": {

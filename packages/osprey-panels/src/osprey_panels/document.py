@@ -32,7 +32,7 @@ __all__ = [
 ]
 
 #: The facility-document headers this reader reads, compared as exact strings.
-READS: frozenset[str] = frozenset({"osprey.facility.facility/6"})
+READS: frozenset[str] = frozenset({"osprey.facility.facility/7"})
 
 #: The name of the built facility document.
 FACILITY_FILE = "facility.json"

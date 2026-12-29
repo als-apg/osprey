@@ -227,7 +227,7 @@ and folded into the `[Unreleased]` section below when a release is cut:
 ### Changed
 
 - A responding status whose seed leaves out `responds.value` carries it in the built facility file, the label that is not `idle`, recorded in `provenance.defaults` as `simulation.responds.value`.
-- A further address of a wiring record (under `also`) states only its id, place, names, description and label; every other channel slot, `unit` and `role` included, is its record's, and stating one stops the build naming the record's address.
+- **Breaking change:** A further address of a wiring record (under `also`) states only its id, place, names, description and label; every other channel slot, `unit` and `role` included, is its record's, and stating one stops the build naming the record's address.
 - `import mml` names a differing or unrecorded limits record in the words of the validate report (`min_value 0.0, no max_value`) instead of `[0,-]`.
 - The `limit-invalid` stop for `writable: true` names only the bound the record lacks. `import mml` names a wired setpoint it leaves not writable as `limits not writable: <address>: <what it lacks>`, in the words of the validate report, and stops when a family field writes an address the tune block reads.
 - `osprey_facility.plan_names.is_plan_name` says whether a Bluesky run can record a name: one that holds no `.` or `/`. The build checks a detector's id and each of its result addresses with it, and stops on a result address that holds either (`detector-invalid`).

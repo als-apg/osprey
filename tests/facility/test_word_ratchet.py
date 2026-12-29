@@ -115,6 +115,10 @@ def test_the_two_kind_row_is_a_phrase_and_the_word_rows_are_not() -> None:
         assert not isinstance(row, Phrase)
 
 
+#: Lists every file of the tree, also one not added to git yet; an ignored file is no source.
+_LISTED_FILES = ("git", "ls-files", "--cached", "--others", "--exclude-standard")
+
+
 def _planted_repo(root: Path, files: Mapping[str, str]) -> Path:
     subprocess.run(["git", "init", "-q", str(root)], check=True)
     for relative, text in files.items():
@@ -145,7 +149,7 @@ def stale_allowlist_rows(
     stale = []
     for glob in allowed:
         covered = subprocess.run(
-            ["git", "ls-files", "--", f":(glob){glob}"],
+            [*_LISTED_FILES, "--", f":(glob){glob}"],
             cwd=root,
             capture_output=True,
             text=True,
@@ -179,6 +183,12 @@ ENGINE_ZONES: dict[str, str] = {
         "the engine plug-in contract's protocol table names the engine words a plug-in reads"
     ),
     "packages/osprey-facility/src/osprey_facility/layers/**": "the importers author a model's wiring in its engine's words",
+    "packages/osprey-facility/src/osprey_facility/entries/**": (
+        "an upgrade entry finds and moves the engine blocks an older facility authored"
+    ),
+    "packages/osprey-facility/tests/osprey_facility_tests/test_*_entry.py": (
+        "the upgrade entries' tests author the engine blocks an older facility held"
+    ),
     "src/osprey/templates/**/data/**": "a shipped facility definition states its engine blocks",
     "src/osprey/templates/facilities/**": "a shipped facility definition states its engine blocks",
     "src/osprey/apps/sdk/testing/**": "the SDK's synthetic facility trees state their engine blocks",
@@ -206,7 +216,19 @@ def engine_word_hits(root: Path, zones: Mapping[str, str] = ENGINE_ZONES) -> lis
     includes = [f":(glob){path}/**/*.py" for path in ENGINE_SCAN_PATHS]
     excludes = [f":(exclude,glob){glob}" for glob in zones]
     result = subprocess.run(
-        ["git", "grep", "-I", "-n", "-P", "-e", ENGINE_WORDS, "--", *includes, *excludes],
+        [
+            "git",
+            "grep",
+            "--untracked",
+            "-I",
+            "-n",
+            "-P",
+            "-e",
+            ENGINE_WORDS,
+            "--",
+            *includes,
+            *excludes,
+        ],
         cwd=root,
         capture_output=True,
         text=True,
@@ -249,13 +271,21 @@ def test_engine_words_survive_only_in_their_zones() -> None:
 
 #: Where the retired word stays for good, each with why.
 RETIRED_ROSTER_READERS: dict[str, str] = {
-    "src/osprey/cli/build_profile_document.py": (
-        "the retired-key rewrite, the one parse point that reads the old spelling"
+    "src/osprey/upgrade/entries/006-personas-dir-to-tiers/**": (  # retired-spelling
+        "the step that renames the directory"
     ),
-    "tests/cli/test_retired_roster_keys.py": "the retired-key rewrite's own test",
-    "tests/cli/test_retired_spellings_refused.py": "the refusal of each retired spelling",
+    "src/osprey/upgrade/entries/007-personas-dir-to-tiers-by-hand/**": (  # retired-spelling
+        "what is left of that rename for a person to do"
+    ),
+    "src/osprey/upgrade/entries/008-roster-keys-to-tier/**": "the step that renames the keys",
+    "src/osprey/upgrade/entries/022-roster-keys-to-tier-by-hand/**": (
+        "what is left of that rename for a person to do"
+    ),
+    "tests/cli/test_retired_roster_keys.py": "proves nothing OSPREY writes or reads spells it",
+    "tests/cli/test_retired_set_keys.py": "the refusal of a `--set` pair spelling it",
+    "tests/cli/test_retired_tier_pins.py": "the refusal of a login's tier pinned under it",
     "tests/fixtures/previous_release_repo/**": "the frozen repo of the previous release",
-    "tests/cli/test_init_revalidate.py": "the previous release's profile text, held as the swap table",
+    "tests/fixtures/previous_release.py": "the previous release's profile text, held as the swap table",
     "CHANGELOG.md": "released notes describe what shipped then",
 }
 
@@ -280,7 +310,19 @@ def retired_roster_hits(
     """
     excludes = [f":(exclude,glob){glob}" for glob in allowed]
     result = subprocess.run(
-        ["git", "grep", "-I", "-n", "-P", "-e", RETIRED_ROSTER_WORD, "--", ".", *excludes],
+        [
+            "git",
+            "grep",
+            "--untracked",
+            "-I",
+            "-n",
+            "-P",
+            "-e",
+            RETIRED_ROSTER_WORD,
+            "--",
+            ".",
+            *excludes,
+        ],
         cwd=root,
         capture_output=True,
         text=True,
@@ -293,7 +335,7 @@ def retired_roster_hits(
         if line and RETIRED_SPELLING_MARKER not in line.split(":", 2)[2]
     ]
     paths = subprocess.run(
-        ["git", "ls-files", "--", ".", *excludes],
+        [*_LISTED_FILES, "--", ".", *excludes],
         cwd=root,
         capture_output=True,
         text=True,
@@ -379,6 +421,7 @@ def site_example_hits(root: Path) -> list[str]:
         [
             "git",
             "grep",
+            "--untracked",
             "-I",
             "-n",
             "-P",
@@ -443,7 +486,7 @@ def phrase_hits(root: Path, phrase: Phrase, pathspecs: list[str]) -> list[str]:
     ``git grep -I`` skips it; hits starting on one line are one entry.
     """
     paths = subprocess.run(
-        ["git", "ls-files", "-z", "--", *pathspecs],
+        [*_LISTED_FILES, "-z", "--", *pathspecs],
         cwd=root,
         capture_output=True,
         text=True,

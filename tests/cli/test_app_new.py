@@ -13,6 +13,7 @@ import yaml
 from click.testing import CliRunner, Result
 
 from osprey.cli.app_cmd import EXAMPLE_APP_DIR, app
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from tests._scoped_stdlib import scoped
 from tests.cli._lifecycle_build import invoke_build, rendered_config
 from tests.fixtures.lifecycle_repo import LISTED_APP, add_scaffold_app
@@ -302,6 +303,7 @@ def test_force_over_an_unreadable_profile_leaves_the_application_alone(
     target.mkdir(parents=True)
     (target / "notes.txt").write_text("mine\n", encoding="utf-8")
     (lifecycle_repo / "profile.yml").write_text(profile, encoding="utf-8")
+    write_deployment_stamp(lifecycle_repo, current_deployment_format(), release=None)
 
     result = _new(runner, lifecycle_repo, "demo-x", "--force")
 

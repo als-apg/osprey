@@ -1,0 +1,2 @@
+config:
+  approval: {tools: {entry_create: always}}

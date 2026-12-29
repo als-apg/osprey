@@ -1,0 +1,1 @@
+- '`site/base.yml` line 1 states a `deploy:` block that pulls images and leaves `images.tag` out: state it under `config:`.'

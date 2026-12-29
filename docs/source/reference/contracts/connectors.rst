@@ -451,12 +451,15 @@ sight, or a ledger that cannot be read, does, until it expires. Another
 owner's directory is not read. A grant file that cannot be read is logged and
 left out of that check; it refuses every write under it already. Both
 surfaces also refuse a target the deployment does not configure, a ceiling of
-``never`` or ``unknown``, a range outside the limits database, and a channel
-without a numeric range there; the chip also refuses in a read-only run. The
-ceiling is the one the program's own writes will meet: for a request in
-``var/write_ledger/requests`` (a program in a shared container), the login map
-the build staged for those containers; for one filed on the host, the rendered
-config, as the web terminal on the host reads it.
+``never`` or ``unknown``, a range outside the channel's limits on the target, a
+listed channel without a numeric range, a channel the connector refuses to
+write, and limits that cannot be read. An approval is held to the limits
+database also where limits checking is off. A channel with no known limits that
+the connector would write can be approved, and is marked. The chip also refuses
+in a read-only run. The ceiling is the one the program's own writes will meet:
+for a request in ``var/write_ledger/requests`` (a program in a shared
+container), the login map the build staged for those containers; for one filed
+on the host, the rendered config, as the web terminal on the host reads it.
 A refusal names every channel that cannot be approved.
 
 An approval is the confirmation for every write the run makes inside it, a
@@ -533,13 +536,17 @@ Earlier releases armed writes per connector type, with
 ``control_system.writes_enabled`` and
 ``control_system.connector.<type>.writes_enabled``. Those keys are retired.
 
-- **Run** ``osprey init --revalidate``. It rewrites every layer to the tier
-  key in place: a layer with a literal ``true`` in its flat or any per-type key
-  becomes ``writes: allowed`` --- for every control target, not only the type it
+- **Run** ``osprey upgrade`` (:ref:`upgrading-osprey`). It rewrites every
+  layer to the tier key in place:
+  a layer with a literal ``true`` in its flat or any per-type key becomes
+  ``writes: allowed`` --- for every control target, not only the type it
   named; any other value becomes ``never``. A shared login always becomes
-  ``never``.
-- **Until you do**, ``osprey build`` and ``osprey validate`` refuse the profile,
-  naming the retired key and the command that rewrites it.
+  ``never``. A layer it cannot decide is left to you, with a guide.
+- **Approval policies of governed tools are deleted.** The login's write switch,
+  not ``approval.tools.<tool>``, decides whether a governed write asks first. For
+  a login that must keep prompting, change ``writes: allowed`` to ``asked``.
+- **Until you do**, ``osprey build`` and ``osprey validate`` refuse the
+  repository, naming the step and ``osprey upgrade``.
 - **A render built before this release** is not reread with the old rule: at
   run time it has no tier key and reads ``never`` until it is rebuilt.
 - **Every target starts at off.** After the rebuild, nothing writes until a
@@ -552,8 +559,8 @@ Earlier releases armed writes per connector type, with
 - **Two edits by hand.** A facility tool that a server lists under
   ``permissions.ask``, or whose name carries a destructive marker, and that is
   missing from that server's ``mcp_servers.<server>.writes`` list, fails the
-  build: add it to the list. A non-empty ``control_system.write_tools`` fails
-  the build too: move each entry to its server's
+  build: add it to the list. A non-empty ``control_system.write_tools`` stops
+  ``osprey upgrade``: move each entry to its server's
   ``mcp_servers.<server>.writes`` and delete the key.
 - **Shared containers read a login→tier map.** The Bluesky queue and dispatch
   workers carry every login's job, so the build renders
@@ -630,6 +637,10 @@ Limits Checking
 When enabled, every ``write_channel()`` call is validated against the limits
 database before the write reaches hardware. The database format is the
 per-channel configuration above.
+
+On EPICS, one record has one entry: a write to ``X.VAL`` or ``ca://X`` is held to
+the entry for ``X``, and the other way round. Two entries for one record refuse
+every write to it.
 
 Limits are optional, and ``mode`` chooses between two ways of using the
 database:

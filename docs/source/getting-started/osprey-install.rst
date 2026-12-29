@@ -121,11 +121,13 @@ file an issue with the OSPREY team. Nothing is sent without you seeing it.
 To resume, open the repository and run ``/osprey:setup`` again. It continues
 after the last confirmed card.
 
-Migrating an existing project is the same conversation. Answer "an OSPREY
-deployment already exists" and DISCOVER inventories it, whatever its generation.
-The porting map is your migration plan. Files that carry over are copied
-unchanged, and custom code that needs real work is recorded in ``INTERVIEW.md``
-as work to do rather than attempted mid-conversation.
+Migrating an older project, one without a ``profile.yml``, is the same
+conversation. Answer "an OSPREY deployment already exists" and DISCOVER
+inventories it. The porting map is your migration plan. Files that carry over
+are copied unchanged, and custom code that needs real work is recorded in
+``INTERVIEW.md`` as work to do rather than attempted mid-conversation. A
+repository that has a ``profile.yml`` is upgraded instead:
+:doc:`/how-to/upgrade-a-deployment`.
 
 Tips
 ----

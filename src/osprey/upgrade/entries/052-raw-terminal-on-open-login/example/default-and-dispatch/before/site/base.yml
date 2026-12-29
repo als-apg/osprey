@@ -1,0 +1,4 @@
+config:
+  modules:
+    web_terminals: {enabled: true, default_tier: operator, users: [console]}
+dispatch: {tier: night-watch}

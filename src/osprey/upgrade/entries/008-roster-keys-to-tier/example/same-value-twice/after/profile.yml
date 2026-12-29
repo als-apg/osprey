@@ -1,0 +1,8 @@
+name: Example deployment
+config:
+  modules.web_terminals:
+    default_tier: readonly
+    users:
+      - name: alice
+        tier: readwrite
+      - {name: bob, tier: readonly}

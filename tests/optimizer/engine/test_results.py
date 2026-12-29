@@ -791,12 +791,16 @@ class TestReadConfigMetadata:
         ("content", "expected"),
         [
             pytest.param(
-                '{"objective_name": "flux", "variables": ["x", "y"]}', "flux", id="reads_objective"
+                '{"objective_name": "flux", "variables": ["x", "y"], "environment_id": "ab12"}',
+                ("flux", "ab12"),
+                id="reads_both",
             ),
-            pytest.param("{}", None, id="missing_key"),
+            pytest.param("{}", (None, None), id="missing_keys"),
         ],
     )
-    def test_reads_objective_name(self, tmp_path: Path, content: str, expected: str | None):
+    def test_reads_objective_and_environment(
+        self, tmp_path: Path, content: str, expected: tuple[str | None, str | None]
+    ):
         config_path = tmp_path / "config.json"
         config_path.write_text(content)
         assert _read_config_metadata(config_path) == expected
@@ -811,11 +815,11 @@ class TestReadConfigMetadata:
     def test_unreadable_config_logs_warning(
         self, tmp_path: Path, caplog, content: str | None, filename: str
     ):
-        """A corrupt or absent config.json returns None and logs, never raises."""
+        """A corrupt or absent config.json returns nothing and logs, never raises."""
         config_path = tmp_path / filename
         if content is not None:
             config_path.write_text(content)
-        assert _read_config_metadata(config_path) is None
+        assert _read_config_metadata(config_path) == (None, None)
         assert "Failed to read config metadata" in caplog.text
 
 

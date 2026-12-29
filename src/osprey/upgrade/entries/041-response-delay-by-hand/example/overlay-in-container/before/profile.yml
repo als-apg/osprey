@@ -1,0 +1,6 @@
+name: Light Source
+extends: demo
+config:
+  control_system.connector.virtual_accelerator.serving: in_process
+  # As slow as the machine.
+  control_system.connector.virtual_accelerator.response_delay_ms: 25

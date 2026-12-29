@@ -117,8 +117,8 @@ def test_a_governed_policy_is_refused_at_the_parse_point(tmp_path: Path) -> None
     assert str(exc.value) == (
         "users/alice.yml: `approval.tools.channel_write` is retired; the write switch's "
         "slider on the control-target chip (off / asked / allowed) decides whether a "
-        "governed write asks, so a per-tool policy for it is not read. Run "
-        "`osprey init --revalidate` to drop it."
+        "governed write asks, so a per-tool policy for it is not read; "
+        "delete it."
     )
 
 

@@ -1,0 +1,12 @@
+row: deployment
+format: 18
+kind: automatic
+title: A login names the machine it starts on
+refuse_from: "2026.12"
+files: ["tiers/*.yml"]
+note: >-
+  A login file no longer sets `control_system.type`; the deployment sets it in
+  `profile.yml`. The step names the machine the login starts on as
+  `control_system.target_switch.start` instead: `live`, `va` or `standin`. The
+  login asks for that target when it first opens, and the build refuses one
+  the deployment does not configure.

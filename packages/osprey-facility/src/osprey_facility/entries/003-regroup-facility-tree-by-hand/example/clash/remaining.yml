@@ -1,0 +1,5 @@
+- '`classes.yaml` and `vocabulary/classes.yaml` both exist; keep the one you mean at `vocabulary/classes.yaml`
+  and delete `classes.yaml`'
+- '`decks/sr.json` and `simulation/decks/sr.json` both exist; keep the one you mean at `simulation/decks/sr.json`
+  and delete `decks/sr.json`'
+- '`simulation/models.yaml` line 4 names the deck `decks/sr.json`; change it to `simulation/decks/sr.json`'

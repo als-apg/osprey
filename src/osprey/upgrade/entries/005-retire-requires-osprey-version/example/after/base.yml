@@ -1,0 +1,3 @@
+# Shared settings for every deployment of this facility.
+config:
+  timezone: UTC

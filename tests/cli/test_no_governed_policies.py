@@ -5,10 +5,6 @@ The slider on the control-target chip decides for a governed tool, so an
 The files are loaded as YAML rather than grepped: a comment may name the tool,
 and only a key is a policy. The preset's dotted spelling and a render's nested
 one are the same key here.
-
-The stanza tests live beside the policies because the same edit moves both: the
-presets dropped the lines, spelled the new ceiling, and the frozen stanza table
-has to keep finding the prose above it.
 """
 
 from __future__ import annotations
@@ -22,15 +18,7 @@ import pytest
 import yaml
 
 from osprey import cli as osprey_cli
-from osprey.cli import init_revalidate
 from osprey.cli.build_profile_resolve import resolve_build_profile
-from osprey.cli.init_revalidate import (
-    WRITE_STANZAS,
-    WriteStanza,
-    _preset_stanza,
-    _rewrite_write_prose,
-    _stanza_hash,
-)
 from osprey.registry.mcp import governed_write_tools, resolve_servers
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -144,44 +132,3 @@ def test_the_exemplar_deployment_states_no_governed_policy(governed: frozenset[s
 
 def test_no_explicit_config_fixture_states_a_governed_policy(governed: frozenset[str]) -> None:
     assert _spelled(FIXTURES_DIR, governed) == {}
-
-
-# ── The stanza table ────────────────────────────────────────────────────────
-
-
-@pytest.mark.parametrize("stanza", WRITE_STANZAS, ids=lambda s: f"{s.preset}:{s.anchor[:24]}")
-def test_every_stanza_hash_matches_its_preset(stanza: WriteStanza) -> None:
-    current = _preset_stanza(stanza)
-    assert current is not None
-    assert _stanza_hash(current) == stanza.new_hash
-
-
-def test_the_two_stanzas_on_the_tier_line_look_for_the_shipped_spelling() -> None:
-    moved = [s for s in WRITE_STANZAS if s.anchor == "control_system.writes: allowed"]
-    assert sorted(s.preset for s in moved) == ["demo", "tiers/readwrite"]
-    assert {s.preset_anchor for s in moved} == {"control_system.writes: asked"}
-    assert not any(s.preset_anchor for s in WRITE_STANZAS if s not in moved)
-
-
-def test_a_stanza_without_its_preset_anchor_no_longer_resolves() -> None:
-    """Proves the field carries weight: the operator's line left the preset."""
-    stanza = next(s for s in WRITE_STANZAS if s.preset == "demo" and s.preset_anchor)
-    assert _preset_stanza(stanza._replace(preset_anchor=None)) is None
-
-
-def test_revalidate_replaces_the_prose_and_leaves_the_operators_value(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The operator keeps ``allowed``: the anchor matches their file, not the preset."""
-    shipped = next(s for s in WRITE_STANZAS if s.preset == "demo" and s.preset_anchor)
-    old = ["# The previous release's words.\n", "# Two lines of them.\n"]
-    stanza = shipped._replace(old_lines=len(old), old_hash=_stanza_hash(old))
-    monkeypatch.setattr(init_revalidate, "WRITE_STANZAS", (stanza,))
-
-    after = _rewrite_write_prose(
-        "".join(old) + "control_system.writes: allowed\n", "profile.yml", [], rewrote=False
-    )
-
-    lines = after.splitlines(keepends=True)
-    assert lines[-1] == "control_system.writes: allowed\n"
-    assert lines[:-1] == _preset_stanza(stanza)

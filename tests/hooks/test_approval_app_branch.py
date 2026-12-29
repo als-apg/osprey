@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -21,7 +22,12 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
 from osprey.interfaces._serving import run_app_server
-from osprey_connectors_tests._harness import pin_identity, state_dir_under, write_control_context
+from osprey_connectors_tests._harness import (
+    pin_identity,
+    state_dir_under,
+    write_control_context,
+    write_server_report,
+)
 from tests.apps.test_manifest_schema import FULL
 from tests.hooks.conftest import ask_reason, hook_audit_records, import_hook
 
@@ -197,14 +203,69 @@ def test_the_ask_shows_the_header_the_template_and_the_display_lines(
     reason = ask_reason(result)
     words = import_hook("osprey_approval")._KIND_WORDS.values()
     assert "Application: knob" in reason
-    assert f"Tool: {TOOL}" in reason
+    assert "Tool: set_knob" in reason
     assert "Target: " in reason
     assert any(phrase in reason for phrase in words)
     assert "This call writes." in reason
     assert "Write switch: asked" in reason
     assert "Set 3" in reason
-    assert "knob A: 1.0 -&gt; 3.0" in reason
+    assert "knob A: 1.0 -> 3.0" in reason
     assert panel.authorizations == [f"Bearer {TOKEN}"]
+
+
+def test_the_ask_spends_two_rows_before_the_prompt(hook_runner, deployment):
+    """No server reports the machine here, so the second row says what it is."""
+    reason = ask_reason(_run(hook_runner, deployment, {"value": 3}))
+
+    assert reason.split("\n") == [
+        "⚠️  OSPREY APPROVAL REQUIRED | Target: deployment baseline (state unavailable)",
+        "Application: knob | Tool: set_knob | Virtual — nothing moves | This call writes. | "
+        "Write switch: asked",
+        "> Set 3",
+        "> knob A: 1.0 -> 3.0",
+        "Review the operation above and approve to proceed.",
+    ]
+
+
+def test_a_display_line_never_reads_as_a_row_of_the_hook(hook_runner, deployment, panel):
+    reason = ask_reason(_run(hook_runner, deployment, {"value": 3}))
+    hook_rows = [
+        reason.split("\n")[0],
+        "LONG: 11 lines. A terminal may show the first 10 or fewer.",
+    ]
+    hook_rows += ["Target: Virtual — nothing moves", reason.split("\n")[-1]]
+    panel.state["lines"] = [*hook_rows, "M1: 1.0 -> 2.0"]
+
+    rows = ask_reason(_run(hook_runner, deployment, {"value": 3})).split("\n")
+
+    shown = [f"> {row}" for row in panel.state["lines"]]
+    assert rows[3:-1] == [row.replace("\ufe0f", "\\x{fe0f}") for row in shown]
+    assert rows[0] == hook_rows[0]
+    assert rows[-1] == hook_rows[-1]
+
+
+def test_a_machine_the_first_row_names_is_not_named_twice(hook_runner, deployment):
+    write_control_context(deployment.record_root, target="live", switch={"live": "on"})
+    write_server_report(
+        deployment.record_root,
+        os.getpid(),
+        applied_target="live",
+        targets={"live": {"label": "LIVE", "endpoint": "pva://gw.example.org:5075"}},
+    )
+
+    config = deployment.config(
+        control_system={
+            "type": "epics",
+            "writes": "allowed",
+            "connector": {"epics": {}, "virtual_accelerator": {}},
+        }
+    )
+
+    reason = ask_reason(_run(hook_runner, deployment, {"value": 3}, config=config))
+    first, second, *_ = reason.split("\n")
+
+    assert first.endswith("| Target: Live — writes move hardware (pva://gw.example.org:5075)")
+    assert second == "Application: knob | Tool: set_knob | This call writes. | Write switch: asked"
 
 
 def test_the_ask_binds_the_target_and_the_declared_fields(hook_runner, deployment):
@@ -246,7 +307,9 @@ def test_the_ask_lists_every_entry_of_an_input_list(hook_runner, deployment, pan
 
     listed = [f"  - name: M{i}, before: {i / 4}" for i in range(100)]
     text = "Put the values back on va: (input.values, listed below)."
-    assert "\n".join([text, "input.values (100):", *listed, "one step"]) in ask_reason(result)
+    rows = ask_reason(result).split("\n")
+    assert rows[2].startswith("LONG: 107 lines. ")
+    assert rows[3:-1] == [f"> {row}" for row in [text, "input.values (100):", *listed, "one step"]]
     updated = result["hookSpecificOutput"]["updatedInput"]
     assert updated["values"] == values
     assert updated["approved_values_digest"] == _digest({"values": values}, ["values"])
@@ -594,7 +657,9 @@ def test_a_job_never_emits_an_allow(hook_runner, job):
 
     output = result["hookSpecificOutput"]
     assert output["permissionDecision"] == "ask"
-    assert "Application: knob" in ask_reason(result)
+    second = ask_reason(result).split("\n")[1]
+    assert second.startswith("Application: knob | Tool: set_knob | ")
+    assert second.endswith(" | Write switch: allowed")
     (stamp,) = job.stamps()
     assert stamp["approver"] == "dispatch_policy"
     assert stamp["position"] == "allowed"

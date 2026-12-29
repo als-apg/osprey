@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import os
+import subprocess
+import sys
+import threading
 import time
 from pathlib import Path
 
@@ -13,7 +17,13 @@ from fastapi.testclient import TestClient
 import osprey.interfaces.ariel.api.drafts as drafts_mod
 from osprey.interfaces.ariel.api.drafts import (
     DRAFT_TTL_SECONDS,
+    FROM_SCREEN_KEY,
+    OWNER_KEY,
+    DraftRefusal,
+    add_files_to_draft,
     draft_router,
+    open_draft,
+    read_draft,
     stage_draft_files,
     write_draft,
 )
@@ -316,3 +326,160 @@ def test_a_failed_write_leaves_no_files(client, store, monkeypatch):
             call()
     assert [path.name for path in store.iterdir() if path.is_dir()] == [draft_id]
     assert [path.name for path in (store / draft_id).iterdir()] == ["a.png"]
+
+
+# --- the functions the web process and the agent's process share --------------------------
+
+
+def _write_open_draft(draft_id: str = DRAFT, owner: str | None = "alice") -> None:
+    write_draft(
+        draft_id,
+        {
+            "draft_id": draft_id,
+            "subject": "RF overview",
+            "details": "Typed by hand",
+            OWNER_KEY: owner,
+            FROM_SCREEN_KEY: True,
+        },
+    )
+
+
+def test_adding_files_changes_nothing_else_of_the_draft(store):
+    _write_open_draft()
+    before = read_draft(DRAFT)
+    add_files_to_draft(DRAFT, [("a.png", PNG)], caller="alice")
+
+    after = read_draft(DRAFT)
+    assert after is not None
+    assert [Path(path).name for path in after.pop("attachment_paths")] == ["a.png"]
+    assert after == before
+    assert not list(store.glob(".*.lock"))
+
+
+def test_the_shared_functions_take_a_store(store, tmp_path):
+    _write_open_draft()
+    other = store.rename(tmp_path / "other")
+
+    assert open_draft("alice") is None
+    assert open_draft("alice", drafts_dir=other) == DRAFT
+    add_files_to_draft(DRAFT, [("a.png", PNG)], caller="alice", drafts_dir=other)
+    assert (other / DRAFT / "a.png").read_bytes() == PNG
+    assert not store.exists()
+
+
+@pytest.mark.usefixtures("store")
+def test_files_are_not_added_to_a_draft_removed_meanwhile(monkeypatch):
+    _write_open_draft()
+    lock = drafts_mod._draft_lock
+
+    def sent_first(drafts_dir, draft_id, **kwargs):
+        (drafts_dir / f"{draft_id}.json").unlink()
+        return lock(drafts_dir, draft_id, **kwargs)
+
+    monkeypatch.setattr(drafts_mod, "_draft_lock", sent_first)
+    with pytest.raises(DraftRefusal) as refused:
+        add_files_to_draft(DRAFT, [("a.png", PNG)], caller="alice")
+    assert refused.value.code == "draft_gone"
+    assert not (drafts_mod._drafts_dir() / DRAFT).exists()
+
+
+#: Adds files to a draft one by one, from the moment its input closes.
+_ADDER = """
+import sys
+from pathlib import Path
+from osprey.interfaces.ariel.api.drafts import add_files_to_draft
+store, draft_id, name, count = sys.argv[1:]
+print("ready", flush=True)
+sys.stdin.read()
+for n in range(int(count)):
+    add_files_to_draft(
+        draft_id, [("shot.png", f"{name}{n}".encode())], caller="alice", drafts_dir=Path(store)
+    )
+"""
+
+
+def test_two_processes_adding_at_once_lose_no_file(store):
+    _write_open_draft()
+    count = 25
+    adders = [
+        subprocess.Popen(
+            [sys.executable, "-c", _ADDER, str(store), DRAFT, name, str(count)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        for name in "ab"
+    ]
+    try:
+        for adder in adders:
+            assert adder.stdout is not None and adder.stdout.readline().strip() == "ready"
+        for adder in adders:
+            assert adder.stdin is not None
+            adder.stdin.close()
+        assert [adder.wait(timeout=60) for adder in adders] == [0, 0]
+    finally:
+        for adder in adders:
+            adder.kill()
+            adder.wait()
+            if adder.stdout is not None:
+                adder.stdout.close()
+
+    draft = read_draft(DRAFT)
+    assert draft is not None
+    paths = draft["attachment_paths"]
+    assert len(set(paths)) == 2 * count
+    assert {Path(path).read_text() for path in paths} == {
+        f"{name}{n}" for name in "ab" for n in range(count)
+    }
+    assert not list(store.glob(".*.lock"))
+
+
+def test_removing_waits_for_an_addition_and_takes_its_files_along(client, store):
+    draft_id = _create(client, files=[("a.png", PNG)]).json()["draft_id"]
+    answers: list[int] = []
+    with drafts_mod._draft_lock(store, draft_id):
+        removal = threading.Thread(
+            target=lambda: answers.append(client.delete(f"/api/drafts/{draft_id}").status_code)
+        )
+        removal.start()
+        removal.join(timeout=0.3)
+        assert removal.is_alive()
+        assert (store / f"{draft_id}.json").exists()
+        stage_draft_files(draft_id, [("b.png", PNG)])
+    removal.join(timeout=30)
+
+    assert answers == [204]
+    assert not list(store.iterdir())
+
+
+def test_a_draft_being_changed_does_not_expire(client, store):
+    draft_id = _create(client, files=[("a.png", PNG)]).json()["draft_id"]
+    _age(store / f"{draft_id}.json", DRAFT_TTL_SECONDS + 60)
+    with drafts_mod._draft_lock(store, draft_id):
+        client.get("/api/drafts")
+        assert (store / draft_id / "a.png").exists()
+
+    client.get("/api/drafts")
+    assert not list(store.iterdir())
+
+
+def test_a_lock_file_left_by_a_crash_holds_nothing_up_and_expires(client, store):
+    draft_id = _create(client, files=[("a.png", PNG)]).json()["draft_id"]
+    left = store / f".{draft_id}.lock"
+    left.touch()
+    assert _add(client, draft_id, files=[("b.png", PNG)]).status_code == 200
+    assert not left.exists()
+
+    left.touch()
+    client.get("/api/drafts")
+    assert left.exists()
+    _age(left, DRAFT_TTL_SECONDS + 60)
+    client.get("/api/drafts")
+    assert not left.exists()
+
+
+def test_an_unreadable_draft_takes_no_files(client, store):
+    _write_open_draft()
+    (store / f"{DRAFT}.json").write_text(json.dumps({"draft_id": DRAFT, OWNER_KEY: "alice"}))
+    assert _add(client, DRAFT, files=[("a.png", PNG)]).status_code == 422
+    assert not (store / DRAFT).exists()

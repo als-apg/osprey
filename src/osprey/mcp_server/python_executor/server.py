@@ -89,9 +89,11 @@ def register_optional_tools(server: FastMCP, render_root: Path | None) -> None:
         pyaml_apply,
         pyaml_correct,
         pyaml_measure,
+        pyaml_measure_preview,
     )
 
     pyaml_measure.register(server, Path(render_root))
+    pyaml_measure_preview.register(server)
     pyaml_correct.register(server)
     pyaml_apply.register(server)
     model_response_matrix.register(server)

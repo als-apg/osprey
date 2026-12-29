@@ -17,8 +17,8 @@ import pytest
 import yaml
 from click.testing import Result
 
-from osprey.models.provider_registry import retired_provider_notice
 from osprey.profiles.providers import PROVIDERS_FILENAME, load_provider_catalog
+from osprey.upgrade.stamp import current_deployment_format, write_deployment_stamp
 from tests.cli._lifecycle_build import invoke_build
 
 #: The refusal the build and the agent resolver both give for ``llama-cpp``.
@@ -102,27 +102,17 @@ def test_the_packaged_names_leave_llama_cpp_out(tmp_path: Path) -> None:
     assert "llama-cpp" not in flat
 
 
-def _catalog_with_retired_entry() -> dict[str, Any]:
-    """The repo catalog plus a leftover ``amsc-i2`` entry from before its retirement."""
-    catalog = _catalog()
-    catalog["providers"]["amsc-i2"] = dict(catalog["providers"]["house"])
-    return catalog
-
-
-def test_the_refusal_leaves_a_retired_catalog_entry_out(tmp_path: Path) -> None:
-    """A leftover ``amsc-i2`` entry is not offered: the build would refuse it."""
-    result = invoke_build(_repo(tmp_path, "nope", _catalog_with_retired_entry()))
-
-    assert result.exit_code != 0
-    flat = _flat(result)
-    assert "one of house" in flat
-    assert "amsc-i2" not in flat
-
-
-def test_a_retired_provider_is_refused_with_its_notice(tmp_path: Path) -> None:
-    """``provider: amsc-i2`` is refused with the migration steps, even though the
-    repo's catalog still lists it and so the catalog check alone would pass."""
-    result = invoke_build(_repo(tmp_path, "amsc-i2", _catalog_with_retired_entry()))
-
-    assert result.exit_code != 0
-    assert retired_provider_notice("amsc-i2") in _flat(result)
+def test_amsc_i2_is_refused_like_any_name_the_catalog_does_not_declare(tmp_path: Path) -> None:
+    said = []
+    for name in ("amsc-i2", "nope"):
+        (tmp_path / name).mkdir()
+        repo = _repo(tmp_path / name, name, _catalog())
+        # An unstamped repository is asked to upgrade first.
+        write_deployment_stamp(repo, current_deployment_format())
+        result = invoke_build(repo)
+        assert result.exit_code != 0
+        _before, names, refusal = _flat(result).partition(f"names provider `{name}`")
+        assert names
+        said.append(refusal.replace(name, "<name>"))
+    assert said[0] == said[1]
+    assert said[0].startswith(", which providers.yml does not declare. Name one of house,")

@@ -1,0 +1,2 @@
+- "`personas/README.md` is not a login file, which is named `<name>.yml`; move it out of `personas/`, and not into `tiers/`"
+- "`personas/old/` is a directory, not a login file; move it out of `personas/`"

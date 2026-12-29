@@ -1,0 +1,3 @@
+- {id: SR/QD}
+- {id: SR/BPM1}
+- {id: 'SR/HCM:SP', description: 'Holds HCM:SP, which no layer places on a device or place.'}

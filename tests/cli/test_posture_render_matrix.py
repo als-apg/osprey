@@ -485,25 +485,26 @@ def _deployment_with(tmp_path: Path, where: str, config: dict[str, Any]) -> Path
 
 @pytest.mark.parametrize("retired", list(RETIRED))
 @pytest.mark.parametrize("where", _LAYERS)
-def test_a_retired_leaf_is_refused_on_every_layer_naming_revalidate(where, retired, tmp_path):
+def test_a_retired_leaf_is_refused_on_every_layer_naming_the_tier_key(where, retired, tmp_path):
     path = _deployment_with(tmp_path, where, RETIRED[retired])
     with pytest.raises(BuildProfileError) as excinfo:
         resolve_build_document(path, None)
     message = str(excinfo.value)
     assert "writes_enabled" in message
-    assert "osprey init --revalidate" in message
+    assert (
+        "with `control_system.writes: " in message or "with one `control_system.writes: " in message
+    )
 
 
 @pytest.mark.parametrize("edit", list(RETIRED_SET_EDITS))
 def test_a_retired_set_edit_is_refused_naming_the_pair_to_pass(edit, tmp_path):
-    """A command line has no file to revalidate; the refusal names the current pair."""
+    """The refusal names the pair to pass, not a line to edit."""
     path = _deployment_with(tmp_path, "root", {})
     with pytest.raises(BuildProfileError) as excinfo:
         resolve_build_document(path, None, (), RETIRED_SET_EDITS[edit])
     message = str(excinfo.value)
     answer = "allowed" if edit.endswith("-true") else "never"
     assert f"pass `--set config.control_system.writes={answer}` instead" in message
-    assert "revalidate" not in message
 
 
 @pytest.mark.parametrize("mixed", list(MIXED))
@@ -591,13 +592,13 @@ def _settings_of(tmp_path: Path, word: str, **kwargs: Any) -> tuple[dict, str]:
 
 
 @pytest.mark.parametrize(
-    ("servers", "write_tools"),
-    [(None, None), (_FACILITY, None), ({"dumb": _DUMB}, ["mcp__dumb__poke"])],
-    ids=["shipped-servers", "facility-servers", "uncovered-write-tool"],
+    "servers",
+    [None, _FACILITY, {"dumb": _DUMB}],
+    ids=["shipped-servers", "facility-servers", "ungated-server"],
 )
-def test_settings_json_for_asked_equals_the_allowed_render(servers, write_tools, tmp_path):
-    asked, asked_text = _settings_of(tmp_path, _ASKED, servers=servers, write_tools=write_tools)
-    _, allowed_text = _settings_of(tmp_path, _ALLOWED, servers=servers, write_tools=write_tools)
+def test_settings_json_for_asked_equals_the_allowed_render(servers, tmp_path):
+    asked, asked_text = _settings_of(tmp_path, _ASKED, servers=servers)
+    _, allowed_text = _settings_of(tmp_path, _ALLOWED, servers=servers)
     assert asked_text == allowed_text
     # Not two equally wrong renders: neither carries the `never` deny.
     assert "mcp__controls__channel_write" not in asked["permissions"]["deny"]

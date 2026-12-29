@@ -11,7 +11,8 @@ row goes into the agent-activity history buffer, through the same
 :func:`~.agent_activity.record_activity` the panel routes use for an agent
 ``open_panel``. The row carries the commands as sent (each verb, and the key,
 ref, tool, closed-group id or tile id it names — for a ``drop``, what its
-``source`` moves) and the batch status the tool
+``source`` moves, for an ``open_tool`` with a ``record``, which record of which
+entry and whether its data is live or recorded) and the batch status the tool
 *returned*: ``done``, ``pending`` (a batch the window had not answered within
 the call's wait stays pending here; nothing chases it), or ``refused`` with its
 reason. A call whose answer is a JSON-RPC error, a tool error, or anything with
@@ -23,14 +24,18 @@ derived from the request and the reply alone.
 ::
 
     target: {"kind": "panel", "panel": "canopy",
-             "workspace": {"commands": [{"cmd": str, "key"?: str}, ...],
+             "workspace": {"commands": [{"cmd": str, "key"?: str,
+                                         "record"?: {"n": int, "entry": str,
+                                                     "show"?: str}}, ...],
                            "more"?: int,
                            "status": str, "reason"?: str}}
 
 A ``get_screen_record`` call that asks for a new capture without a ``ref`` reads
 the operator's window, and yields one row too: ``read`` with the screen's
-category, id and title when the record came back (no screen when its header
-came in chunks), ``unavailable`` with the tool's reason (``no_window``,
+category, id and title when a screen's record came back, or the tool's id and
+title and the view's ``mode`` (``live``, ``paused``, ``recorded``) when a
+tool's did (no screen, and a tool without a name, when the header came in
+chunks), ``unavailable`` with the reason (``no_window``,
 ``not_a_screen``, ...), and ``error`` or ``unanswered`` as above. A headless
 read (``ref``) and a page of a held capture (``capture``) yield no row: the
 operator's window is not involved.
@@ -39,7 +44,8 @@ operator's window is not involved.
 
     target: {"kind": "panel", "panel": "canopy",
              "record": {"status": str, "reason"?: str,
-                        "screen"?: {"category"?: str, "id"?: str, "title"?: str}}}
+                        "screen"?: {"category"?: str, "id"?: str, "title"?: str},
+                        "tool"?: {"id"?: str, "title"?: str}, "mode"?: str}}
 
 Only a request that carries such a call is observed, and only its own reply is
 read; every other request on the hop is relayed exactly as before. The reply is
@@ -62,6 +68,7 @@ from typing import Any
 
 from fastapi import Request
 
+from osprey.integrations.canopy.record_restore import is_tool, parse_source
 from osprey.interfaces.web_terminal.routes.agent_activity import record_activity
 from osprey.profiles.sidecar_panels import CANOPY_PANEL_ID
 
@@ -80,6 +87,13 @@ UNAVAILABLE_STATUS = "unavailable"
 
 #: The fields of a record header's ``screen`` a row names it by.
 _SCREEN_FIELDS = ("category", "id", "title")
+
+#: The fields of a record header's ``tool`` a row names it by.
+_TOOL_FIELDS = ("id", "title")
+
+#: The command that opens a tool, and how it may show the record it opens.
+_OPEN_TOOL = "open_tool"
+_SHOWS = ("live", "recorded")
 
 #: Most commands one row lists; CANOPY refuses a longer batch, and the row
 #: says how many more there were rather than listing them.
@@ -186,7 +200,7 @@ def window_read_calls(body: bytes) -> dict[str, None]:
     return reads
 
 
-def command_rows(commands: object) -> tuple[list[dict[str, str]], int]:
+def command_rows(commands: object) -> tuple[list[dict[str, Any]], int]:
     """The commands a call sent, as a row lists them.
 
     Args:
@@ -194,23 +208,44 @@ def command_rows(commands: object) -> tuple[list[dict[str, str]], int]:
             list lists nothing.
 
     Returns:
-        ``(rows, more)``: one ``{"cmd", "key"?}`` per command, up to
+        ``(rows, more)``: one ``{"cmd", "key"?, "record"?}`` per command, up to
         :data:`MAX_ROW_COMMANDS`, and how many commands past that were not
         listed. A verb that is not a string reads ``?``.
     """
     if not isinstance(commands, list):
         return [], 0
-    rows: list[dict[str, str]] = []
+    rows: list[dict[str, Any]] = []
     for command in commands[:MAX_ROW_COMMANDS]:
         if not isinstance(command, dict):
             rows.append({"cmd": "?"})
             continue
-        row = {"cmd": _text(command.get("cmd")) or "?"}
+        row: dict[str, Any] = {"cmd": _text(command.get("cmd")) or "?"}
         key = _subject(command.get("args"))
         if key is not None:
             row["key"] = key
+        if row["cmd"] == _OPEN_TOOL:
+            record = _opened_record(command.get("args"))
+            if record is not None:
+                row["record"] = record
         rows.append(row)
     return rows, max(0, len(commands) - MAX_ROW_COMMANDS)
+
+
+def _opened_record(args: object) -> dict[str, Any] | None:
+    """The record an ``open_tool`` opens: its number, its entry and how it is shown.
+
+    ``None`` when ``args`` names no record. A ``show`` CANOPY does not know is left out.
+    """
+    if not isinstance(args, dict):
+        return None
+    source = _text(args.get("record"))
+    named = parse_source(source) if source is not None else None
+    if named is None:
+        return None
+    record: dict[str, Any] = {"n": named[0], "entry": named[1]}
+    if args.get("show") in _SHOWS:
+        record["show"] = args["show"]
+    return record
 
 
 def _first_text(fields: tuple[str, ...], args: dict[str, Any]) -> str | None:
@@ -307,6 +342,19 @@ def _answer_result(message: dict[str, Any]) -> dict[str, Any] | None:
     return result
 
 
+def _named(value: object, fields: tuple[str, ...]) -> dict[str, str]:
+    """Those of *fields* that *value* holds as non-empty strings, capped."""
+    if not isinstance(value, dict):
+        return {}
+    return {f: t for f in fields if (t := _text(value.get(f))) is not None}
+
+
+def _lists_tool_channels(document: dict[str, Any]) -> bool:
+    """Whether the reply's channels are a tool's: objects, where a screen's are names."""
+    channels = document.get("channels")
+    return isinstance(channels, list) and bool(channels) and isinstance(channels[0], dict)
+
+
 def record_outcome(message: dict[str, Any]) -> dict[str, Any]:
     """What a JSON-RPC answer to a window read returned.
 
@@ -314,8 +362,10 @@ def record_outcome(message: dict[str, Any]) -> dict[str, Any]:
         message: The JSON-RPC response whose id matched the call.
 
     Returns:
-        ``{"status": "read", "screen"?}`` for a record, with the screen's
-        category, id and title as far as the header carried them;
+        ``{"status": "read", "screen"?}`` for a screen's record, with the
+        screen's category, id and title as far as the header carried them;
+        ``{"status": "read", "tool", "mode"?}`` for a tool's record, with the
+        tool's id and title likewise;
         ``{"status": "unavailable", "reason"?}`` for an unavailable window;
         ``{"status": "error"}`` for a failed call or anything else.
     """
@@ -331,11 +381,16 @@ def record_outcome(message: dict[str, Any]) -> dict[str, Any]:
         return outcome
     outcome = {"status": READ_STATUS}
     header = document.get("header")
-    screen = header.get("screen") if isinstance(header, dict) else None
-    if isinstance(screen, dict):
-        named = {f: t for f in _SCREEN_FIELDS if (t := _text(screen.get(f))) is not None}
-        if named:
-            outcome["screen"] = named
+    if not isinstance(header, dict):
+        if _lists_tool_channels(document):
+            outcome["tool"] = {}
+    elif is_tool(header):
+        outcome["tool"] = _named(header.get("tool"), _TOOL_FIELDS)
+        mode = _text(header.get("mode"))
+        if mode is not None:
+            outcome["mode"] = mode
+    elif screen := _named(header.get("screen"), _SCREEN_FIELDS):
+        outcome["screen"] = screen
     return outcome
 
 

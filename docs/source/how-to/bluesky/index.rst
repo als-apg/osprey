@@ -46,6 +46,9 @@ agent and a human approval step in front.
    :doc:`/how-to/control-systems/use-virtual-accelerator`
       The simulated facility the tutorial runs against.
 
+   :doc:`/architecture/toolkits`
+      How Bluesky is integrated, beside pyAML and the optimizer.
+
 .. toctree::
    :hidden:
 

@@ -1,8 +1,8 @@
 """Screen records among a logbook entry's attachments.
 
-A screen record is a JSON document that says what one CANOPY screen showed at one
-moment. ``screen-record.schema.json`` beside this module defines it, a copy taken from
-CANOPY at the pinned commit; never edit it here.
+A screen record is a JSON document that says what one CANOPY screen, or one view of a
+plotting tool, showed at one moment. ``screen-record.schema.json`` beside this module
+defines it, a copy taken from CANOPY at the pinned commit; never edit it here.
 
 An attachment is recognised by its content, not its name. Anything that is not a valid
 record is an ordinary attachment, so the ``parse_*`` functions answer ``None`` and never
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cache
@@ -132,14 +133,17 @@ def write_record_list(records: Sequence[ScreenRecord]) -> bytes:
             file would be larger than :data:`MAX_LIST_BYTES`.
     """
     if not 1 <= len(records) <= MAX_RECORDS:
-        raise ValueError(f"an entry holds 1 to {MAX_RECORDS} screen records, not {len(records)}")
+        raise ValueError(
+            f"an entry holds 1 to {MAX_RECORDS} screen and tool records, not {len(records)}"
+        )
     joined = ",".join(record.text for record in records)
     data = (
         f'{{"format":"{_LIST_FORMAT}","version":{_LIST_VERSION},"records":[{joined}]}}'
     ).encode()
     if len(data) > MAX_LIST_BYTES:
         raise ValueError(
-            f"the screen records take {len(data)} bytes together, the limit is {MAX_LIST_BYTES}"
+            f"the screen and tool records take {len(data)} bytes together, "
+            f"the limit is {MAX_LIST_BYTES}"
         )
     return data
 
@@ -153,24 +157,38 @@ def digest(record: ScreenRecord, *, n: int, attachment: str) -> dict[str, Any]:
         attachment: The id of the list file that holds it.
 
     Returns:
-        The digest. ``channels`` are the distinct names in order of first appearance,
-        without the screen's local channels; ``channelsTruncated`` says that names past
+        The digest, which holds ``screen`` for a screen and ``kind``, ``tool``, ``mode``,
+        ``summary``, ``stripCharts`` and ``curves`` for a tool. ``channels`` are the
+        distinct names in order of first appearance, in whatever role a tool uses them and
+        without a screen's local channels; ``channelsTruncated`` says that names past
         :data:`MAX_DIGEST_CHANNELS` were left out.
     """
     data = record.data
-    names = list(
-        dict.fromkeys(
-            channel["name"]
+    shown: dict[str, Any]
+    if data.get("kind") == "tool":
+        channels = data["channels"]
+        shown = {
+            "kind": "tool",
+            "tool": {key: data["tool"][key] for key in ("id", "title", "settingsVersion")},
+            "mode": data["mode"],
+            "summary": data["summary"],
+            "stripCharts": data["stripCharts"],
+            "curves": _curve_digests(data),
+        }
+    else:
+        channels = [
+            channel
             for widget in data["widgets"]
             for channel in widget["channels"]
             if not channel["local"]
-        )
-    )
+        ]
+        shown = {"screen": {key: data["screen"][key] for key in ("category", "id", "rev", "title")}}
+    names = list(dict.fromkeys(channel["name"] for channel in channels))
     return {
         "n": n,
         "version": data["version"],
         "attachment": attachment,
-        "screen": {key: data["screen"][key] for key in ("category", "id", "rev", "title")},
+        **shown,
         "target": data["target"],
         "origin": data["origin"],
         "valueSource": data["valueSource"],
@@ -179,6 +197,43 @@ def digest(record: ScreenRecord, *, n: int, attachment: str) -> dict[str, Any]:
         "channelsTruncated": len(names) > MAX_DIGEST_CHANNELS,
         "channels": names[:MAX_DIGEST_CHANNELS],
     }
+
+
+def _curve_digests(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """The curves of a tool record in order; a trail only counts in its parent's ``trails``.
+
+    ``connected`` is ``None`` for a formula, and for a channel the record lists with more
+    than one state.
+    """
+    states: dict[str, set[bool | None]] = {}
+    for channel in data["channels"]:
+        states.setdefault(channel["name"], set()).add(channel["connected"])
+    trails = Counter(curve["parent"] for curve in data["curves"] if curve["role"] == "trail")
+
+    def connected(name: str | None) -> bool | None:
+        found = states.get(name, set()) if name is not None else set()
+        return next(iter(found)) if len(found) == 1 else None
+
+    def reference(curve: dict[str, Any]) -> dict[str, Any] | None:
+        stated = curve["reference"]
+        keys = ("kind", "channel", "seconds", "time", "recorded")
+        return None if stated is None else {key: stated[key] for key in keys}
+
+    return [
+        {
+            "label": curve["label"],
+            "channel": curve["channel"],
+            "role": curve["role"],
+            "connected": connected(curve["channel"]),
+            "time": curve["time"],
+            "counts": curve["counts"],
+            "reference": reference(curve),
+            "recorded": curve["recorded"],
+            "trails": trails[curve["id"]],
+        }
+        for curve in data["curves"]
+        if curve["role"] != "trail"
+    ]
 
 
 @cache

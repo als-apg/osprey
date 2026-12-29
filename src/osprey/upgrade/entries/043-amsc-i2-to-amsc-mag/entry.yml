@@ -1,0 +1,10 @@
+row: deployment
+format: 43
+kind: guided
+refuse_from: "2026.12"
+files: ["providers.yml", "profile.yml", "tiers/*.yml", "profiles/*.yml", "**/*.yml", "**/*.yaml", "agent/agents/*.md"]
+note: >-
+  The service behind the provider `amsc-i2` was switched off. Replace the
+  provider and the names of its models by those of `amsc-mag`, or of another
+  provider. `amsc-mag` needs an account and a key of its own, and it receives
+  the user's name with each call unless you turn that off.

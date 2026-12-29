@@ -21,10 +21,8 @@ from pathlib import Path
 
 import pytest
 import yaml
-from click.testing import CliRunner
 
 from osprey import repo_layout
-from osprey.cli.init_cmd import init
 from tests._builds import copy_build, init_project, strip_machine
 from tests._preset_data import packaged_facility_dir
 from tests.cli._lifecycle_build import invoke_build
@@ -59,12 +57,6 @@ def _built_text(repo: Path) -> str:
     assert row["body"].strip() in claude_md
     assert not _legacy_built_rule(repo).exists()
     return row["body"]
-
-
-def _body(text: str) -> str:
-    from osprey.cli.templates.claude_code import _FRONTMATTER
-
-    return _FRONTMATTER.sub("", text, count=1)
 
 
 @pytest.fixture(scope="module")
@@ -140,43 +132,10 @@ def test_the_edited_rule_survives_a_wiped_build(tmp_path, built_repo):
     assert _built_text(repo).strip() == edited.strip()
 
 
-def test_a_build_only_rule_is_migrated_into_the_source_zone(tmp_path, built_repo):
-    """A repo from before the move keeps the text it only had in ``build/``.
-
-    The deployment repos that exist today have no ``rules/`` directory and an
-    edited ``build/.claude/rules/facility.md``. ``osprey init --revalidate`` has
-    to rescue that file rather than let the next build render over it.
-    """
-    repo = copy_build(built_repo, tmp_path)
-
-    # The shape of a repo built before the rule moved: no source-zone copy, the
-    # library rule selected by its bare name, and the operator's own text in the
-    # disposable zone.
-    _source_rule(repo).unlink()
-    profile = repo / "profile.yml"
-    profile.write_text(
-        profile.read_text(encoding="utf-8") + "\nrules:\n  - safety\n  - facility\n",
-        encoding="utf-8",
-    )
-    custom = "# Legacy Facility\n\nEdited in build/ years ago.\n"
-    _legacy_built_rule(repo).parent.mkdir(parents=True, exist_ok=True)
-    _legacy_built_rule(repo).write_text(custom, encoding="utf-8")
-
-    # `osprey init --revalidate` moves it into the profile and deletes the
-    # retired list; the build carries it from there.
-    revalidated = CliRunner().invoke(init, [str(repo), "--revalidate"])
-    assert revalidated.exit_code == 0, revalidated.output
-    assert "\nrules:" not in profile.read_text(encoding="utf-8")
-    _build(repo)
-
-    assert _body(_source_rule(repo).read_text(encoding="utf-8")) == custom
-    assert _built_text(repo).strip() == custom.strip()
-
-
 def test_the_seeder_reads_nothing_from_a_render():
     """Only ``osprey init`` seeds the description, and there is no render yet; a
-    copy left in ``build/`` by an older repo is ``osprey init --revalidate``'s to
-    rescue, so the seeder takes no render to read."""
+    copy left in ``build/`` by an older repo is ``osprey upgrade``'s to rescue,
+    so the seeder takes no render to read."""
     import inspect
 
     from osprey.cli.build_persistence import ensure_profile_facility_rule

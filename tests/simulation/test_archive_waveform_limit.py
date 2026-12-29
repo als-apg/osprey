@@ -735,21 +735,6 @@ def test_a_cadence_off_the_tail_grid_is_refused(cadence):
         _knobs(waveform_reduced_cadence_sec=cadence).validate()
 
 
-def test_the_key_that_slowed_every_waveform_is_refused_by_its_new_name():
-    """A config that states the earlier key is not read as if it stated nothing."""
-    with pytest.raises(ValueError) as refusal:
-        SeedKnobs.from_config({"va_archiver": {**SMALL, "waveform_cadence_sec": 3600}})
-
-    message = str(refusal.value)
-    assert "va_archiver.waveform_cadence_sec is now va_archiver.waveform_reduced_cadence_sec" in (
-        message
-    )
-    assert "stored whole" in message
-    assert SeedKnobs.from_config({"va_archiver": {**SMALL, "waveform_cadence_sec": None}}) == (
-        _knobs()
-    )
-
-
 def test_the_seed_slows_the_reduced_waveform_and_no_other(small_archive):
     """The reduced image is stored on the hour; the line, stored whole, at the
     tail cadence as without the key. Each trace sits on an instant that also

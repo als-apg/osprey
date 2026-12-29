@@ -1,0 +1,1 @@
+- "`personas/readonly.yml` and `tiers/readonly.yml` both exist; keep one as `tiers/readonly.yml` and delete `personas/readonly.yml`"

@@ -1,0 +1,1 @@
+- '`profiles/control-room.yml` line 2 states `modules.web_terminals.image_source`, and the web terminals are now pulled at `2026.11`, no longer at `latest` in the build of `profiles/control-room.yml`: state `modules.web_terminals.image_tag` under `config:`.'
