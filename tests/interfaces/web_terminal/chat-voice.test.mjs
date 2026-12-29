@@ -2,7 +2,8 @@
 /**
  * Unit tests for chat-voice.js, the Simple-view chat's voice input, down to
  * the browser and the server it talks to (chat-voice-record.js,
- * chat-voice-listen.js and chat-client.js are the real ones):
+ * chat-voice-listen.js and chat-client.js are the real ones; what the
+ * recorder does when it fails is in chat-voice-record.test.mjs):
  *   npx vitest run tests/interfaces/web_terminal/chat-voice.test.mjs
  *
  * The microphone, MediaRecorder, AudioContext, ResizeObserver and `fetch` are
@@ -22,45 +23,9 @@ import {
   initChatVoice,
 } from '../../../src/osprey/interfaces/web_terminal/static/js/chat-voice.js';
 import { LISTEN } from '../../../src/osprey/interfaces/web_terminal/static/js/chat-voice-listen.js';
-import { MAX_RECORDING_MS } from '../../../src/osprey/interfaces/web_terminal/static/js/chat-voice-record.js';
+import { getUserMedia, micIsOn, openMicrophone, stubRecording, tracks } from './_voice-fake.mjs';
 
 // ---- the browser's audio ---- //
-
-/** Every microphone track handed out, in order. */
-/** @type {Array<{ live: boolean, stop: () => void, onended: (() => void) | null }>} */
-let tracks = [];
-const micIsOn = () => tracks.some((track) => track.live);
-const getUserMedia = vi.fn();
-/** The browser hands over a microphone. */
-function openMicrophone() {
-  const track = { live: true, stop: () => void (track.live = false), onended: null };
-  tracks.push(track);
-  return { getTracks: () => [track] };
-}
-
-/** One chunk of "audio" per recording. */
-class FakeRecorder extends EventTarget {
-  /** @type {FakeRecorder[]} */
-  static made = [];
-  static breaks = false;
-  /** @param {string} type */
-  static isTypeSupported(type) {
-    return type === 'audio/webm';
-  }
-  /** @param {any} _stream @param {{ mimeType: string }} options */
-  constructor(_stream, { mimeType }) {
-    super();
-    this.mimeType = mimeType;
-    FakeRecorder.made.push(this);
-  }
-  start() {
-    if (FakeRecorder.breaks) throw new DOMException('The track is ended', 'InvalidStateError');
-  }
-  stop() {
-    this.dispatchEvent(Object.assign(new Event('dataavailable'), { data: new Blob(['audio']) }));
-    this.dispatchEvent(new Event('stop'));
-  }
-}
 
 /** The processor is driven by hand. */
 class FakeAudioContext {
@@ -190,18 +155,14 @@ beforeEach(() => {
   container.getClientRects = () => /** @type {any} */ (shown ? [{}] : []);
   textarea = /** @type {HTMLTextAreaElement} */ (container.querySelector('textarea'));
 
-  tracks = [];
   shown = true;
   resized = [];
   notices = [];
   spoken = [];
-  FakeRecorder.made = [];
-  FakeRecorder.breaks = false;
   FakeAudioContext.made = [];
   FakeAudioContext.resumesTo = 'running';
-  getUserMedia.mockReset().mockImplementation(async () => openMicrophone());
   transcribe.mockReset().mockResolvedValue(answer({ text: 'read the beam current' }));
-  vi.stubGlobal('MediaRecorder', FakeRecorder);
+  stubRecording();
   vi.stubGlobal('AudioContext', FakeAudioContext);
   vi.stubGlobal(
     'ResizeObserver',
@@ -215,7 +176,6 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (/** @type {string} */ url, /** @type {any} */ init) =>
     url === '/api/speech/status' ? answer(status) : transcribe(url, init)
   );
-  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } });
 
   setChatNoticeSink((text) => Boolean(notices.push(text)));
   undo = [onChat('notice', ({ text }) => void spoken.push(text))];
@@ -329,7 +289,6 @@ describe('holding the icon', () => {
     ['a hidden page', hidePage],
     ['the chat leaving the screen', leaveScreen],
     ['a lock of the message box', () => void (textarea.disabled = true)],
-    ['a recorder that fails midway', () => FakeRecorder.made[0].dispatchEvent(new Event('error'))],
   ])('%s turns the microphone off and drops the recording', async (_what, end) => {
     await start(['button']);
     press();
@@ -341,48 +300,6 @@ describe('holding the icon', () => {
     expect(micIsOn()).toBe(false);
     expect(icon.dataset.state).toBe('idle');
     expect(transcribe).not.toHaveBeenCalled();
-  });
-
-  test.each([
-    [
-      'a refused microphone',
-      () => getUserMedia.mockRejectedValueOnce(new DOMException('', 'NotAllowedError')),
-      /^The microphone could not be opened/,
-    ],
-    [
-      'a recorder that cannot start',
-      () => (FakeRecorder.breaks = true),
-      /^Recording could not start: The track is ended/,
-    ],
-  ])('%s is said, and the next hold starts afresh', async (_what, fail, message) => {
-    await start(['button']);
-    fail();
-    await hold();
-    expect(micIsOn()).toBe(false);
-    expect(notices).toEqual([expect.stringMatching(message)]);
-    FakeRecorder.breaks = false;
-    await hold();
-    expect(textarea.value).toBe('read the beam current');
-  });
-
-  test('a release before the microphone opened leaves it off', async () => {
-    /** @type {(stream: any) => void} */
-    let grant = () => {};
-    getUserMedia.mockReturnValue(new Promise((resolve) => (grant = resolve)));
-    await start(['button']);
-    await hold();
-    grant(openMicrophone());
-    await settle();
-    expect(micIsOn()).toBe(false);
-    expect(icon.dataset.state).toBe('idle');
-  });
-
-  test('a recording ends by itself after a minute, and is sent', async () => {
-    await start(['button']);
-    press();
-    await settle(MAX_RECORDING_MS);
-    expect(micIsOn()).toBe(false);
-    expect(transcribe).toHaveBeenCalledTimes(1);
   });
 
   test('only the main button of the pointer holds it', async () => {
