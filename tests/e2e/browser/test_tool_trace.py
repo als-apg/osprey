@@ -384,13 +384,21 @@ def _covers_its_period(view: dict[str, Any]) -> None:
     The input's curve can have a hole: the demo's archive begins to record a few minutes
     after the last sample it was filled with.
     """
+    beam = _curve(view, BEAM)
     (mirror,) = (curve for curve in view["curves"] if curve["expression"] == MIRROR)
-    formula, beam = (
-        [t for t in view["columns"][curve["data"]["t"]] if t is not None]
-        for curve in (mirror, _curve(view, BEAM))
-    )
-    for have, want in ((formula, beam), (beam, formula)):
-        far = [t for t in want if min(abs(t - at) for at in have) >= 30_000]  # About three samples.
+    start, end = (at.timestamp() * 1000 for at in _span(beam))
+
+    def times(curve: dict[str, Any]) -> list[float]:
+        t, y = (view["columns"][curve["data"][use]] for use in ("t", "y"))
+        valued = (at for at, value in zip(t, y, strict=True) if value is not None)
+        # A record also has the points next to the period.
+        return [at for at in valued if start <= at <= end]
+
+    formula, samples = times(mirror), times(beam)
+    assert formula and samples
+    near = 30_000  # In ms, about three samples.
+    for have, want in ((formula, samples), (samples, formula)):
+        far = [t for t in want if min(abs(t - at) for at in have) >= near]
         assert not far, [f"{datetime.fromtimestamp(t / 1000, UTC):%FT%TZ}" for t in far]
 
 
