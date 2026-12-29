@@ -396,11 +396,15 @@ async function readCard(id) {
 
 /* ---- answers ---- */
 
+/** The refusals of an approval that say the card on screen no longer holds. */
+const CARD_IS_OLD = new Set(['stopped_since', 'request_changed']);
+
 /**
  * Approve or decline the selected request; every answer re-reads the listing
  * and the chip. An approval carries the `view_id` of the card on screen. When a
- * stop has made that card old, nothing stays selected: the operator selects
- * the request again and reads a new card, so a second press approves nothing.
+ * stop or a changed request has made that card old, nothing stays selected: the
+ * operator selects the request again and reads a new card, so a second press
+ * approves nothing.
  * @param {'approve'|'decline'} kind
  */
 async function answer(kind) {
@@ -435,7 +439,7 @@ async function answer(kind) {
     if (!mine.isCurrent()) return;
     const text = refusalText(err);
     view.status = { tone: 'refused', text };
-    if (err instanceof TargetRequestError && err.detail?.reason === 'stopped_since') {
+    if (err instanceof TargetRequestError && CARD_IS_OLD.has(err.detail?.reason ?? '')) {
       view.selected = null;
       view.card = null;
       view.vacated = text;

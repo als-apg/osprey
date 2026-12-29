@@ -395,29 +395,30 @@ describe('the answers', () => {
     expect(approveBtn().disabled).toBe(false);
   });
 
-  test('an approval on an old card selects nothing until its request is read again', async () => {
-    const phrase = 'This card is out of date. Select the request again to review it.';
-    posts[BASE] = [
-      new chip.TargetRequestError('HTTP 409', 409, { reason: 'stopped_since', phrase }),
-    ];
-    openWriteRequestReview();
-    await flush();
-    cards[A] = cardOf(A, { view_id: 'v-new' });
-    approveBtn().click();
-    await flush();
-    // The second half of a double click finds nothing to approve.
-    approveBtn().click();
-    await flush();
-    expect(posted()).toHaveLength(1);
-    expect(detail().textContent).toContain(phrase);
-    expect(approveBtn().disabled).toBe(true);
+  test.each(['stopped_since', 'request_changed'])(
+    'an approval refused %s selects nothing until its request is read again',
+    async (reason) => {
+      const phrase = 'This card is out of date. Select the request again to review it.';
+      posts[BASE] = [new chip.TargetRequestError('HTTP 409', 409, { reason, phrase })];
+      openWriteRequestReview();
+      await flush();
+      cards[A] = cardOf(A, { view_id: 'v-new' });
+      approveBtn().click();
+      await flush();
+      // The second half of a double click finds nothing to approve.
+      approveBtn().click();
+      await flush();
+      expect(posted()).toHaveLength(1);
+      expect(detail().textContent).toContain(phrase);
+      expect(approveBtn().disabled).toBe(true);
 
-    items()[0].click();
-    await flush();
-    approveBtn().click();
-    await flush();
-    expect(posted()[1].json.view_id).toBe('v-new');
-  });
+      items()[0].click();
+      await flush();
+      approveBtn().click();
+      await flush();
+      expect(posted()[1].json.view_id).toBe('v-new');
+    }
+  );
 
   test('Approve stays off on a card the server refuses, which says why', async () => {
     cards[A] = cardOf(A, {

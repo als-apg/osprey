@@ -44,7 +44,6 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-from osprey import control_view
 from osprey import write_authorization as approval
 from osprey.interfaces.web_terminal import control_context_owner
 from osprey.interfaces.web_terminal.routes import write_authorizations as routes
@@ -197,7 +196,7 @@ def put_request(directory: Path, **fields: Any) -> wa.WriteRequest:
 
 def approve(client, request_id: str, view: str | None = "now"):
     """Approve as the review dialog does: on a card read now, or on *view*."""
-    seen = control_view.view_id() if view == "now" else view
+    seen = read_card(client, request_id).get("view_id") if view == "now" else view
     return client.post(
         "/api/terminal/write-authorizations",
         json={"request_id": request_id, "session_id": SESSION, "view_id": seen},
@@ -750,7 +749,7 @@ class TestStopping:
 
 
 class TestTheCardApprovedOn:
-    """An approval counts only on a card read after the last write of the record."""
+    """An approval counts only on a card read after the last write of the record and the request."""
 
     @pytest.mark.parametrize("stopped", [[TARGET], "all"])
     def test_a_card_from_before_a_stop_approves_nothing(self, client, requests_dir, stopped):
@@ -804,6 +803,39 @@ class TestTheCardApprovedOn:
         }
         (grant,) = own_grants()
         assert grant.revoked is not None
+
+    @pytest.mark.parametrize(
+        "changed",
+        [
+            {"channels": {"SR:A": {"min": 1.0, "max": 9.0}}},
+            {"steps": 13},
+            {"completion": "restore"},
+        ],
+        ids=["channels", "steps", "completion"],
+    )
+    def test_a_request_the_program_changed_since_approves_nothing(
+        self, client, requests_dir, changed
+    ):
+        request = put_request(requests_dir)
+        seen = read_card(client, request.id)["view_id"]
+        put_request(requests_dir, **(dict(request.to_payload()) | changed))
+
+        response = approve(client, request.id, view=seen)
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"] == {
+            "reason": "request_changed",
+            "phrase": routes.REQUEST_CHANGED_PHRASE,
+        }
+        assert own_grants() == ()
+
+        # The person reads the new card: what it shows is what is granted.
+        shown = read_card(client, request.id)
+        assert approve(client, request.id, view=shown["view_id"]).status_code == 200
+        (grant,) = own_grants()
+        assert grant.steps == shown["steps"]
+        assert {a: (b.min, b.max) for a, b in grant.channels.items()} == {
+            row["address"]: (row["min"], row["max"]) for row in shown["channels"]
+        }
 
     def test_a_page_from_before_the_field_approves_nothing(self, client, requests_dir):
         response = client.post(
