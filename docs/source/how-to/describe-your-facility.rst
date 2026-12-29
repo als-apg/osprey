@@ -53,8 +53,7 @@ The tree
 Every file is optional. A deployment with no ``facility/`` at all builds
 a facility with no channel, and each file added states more. The
 demo preset ships all of them except ``provenance/fixes.yaml``, ``machine_state.yaml``
-and ``imported/``; the
-hello-world preset ships
+and ``imported/``; the hello-world preset ships
 ``identity.yaml``, ``records/channels.yaml``, ``limits.yaml`` and
 ``simulation/behaviours.yaml``.
 
@@ -684,12 +683,10 @@ Machine state
 =============
 
 ``machine_state.yaml`` lists the channels whose values the machine-state app
-saves and compares, for example to find what changed over a shutdown. Each entry
-names a ``channel`` and may state the ``system`` it is shown under, its
-``kind`` and the ``limit`` up to which a change counts as the same. The limit
-has nothing to do with ``limits.yaml`` or with a setpoint's ``tolerance``.
-Without the file nothing else changes. :ref:`how-to-machine-state` has an example
-and says how to choose the channels.
+saves and compares, for example to find what changed over a shutdown. The
+``limit`` of an entry is the change that still counts as the same; it has nothing
+to do with ``limits.yaml`` or with a setpoint's ``tolerance``.
+:ref:`how-to-machine-state` has an example and says how to choose the channels.
 
 Behaviours
 ==========

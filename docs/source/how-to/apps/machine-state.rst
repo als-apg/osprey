@@ -4,21 +4,18 @@
 Machine State
 =============
 
-The machine-state app answers what is different from a moment when the machine
-worked. A **machine state** is the values of a list of channels at one moment.
-Your facility writes the list. You can save a state now, keep it, and compare
-any two moments: the machine now, a saved state, or a past time read from the
-archiver.
+After a shutdown some settings come back with other values, and nobody notices.
+The machine-state app finds them: it compares the machine with a moment when it
+worked and lists the settings that differ, by system.
 
-After a shutdown some settings come back with other values and nobody notices.
-Compare the machine with a state from before the shutdown, and the settings
-that differ are listed by system.
+A **machine state** is the values of a list of channels at one moment. Your
+facility writes the list. Each side of a comparison is the machine now, a state
+you saved, or a past time read from the archiver.
 
-The app reads channels and writes none. A state is never written back to the
-machine. It is also not the **Save** and **Restore** of a CANOPY screen: those
-two buttons keep a few values of one screen so that **Restore** can write them
-again (:doc:`/how-to/canopy/use-screens`). Restore settings with the tools your
-facility uses for it.
+The app never writes to the machine, so it does not put a state back. Restore
+settings with the tools your facility uses for it. The **Save** and **Restore**
+buttons of a CANOPY screen are something else: they keep a few values of that
+screen (:doc:`/how-to/canopy/use-screens`).
 
 Machine states exist for the real machine only, the target the
 :ref:`control-target chip <web-terminal-session-posture>` calls **Live**. On a
@@ -35,14 +32,21 @@ The app ships with OSPREY and is off by default.
 2. Write the list, ``facility/machine_state.yaml`` (below).
 3. Run ``osprey build`` and ``osprey up``.
 
-The **Machine state** view is then in the Channels panel. It needs all three:
-the app on that login, a list with at least one channel, and a configured real
-machine. Without one of them the build goes through and the view is missing. The
-``demo`` preset reaches no real machine: there the view opens, says that the
-login is on the simulator, and shows no states.
+The **Machine state** view is then in the Channels panel of every login that
+shows the app. Without a list, or without a real machine configured, the build
+goes through and the view is missing. On a new ``demo`` deployment the view opens,
+but says that the login is on the simulator.
+
+The app reads the machine from a container of its own. Where the container
+network does not reach your control system, give that container ``network: host``
+(:doc:`build-your-own-app`).
 
 Write the list
 ==============
+
+List what somebody would have to set again: timing, RF, magnets, feedback
+switches. A few hundred channels are fine. A setting that is no channel, such as
+a knob on a front panel or a cable, cannot be listed.
 
 ``facility/machine_state.yaml`` holds one entry per channel. This one uses
 channels of the example facility:
@@ -71,13 +75,12 @@ channels of the example facility:
      limit: {absolute: 1.0}
 
 ``channel``
-   A channel of the facility description. Its unit and label come from there.
-   The channel must hold one value: an array is refused.
+   A channel of the facility description that holds one value, not an array. Its
+   unit and label come from there.
 
 ``system``
    The heading the channel is shown under, in the words your operators use.
-   Systems appear in the order of the list. It is optional: a channel without
-   one is shown under **No system**.
+   Optional. Systems appear in the order of the list.
 
 ``kind``
    ``setting`` (the default) is a value somebody sets. ``switch`` is a setting
@@ -88,18 +91,11 @@ channels of the example facility:
 ``limit``
    The largest change that still counts as the same: ``absolute`` in the
    channel's unit, or ``relative`` as a fraction of the larger value. Only a
-   float or int channel takes one. Without a limit, numbers are the same when
-   they agree to single-precision rounding, and switches and texts when they
-   are identical. Write small numbers with a decimal point, ``1.0e-5``: YAML
-   reads ``1e-5`` as text, and the build refuses it.
+   float or int channel takes one. Without a limit any change counts, except the
+   rounding of a number the archiver keeps in single precision.
 
-A list with an unknown channel, a channel listed twice or a wrong entry stops
-the build, and the message names the channel.
-
-List what somebody would have to set again: timing, RF, magnets, feedback
-switches. A few hundred channels are fine. **What is not in the list is not
-compared**, and a setting that is no channel, such as a knob on a front panel or
-a cable, cannot be listed at all.
+An unknown channel, a channel listed twice or a wrong entry stops the build, and
+the message names the channel.
 
 Tune the list
 -------------
@@ -111,8 +107,9 @@ Find them before you rely on the list:
    which nobody changed the machine. Without :ref:`past times
    <machine-state-past-times>`, save two states an hour apart and compare those.
 2. Look at each channel under *different*. Give it a ``limit`` above its normal
-   movement, make it a ``reading``, or take it out.
-3. Repeat with two other moments until the group is short.
+   movement, make it a ``reading``, or take it out. Then run
+   ``osprey build`` and ``osprey up`` again.
+3. Repeat with two other moments until few channels are left.
 
 Save a state
 ============
@@ -125,18 +122,16 @@ To save a past moment, compare that time first (next section). The button then
 reads **Save state…** and offers that time beside now.
 
 Mark the state everybody should compare with as the **reference**, in the save
-dialog or under the … button of a saved state. There is one reference for
-all logins.
+dialog or under the ⋯ button of a saved state. There is one reference for all
+logins.
 
-Every login of the deployment sees the same states, with the person who saved
-each. **Delete…** under the … button removes a state for all of them. The
-reference has to lose its mark first. A deleted state cannot be brought back.
+Saved states are shared: every login that shows the app sees them, with the
+person who saved each. **Delete…** under the ⋯ button removes a state for
+everybody, for good. On a login whose tier is ``never`` the view compares and
+cannot save, mark or delete (:doc:`/how-to/web-terminal/multi-user/tiers`).
 
 The states are files in ``var/state/machine-state/machine-state/`` of the
 deployment. A build, a restart and ``osprey reset`` leave them there.
-
-A login whose tier is ``never`` can compare, but its view cannot save, mark or
-delete (:doc:`/how-to/web-terminal/multi-user/tiers`).
 
 Compare
 =======
@@ -157,48 +152,38 @@ The Machine state view on channels of the example facility, with made-up
 values. Captured with OSPREY |captured_machine_state|.
 
 The view opens with the reference on the left, or the newest state when none is
-marked, and the machine now on the right.
-Press a side to choose now, a saved state or a past time. Press a state in the
-sidebar to compare it. **Read again** reads both sides once more.
+marked, and the machine now on the right. Press a side to choose now, a saved
+state or a past time. The values shown are those of the last read: press **Read
+again** for new ones.
 
-Every channel is in exactly one group:
+Every channel is in exactly one group. Press a group to see its channels:
 
 .. list-table::
    :header-rows: 1
-   :widths: 22 78
+   :widths: 30 70
 
    * - Group
      - Meaning
    * - different
-     - Settings and switches that changed by more than their limit, or at all
-       when they have none.
+     - Settings and switches that changed by more than the list allows.
    * - readings differ
      - The same for readings.
-   * - no answer
-     - The channel did not answer when it was read. Its server may be off.
-   * - not archived
-     - The archiver does not hold the channel.
-   * - no value then
-     - The archiver holds the channel but gave no value from the year before
-       that time.
-   * - archive unclear
-     - The archiver gave no value and did not say whether it holds the channel.
+   * - no answer, not archived, no value then, archive unclear
+     - The control system or the archiver gave no value for at least one side.
    * - not comparable
-     - The control system calls a value invalid, a value is an array or not a
-       number, one side is text and the other a number, or the units differ.
+     - A value is invalid, an array or not a number, or the two differ in type or
+       unit.
    * - not in both lists
-     - The channel was added to the list, or taken out, after one of the states
-       was saved.
+     - The channel was added to the list, or taken out, after a state was saved.
    * - same
      - Compared, and not different.
 
-Press a group to see its channels. Select a channel for the time each value was
+Select a channel for the reason it was not compared, the time each value was
 sampled, its alarm and, where the deployment has a put log, who wrote it last.
-With a :ref:`channel directory <channel-finder-directory>` the channel opens its
-own page.
 
 **No difference does not mean that the machine is the same.** It means that the
-compared channels of the list agree. Look at the groups without a value as well.
+channels that were compared agree. Look at the groups that were not compared as
+well, and remember what the list does not hold.
 
 After a shutdown
 ----------------
@@ -218,14 +203,13 @@ Past times
 ==========
 
 Past times are read from the EPICS Archiver Appliance that the deployment's
-``archiver`` section names
-(:doc:`/how-to/control-systems/use-connectors`). With another archiver, or with
-none, the view says that past times are not available. Saving, and comparing
-saved states with now, work without one.
+``archiver`` section names (:doc:`/how-to/control-systems/use-connectors`). The
+app takes the last value from the year before the time you ask for. With another
+archiver, or with none, the view says that past times are not available. Saving,
+and comparing saved states with now, work without one.
 
-The app reads the archiver from a container of its own. If your archiver asks
-for a login or uses a certificate the image does not trust, name the variable
-and mount the file for that container too:
+If the ``archiver`` section names an ``auth`` variable or a ``tls.ca_bundle``,
+give both to the app's container too, under the same name and the same path:
 
 .. code-block:: yaml
 
@@ -239,39 +223,14 @@ and mount the file for that container too:
              - source: /etc/ssl/certs/site-ca.pem
                target: /etc/ssl/certs/site-ca.pem
 
-``env`` takes the name the archiver's ``auth.token_env`` or
-``auth.password_env`` states, and ``target`` is the path its ``tls.ca_bundle``
-states. The app reads both when it starts, so restart it after a change.
-:doc:`build-your-own-app` describes the block, and its ``network: host`` for a
-control system the container network does not reach.
-
 From the agent
 ==============
 
 Ask in your own words: *what is different from the reference*, *which RF
 settings changed since Monday morning*, *save the machine state as "before RF
-work"*. The agent answers from the same states and the same comparison, and
-gives a link that opens the comparison in the view.
+work"*. The agent reads the same states and the same comparison as the view, and
+gives a link that opens the comparison there.
 
-.. list-table::
-   :header-rows: 1
-   :widths: 38 62
-
-   * - Tool
-     - Does
-   * - ``machine_state_status``
-     - Says whether this login can use machine states, whether past times can
-       be read, and which state is the reference.
-   * - ``machine_state_list``
-     - The saved states, newest first.
-   * - ``machine_state_open``
-     - The values of one saved state.
-   * - ``machine_state_compare``
-     - Compares two moments, over the whole list or some systems.
-   * - ``machine_state_save``
-     - Saves a state, now or from a past time.
-   * - ``machine_state_mark``
-     - Marks a saved state as the reference.
-
-The last two ask you to confirm every call, on every tier. The agent cannot
-delete a state or remove the reference mark.
+Saving a state and marking the reference ask you to confirm every time, also on
+a login whose tier is ``never``. The agent cannot delete a state or remove the
+reference mark.

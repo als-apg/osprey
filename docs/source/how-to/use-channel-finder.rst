@@ -729,11 +729,9 @@ The Machine State View
 ----------------------
 
 **Machine state** saves the values of a list of channels on the real machine
-and compares two moments: now, a saved state, or a past time from the archiver.
-It lists the settings that differ, by system, and opens each channel's page
-where there is a ``channel_directory`` section. It writes to no channel. The view
-comes with the machine-state app, on every pipeline: :ref:`how-to-machine-state`
-says how to switch it on and how to write the list.
+and shows which settings differ between two moments: now, a saved state, or a
+past time from the archiver. It writes to no channel. The view comes with the
+machine-state app, on every pipeline (:ref:`how-to-machine-state`).
 
 
 The ``config.yml`` keys for every pipeline, and how the active one is served to
