@@ -761,8 +761,8 @@ def _timeout_capturing_app(
 def test_abort_is_budgeted_above_the_bridges_composed_worst_case() -> None:
     """The shared 15s read timeout is shorter than the abort the bridge composes.
 
-    The bridge's abort is ~20s of poll sleeps PLUS ~62 manager round trips, each
-    bounded by the queueserver client's 2.0s recv timeout -- ~144s worst case (see
+    The bridge's abort is ~20s of poll sleeps PLUS ~65 manager round trips, each
+    bounded by the queueserver client's 2.0s recv timeout -- ~150s worst case (see
     ``queue_relay._ABORT_TIMEOUT``). Under the shared default, a slow-but-answering
     manager makes this relay answer 502 "bridge unreachable" while the bridge is
     still aborting: a false "the bridge is down" on the emergency path, which

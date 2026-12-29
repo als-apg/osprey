@@ -2443,6 +2443,23 @@ def test_abort_refused_by_the_manager_is_a_409(client: TestClient) -> None:
     assert resp.json()["detail"]["code"] == "queue_request_rejected"
 
 
+def test_an_abort_whose_first_disarm_was_skipped_still_disarms(client: TestClient) -> None:
+    """The read ahead of the first disarm got no answer, so that disarm was not
+    sent. The aborted plan is back in the queue: the route turns autostart off."""
+    manager = FakeManager(
+        status=[status_doc(manager_state="paused"), status_doc(manager_state="idle")],
+        queue_get=RequestTimeoutError("silent", {}),
+    )
+    install_abort_backend(manager)
+
+    resp = client.post("/queue/abort")
+
+    assert resp.status_code == 200
+    assert manager.kwargs_for("queue_autostart") == [{"enable": False}]
+    names = manager.method_names()
+    assert names.index("re_abort") < names.index("queue_autostart")
+
+
 async def test_abort_pushes_the_state_change_to_sse_subscribers() -> None:
     """The panel learns what happened from the stream, not from the response.
 

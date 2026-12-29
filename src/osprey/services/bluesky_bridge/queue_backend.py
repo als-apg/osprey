@@ -827,19 +827,22 @@ class QueueBackend:
         env_poll_interval: Seconds between those polls.
         abort_pause_polls: Status polls to wait for the Run Engine to reach the
             paused state during an abort. Multiplied by ``abort_poll_interval``
-            this is the abort's SLEEP budget only (10s at the defaults) — it
+            this is one window's SLEEP budget only (10s at the defaults; the
+            wait for the run to end after ``re_abort`` gets the same) — it
             excludes the manager round trips, so it is not the whole abort's
             latency. The true worst case adds every call the composition makes,
             each bounded by the queueserver client's own per-request timeout
-            (2.0s by default): 1 initial status + 1 initial ``re_pause`` + one
-            status and one ``re_pause`` re-issue per poll + ``re_abort`` + a
-            final status, i.e. ~43 round trips, for ~96s in total at the
-            defaults. That figure is what the layered clients budget against
-            (the bluesky-web sidecar's ``queue_relay._ABORT_TIMEOUT`` and the MCP
-            ``stop_run`` tool both allow 120s); change these defaults and those
-            two must move with them. The sleep budget stays deliberately short
-            regardless — an operator waiting on a halt must get an answer, one
-            way or the other, in seconds.
+            (2.0s by default): 1 initial status + 1 initial ``re_pause`` + 20
+            poll statuses + 19 ``re_pause`` re-issues + ``queue_get`` +
+            ``queue_autostart`` + ``re_abort`` + 20 settle statuses, i.e. 64
+            round trips, for ~148s in total at the defaults. That figure, and
+            the one disarm that the route adds, are what
+            the layered clients budget against (the bluesky-web sidecar's
+            ``queue_relay._ABORT_TIMEOUT`` and the MCP ``stop_run`` tool both
+            allow 180s); change these defaults and those two must move with
+            them. The sleep budget stays deliberately short regardless — an
+            operator waiting on a halt must get an answer, one way or the
+            other, in seconds.
         abort_poll_interval: Seconds between those polls.
         function_timeout: Polling budget for :meth:`function_execute`, in
             seconds. Unlike the abort budget above it counts the whole call
@@ -1246,10 +1249,11 @@ class QueueBackend:
         """Arm or disarm the queue: in autostart mode the manager drains whatever
         it holds, and whatever arrives, without a further start.
 
-        The manager persists the flag in Redis and clears it by itself when a
-        plan is stopped, aborted, halted or fails, and when a pending stop
-        drains the queue — so a halt always leaves the queue disarmed whether
-        or not the bridge got to say so.
+        The manager clears the flag by itself when a plan is stopped, aborted,
+        halted or fails, and when a pending stop drains the queue — so a halt
+        leaves the queue disarmed whether or not the bridge got to say so. It
+        does that a moment after it goes idle. A manager process that has just
+        started comes up with the flag off.
         """
         return await self._call("queue_autostart", enable=enable)
 
@@ -1296,9 +1300,17 @@ class QueueBackend:
            unnamed, because what is being stopped is never worth the stop. It
            costs the abort nothing it did not already risk: a manager that
            would not answer this read would not answer ``re_abort`` either.
-        5. ``re_abort`` — the plan's remaining points are discarded and the
-           queue is left stopped.
-        6. ``status(reload=True)`` polled over the same bounded window until
+        5. ``queue_autostart(False)`` — the disarm. After ``re_abort`` the
+           manager puts the plan back at the front of its queue and goes idle a
+           moment BEFORE it turns its own autostart off; an armed manager can
+           start the aborted plan again in that moment. Off before the abort,
+           it cannot. Best-effort: refused or not answered, the abort goes on.
+           Not sent when the read of step 4 got no answer, so a manager that
+           does not answer is not waited for twice.
+        6. ``re_abort`` — the plan's remaining points are discarded and the
+           queue is left stopped. If the manager refuses it, the plan stays
+           paused and the queue stays disarmed.
+        7. ``status(reload=True)`` polled over the same bounded window until
            the manager leaves the active state, purely to report it. An
            ordinary unwind settles inside the window; a manager still active
            at its end is still running the plan (one that swallowed the abort,
@@ -1316,7 +1328,7 @@ class QueueBackend:
         Returns:
             ``{"aborted": True, "abort_pending", "paused_first", "manager_state",
             "msg", "stopped_item"}``. ``abort_pending`` is True when the manager
-            was still active when the window of step 6 closed, or its state
+            was still active when the window of step 7 closed, or its state
             could not be read: the abort was accepted but the plan has not
             been seen to end, and it may still be running.
             ``msg`` is the manager's own sentence, relayed rather than
@@ -1357,7 +1369,12 @@ class QueueBackend:
                     "nothing left to abort; the queue is idle."
                 )
 
-        stopped_item = await self._running_item_for_abort()
+        stopped_item, manager_answered = await self._running_item_for_abort()
+        if manager_answered:
+            try:
+                await self.autostart(False)
+            except QueueBackendError as exc:
+                logger.warning("could not disarm the queue before the abort: %s", exc)
 
         result = await self._call("re_abort")
 
@@ -1407,14 +1424,16 @@ class QueueBackend:
             )
         return state
 
-    async def _running_item_for_abort(self) -> dict[str, Any] | None:
-        """The paused plan, for naming it afterwards. Never raises.
+    async def _running_item_for_abort(self) -> tuple[dict[str, Any] | None, bool]:
+        """The paused plan, for naming it afterwards, and whether the manager answered.
+
+        Never raises.
 
         Called between the pause and ``re_abort``, where the Run Engine is
         already held: the cost of this read is paid by the unwind, not by the
         stop. A manager that refuses, and an answer carrying no running item,
         both give ``None``, so the abort that follows is never conditional on
-        the read having worked.
+        the read having worked. A refusal is an answer; a timeout is not.
 
         It waits as long as any other call in the composition does, bounded by
         the client's own receive timeout, and is deliberately NOT wrapped in a
@@ -1431,9 +1450,9 @@ class QueueBackend:
             state = await self.items()
         except QueueBackendError as exc:
             logger.warning("could not read the plan being aborted, so it is unnamed: %s", exc)
-            return None
+            return None, not isinstance(exc, QueueUnavailableError)
         running_item = state.get("running_item")
-        return running_item if isinstance(running_item, dict) and running_item else None
+        return (running_item if isinstance(running_item, dict) and running_item else None), True
 
     async def _pause_for_abort(self) -> str | None:
         """Drive the Run Engine to ``paused`` (or observe it go ``idle``).

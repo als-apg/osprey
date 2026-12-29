@@ -2084,10 +2084,10 @@ async def abort_running_plan(
     _record_removal(ACTION_ABORT, owner, stopped_item)
     # The stopped run's draft revision may now be added again unchanged.
     await draft.record_abort(run_id_of(stopped_item) if isinstance(stopped_item, dict) else None)
-    # The manager disarms itself when a plan is aborted; this is the same
-    # disarm said explicitly, so the requeued copy of the aborted plan cannot
-    # be picked up by an autostart the manager had not yet cleared. Best
-    # effort: the abort above is the halt, and it has already happened.
+    # `QueueBackend.abort` disarms before the discard, so an autostart cannot
+    # pick up the requeued copy of the aborted plan. Said again here for the
+    # abort whose first disarm was skipped or failed. Best effort: the abort
+    # above is the halt, and it has already happened.
     try:
         await backend.autostart(False)
     except QueueBackendError as exc:
