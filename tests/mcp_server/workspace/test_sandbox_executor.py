@@ -18,6 +18,7 @@ from osprey.mcp_server.workspace.execution.sandbox_executor import (
 )
 from osprey.stores.artifact_manifest import collect_artifacts
 from tests.mcp_server._zones import zone_away_from_host
+from tests.mcp_server.conftest import WAITING_MESSAGE
 
 
 async def _run_in_sandbox(code, execution_folder, workspace_root, *, timeout=30):
@@ -243,6 +244,18 @@ class TestExecuteSandboxCode:
 
         assert not result.success
         assert "timed out" in result.error_message
+
+    async def test_input_ends_at_once_and_takes_no_message_of_the_server(
+        self, execution_folder, workspace_root, waiting_message
+    ):
+        code = "print('Proceed?')\ninput()\nprint('went on')"
+
+        result = await _run_in_sandbox(code, execution_folder, workspace_root)
+
+        assert not result.success
+        assert result.stdout == "Proceed?\n"
+        assert "EOFError" in result.stderr
+        assert waiting_message() == WAITING_MESSAGE
 
     async def test_execute_validation_failure_returns_error(self, execution_folder, workspace_root):
         code = "import subprocess\nsubprocess.run(['ls'])"

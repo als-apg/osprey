@@ -1471,6 +1471,9 @@ async def _execute_via_local(
             proc = await asyncio.create_subprocess_exec(
                 python_bin,
                 str(script_path),
+                # This server reads its protocol messages from its own standard
+                # input: a script that asked there would take one as its answer.
+                stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=str(project_root),

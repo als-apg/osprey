@@ -7,9 +7,10 @@ by the run's own deadline, or by :data:`CANCEL_DRAIN_CAP_S` when the run has
 none), kill it only when that bound runs out, and re-raise. The in-flight marker
 outlives the child, and the execution record the child wrote is kept.
 
-Every child here is a stub script run by the test interpreter in place of the
+Most children here are a stub script run by the test interpreter in place of the
 wrapped one; it announces its phases by creating files in the execution folder
-and waits on files the test creates. Every test cancels through an anyio
+and waits on files the test creates. The later sections run real wrapped scripts.
+Every test cancels through an anyio
 ``CancelScope``, never ``task.cancel()``, and a test that cancels a running
 child does so only once the spawn call has handed that child to the executor. No test asserts wall time: the
 ``fail_after`` bounds are hang guards, and "was not killed" is read off the
@@ -37,6 +38,7 @@ from osprey.mcp_server.python_executor import executor
 from osprey.mcp_server.python_executor.executor import INFLIGHT_FILE_PREFIX, INFLIGHT_FILE_SUFFIX
 from osprey.services.python_executor.execution.wrapper import ExecutionWrapper
 from osprey_connectors import posture_store
+from tests.mcp_server.conftest import WAITING_MESSAGE
 
 #: Hang guard for every wait in this module; never an assertion about speed.
 HANG_GUARD_S = 60.0
@@ -108,12 +110,20 @@ def _stub(folder: Path, markers: Path, on_sigint: str, *, ignore_sigint: bool = 
 
 
 class _Run:
-    """One ``_execute_via_local`` call against a stub child, cancelled from outside."""
+    """One ``_execute_via_local`` call against a stub child, cancelled from outside.
 
-    def __init__(self, folder: Path, markers: Path, spawned: list[Any]) -> None:
+    With *code* the child is the real wrapped script of a readonly run instead.
+    """
+
+    def __init__(
+        self, folder: Path, markers: Path, spawned: list[Any], code: str | None = None
+    ) -> None:
         self.folder = folder
         self.markers = markers
         self.spawned = spawned
+        self.submitted = (
+            ("print('never runs')", "readwrite") if code is None else (code, "readonly")
+        )
         self.outcome: dict[str, Any] = {}
         #: Set when the spawn call hands the child to the executor; made by
         #: :meth:`cancel` inside its event loop.
@@ -147,6 +157,18 @@ class _Run:
     def go(self, name: str) -> None:
         (self.folder / name).write_text("", encoding="utf-8")
 
+    def finish(self) -> Any:
+        """Run without a cancel and return the executor's result."""
+
+        async def main() -> Any:
+            self.handed_over = anyio.Event()
+            with anyio.fail_after(HANG_GUARD_S):
+                return await executor._execute_via_local(
+                    *self.submitted, {"timeout": 600}, self.folder
+                )
+
+        return anyio.run(main)
+
     def cancel(
         self,
         timeout: float | None,
@@ -163,7 +185,7 @@ class _Run:
             async def runner() -> None:
                 with scope:
                     self.outcome["result"] = await executor._execute_via_local(
-                        "print('never runs')", "readwrite", {"timeout": timeout}, self.folder
+                        *self.submitted, {"timeout": timeout}, self.folder
                     )
                 self.outcome["cancelled_caught"] = scope.cancelled_caught
 
@@ -208,23 +230,26 @@ def make_run(
     monkeypatch: pytest.MonkeyPatch,
     isolated: None,  # noqa: ARG001 - its setup
 ) -> Iterator[Callable[..., _Run]]:
-    """Build a :class:`_Run` whose child is the stub for *on_sigint*.
+    """Build a :class:`_Run` whose child is the stub for *on_sigint*, or the wrapped *code*.
 
     A child a failing test left behind is killed at teardown: every stub loops
     forever until it is interrupted.
     """
     spawned: list[Any] = []
 
-    def _make(on_sigint: str = "os._exit(0)", *, ignore_sigint: bool = False) -> _Run:
+    def _make(
+        on_sigint: str = "os._exit(0)", *, ignore_sigint: bool = False, code: str | None = None
+    ) -> _Run:
         folder = tmp_path / "execution_cancel"
         (folder / "figures").mkdir(parents=True)
         markers = target_state.state_dir()
-        script = _stub(folder, markers, on_sigint, ignore_sigint=ignore_sigint)
-        monkeypatch.setattr(
-            ExecutionWrapper, "create_wrapper", lambda self, code, execution_folder: script
-        )
+        if code is None:
+            script = _stub(folder, markers, on_sigint, ignore_sigint=ignore_sigint)
+            monkeypatch.setattr(
+                ExecutionWrapper, "create_wrapper", lambda self, code, execution_folder: script
+            )
         real_exec = executor.asyncio.create_subprocess_exec
-        run = _Run(folder, markers, spawned)
+        run = _Run(folder, markers, spawned, code)
 
         async def spy_exec(*args: Any, **kwargs: Any) -> Any:
             proc = await real_exec(*args, **kwargs)
@@ -552,3 +577,21 @@ def test_a_run_whose_result_cannot_be_built_raises_its_error(
 
     assert isinstance(outcome.get("error"), RuntimeError)
     assert str(outcome["error"]) == "artifact store unavailable"
+
+
+# ---------------------------------------------------------------------------
+# Standard input
+# ---------------------------------------------------------------------------
+
+
+def test_input_ends_at_once_and_takes_no_message_of_the_server(
+    make_run: Callable[..., _Run], waiting_message: Callable[[], bytes]
+) -> None:
+    """A script that asks is told that nobody can answer, not given a protocol message."""
+    run = make_run(code="print('Proceed?')\ninput()\nprint('went on')")
+
+    result = run.finish()
+
+    assert (result.success, result.stdout) == (False, "Proceed?\n")
+    assert "EOFError" in result.stderr
+    assert waiting_message() == WAITING_MESSAGE

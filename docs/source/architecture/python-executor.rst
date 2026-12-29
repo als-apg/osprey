@@ -197,7 +197,8 @@ Ten safety layers are applied in sequence:
    leaves.
 
 9. **Process isolation**---code always runs in a separate subprocess, never
-   inside the MCP server process.
+   inside the MCP server process. Its standard input is empty: a script cannot
+   ask a question there, and ``input()`` raises ``EOFError`` at once.
 
 10. **Execution timeout**---configurable via
     ``python_executor.execution_timeout_seconds`` (default 600 s). A
