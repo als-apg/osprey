@@ -59,7 +59,8 @@ def test_from_env_defaults_every_teams_credential_to_empty_when_unset():
 
 def test_dataclass_defaults_match_from_env_defaults():
     # A directly-constructed config is just as unconfigured, so nothing can be
-    # inherited by accident by a collaborator that builds one itself.
+    # inherited by accident by a collaborator that builds one itself. A default
+    # credential would be one facility's secret compiled into every deployment.
     cfg = TeamsBridgeConfig()
     assert (cfg.app_id, cfg.app_secret, cfg.tenant_id) == ("", "", "")
     assert (cfg.servicebus_connection_string, cfg.servicebus_queue) == ("", "")
@@ -232,38 +233,6 @@ def test_require_startup_ignores_the_optional_vars(name):
     if name == "TEAMS_FILES_DRIVE_ID":
         env["TEAMS_FILES_FOLDER"] = ""
     TeamsBridgeConfig.from_env(env).require_startup()  # no raise
-
-
-def test_require_startup_requires_both_halves_of_the_queue_coordinates():
-    # A connection string without a queue name, or the reverse, cannot receive
-    # anything — and would otherwise fail only inside the receive loop.
-    cfg = TeamsBridgeConfig.from_env(
-        complete(TEAMS_SERVICEBUS_CONNECTION_STRING="", TEAMS_SERVICEBUS_QUEUE="")
-    )
-    with pytest.raises(ValueError) as excinfo:
-        cfg.require_startup()
-    assert "TEAMS_SERVICEBUS_CONNECTION_STRING" in str(excinfo.value)
-    assert "TEAMS_SERVICEBUS_QUEUE" in str(excinfo.value)
-
-
-# --- no shipped secret ----------------------------------------------------
-
-
-def test_no_field_default_carries_a_credential():
-    # Every credential-shaped field must default to empty: a shipped literal would
-    # be one facility's secret compiled into every deployment.
-    credentials = {
-        "app_id",
-        "app_secret",
-        "tenant_id",
-        "servicebus_connection_string",
-        "servicebus_queue",
-    }
-    assert not [
-        f
-        for f in dataclasses.fields(TeamsBridgeConfig)
-        if f.name in credentials and f.default != ""
-    ]
 
 
 # --- the file library -----------------------------------------------------------

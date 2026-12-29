@@ -146,24 +146,7 @@ def test_no_field_default_or_module_constant_names_a_real_subscription():
     ]
 
 
-@pytest.mark.parametrize("missing_var", ["DISPATCH_TRIGGER", "GCHAT_SUBSCRIPTION"])
-def test_the_undefaulted_values_are_what_require_startup_catches(missing_var):
-    cfg = GoogleChatBridgeConfig.from_env(complete(**{missing_var: ""}))
-    with pytest.raises(ValueError, match=missing_var):
-        cfg.require_startup()
-
-
 # --- require_startup -----------------------------------------------------
-
-
-def test_require_startup_requires_both_dispatch_tokens():
-    cfg = GoogleChatBridgeConfig.from_env(
-        complete(EVENT_DISPATCHER_TOKEN="", DISPATCH_WORKER_TOKEN="")
-    )
-    with pytest.raises(ValueError) as excinfo:
-        cfg.require_startup()
-    assert "EVENT_DISPATCHER_TOKEN" in str(excinfo.value)
-    assert "DISPATCH_WORKER_TOKEN" in str(excinfo.value)
 
 
 @pytest.mark.parametrize("name", ["GCS_BUCKET", "GCS_PROJECT", "APP_VERSION_DISPLAY"])

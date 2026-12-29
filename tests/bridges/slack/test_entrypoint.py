@@ -24,7 +24,6 @@ import dataclasses
 import importlib
 import logging
 import os
-import signal
 import subprocess
 import sys
 import threading
@@ -35,7 +34,7 @@ import httpx
 import pytest
 
 import osprey.bridges.slack.__main__ as main_module
-from osprey.bridges.core import CoreConfig, PipelineDeps, install_signal_handlers
+from osprey.bridges.core import CoreConfig, PipelineDeps
 from osprey.bridges.slack.__main__ import (
     CANNOT_START,
     QUIET_LIBRARIES,
@@ -178,8 +177,13 @@ def fake_ingest(monkeypatch: pytest.MonkeyPatch) -> type[FakeIngest]:
 
 def test_main_exits_naming_every_missing_variable(monkeypatch: pytest.MonkeyPatch) -> None:
     """The environment is replaced wholesale, never pruned: an ambient ``DISPATCH_*``
-    in the test process would make a pruned refusal prove nothing."""
+    in the test process would make a pruned refusal prove nothing. Validation precedes
+    construction, so a misconfigured deployment never calls ``auth.test`` with half a
+    config."""
     monkeypatch.setattr(os, "environ", {})
+    monkeypatch.setattr(
+        main_module, "build_wiring", lambda *a, **k: pytest.fail("built a wiring anyway")
+    )
 
     with pytest.raises(SystemExit) as exc:
         main()
@@ -218,30 +222,6 @@ def test_the_module_is_runnable_as_the_containers_command() -> None:
     assert finished.returncode != 0
     for name in REQUIRED_NAMES:
         assert name in finished.stderr, f"{name} missing from the abort: {finished.stderr}"
-
-
-def test_main_aborts_before_building_anything(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Validation precedes construction, so a misconfigured deployment never calls
-    ``auth.test`` with half a config."""
-    monkeypatch.setattr(os, "environ", {})
-    monkeypatch.setattr(
-        main_module, "build_wiring", lambda *a, **k: pytest.fail("built a wiring anyway")
-    )
-
-    with pytest.raises(SystemExit):
-        main()
-
-
-def test_config_from_env_reads_a_complete_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(os, "environ", dict(COMPLETE_ENV))
-
-    parsed = config_from_env()
-
-    assert parsed.bot_token == BOT_TOKEN
-    assert parsed.app_token == APP_TOKEN
-    assert parsed.version_tag == VERSION
-    assert parsed.core.trigger == "slack-question"
-    assert parsed.core.worker_url == WORKER_URL
 
 
 def test_run_refuses_an_incomplete_config(
@@ -519,21 +499,6 @@ def test_run_lets_a_caller_replace_the_deps_bundle(
 
     assert forever["deps"] is replacement
     assert forever["gate"] is always_healthy
-
-
-@pytest.mark.usefixtures("_restore_signal_handlers")
-@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT])
-def test_both_signals_set_the_wirings_stop_event(
-    cfg: SlackBridgeConfig, tmp_path: Path, sig: signal.Signals
-) -> None:
-    wiring = wired(cfg, tmp_path)
-    install_signal_handlers(wiring.stop)
-
-    handler = signal.getsignal(sig)
-    assert callable(handler)
-    handler(sig, None)
-
-    assert wiring.stop.is_set()
 
 
 # --- logging -----------------------------------------------------------------

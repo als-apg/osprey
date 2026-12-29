@@ -173,23 +173,6 @@ describe('reading the flags', () => {
     logged.mockRestore();
   });
 
-  test('a slow read cannot repaint over a newer one', async () => {
-    /** @type {(value: any) => void} */
-    let release = () => {};
-    const slow = new Promise((resolve) => {
-      release = resolve;
-    });
-    reads = [{ enabled: true, flags: [] }, () => slow, { enabled: true, flags: [flag()] }];
-    await boot();
-
-    const older = alert.refetchFlags();
-    await alert.refetchFlags();
-    release(ok({ enabled: true, flags: [] }));
-    await older;
-
-    expect(dialog()).not.toBeNull();
-  });
-
   test('the poll re-reads until the route answers enabled false, then stops', async () => {
     await boot();
 

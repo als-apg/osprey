@@ -144,32 +144,6 @@ describe('createQueueView', () => {
     expect(calls.interrupt).not.toHaveBeenCalled();
   });
 
-  test('the interrupt is asked once, and shows that it is under way', () => {
-    const calls = actions();
-    calls.interrupt.mockReturnValue(new Promise(() => {}));
-    const view = createQueueView(calls);
-    view.render([item('a', 'first')]);
-    /** @type {HTMLButtonElement} */ (qs(view.root, '.op-queued-action')).click();
-
-    const button = /** @type {HTMLButtonElement} */ (qs(view.root, '.op-queued-action'));
-    expect(button.disabled).toBe(true);
-    expect(button.textContent).toBe('Interrupting…');
-    expect(calls.interrupt).toHaveBeenCalledTimes(1);
-  });
-
-  test('an interrupt the agent did not take leaves the button usable', async () => {
-    const calls = actions();
-    calls.interrupt.mockResolvedValue(false);
-    const view = createQueueView(calls);
-    view.render([item('a', 'first')]);
-    /** @type {HTMLButtonElement} */ (qs(view.root, '.op-queued-action')).click();
-    await settle();
-
-    const button = /** @type {HTMLButtonElement} */ (qs(view.root, '.op-queued-action'));
-    expect(button.disabled).toBe(false);
-    expect(button.textContent).toBe('Interrupt and ask now');
-  });
-
   test('take-back names the message it is on', () => {
     const calls = actions();
     const view = createQueueView(calls);

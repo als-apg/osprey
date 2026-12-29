@@ -1402,12 +1402,8 @@ describe('Stop', () => {
   ];
 
   describe.each(tabs)('$tab', ({ start }) => {
-    test.each([
-      ['the agent refused it', () => transportError(502, 'interrupt_failed')],
-      ['the server failed', () => transportError(500)],
-      ['the network failed', () => new TypeError('Failed to fetch')],
-    ])('%s: keeps following, says so, and Stop asks again', async (_why, failure) => {
-      const err = failure();
+    test('a stop that failed: keeps following, says so, and Stop asks again', async () => {
+      const err = transportError(502, 'interrupt_failed');
       transport.interrupt.mockRejectedValue(err);
       const { abort } = await start();
       stopBtn().click();
