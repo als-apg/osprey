@@ -749,6 +749,11 @@ OSPREY tells you which control target you are on at every step:
   - the stand-in as ``Rehearsal — nothing moves``;
   - the virtual accelerator as ``Virtual — nothing moves``.
 
+  A write tool of your facility's own MCP server is always named as
+  ``Live — writes move hardware``, whatever target you are on, because the live
+  machine's write switch decides it. That row shows no gateway: OSPREY does not
+  know where the server connects.
+
   If the target cannot be read at all, the row says so explicitly instead of
   disappearing. The web terminal names the same targets by what they are
   (*Live*, *Rehearsal*, *Virtual*, or the deployment's own configured names)

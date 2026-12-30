@@ -459,6 +459,20 @@ def test_a_render_without_the_reader_still_renders_the_baseline_line(approval, m
     assert approval._target_line() == BASELINE_LINE
 
 
+@pytest.mark.usefixtures("alive_everything")
+def test_a_reader_older_than_the_hook_renders_the_baseline_line(
+    approval, reader, deployment, monkeypatch
+):
+    """Without the placement rule, no call can be told from a facility server's write."""
+    write_state(deployment)
+    assert approval._target_line({"tool_name": FRAMEWORK_WRITE}) != BASELINE_LINE
+
+    monkeypatch.delattr(reader, "facility_write_target")
+
+    assert approval._target_line({"tool_name": FRAMEWORK_WRITE}) == BASELINE_LINE
+    assert approval._target_line({"tool_name": FACILITY_WRITE}) == BASELINE_LINE
+
+
 def test_a_reader_that_raises_still_renders_the_baseline_line(approval, monkeypatch):
     """Fail-open at the call site too, not only at the import."""
 
@@ -1177,6 +1191,147 @@ def test_end_to_end_a_standin_pointing_elsewhere_prompts_as_the_real_machine(
 
     assert f"Target: {REAL_WORDS} ({STANDIN_ENDPOINT})" in reason
     assert "nothing moves" not in reason
+
+
+# ---------------------------------------------------------------------------
+# a facility server's write tool: the row names the machine the gate judges
+# ---------------------------------------------------------------------------
+
+FACILITY_WRITE = "mcp__plc__set_value"
+#: An application's tool of the same short name. The render lists it in both sets.
+APP_WRITE = "mcp__knob__set_value"
+FRAMEWORK_WRITE = "mcp__controls__channel_write"
+
+_WRITE_PREFIXES = ["mcp__plc__", "mcp__knob__", "mcp__controls__"]
+_WRITES = [FACILITY_WRITE, APP_WRITE, FRAMEWORK_WRITE]
+FACILITY_HOOK_CONFIG = {
+    "server_prefixes": _WRITE_PREFIXES,
+    "framework_prefixes": ["mcp__controls__"],
+    "approval_prefixes": _WRITE_PREFIXES,
+    "write_tools": _WRITES,
+    "governed_tools": _WRITES,
+    "facility_write_tools": [FACILITY_WRITE, APP_WRITE],
+    "app_approvals": {APP_WRITE: {"app": "knob", "prompt": "Set the knob"}},
+}
+
+#: The real machine, the simulator and the stand-in, on a tier that allows writes.
+THREE_TARGETS_SECTION = {
+    "type": "epics",
+    "writes": "allowed",
+    "connector": {"epics": {}, "virtual_accelerator": {}, "standin": {"prefix": "S:"}},
+}
+
+_HEADLINE = "⚠️  OSPREY APPROVAL REQUIRED"
+
+
+def _run_write(tmp_path, hook_runner, make_config, tool, hook="osprey_approval.py"):
+    config = make_config(
+        {
+            "approval": {"enabled": True, "default_policy": "always"},
+            "control_system": THREE_TARGETS_SECTION,
+        }
+    )
+    return hook_runner(
+        hook,
+        tool,
+        {"channel": "RING:QF:SP", "value": 1.5},
+        config_path=config,
+        cwd=tmp_path,
+        hook_config=FACILITY_HOOK_CONFIG,
+    )
+
+
+@pytest.mark.parametrize("reports", [True, False], ids=["server-reports", "no-server-reports"])
+@pytest.mark.parametrize("login_on", ["va", "standin", "live"])
+def test_end_to_end_a_facility_write_names_the_live_machine_wherever_the_login_is(
+    tmp_path, hook_runner, make_config, login_on, reports
+):
+    """The live machine's switch decides the call, so its row names that machine.
+
+    No endpoint stands beside the words, even with the login on live: the gateway
+    a controls server reports is not where the facility's own server connects.
+    """
+    switch = {"live": "asked", "va": "allowed", "standin": "allowed"}
+    if reports:
+        _write_standin_state(tmp_path, login_on, switch)
+    else:
+        write_control_context(
+            tmp_path / "var" / "agent_data", target=login_on, generation=GENERATION, switch=switch
+        )
+
+    rows = ask_reason(_run_write(tmp_path, hook_runner, make_config, FACILITY_WRITE)).split("\n")
+
+    assert rows[0] == f"{_HEADLINE} | Target: {REAL_WORDS}"
+    assert rows[1] == "Tool: set_value | Write switch: asked"
+
+
+def test_end_to_end_a_dispatch_run_names_the_live_machine_for_a_facility_write(
+    tmp_path, hook_runner, make_config, monkeypatch
+):
+    """At ``allowed`` a dispatch run still sends an ask, with the same first row."""
+    monkeypatch.setenv("OSPREY_DISPATCH_RUN", "1")
+    monkeypatch.setenv("OSPREY_CONTROL_OWNER", pin_identity(monkeypatch))
+    _write_standin_state(tmp_path, "va", {"live": "allowed", "va": "allowed"})
+
+    rows = ask_reason(_run_write(tmp_path, hook_runner, make_config, FACILITY_WRITE)).split("\n")
+
+    assert rows[0] == f"{_HEADLINE} | Target: {REAL_WORDS}"
+    assert rows[1] == "Tool: set_value | Write switch: allowed"
+
+
+@pytest.mark.parametrize("tool", [APP_WRITE, FRAMEWORK_WRITE], ids=["application", "framework"])
+@pytest.mark.parametrize(
+    ("login_on", "machine"),
+    [
+        ("va", SIM_WORDS),
+        ("standin", f"{REHEARSAL_WORDS} ({STANDIN_ENDPOINT})"),
+        ("live", f"{REAL_WORDS} ({LIVE_ENDPOINT})"),
+    ],
+)
+def test_end_to_end_every_other_write_names_the_logins_target(
+    tmp_path, hook_runner, make_config, tool, login_on, machine
+):
+    """An application's and the framework's writes land where the login is."""
+    _write_standin_state(tmp_path, login_on, dict.fromkeys(("live", "va", "standin"), "asked"))
+
+    reason = ask_reason(_run_write(tmp_path, hook_runner, make_config, tool))
+
+    assert reason.split("\n")[0] == f"{_HEADLINE} | Target: {machine}"
+
+
+@pytest.mark.parametrize("state", ["live-off", "no-record", "corrupt-record"])
+def test_end_to_end_a_facility_write_the_gate_refuses_raises_no_prompt(
+    tmp_path, hook_runner, make_config, state
+):
+    """With no live switch to read as on, the writes check denies and nobody is asked."""
+    if state != "no-record":
+        _write_standin_state(tmp_path, "va", {"va": "asked"})
+    if state == "corrupt-record":
+        (record,) = tmp_path.rglob("control_context.json")
+        record.write_text("{not json", encoding="utf-8")
+
+    denied = _run_write(
+        tmp_path, hook_runner, make_config, FACILITY_WRITE, hook="osprey_writes_check.py"
+    )
+
+    assert _decision(denied) == "deny"
+    assert _run_write(tmp_path, hook_runner, make_config, FACILITY_WRITE) is None
+
+
+@pytest.mark.parametrize("record", ["missing", "corrupt"])
+@pytest.mark.usefixtures("alive_everything")
+def test_a_facility_write_names_the_live_machine_without_a_readable_record(
+    approval, reader, deployment, monkeypatch, record
+):
+    """A record lost after the gate read it takes nothing from the row."""
+    path = deployment / "hook_config.json"
+    path.write_text(json.dumps(FACILITY_HOOK_CONFIG), encoding="utf-8")
+    monkeypatch.setenv("OSPREY_HOOK_CONFIG", str(path))
+    if record == "corrupt":
+        (state_dir_under(deployment) / reader.RECORD_FILENAME).write_text("{not json")
+
+    assert approval._target_line({"tool_name": FACILITY_WRITE}) == f"Target: {REAL_WORDS}"
+    assert approval._target_line({"tool_name": FRAMEWORK_WRITE}) == BASELINE_LINE
 
 
 # ---------------------------------------------------------------------------
