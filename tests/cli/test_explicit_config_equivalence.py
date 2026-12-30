@@ -219,7 +219,7 @@ class Delta:
 #: Provider catalog entries ``providers.yml`` carries beyond the frozen fixtures.
 #: Every render lists the whole catalog under ``api.providers``, so every document
 #: of every frozen cell gains them.
-_CATALOG_ADDITIONS: tuple[str, ...] = ("vllm",)
+_CATALOG_ADDITIONS: tuple[str, ...] = ("vllm", "bedrock")
 
 #: Every render a demo cell freezes.
 _DEMO_RENDERS = (

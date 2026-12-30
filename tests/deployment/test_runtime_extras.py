@@ -26,6 +26,7 @@ RUNTIME_EXTRAS: tuple[str, ...] = (
     "alarm-state",
     "ariel",
     "ariel-proxy",
+    "bedrock",
     "gchat",
     "optimizer",
     "screen-capture-linux",

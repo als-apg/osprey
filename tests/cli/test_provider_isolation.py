@@ -77,6 +77,7 @@ class TestManagedEnvVars:
         "CLAUDE_CODE_SKIP_BEDROCK_AUTH",
         "CLAUDE_CODE_SKIP_VERTEX_AUTH",
         "CLAUDE_CODE_SKIP_FOUNDRY_AUTH",
+        "AWS_BEARER_TOKEN_BEDROCK",
     }
 
     def test_contains_expected(self):

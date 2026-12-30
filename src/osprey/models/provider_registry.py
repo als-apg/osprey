@@ -101,6 +101,12 @@ _BUILTIN_PROVIDERS: dict[str, _ProviderEntry] = {
         key_env_var="ALS_APG_API_KEY",
         api_protocol="anthropic",
     ),
+    "bedrock": _ProviderEntry(
+        "osprey.models.providers.bedrock",
+        "BedrockProviderAdapter",
+        key_env_var="AWS_BEARER_TOKEN_BEDROCK",
+        api_protocol="anthropic",
+    ),
     "openrouter": _ProviderEntry(
         "osprey.models.providers.openrouter",
         "OpenRouterProviderAdapter",

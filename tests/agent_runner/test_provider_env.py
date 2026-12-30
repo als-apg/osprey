@@ -265,8 +265,8 @@ class TestUnsupportedProvider:
             ClaudeCodeModelResolver.resolve({"provider": "slac"}, api_providers)
 
         message = str(excinfo.value)
-        assert "Available providers: als-apg, anthropic, argo, cborg, stanford" in message
-        assert "built-in: als-apg, anthropic, cborg" in message
+        assert "Available providers: als-apg, anthropic, argo, bedrock, cborg, stanford" in message
+        assert "built-in: als-apg, anthropic, bedrock, cborg" in message
         assert "from api.providers in config.yml: argo, stanford" in message
 
     def test_error_suggests_a_close_match(self):
