@@ -1345,7 +1345,7 @@ class ClaudeCodeModelResolver:
         # built-in table names a URL (direct Anthropic with no api.providers entry).
         # The bedrock provider is the one exception: its endpoint goes to Claude
         # Code's own Bedrock backend, which speaks Bedrock's protocol to it.
-        if provider_def.get("backend") == "bedrock":
+        if base_url and provider_def.get("backend") == "bedrock":
             env_block.update(bedrock_env(base_url.rstrip("/")))
         elif base_url:
             env_block.update(base_url_env(base_url.rstrip("/").removesuffix("/v1")))
