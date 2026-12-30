@@ -310,7 +310,7 @@ no `ANTHROPIC_API_KEY`:
 unset ANTHROPIC_API_KEY
 export OSPREY_E2E_FORCE_PROVIDER="anthropic"
 export OSPREY_E2E_FORCE_MODEL="claude-haiku-5-5"
-uv run pytest tests/e2e/ -n 4 --dist loadfile
+uv run pytest tests/e2e/ -v
 ```
 
 OSPREY launches the `anthropic` provider's agent on the login when it holds no

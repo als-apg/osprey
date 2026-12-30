@@ -12,6 +12,7 @@ from __future__ import annotations
 import pytest
 from pydantic import BaseModel
 
+from tests._scoped_stdlib import scoped
 from tests.e2e import judge as judge_module
 from tests.e2e.judge import (
     JUDGE_ATTEMPTS,
@@ -195,7 +196,7 @@ def test_a_login_run_asks_the_cli_and_no_provider(monkeypatch):
     verdict = {"reasoning": "it did", "warnings": [], "passed": True, "confidence": 0.8}
     cli = _Cli(json.dumps({"structured_output": verdict}))
     monkeypatch.setattr(judge_module, "runs_on_claude_login", lambda: True)
-    monkeypatch.setattr(judge_module.subprocess, "run", cli)
+    scoped(monkeypatch, judge_module, "subprocess", run=cli)
     monkeypatch.setattr(judge_module, "get_chat_completion", _Scripted())
 
     answer = _judge()._verdict("the prompt")
@@ -215,7 +216,7 @@ def test_a_login_run_asks_the_cli_and_no_provider(monkeypatch):
 )
 def test_a_cli_without_a_structured_reply_is_an_error(monkeypatch, stdout, returncode):
     monkeypatch.setattr(judge_module, "runs_on_claude_login", lambda: True)
-    monkeypatch.setattr(judge_module.subprocess, "run", _Cli(stdout, returncode))
+    scoped(monkeypatch, judge_module, "subprocess", run=_Cli(stdout, returncode))
 
     with pytest.raises(RuntimeError, match="no structured reply"):
         _judge()._verdict("the prompt")
@@ -226,7 +227,7 @@ def test_a_run_with_a_key_never_asks_the_cli(monkeypatch):
         raise AssertionError("the CLI must not be asked")
 
     monkeypatch.setattr(judge_module, "runs_on_claude_login", lambda: False)
-    monkeypatch.setattr(judge_module.subprocess, "run", _refuse)
+    scoped(monkeypatch, judge_module, "subprocess", run=_refuse)
     monkeypatch.setattr(judge_module, "get_chat_completion", _Scripted(_verdict()))
 
     assert _judge()._verdict("prompt").passed is True

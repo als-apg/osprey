@@ -944,7 +944,7 @@ def _bounded_runs_take_the_plain_spool_path(request):
 
 
 def _has_als_apg_api_key() -> bool:
-    """Whether a module that pins the ALS-APG gateway can reach its model.
+    """Whether a module that pins the shared gateway can reach its model.
 
     A run that forces one provider onto every project it builds
     (``OSPREY_E2E_FORCE_PROVIDER``) overrides the pin, so there the forced
