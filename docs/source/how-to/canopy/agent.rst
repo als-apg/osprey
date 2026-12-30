@@ -49,8 +49,9 @@ adds them to the draft you have open. It asks you before it does either, and the
 draft is yours to complete and submit (:ref:`canopy-log-screen`).
 
 The agent can also work with a logged view: read its curves from the entry, open
-it in your window live or as recorded, and add a live curve beside the recorded
-one (:ref:`canopy-open-logged-view`). None of this takes a prompt, and the activity
+it in your window live or as recorded, add a live curve beside the recorded one
+and, in a waveform, switch the subtraction of the reference on or off
+(:ref:`canopy-open-logged-view`). None of this takes a prompt, and the activity
 log names the entry whose view was opened.
 
 The agent never writes a channel through CANOPY: its writes stay on OSPREY's

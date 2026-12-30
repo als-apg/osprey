@@ -30,6 +30,7 @@ demo, ``SR:MAG:SEPTUM:01:CURRENT:WAVEFORM``). When the curve is drawn, press
 **Log this view** in the bar above the panel. If the panel is split into tiles,
 the action is in the **Log** menu (the notebook) in the bar of the tool's own
 tile. The draft opens as it does for a screen, with the channels in the subject.
+A Data Browser view is logged with all its plots and formula curves.
 
 To log one particular moment of a waveform or a correlation, first choose
 **Pause** in the **⋯** menu in the bar above the panel.
@@ -146,9 +147,10 @@ machine:
 To compare a logged view with live data:
 
 1. Press **Show recorded**.
-2. Under **Signals**, type the channel into the **Add** field and press Enter. It
-   can be the channel of a recorded curve: the live curve is drawn beside the
-   recorded one, whose name in the legend gives the time of its data, in UTC.
+2. Under **Signals**, type the channel into **Add Live PV** (in the Data Browser
+   **Add PV**, in a correlation **Add Y PV**) and press Enter. It can be the
+   channel of a recorded curve: the live curve is drawn beside the recorded one,
+   whose name in the legend gives the time of its data, in UTC.
 
    In the Data Browser the curve goes to the plot in front. It is shifted in time
    so that the present lies at the end of the recorded period, and the legend
