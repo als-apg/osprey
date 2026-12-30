@@ -175,8 +175,16 @@ async def _bluesky_rows(
     detail = str(capability.get("detail") or "")
     if capability.get("can_execute"):
         target = capability.get("lane_target")
-        value = f"can execute · {target}" if target else "can execute"
-        status = Status.OK
+        lane = f" · {target}" if target else ""
+        value, status = f"can execute{lane}", Status.OK
+        if capability.get("worker_open") is False:
+            error = capability.get("worker_error")
+            if error:
+                # A Start tries again, so this is what stops the next one.
+                value, status = f"worker closed{lane}", Status.WARNING
+                detail = str(error)
+            else:
+                value += " · worker not open"
     elif reason in _BY_DESIGN:
         value, status = f"browse only · {reason}", Status.OK
     else:
