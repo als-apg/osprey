@@ -221,7 +221,7 @@ tools into several functional areas.
 
 **Artifacts:**
 
-- ``artifact_register`` -- Register a file on disk, or literal text, as a gallery artifact.
+- ``artifact_register`` -- Register a file from the project, the agent data or the temporary folder, or literal text, as a gallery artifact.
 - ``artifact_list`` -- List this session's artifacts, optionally narrowed by form or tool;
   ``scope="all"`` lists every session's.
 - ``artifact_read`` -- Return an artifact's metadata and file path, plus its content when small

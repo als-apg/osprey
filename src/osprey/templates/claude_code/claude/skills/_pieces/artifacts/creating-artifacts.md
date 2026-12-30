@@ -27,7 +27,8 @@ into a tool call afterwards.
 Screenshots, a CSV or PDF a tool left on disk, a markdown summary written in
 your reply. Nothing is serialized; the content is stored as given:
 
-- `file_path` — register a file already on disk
+- `file_path` — register a file already in the project, the agent data or the
+  temporary folder; env files are refused
 - `content` + `content_type` — store literal text; `content_type` is required
   and is one of `markdown`, `html`, `text`, `json`
 

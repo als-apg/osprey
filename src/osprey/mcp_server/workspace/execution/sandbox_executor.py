@@ -257,6 +257,7 @@ def _create_sandbox_wrapper(
     project_root: Path,
     *,
     secret_roots: tuple[Path, ...],
+    secret_paths: tuple[Path, ...] = (),
     data_path: str | None = None,
 ) -> str:
     """Generate a wrapped script with filesystem sandboxing and output capture.
@@ -300,7 +301,7 @@ def _create_sandbox_wrapper(
     # Allowlist posture: only what a root names is reachable. ``read_roots``
     # carries the project tree (readable data files, refused writes);
     # ``permitted_roots`` carries the two zones sandboxed code may write.
-    # ``io.open`` is patched for write modes ONLY, which closes
+    # ``io.open`` is patched for write modes only, which closes
     # ``Path.write_text`` while leaving every pathlib *read* exactly as it is.
     fs_guard = render_fs_guard(
         default_deny=True,
@@ -318,6 +319,7 @@ def _create_sandbox_wrapper(
         patch_targets=SANDBOX_PATCH_TARGETS,
         write_modes_only_targets=SANDBOX_WRITE_MODES_ONLY_TARGETS,
         secret_roots=secret_roots,
+        secret_paths=secret_paths,
     )
 
     return f"""\
@@ -330,6 +332,10 @@ from pathlib import Path
 from io import StringIO
 from datetime import datetime
 
+# Before the guard: tempfile finds its directory by writing a probe file into it.
+import tempfile as _tempfile
+_tempdir = str(Path(_tempfile.gettempdir()).resolve())
+
 # ---------------------------------------------------------------------------
 # Filesystem sandbox: allowlist guard, rendered by fs_guard.render_fs_guard
 # ---------------------------------------------------------------------------
@@ -341,10 +347,8 @@ from datetime import datetime
 # cache dirs are appended unconditionally: matplotlib creates them on a
 # first-run HOME, and a root that only counted once it already existed made
 # the very first render the one that got refused.
-import tempfile as _tempfile
-
 _OSPREY_FS_PERMITTED = _OSPREY_FS_PERMITTED + (
-    str(Path(_tempfile.gettempdir()).resolve()),
+    _tempdir,
     *(
         str((Path.home() / _cache_dir).resolve())
         for _cache_dir in (".matplotlib", ".config", ".cache", ".local")
@@ -501,6 +505,7 @@ async def execute_sandbox_code(
 
     # 2. Generate wrapper
     from osprey.mcp_server.python_executor.executor import resolve_secret_roots
+    from osprey.mcp_server.workspace.readable_file import private_key_paths
     from osprey_connectors.workspace import (
         load_osprey_config,
         resolve_agent_data_root,
@@ -525,6 +530,8 @@ async def execute_sandbox_code(
         workspace_root,
         project_root,
         secret_roots=resolve_secret_roots(project_root),
+        # Plot code never connects to the machine, so it has no use for the key.
+        secret_paths=private_key_paths(osprey_config, Path(project_root)),
         data_path=data_path,
     )
 

@@ -7,6 +7,7 @@ to include figures in the build directory. Produces .tex source and
 
 import json
 import logging
+import os
 import shutil
 import subprocess
 import tempfile
@@ -15,6 +16,7 @@ from pathlib import Path
 from fastmcp.exceptions import ToolError
 
 from osprey.mcp_server.errors import make_error
+from osprey.mcp_server.sandbox_env import scrub_sandbox_child_env
 from osprey.mcp_server.workspace.server import mcp
 
 logger = logging.getLogger("osprey.mcp_server.tools.create_document")
@@ -105,6 +107,16 @@ async def create_document(
         tex_path = build_dir / "document.tex"
         tex_path.write_text(latex_source, encoding="utf-8")
 
+        # The source is the agent's, and TeX can read files into the PDF. For openin_any,
+        # "p" (paranoid) refuses dot files and every path out of the build directory; for
+        # shell_escape it allows the figure converters only. The child gets the environment
+        # agent code gets, which holds no credential.
+        latex_env = {
+            **scrub_sandbox_child_env(os.environ),
+            "openin_any": "p",
+            "shell_escape": "p",
+        }
+
         # Run pdflatex (2 passes for cross-references, TOC, etc.)
         compile_errors: list[str] = []
         for pass_num in range(1, 3):
@@ -112,6 +124,7 @@ async def create_document(
                 result = subprocess.run(
                     ["pdflatex", "-interaction=nonstopmode", "document.tex"],
                     cwd=str(build_dir),
+                    env=latex_env,
                     capture_output=True,
                     text=True,
                     timeout=60,
