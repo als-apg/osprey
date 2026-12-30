@@ -9,6 +9,7 @@ The connector returns the canonical long-format DataFrame (columns
 per-channel series to the ArtifactStore.
 """
 
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
@@ -26,27 +27,16 @@ from tests.mcp_server.conftest import (
     get_tool_fn,
 )
 
-# Five candidates so channels can have up to 5 samples each, with different
-# lengths per channel.
-_CANDIDATE_STAMPS = pd.to_datetime(
-    [
-        "2024-01-15T10:00:00",
-        "2024-01-15T10:01:00",
-        "2024-01-15T10:02:00",
-        "2024-01-15T10:03:00",
-        "2024-01-15T10:04:00",
-    ],
-    utc=True,
-)
+_FIRST_STAMP = "2024-01-15T10:00:00Z"
 
 
-def _make_archiver_df(channels_data):
+def _make_archiver_df(channels_data, first=_FIRST_STAMP):
     """Build a mock long-format DataFrame via :func:`long_frame`, the builder
-    every real connector uses. Each channel's values pair with a prefix of the
-    shared candidate timestamps, so lengths may differ per channel.
+    every real connector uses. Each channel has one value a minute from
+    ``first`` on, so lengths may differ per channel.
     """
     series = {
-        ch: pd.Series(values, index=_CANDIDATE_STAMPS[: len(values)])
+        ch: pd.Series(values, index=pd.date_range(first, periods=len(values), freq="min"))
         for ch, values in channels_data.items()
     }
     return long_frame(series)
@@ -168,7 +158,9 @@ async def test_access_details_states_the_read_rule_once(archiver_read_tool):
 async def test_archiver_read_relative_time(archiver_read_tool):
     """Archiver read with relative time strings (e.g., '1h ago')."""
     fn, connector = archiver_read_tool
-    connector.get_data.return_value = _make_archiver_df({"SR:CURRENT:RB": [500.0, 500.1]})
+    connector.get_data.return_value = _make_archiver_df(
+        {"SR:CURRENT:RB": [500.0, 500.1]}, first=datetime.now(UTC) - timedelta(minutes=30)
+    )
 
     result = await fn(
         channels=["SR:CURRENT:RB"],
@@ -178,6 +170,7 @@ async def test_archiver_read_relative_time(archiver_read_tool):
 
     data = extract_response_dict(result)
     assert data["status"] == "success"
+    assert data["summary"]["per_channel"]["SR:CURRENT:RB"]["points"] == 2
 
 
 def test_parse_time_interprets_naive_input_as_facility_local(monkeypatch):
@@ -803,7 +796,10 @@ async def test_archiver_read_echoes_facility_local_time_range(archiver_read_tool
     )
 
     fn, connector = archiver_read_tool
-    connector.get_data.return_value = _make_archiver_df({"SR:CURRENT:RB": [500.1, 500.3]})
+    # January in Los Angeles is PST (-08:00): 10:00 there is 18:00 UTC.
+    connector.get_data.return_value = _make_archiver_df(
+        {"SR:CURRENT:RB": [500.1, 500.3]}, first="2024-01-15T18:00:00Z"
+    )
 
     result = await fn(
         channels=["SR:CURRENT:RB"],
@@ -811,9 +807,9 @@ async def test_archiver_read_echoes_facility_local_time_range(archiver_read_tool
         end_time="2024-01-15T11:00:00",
     )
 
-    # January in Los Angeles is PST (-08:00).
     data = extract_response_dict(result)
     assert "-08:00" in data["summary"]["time_range"]["start"]
+    assert data["summary"]["per_channel"]["SR:CURRENT:RB"]["points"] == 2
 
     # The connector receives the facility-local instant; converting is its job.
     start_arg = connector.get_data.call_args.args[1]
@@ -1352,6 +1348,250 @@ class TestCoverageInToolResponse:
         assert "archiver.example" not in served and "secret" not in served
 
 
+# --- A sample from before the window -----------------------------------------
+
+
+def _samples(channels):
+    """A long frame of ``{channel: {stamp: value}}``, each sample at its own time."""
+    return long_frame(
+        {
+            ch: pd.Series(list(samples.values()), index=pd.to_datetime(list(samples), utc=True))
+            for ch, samples in channels.items()
+        }
+    )
+
+
+class TestSampleFromBeforeTheWindow:
+    """An archiver may send the newest sample from before the window first.
+
+    It is the last recorded value, not a point of the window.
+    """
+
+    _WINDOW = {"start_time": "2024-01-15T10:00:00Z", "end_time": "2024-01-15T11:00:00Z"}
+    _WEEKS_OLD = "2023-12-25T10:00:00+00:00"
+
+    @pytest.mark.parametrize(
+        ("processing", "samples", "entry", "values"),
+        [
+            pytest.param(
+                "raw",
+                {_WEEKS_OLD: 401.2},
+                {
+                    "points": 0,
+                    "last_before": {
+                        "timestamp": _WEEKS_OLD,
+                        "value": 401.2,
+                        "seconds_before_window": 21 * 86400,
+                    },
+                },
+                [],
+                id="nothing-recorded-in-the-window",
+            ),
+            pytest.param(
+                "raw",
+                {
+                    "2024-01-15T09:00:00Z": 8,
+                    "2024-01-15T09:59:00Z": 9,
+                    "2024-01-15T10:20:00Z": 1,
+                    "2024-01-15T10:40:00Z": 3,
+                },
+                {
+                    "points": 2,
+                    "min": 1.0,
+                    "max": 3.0,
+                    "mean": 2.0,
+                    "last_before": {
+                        "timestamp": "2024-01-15T09:59:00+00:00",
+                        "value": 9,
+                        "seconds_before_window": 60,
+                    },
+                },
+                [1, 3],
+                id="the-newest-earlier-sample-beside-the-points",
+            ),
+            pytest.param(
+                "raw",
+                {"2024-01-15T10:00:00Z": 5.0},
+                {"points": 1, "min": 5.0, "max": 5.0, "mean": 5.0},
+                [5.0],
+                id="a-sample-at-the-window-start-is-a-point",
+            ),
+            pytest.param(
+                "mean",
+                # A bin may be stamped before the start with its samples inside.
+                {"2024-01-15T09:50:00Z": 7.0, "2024-01-15T10:50:00Z": 9.0},
+                {"points": 2, "min": 7.0, "max": 9.0, "mean": 8.0},
+                [7.0, 9.0],
+                id="every-bin-of-an-aggregate-is-a-point",
+            ),
+        ],
+    )
+    async def test_a_scalar_channel(
+        self, tmp_path, archiver_read_tool, processing, samples, entry, values
+    ):
+        fn, connector = archiver_read_tool
+        connector.get_data.return_value = _samples({"SR:DCCT": samples})
+
+        data = extract_response_dict(
+            await fn(channels=["SR:DCCT"], **self._WINDOW, processing=processing)
+        )
+
+        summary = data["summary"]
+        assert summary["per_channel"]["SR:DCCT"] == entry
+        assert summary["total_points"] == entry["points"]
+        assert ("before_window" in summary) == ("last_before" in entry)
+        assert ("coverage" in summary) == (entry["points"] == 0)
+        saved = json.loads((tmp_path / data["data_file"]).read_text())["series"]["SR:DCCT"]
+        assert saved["values"] == values
+        assert len(saved["timestamps"]) == len(values)
+        assert saved.get("last_before") == entry.get("last_before")
+
+    async def test_only_the_empty_channel_is_explained(self, archiver_read_tool):
+        fn, connector = archiver_read_tool
+        connector.get_data.return_value = _samples(
+            {
+                "SR:LOST": {self._WEEKS_OLD: 401.2},
+                "SR:DCCT": {"2024-01-15T09:59:00Z": 499.0, "2024-01-15T10:20:00Z": 500.0},
+            }
+        )
+
+        summary = extract_response_dict(
+            await fn(channels=["SR:LOST", "SR:NEVER", "SR:DCCT"], **self._WINDOW)
+        )["summary"]
+
+        coverage = summary["coverage"]
+        assert list(coverage["channels"]) == ["SR:LOST", "SR:NEVER"]
+        # The sentence on the earlier value names the empty channel that has one.
+        assert "cannot tell" in coverage["message"]
+        assert "SR:LOST" in coverage["message"]
+        assert "SR:NEVER" not in coverage["message"]
+        assert "SR:DCCT" not in coverage["message"]
+
+    async def test_a_row_of_a_channel_nobody_asked_for_is_ignored(self, archiver_read_tool):
+        fn, connector = archiver_read_tool
+        connector.get_data.return_value = _samples(
+            {"SR:DCCT": {"2024-01-15T10:20:00Z": 5.0}, "SR:DCCT.VAL": {self._WEEKS_OLD: 401.2}}
+        )
+
+        summary = extract_response_dict(await fn(channels=["SR:DCCT"], **self._WINDOW))["summary"]
+
+        assert summary["per_channel"] == {
+            "SR:DCCT": {"points": 1, "min": 5.0, "max": 5.0, "mean": 5.0}
+        }
+        assert "before_window" not in summary
+
+    @pytest.mark.parametrize(
+        ("archived", "description"),
+        [
+            (True, "appliance status: Being archived; the appliance is connected to the channel"),
+            (True, "appliance status: Paused; the appliance is not connected to the channel"),
+            (True, None),
+            (None, "not asked: no management interface is named"),
+        ],
+        ids=["connected", "not-connected", "no-description", "not-known-to-be-archived"],
+    )
+    async def test_what_the_archiver_says_of_the_channel_is_passed_on(
+        self, archiver_read_tool, archived, description
+    ):
+        """An archiver without a first sample may still know the channel's state now.
+
+        That is not the state in the window, so the message gives up all the same.
+        """
+        from osprey_connectors.archiver._base import ArchiverMetadata
+
+        fn, connector = archiver_read_tool
+        says = description if archived else None
+        connector.get_data.return_value = _samples({"SR:SETPOINT": {self._WEEKS_OLD: 3.5}})
+        connector.get_metadata.side_effect = lambda ch: ArchiverMetadata(
+            channel=ch,
+            is_archived=archived,
+            archival_end=datetime.fromisoformat(self._WEEKS_OLD) if says else None,
+            description=description,
+        )
+
+        coverage = extract_response_dict(await fn(channels=["SR:SETPOINT"], **self._WINDOW))[
+            "summary"
+        ]["coverage"]
+
+        entry = coverage["channels"]["SR:SETPOINT"]
+        assert entry["verdict"] == "coverage_unknown"
+        assert entry.get("archiver_says") == says
+        assert entry.get("archive_end") == (self._WEEKS_OLD if says else None)
+        assert "cannot tell" in coverage["message"]
+        assert "cannot be determined" in coverage["message"]
+        assert ("archiver_says" in coverage["message"]) == (says is not None)
+
+    @pytest.mark.parametrize("probe", ["check_availability", "get_metadata"])
+    async def test_an_archiver_that_never_explains_does_not_hold_the_data(
+        self, archiver_read_tool, monkeypatch, probe
+    ):
+        """All probes share one budget; past it no further channel is asked."""
+        from osprey.mcp_server.control_system.tools import archiver_read as module
+
+        monkeypatch.setattr(module, "COVERAGE_BUDGET_S", 0.05)
+        fn, connector = archiver_read_tool
+        quiet = ["SR:SP1", "SR:SP2", "SR:SP3"]
+        connector.get_data.return_value = _samples(
+            {
+                **{ch: {self._WEEKS_OLD: 3.5} for ch in quiet},
+                "SR:DCCT": {"2024-01-15T10:20:00Z": 500.0},
+            }
+        )
+
+        async def never_answers(_channel):
+            await asyncio.Event().wait()
+
+        getattr(connector, probe).side_effect = never_answers
+
+        async with asyncio.timeout(30):
+            result = await fn(channels=[*quiet, "SR:DCCT"], **self._WINDOW)
+
+        summary = extract_response_dict(result)["summary"]
+        assert summary["per_channel"]["SR:DCCT"]["points"] == 1
+        for ch in quiet:
+            assert summary["per_channel"][ch]["last_before"]["value"] == 3.5
+            assert summary["coverage"]["channels"][ch]["verdict"] == "coverage_unknown"
+        notes = [summary["coverage"]["channels"][ch]["note"] for ch in quiet]
+        if probe == "check_availability":
+            assert notes == ["availability probe failed: TimeoutError"] * 3
+            assert connector.get_metadata.await_count == 0
+        else:
+            assert notes[1:] == [module.NOT_ASKED_NOTE] * 2
+            assert connector.get_metadata.await_count <= 1
+
+    @pytest.mark.parametrize("inside", [64, 0])
+    async def test_a_waveform_channel(self, tmp_path, archiver_read_tool, inside):
+        """The earlier trace is told by its stats, and does not count to the budget."""
+        fn, connector = archiver_read_tool
+        index = pd.DatetimeIndex([pd.Timestamp(self._WEEKS_OLD)]).append(
+            pd.date_range(self._WINDOW["start_time"], periods=inside, freq="30s")
+        )
+        traces = [[1.0, 3.0] * 250] + [[5.0] * 500] * inside
+        connector.get_data.return_value = long_frame(
+            {"SR:WAVE": pd.Series(traces, index=index, dtype=object)}
+        )
+
+        data = extract_response_dict(await fn(channels=["SR:WAVE"], **self._WINDOW))
+
+        entry = data["summary"]["per_channel"]["SR:WAVE"]
+        assert (entry["points"], entry["elements"]) == (inside, inside * 500)
+        assert len(entry["traces"]) == inside
+        assert entry.get("cadence_s") == (30 if inside else None)
+        assert entry["last_before"] == {
+            "timestamp": self._WEEKS_OLD,
+            "points": 500,
+            "min": 1.0,
+            "max": 3.0,
+            "mean": 2.0,
+            "seconds_before_window": 21 * 86400,
+        }
+        assert ("coverage" in data["summary"]) == (inside == 0)
+        saved = json.loads((tmp_path / data["data_file"]).read_text())["series"]["SR:WAVE"]
+        assert saved["values"] == traces[1:]
+        assert len(saved["stats"]) == inside
+        assert saved["last_before"] == entry["last_before"]
+
+
 # --- Waveform channels -------------------------------------------------------
 
 _SEK = "SR:SEK:WAVEFORM"
@@ -1373,7 +1613,7 @@ def _waveform_df(count: int, scalars: dict | None = None):
     index, values = _sek_traces(count)
     series = {_SEK: pd.Series(values, index=index, dtype=object)}
     for ch, vals in (scalars or {}).items():
-        series[ch] = pd.Series(vals, index=_CANDIDATE_STAMPS[: len(vals)])
+        series[ch] = pd.Series(vals, index=index[: len(vals)])
     return long_frame(series), values
 
 

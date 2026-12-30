@@ -425,7 +425,8 @@ independently of the control system:
       ``mgmtURL`` the appliance reports (``http://<host>:17665/mgmt/bpl`` on a
       bare appliance, or the address a proxy publishes it at). With the key
       set, ``archiver_read`` can say that an empty channel was never
-      recorded, and the channel directory shows the archive's facts beside each
+      recorded, or what the appliance says of the channel now
+      (``archiver_says``), and the channel directory shows the archive's facts beside each
       channel and fills its Archive view (:ref:`channel-finder-directory`).
       Without it OSPREY reads samples as before and reports those facts as
       unknown. The connector sends ``GET`` requests only, to the routes
@@ -579,6 +580,9 @@ independently of the control system:
       next update. Reads therefore ask for the prior point, so a channel whose
       last change predates the window still reports that change, at the time
       it was recorded, instead of answering with nothing at all.
+      In a raw read, ``archiver_read`` returns it as ``last_before``, apart
+      from the points of the window. A labelled (bool or enum) channel is
+      always read raw.
 
 Every archiver takes its settings from one block, ``settings:``, beside the
 ``type`` that selects it. A connector of your own is selected by its dotted
