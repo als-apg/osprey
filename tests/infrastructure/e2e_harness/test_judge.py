@@ -166,3 +166,67 @@ def test_a_wrong_tune_fails_absolutely():
 
 def test_a_nan_never_passes():
     assert check_reported({"beta": float("nan")}, {"beta": Reference(6.05, 0.01, relative=True)})
+
+
+# ---------------------------------------------------------------------------
+# A run on a Claude login judges through the Claude Code CLI
+# ---------------------------------------------------------------------------
+
+
+class _Cli:
+    """Stands in for ``subprocess.run`` and answers as the CLI's print mode does."""
+
+    def __init__(self, stdout: str, returncode: int = 0):
+        self.stdout = stdout
+        self.returncode = returncode
+        self.stderr = ""
+        self.command: list[str] = []
+        self.prompt = ""
+
+    def __call__(self, command, *, input, **kwargs):
+        self.command = command
+        self.prompt = input
+        return self
+
+
+def test_a_login_run_asks_the_cli_and_no_provider(monkeypatch):
+    import json
+
+    verdict = {"reasoning": "it did", "warnings": [], "passed": True, "confidence": 0.8}
+    cli = _Cli(json.dumps({"structured_output": verdict}))
+    monkeypatch.setattr(judge_module, "runs_on_claude_login", lambda: True)
+    monkeypatch.setattr(judge_module.subprocess, "run", cli)
+    monkeypatch.setattr(judge_module, "get_chat_completion", _Scripted())
+
+    answer = _judge()._verdict("the prompt")
+
+    assert answer == JudgeEvaluation(**verdict)
+    assert cli.prompt == "the prompt"
+    assert cli.command[:2] == ["claude", "-p"]
+    assert cli.command[cli.command.index("--model") + 1] == _judge().model
+    assert cli.command[cli.command.index("--tools") + 1] == ""
+    schema = json.loads(cli.command[cli.command.index("--json-schema") + 1])
+    assert set(schema["properties"]) == set(verdict)
+
+
+@pytest.mark.parametrize(
+    ("stdout", "returncode"),
+    [("Not logged in", 1), ('{"result": "prose, no structure"}', 0), ("not json", 0)],
+)
+def test_a_cli_without_a_structured_reply_is_an_error(monkeypatch, stdout, returncode):
+    monkeypatch.setattr(judge_module, "runs_on_claude_login", lambda: True)
+    monkeypatch.setattr(judge_module.subprocess, "run", _Cli(stdout, returncode))
+
+    with pytest.raises(RuntimeError, match="no structured reply"):
+        _judge()._verdict("the prompt")
+
+
+def test_a_run_with_a_key_never_asks_the_cli(monkeypatch):
+    def _refuse(*args, **kwargs):
+        raise AssertionError("the CLI must not be asked")
+
+    monkeypatch.setattr(judge_module, "runs_on_claude_login", lambda: False)
+    monkeypatch.setattr(judge_module.subprocess, "run", _refuse)
+    monkeypatch.setattr(judge_module, "get_chat_completion", _Scripted(_verdict()))
+
+    assert _judge()._verdict("prompt").passed is True
