@@ -132,10 +132,16 @@ def _create(config: OptimizationConfig, registry: MagicMock) -> str:
 def test_create_records_the_largest_changes_and_the_writes_over_any_sent(
     seam_redis_mock: MagicMock,
 ) -> None:
-    sent = _config().model_copy(update={"max_steps": {"var1": 99.0}, "writes": 1})
-    _create(sent, _registry_with_sim())
+    limited = next(iter(VARIABLES))
+    registry = _registry_with_sim()
+    # Wider than any window: this environment moves a knob in one write.
+    registry.load_environment.return_value.variables = VARIABLES | {
+        limited: VARIABLES[limited].model_copy(update={"max_step": 1000.0})
+    }
+    sent = _config().model_copy(update={"max_steps": {limited: 99.0}, "writes": 1})
+    _create(sent, registry)
     stored = OptimizationConfig.model_validate_json(_stored(seam_redis_mock))
-    assert stored.max_steps == {name: knob.max_step for name, knob in VARIABLES.items()}
+    assert stored.max_steps == dict.fromkeys(VARIABLES) | {limited: 1000.0}
     # One random start, the default iterations and apply_best, one write each.
     assert stored.writes == 1 + stored.n_iterations + 1
 

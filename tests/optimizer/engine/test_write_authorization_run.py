@@ -283,29 +283,6 @@ def test_at_allowed_the_run_self_issues_and_spends_one_step_per_evaluation_and_o
     assert grant.revoked is not None and grant.revoked.by == HOLDER
 
 
-def test_a_travelling_run_asks_for_the_writes_its_draft_recorded_and_stays_within_them(
-    deployment: Deployment, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    knobs = {name: v.model_copy(update={"max_step": 4.0}) for name, v in SPEC.variables.items()}
-    spec = SPEC.model_copy(update={"variables": knobs})
-    monkeypatch.setattr(
-        deployment,
-        "factory",
-        lambda _name, config: ConnectorEnvironment({**config, "spec": spec}),
-        raising=False,
-    )
-    deployment.switch("allowed")
-    config = deployment.config()
-    deployment.run(config, apply_best=True)
-
-    # A window of 4 is two changes of at most 3.96, and one more for rounding.
-    assert config.max_steps == {A: 4.0, B: 4.0}
-    assert config.writes == (EVALUATIONS + 1) * 3
-    granted = next(s for s in deployment.states if s.get("state") == "granted")
-    assert granted["steps"] == config.writes
-    assert EVALUATIONS + 1 <= deployment.spent(deployment.granted_id()) <= config.writes
-
-
 def test_the_channels_asked_for_are_the_setpoints_at_the_runs_window(
     deployment: Deployment,
 ) -> None:

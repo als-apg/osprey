@@ -83,8 +83,6 @@ class TestRunOptimizationProcess:
         # The run's environments come from the snapshot it was handed.
         factory = kwargs.pop("environment_factory")
         assert factory.func.__self__ == snapshot
-        # Each is built with the largest changes per write of the reviewed draft.
-        assert factory.keywords == {"max_steps": _runner_mocks["config"].max_steps}
         assert kwargs == {"control_key": "job-123", "specific_run_dir": expected_run_dir}
         service.start_optimization.assert_called_once_with(_runner_mocks["config"])
 

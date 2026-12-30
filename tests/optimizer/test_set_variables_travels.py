@@ -40,6 +40,8 @@ class Machine:
         self.limited = {"A:SP"}
         self.frozen_setpoints: set[str] = set()
         self.before_write = lambda _number: None
+        self.attempts = 0
+        """Every write sent, the ones that failed included."""
 
     @property
     def writes(self) -> list[dict[str, float]]:
@@ -68,6 +70,7 @@ class Machine:
         self.values[channel.replace(":SP", ":RB")] = value
 
     def set_values(self, channel_inputs):
+        self.attempts += 1
         self.before_write(len(self.writes) + 1)
         self.log.append(dict(channel_inputs))
         for channel, value in channel_inputs.items():
@@ -469,7 +472,8 @@ def test_an_error_that_says_nothing_of_the_puts_leaves_every_knob_uncertain(mach
     machine.before_write = fail
     report, raised = _stopped(_env(machine), {"A": 3.0, "C": 2.0}, cause)
     assert raised is error
-    assert len(machine.writes) == 2
+    # The write that failed is the last one sent: none is tried again.
+    assert (machine.attempts, len(machine.writes)) == (3, 2)
     assert report.between_points is True
     assert _left(report) == {"A": (pytest.approx(1.5), True), "C": (2.0, True)}
 

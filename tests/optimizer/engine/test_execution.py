@@ -655,12 +655,6 @@ class TestCreateEventListener:
         assert all("iteration 1 done" in call.args[0] for call in save_logs_spy.call_args_list)
 
 
-def test_a_run_starts_without_the_report_of_another(exec_service: ExecutionService) -> None:
-    with patch.object(exec_service, "_writer") as writer:
-        exec_service._reset_state_for_run(_config(environment_name="any"))
-    writer.set_interrupted_move.assert_called_once_with(None)
-
-
 class TestCreateApplyFn:
     """`_create_apply_fn` returns a callable that writes the best point back to the env."""
 

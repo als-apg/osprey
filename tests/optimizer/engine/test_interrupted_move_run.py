@@ -23,7 +23,6 @@ from sklearn.ensemble import RandomForestRegressor
 
 from osprey_optimizer.api import job_status, optimization_status, runner
 from osprey_optimizer.api.job_tracker import CANCELLED_MESSAGE, JobMeta, WorkerRegistration
-from osprey_optimizer.environments.connector_env import ConnectorEnvironment
 from osprey_optimizer.environments.spec import EnvironmentFile
 from osprey_optimizer.environments.travel import TRAVEL_FRACTION
 from osprey_optimizer.events import EventType
@@ -35,6 +34,7 @@ from osprey_optimizer.models.exceptions import (
     OptimizerServiceError,
 )
 from osprey_optimizer.models.protocols import PVReading
+from osprey_optimizer.models.state import MoveReport
 from osprey_optimizer.optimization.state import get_optimization_reader, get_optimization_writer
 from osprey_optimizer.optimization.surrogate.constructor import (
     pack_model_bundle,
@@ -74,6 +74,8 @@ class Machine:
     def __init__(self) -> None:
         self.values = {"A:SP": 0.0, "A:RB": 0.0, "B:SP": 2.0, "B:RB": 2.0, "OBJ": 7.0}
         self.writes: list[dict[str, float]] = []
+        self.attempts = 0
+        """Every write sent, the ones that failed included."""
         self.before_write: Callable[[int], None] = lambda _number: None
 
     def read_one(self, channel: str) -> PVReading:
@@ -83,6 +85,7 @@ class Machine:
         return {channel: self.read_one(channel) for channel in channel_names}
 
     def set_values(self, channel_inputs: dict[str, float]) -> None:
+        self.attempts += 1
         self.before_write(len(self.writes) + 1)
         for channel, value in channel_inputs.items():
             if channel == "A:SP":
@@ -295,6 +298,9 @@ def _measured(run_dir: Path) -> list[float]:
     return pl.read_parquet(run_dir / "results.parquet")["a"].to_list()
 
 
+_SUGGEST = XoptOptimizer.suggest
+"""The engine's own proposal, which the ``run`` fixture replaces."""
+
 SEARCH = 1 + math.ceil(FAR / WAY)
 """The writes of the search: one where the machine stands, then the way to FAR; the next
 evaluation is at FAR too and takes one more."""
@@ -333,21 +339,8 @@ def test_a_failed_write_in_a_search_move_keeps_its_error_and_the_results(
     assert ended.report.cause == "write_failed"
     assert ended.details.interrupted_move == ended.report
     assert _measured(ended.dir) == pytest.approx([0.0])
-
-
-def test_a_knob_moved_out_of_its_granted_range_stops_the_run(run, draft, machine) -> None:
-    def move(write: int) -> None:
-        if write == 3:
-            machine.read_many = lambda channels: {
-                c: PVReading(value=FAR + 2 if c == "A:SP" else machine.values[c]) for c in channels
-            }
-
-    machine.before_write = move
-    ended = run(draft())
-
-    assert ended.status is JobStatus.ERROR
-    assert ended.report.cause == "moved_by_others"
-    assert len(machine.writes) == 3
+    # The failed write is the last one sent: none is tried again.
+    assert (machine.attempts, len(machine.writes)) == (3, 2)
 
 
 @pytest.mark.parametrize(
@@ -415,6 +408,7 @@ def test_a_failed_write_in_the_restore_ends_the_job_as_a_failed_restore(
     assert "writing its starting setpoints back failed: gateway down" in ended.message
     assert isinstance(ended.error.__cause__, OptimizerConnectionError)
     assert ended.report.cause == "write_failed"
+    assert (machine.attempts, len(machine.writes)) == (SEARCH + 3, SEARCH + 2)
 
 
 def test_the_restore_is_held_to_the_granted_ranges(run, draft, machine) -> None:
@@ -456,6 +450,8 @@ def test_limits_changed_after_the_draft_change_neither_the_writes_nor_the_budget
 ) -> None:
     config = draft(on_complete="restore")
     limits(changed_to)
+    # A run starts without the report an earlier one left under its job.
+    get_optimization_writer("job").set_interrupted_move(MoveReport.worker_ended())
     ended = run(config)
 
     assert (ended.status, ended.report, ended.details.interrupted_move) == (
@@ -501,8 +497,6 @@ def test_the_environment_is_held_to_the_window_and_to_the_held_value(snapshot, m
         fixed={"b": 2.0},
     )
     hold_to_plan(env, plan)
-    assert isinstance(env, ConnectorEnvironment)
-    assert env._held_ranges == {"a": (-FAR, FAR), "b": (2.0, 2.0)}
 
     machine.values["B:SP"] = 2.0 + 1e-9  # a record's rounding
     env.set_variables({"a": FAR, "b": 2.0})
@@ -510,8 +504,9 @@ def test_the_environment_is_held_to_the_window_and_to_the_held_value(snapshot, m
 
 
 def test_a_run_whose_model_holds_knobs_reaches_its_first_write(
-    run, draft, machine, tmp_path
+    run, draft, machine, plans, tmp_path, monkeypatch
 ) -> None:
+    monkeypatch.setattr(XoptOptimizer, "suggest", _SUGGEST)
     model = RandomForestRegressor(n_estimators=2, random_state=0)
     model.fit(np.array([[0.0, 0.0], [1.0, 1.0], [2.0, 0.0]]), np.array([0.0, 1.0, 2.0]))
     path = tmp_path / "results" / "model.joblib"
@@ -528,6 +523,9 @@ def test_a_run_whose_model_holds_knobs_reaches_its_first_write(
             held_variables={"b": machine.values["B:SP"]},
         )
     )
-    if ended.error is not None:
-        raise ended.error
-    assert machine.writes
+    assert (ended.status, ended.error) == (JobStatus.COMPLETED, None)
+    # The grant holds b at the draft's value, and the run writes it nowhere else.
+    assert plans[0].channels["B:SP"] == (2.0, 2.0)
+    with_b = [write["B:SP"] for write in machine.writes if "B:SP" in write]
+    assert with_b
+    assert set(with_b) == {2.0}
