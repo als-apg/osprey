@@ -145,8 +145,11 @@ _EMAIL = re.compile(r"^[\w.+-]+@[\w-]+(\.[\w-]+)+$")
 _URL = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.-]*)://([^/:?#]*)(:\d+)?([/?#].*)?$")
 _IPV4 = re.compile(r"^\d{1,3}(\.\d{1,3}){3}(:\d+)?(/\d+)?$")
 _HOST_PORT = re.compile(r"^([\w.-]+):(\d{2,5})$")
-_VERSION = re.compile(r"^[vV]?\d+(\.\d+){1,3}((a|b|rc|\.dev|\.post)\d+)?$")
-_PIN = re.compile(r"^([A-Za-z0-9_.\-\[\]]+)\s*(==|>=|<=|~=|!=|>|<)\s*([\w.*+!-]+)$")
+#: An address wherever it stands: in a URL, a key, a path. Four numbers are never a version.
+_QUAD = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d.])")
+_RELEASE = r"[vV]?\d+(?:\.(?:\d+|\*)){0,2}(?:(?:a|b|rc|\.dev|\.post)\d+)?"
+_VERSION = re.compile(rf"^{_RELEASE}$")
+_PIN = re.compile(rf"^([A-Za-z0-9_.\-\[\]]+)\s*(==|>=|<=|~=|!=|>|<)\s*({_RELEASE})$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$")
 _HEX = re.compile(r"^[0-9a-fA-F]{16,}$")
 _NUMBER = re.compile(r"^-?\d+(\.\d+)?([eE][+-]?\d+)?$")
@@ -164,6 +167,7 @@ class Anonymiser:
         self._key = key
         self.vocabulary = vocabulary | set(OWN_WORDS) | set(EPICS_FIELDS)
         self.replaced: set[str] = set()
+        self.addresses: set[str] = set()
 
     def _token(self, text: str) -> str:
         digest = hmac.new(self._key, text.encode(), hashlib.sha256).hexdigest()[:8]
@@ -183,9 +187,22 @@ class Anonymiser:
         if text in self.vocabulary:
             return text
         return "".join(
+            self.address(part) if index % 2 else self._segments(part)
+            for index, part in enumerate(_QUAD.split(text))
+        )
+
+    def _segments(self, text: str) -> str:
+        return "".join(
             part if index % 2 else self.segment(part)
             for index, part in enumerate(_SEGMENT.split(text))
         )
+
+    def address(self, quad: str) -> str:
+        """An IPv4 address, unless it is one OSPREY ships such as ``127.0.0.1``."""
+        if quad in self.vocabulary:
+            return quad
+        self.addresses.add(quad)
+        return f"<ipv4 {self._token(quad)}>"
 
     def path(self, text: str) -> str:
         return "/".join(self.token(part) for part in text.split("/"))
@@ -213,7 +230,11 @@ class Anonymiser:
                 "${" + self.token(part) + "}" if index % 2 else (self.string(part) if part else "")
                 for index, part in enumerate(parts)
             )
-        if _VERSION.match(stripped):
+        if _IPV4.match(stripped):
+            address = re.split(r"[:/]", stripped)[0]
+            port = ":<port>" if ":" in stripped else ""
+            return f"{self.address(address)}{port}"
+        if _VERSION.match(stripped) and len(stripped) > 1:
             return stripped
         pin = _PIN.match(stripped)
         if pin:
@@ -226,10 +247,6 @@ class Anonymiser:
             return f"<hex chars={len(stripped)}>"
         if _EMAIL.match(stripped):
             return f"<email {self._token(stripped.lower())}>"
-        if _IPV4.match(stripped):
-            address = re.split(r"[:/]", stripped)[0]
-            port = ":<port>" if ":" in stripped else ""
-            return f"<ipv4 {self._token(address)}>{port}"
         url = _URL.match(stripped)
         if url:
             scheme, host, port, rest = url.groups()
@@ -490,15 +507,17 @@ def describe(root: Path, mode: str, relative: str, anon: Anonymiser, full: bool)
 
 
 def leaks(out: Path, anon: Anonymiser) -> list[str]:
-    """Replaced originals that still stand in the output, as whole segments."""
+    """Replaced originals that still stand in the output: whole segments, and addresses."""
     kept = {part for word in anon.vocabulary for part in _SEGMENT.split(word)}
     originals = {text for text in anon.replaced if len(text) >= 4 and text not in kept}
     written: set[str] = set()
+    addresses: set[str] = set()
     for file in out.rglob("*"):
         if file.is_file():
-            written.update(_SEGMENT.split(file.read_text(encoding="utf-8")))
-            written.update(_SEGMENT.split(str(file.relative_to(out))))
-    return sorted(originals & written)
+            text = file.read_text(encoding="utf-8") + "\n" + str(file.relative_to(out))
+            written.update(_SEGMENT.split(text))
+            addresses.update(_QUAD.findall(text))
+    return sorted((originals & written) | (anon.addresses & addresses))
 
 
 def load_key(path: Path) -> bytes:

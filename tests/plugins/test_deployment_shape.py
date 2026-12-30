@@ -42,6 +42,10 @@ PRIVATE = [
     "jane.doe@facility.example",
     "ctrl-gw01.facility.example",
     "10.42.7.19",
+    "10.42.7.20",
+    "10.42.7.21",
+    "10.42.7.22",
+    "10.42.7.23",
     "/home/jdoe/machine/lattice",
     "SR01C:BPM7:XPOS",
     "SuperSecretToken123",
@@ -61,6 +65,12 @@ retries: 250
 gateway:
   host: ctrl-gw01.facility.example
   address: 10.42.7.19:5064
+  bare: 10.42.7.20
+  api: http://10.42.7.21:8080/v1
+  10.42.7.22: by-address
+  pin: gatewaylib==10.42.7.23
+  release: osprey-framework==2026.11.1
+  version: 2026.11.1
   url: https://ctrl-gw01.facility.example:8443/api/v2/channels
   token: ${FACILITY_TOKEN}
 paths:
@@ -135,7 +145,10 @@ def test_structure_and_osprey_words_are_kept(repository: Path) -> None:
     assert profile["writes_enabled"] is True
     assert profile["contract"] == 1
     assert profile["retries"] == "<int>"
-    assert list(profile["gateway"]) == ["host", "address", "url", "token"]
+    assert list(profile["gateway"])[:3] == ["host", "address", "bare"]
+    assert profile["gateway"]["release"] == "osprey-framework==2026.11.1"
+    assert profile["gateway"]["version"] == "2026.11.1"
+    assert profile["gateway"]["bare"].startswith("<ipv4 ")
     assert profile["gateway"]["address"].endswith(":<port>")
     assert profile["gateway"]["token"].startswith("${")
     assert profile["paths"]["lattice"].count("/") == 4
