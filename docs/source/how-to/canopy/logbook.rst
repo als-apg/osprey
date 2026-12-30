@@ -31,8 +31,8 @@ demo, ``SR:MAG:SEPTUM:01:CURRENT:WAVEFORM``). When the curve is drawn, press
 the action is in the **Log** menu (the notebook) in the bar of the tool's own
 tile. The draft opens as it does for a screen, with the channels in the subject.
 
-To log one particular moment of a waveform or a correlation, choose **Pause** in
-the **⋯** menu of the bar first.
+To log one particular moment of a waveform or a correlation, first choose
+**Pause** in the **⋯** menu in the bar above the panel.
 
 To add a further screen or view to the same entry, leave the draft unsent, go to
 that screen or view and choose **Add to open draft**, next to the log action.
@@ -65,9 +65,11 @@ For each view the entry holds:
 Only drawn points are kept, so the entry can hold fewer points of a curve than
 the channel has. Under **Acquisition**, **Decimation** (in **More**) limits what
 Waveform draws, by default to 4096 points of a curve, and **Max points** what
-Correlation draws, by default to the latest 1000. The entry's **Signals** table
-gives the number of points at the source, drawn and kept for each curve, and a
-notice says when points are missing.
+Correlation draws, by default to the latest 1000. For a period over 30 minutes
+the Data Browser draws averages of the archived samples, and the entry keeps
+those averages. The entry's **Signals** table gives the number of points at the
+source, drawn and kept for each curve, and a notice says when points are
+missing.
 
 Data larger than 1 MiB is cut to that size, and the entry says that the record
 was cut. Of a screen, what an operator can set is dropped last. Of a view, only
@@ -135,7 +137,7 @@ machine:
 
 - **Show recorded** draws the curves as they were logged. Nothing in the tab is
   live, so it needs no connection to the machine. A line above the view gives
-  the time of the data, in your browser's time zone.
+  the time of the data, in your browser's time zone; the tool repeats it in UTC.
 - **Reopen live** reads the same channels again up to the present, with the
   logged settings. Only a fixed time range in the Data Browser shows the logged
   period again. A snapshot taken as reference, a frozen shot and curves that
