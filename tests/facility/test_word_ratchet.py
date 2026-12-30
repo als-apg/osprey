@@ -281,6 +281,9 @@ RETIRED_ROSTER_READERS: dict[str, str] = {
     "src/osprey/upgrade/entries/022-roster-keys-to-tier-by-hand/**": (
         "what is left of that rename for a person to do"
     ),
+    "plugins/osprey/skills/deployment-shape/scripts/vocabulary.txt": (
+        "the words OSPREY has shipped, old ones included: an older deployment uses them"
+    ),
     "tests/cli/test_retired_roster_keys.py": "proves nothing OSPREY writes or reads spells it",
     "tests/cli/test_retired_set_keys.py": "the refusal of a `--set` pair spelling it",
     "tests/cli/test_retired_tier_pins.py": "the refusal of a login's tier pinned under it",
