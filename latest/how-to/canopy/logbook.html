@@ -605,7 +605,7 @@ showed and the writes sent from it. From the entry you can open the screen
 again and return to its recorded setpoints.</p>
 <p>An entry can also hold the view of a CANOPY tool: its picture, its settings and
 the curves it drew. From the entry you can open the view again and compare it
-with live data. This works for the Waveform tool.</p>
+with live data. This works for the Waveform and Data Browser tools.</p>
 <section id="log-a-screen-or-a-tool-s-view">
 <span id="canopy-log-screen"></span><h2>Log a screen or a tool’s view<a class="headerlink" href="#log-a-screen-or-a-tool-s-view" title="Link to this heading">#</a></h2>
 <p>To put a screen into the logbook, open the <strong>More</strong> menu (<strong>⋯</strong>) in the
@@ -622,6 +622,8 @@ action is in the <strong>Log</strong> menu (the notebook) in the bar of the tool
 The draft opens as it does for a screen, with the channels in the subject. To
 log one particular shot, choose <strong>Pause</strong> in the <strong>⋯</strong> menu of the bar first:
 the entry then keeps the paused curve and the time it was taken.</p>
+<p>A <strong>Data Browser (Trace)</strong> tab is logged the same way, with all its plots and
+formula curves.</p>
 <p>To add a further screen or view to the same entry, leave the draft unsent, go to
 that screen or view and choose <strong>Add to open draft</strong>, next to the log action.
 The text you typed stays, but files you attached by hand are dropped, so attach
@@ -707,17 +709,24 @@ machine:</p>
 <li><p><strong>Show recorded</strong> draws the curves as they were logged. Nothing in the tab is
 live, so it needs no connection to the machine. A line above the view gives
 the time of the data, in your browser’s time zone.</p></li>
-<li><p><strong>Reopen live</strong> shows the same channels live, with the logged settings. A
-reference channel is live too, and a rolling mean starts anew. A snapshot
-taken as reference, a frozen shot and curves that already came from the
-logbook are taken from the entry.</p></li>
+<li><p><strong>Reopen live</strong> reads the same channels again, with the logged settings. In the
+Data Browser, a fixed time range shows the logged period, and a relative one,
+such as the last hour, shows the present. In Waveform, the curves and a
+reference channel are live, and a rolling mean starts anew. A snapshot taken as
+reference, a frozen shot and curves that already came from the logbook are
+taken from the entry.</p></li>
 </ul>
-<p>To compare a logged waveform with live data:</p>
-<ol class="arabic simple">
+<p>To compare a logged view with live data:</p>
+<ol class="arabic">
 <li><p>Press <strong>Show recorded</strong>.</p></li>
 <li><p>Under <strong>Signals</strong>, type the channel into <strong>Add Live PV</strong> and press Enter. It
 can be the channel of a recorded curve: the live curve is drawn beside the
-recorded one, whose name in the legend ends with the time of its data.</p></li>
+recorded one, whose name in the legend ends with the time of its data.</p>
+<p>In the Data Browser the field is <strong>Add PV</strong>, and the curve goes to the plot in
+front. It is shifted in time so that the present lies at the end of the recorded
+period. The legend gives the curve’s own time, in UTC, and the shift, for
+example <em>shifted by −7 d</em>.</p>
+</li>
 <li><p>If the view was logged with a reference subtracted, switch <strong>Subtract
 reference</strong> off to see both curves as measured. While it is on, the recorded
 curve has the logged reference subtracted. The live curve has the same

@@ -9,7 +9,7 @@ again and return to its recorded setpoints.
 
 An entry can also hold the view of a CANOPY tool: its picture, its settings and
 the curves it drew. From the entry you can open the view again and compare it
-with live data. This works for the Waveform tool.
+with live data. This works for the Waveform and Data Browser tools.
 
 .. _canopy-log-screen:
 
@@ -31,6 +31,9 @@ action is in the **Log** menu (the notebook) in the bar of the tool's own tile.
 The draft opens as it does for a screen, with the channels in the subject. To
 log one particular shot, choose **Pause** in the **⋯** menu of the bar first:
 the entry then keeps the paused curve and the time it was taken.
+
+A **Data Browser (Trace)** tab is logged the same way, with all its plots and
+formula curves.
 
 To add a further screen or view to the same entry, leave the draft unsent, go to
 that screen or view and choose **Add to open draft**, next to the log action.
@@ -130,17 +133,25 @@ machine:
 - **Show recorded** draws the curves as they were logged. Nothing in the tab is
   live, so it needs no connection to the machine. A line above the view gives
   the time of the data, in your browser's time zone.
-- **Reopen live** shows the same channels live, with the logged settings. A
-  reference channel is live too, and a rolling mean starts anew. A snapshot
-  taken as reference, a frozen shot and curves that already came from the
-  logbook are taken from the entry.
+- **Reopen live** reads the same channels again, with the logged settings. In the
+  Data Browser, a fixed time range shows the logged period, and a relative one,
+  such as the last hour, shows the present. In Waveform, the curves and a
+  reference channel are live, and a rolling mean starts anew. A snapshot taken as
+  reference, a frozen shot and curves that already came from the logbook are
+  taken from the entry.
 
-To compare a logged waveform with live data:
+To compare a logged view with live data:
 
 1. Press **Show recorded**.
 2. Under **Signals**, type the channel into **Add Live PV** and press Enter. It
    can be the channel of a recorded curve: the live curve is drawn beside the
    recorded one, whose name in the legend ends with the time of its data.
+
+   In the Data Browser the field is **Add PV**, and the curve goes to the plot in
+   front. It is shifted in time so that the present lies at the end of the recorded
+   period. The legend gives the curve's own time, in UTC, and the shift, for
+   example *shifted by −7 d*.
+
 3. If the view was logged with a reference subtracted, switch **Subtract
    reference** off to see both curves as measured. While it is on, the recorded
    curve has the logged reference subtracted. The live curve has the same
