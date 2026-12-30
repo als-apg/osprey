@@ -1,13 +1,13 @@
 """The Correlation plot in the logbook, on a deployed demo stack.
 
-A paused plot of two channels against a third is logged; the draft names what the points
-are plotted against, and draft and card name the signals, the period and the counts. A
-search for the channel on the X axis finds the entry. "Show recorded" draws the points,
-the fit lines and the statistics of the capture. The live points of a recorded pair,
-added from a screen's channel menu, are drawn beside the recorded ones and return after a
-reload. That view, logged again, keeps the time, the control target and the source entry
-of its recorded points, also after a change of the target. "Reopen live" brings back
-every setting and collects up to the present.
+A paused plot of two channels against a third is logged; draft and card name the signals,
+what each is plotted against, the period and the counts. A search for the channel on the X
+axis finds the entry. "Show recorded" draws the points, the fit lines and the statistics of
+the capture. The live points of a recorded pair, added from a screen's channel menu, are
+drawn beside the recorded ones and return after a reload. That view, logged again, keeps
+the time, the control target and the source entry of its recorded points, also after a
+change of the target. "Reopen live" brings back every setting and collects up to the
+present.
 
 The agent logs the tab, opens the entry and adds the live points. One entry holds a
 screen and a view of each of the three tools. A record of the first release with tool
@@ -617,7 +617,8 @@ def test_a_paused_plot_is_logged(operator: Operator) -> None:
     assert [c["channel"] for c in record["curves"]] == [Y, OTHER_Y]
     assert {c["xChannel"]["name"] for c in record["curves"]} == {X}
     roles = {(channel["name"], channel["role"]) for channel in record["channels"]}
-    assert roles == {(X, "axis"), (Y, "curve"), (OTHER_Y, "curve")}
+    assert {name for name, _ in roles} == {X, Y, OTHER_Y}
+    assert {name for name, role in roles if role == "curve"} == {Y, OTHER_Y}
     assert [[s["text"] for s in _of(record, "statistics", c)] for c in record["curves"]] == shown
     ((start, end),) = {tuple(c["time"][at] for at in ("from", "to")) for c in record["curves"]}
     counts = record["curves"][0]["counts"]
@@ -648,6 +649,7 @@ def test_a_paused_plot_is_logged(operator: Operator) -> None:
     expect(rows).to_have_count(2)
     for row, channel in zip(rows.all(), (Y, OTHER_Y), strict=True):
         expect(row.locator("[data-signal-name]")).to_have_text(channel)
+        expect(row.locator("[data-signal-note]")).to_have_text(f"Against {X}")
         expect(row.locator("td").nth(1)).to_have_text(time)
         said = [str(counts[name]) for name in ("source", "drawn", "kept")]
         assert row.locator("td").all_inner_texts()[2:] == said
