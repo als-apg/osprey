@@ -349,7 +349,11 @@ What a plug-in is given and asked for:
 
   - ``engine_role`` is ``setpoint``, ``readback``, ``monitor`` or ``output``.
   - ``plane`` is ``x`` or ``y`` for a record that steers or reads one
-    transverse plane, else ``None``.
+    transverse plane, else ``None``. ``describe`` reads no deck, so on an
+    element the deck rolls it states the element's own axis. The optional
+    ``steered_planes(deck, wiring)`` returns ``{record id: plane}`` for each
+    record that steers another plane than that, such as a trim on a bend
+    rolled a quarter turn, and the build writes its plane instead.
   - ``refresh`` is ``pass`` for a value each write's solve updates,
     ``periodic`` for one only the periodic solve publishes, ``fast`` for one
     read at the fast period, or ``event`` for one that changes with each

@@ -39,6 +39,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 from osprey_facility import DEFAULT_ROLE, TEXTURE, source_tree
@@ -91,7 +92,9 @@ def fill_wiring_slots(validated: Validated) -> list[FacilityBuildError]:
     * ``engine_role``, ``plane``, ``refresh`` and ``marks``: what the model's engine
       ``describe()`` says the record is; ``plane`` is null for a record that
       steers or reads no plane, and ``marks`` is absent for a record the
-      engine marks with none;
+      engine marks with none. ``describe()`` reads no deck: where the deck
+      rolls a steered element, ``plane`` is the one the engine's optional
+      ``steered_planes()`` states;
     * ``simulation.responds.value`` on a responding status whose seed leaves it
       out: the one label of the status that is not its ``idle``.
 
@@ -281,6 +284,12 @@ def _fill_model(
             )
         ]
     errors = []
+    steered_planes = getattr(engine, "steered_planes", None)
+    turned: Mapping[str, Any] = {}
+    if steered_planes is not None and not deckless:
+        # A record without a start value names no element, and stops below.
+        placed = [r for r in records if all(a in values for a in record_channels(r))]
+        turned = steered_planes(facility_dir / model["deck"], placed)
     for record in records:
         missing = [a for a in record_channels(record) if a not in values]
         if missing and not deckless:
@@ -298,7 +307,7 @@ def _fill_model(
             continue
         _fill_record(record, channels, limits)
         _fill_defaults(record, values)
-        errors.extend(_describe_record(describe, model, record, pairs, wired))
+        errors.extend(_describe_record(describe, model, record, pairs, wired, turned))
     return errors
 
 
@@ -326,8 +335,13 @@ def _describe_record(
     record: dict[str, Any],
     pairs: frozenset[str],
     wired: frozenset[str] = frozenset(),
+    turned: Mapping[str, Any] = MappingProxyType({}),
 ) -> list[FacilityBuildError]:
-    """Write what the engine says a record is; the stop when it cannot say or says wrong."""
+    """Write what the engine says a record is; the stop when it cannot say or says wrong.
+
+    ``turned`` holds the plane, by record id, of each record the deck's roll
+    turns out of the plane ``describe`` states.
+    """
     try:
         description = describe(record)
     except ValueError as error:
@@ -341,6 +355,8 @@ def _describe_record(
                 detail=str(error),
             )
         ]
+    if record["id"] in turned:
+        description = {**description, "plane": turned[record["id"]]}
     try:
         _check_description(model, record, description, pairs, wired)
     except FacilityBuildError as stop:

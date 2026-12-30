@@ -174,7 +174,9 @@ names: the channels on a member device and those naming one as an endpoint.
 ``bpm`` holds the readbacks the model wires as monitors. The four magnet
 roles, ``hcor``, ``vcor``, ``quad`` and ``sext``, hold the setpoints that set a
 magnet: the setpoints the model wires to a lattice element, by ``element`` or
-by ``slices``, ``hcor`` and ``vcor`` each those of its plane. A written input
+by ``slices``, ``hcor`` and ``vcor`` each those of its plane, which for a
+steerer on a rolled element is the plane it steers, not the element's own axis.
+A steerer rolled halfway between the planes is in neither. A written input
 the model wires with no element, such as an input a supply sums into its
 setpoint, is a member of no magnet role, whatever device it is on, unless its
 channel names the member device in ``endpoint_of``: a supply that feeds
