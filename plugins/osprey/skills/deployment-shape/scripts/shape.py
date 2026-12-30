@@ -4,7 +4,7 @@
 The copy keeps what an upgrade depends on: which files exist, the keys of every
 configuration file and how they nest, list lengths, the kind of each value and
 which OSPREY names are used. It replaces everything else. A value is kept only
-when it is a word OSPREY itself ships (``vocabulary.txt`` beside this file);
+when it is a word OSPREY itself ships (``vocabulary.txt.gz`` beside this file);
 any other text becomes a placeholder derived from it with a key that stays on
 this machine, so the same original gives the same placeholder in every file and
 nothing can be turned back without the key.
@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import gzip
 import hashlib
 import hmac
 import json
@@ -40,8 +41,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-SCRIPT_VERSION = 1
-VOCABULARY_FILE = Path(__file__).with_name("vocabulary.txt")
+SCRIPT_REVISION = 1
+VOCABULARY_FILE = Path(__file__).with_name("vocabulary.txt.gz")
 KEY_FILE = Path.home() / ".config" / "osprey" / "shape-key"
 
 #: Lists and mappings longer than this are summarised unless ``--full`` is given.
@@ -148,7 +149,7 @@ _HOST_PORT = re.compile(r"^([\w.-]+):(\d{2,5})$")
 #: An address wherever it stands: in a URL, a key, a path. Four numbers are never a version.
 _QUAD = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d.])")
 _RELEASE = r"[vV]?\d+(?:\.(?:\d+|\*)){0,2}(?:(?:a|b|rc|\.dev|\.post)\d+)?"
-_VERSION = re.compile(rf"^{_RELEASE}$")
+_RELEASE_ONLY = re.compile(rf"^{_RELEASE}$")
 _PIN = re.compile(rf"^([A-Za-z0-9_.\-\[\]]+)\s*(==|>=|<=|~=|!=|>|<)\s*({_RELEASE})$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$")
 _HEX = re.compile(r"^[0-9a-fA-F]{16,}$")
@@ -234,7 +235,7 @@ class Anonymiser:
             address = re.split(r"[:/]", stripped)[0]
             port = ":<port>" if ":" in stripped else ""
             return f"{self.address(address)}{port}"
-        if _VERSION.match(stripped) and len(stripped) > 1:
+        if _RELEASE_ONLY.match(stripped) and len(stripped) > 1:
             return stripped
         pin = _PIN.match(stripped)
         if pin:
@@ -520,6 +521,19 @@ def leaks(out: Path, anon: Anonymiser) -> list[str]:
     return sorted((originals & written) | (anon.addresses & addresses))
 
 
+def read_vocabulary() -> set[str]:
+    """The words OSPREY ships. Read them with ``gunzip -c vocabulary.txt.gz``."""
+    with gzip.open(VOCABULARY_FILE, "rt", encoding="utf-8") as handle:
+        return set(handle.read().split())
+
+
+def write_vocabulary(words: set[str]) -> None:
+    """Write the word list so that the same words give the same bytes."""
+    text = "\n".join(sorted(words)) + "\n"
+    with VOCABULARY_FILE.open("wb") as raw, gzip.GzipFile("", "wb", 9, raw, mtime=0) as handle:
+        handle.write(text.encode("utf-8"))
+
+
 def load_key(path: Path) -> bytes:
     """The key placeholders are derived with; made on first use, kept on this machine."""
     if not path.exists():
@@ -561,7 +575,7 @@ def extract(root: Path, out: Path, key: bytes, vocabulary: set[str], full: bool)
                     yaml.safe_dump(content, sort_keys=False, allow_unicode=True), encoding="utf-8"
                 )
     summary = {
-        "script_version": SCRIPT_VERSION,
+        "script_version": SCRIPT_REVISION,
         "osprey_packages": osprey_packages(),
         "python": sys.version.split()[0],
         "platform": f"{platform.system()} {platform.machine()}",
@@ -658,7 +672,7 @@ def main(argv: list[str] | None = None) -> int:
             words = {
                 word for word in words if not excluded & set(_SEGMENT.split(word.lower())[::2])
             }
-        VOCABULARY_FILE.write_text("\n".join(sorted(words)) + "\n", encoding="utf-8")
+        write_vocabulary(words)
         print(f"{len(words)} words -> {VOCABULARY_FILE}")
         return 0
 
@@ -669,7 +683,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.exit("The output directory must lie outside the repository.")
     if out.exists() and any(out.iterdir()):
         sys.exit(f"{out} exists and is not empty.")
-    vocabulary = set(VOCABULARY_FILE.read_text(encoding="utf-8").split())
+    vocabulary = read_vocabulary()
     summary = extract(root, out, load_key(Path(args.key_file)), vocabulary, args.full)
 
     print(f"Read {sum(summary['files'].values())} tracked files: {summary['files']}")

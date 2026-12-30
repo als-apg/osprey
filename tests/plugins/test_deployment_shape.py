@@ -232,7 +232,7 @@ def test_the_output_may_not_lie_inside_the_repository(repository: Path) -> None:
 
 
 def test_the_vocabulary_holds_osprey_words_and_no_site_names() -> None:
-    words = set((SCRIPTS / "vocabulary.txt").read_text().split())
+    words = shape.read_vocabulary()
     excluded = set((SCRIPTS / "vocabulary-exclusions.txt").read_text().split())
 
     assert {"profile.yml", "writes_enabled", "anthropic", "DEVIATION", "tiers"} <= words

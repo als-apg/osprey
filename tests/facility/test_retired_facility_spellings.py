@@ -68,8 +68,6 @@ EXEMPT_FILES = frozenset(
     {
         "packages/osprey-facility/src/osprey_facility/schema/_generated/facility-4.schema.json",
         "src/osprey/facility/views/simulator.py",
-        # The words OSPREY has shipped, old ones included: an older deployment uses them.
-        "plugins/osprey/skills/deployment-shape/scripts/vocabulary.txt",
         "packages/osprey-connectors/src/osprey_connectors/simulation/view.py",
     }
 )

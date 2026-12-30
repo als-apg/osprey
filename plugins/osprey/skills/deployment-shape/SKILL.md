@@ -40,7 +40,7 @@ directory **outside** the repository:
 | List lengths, booleans, small numbers | Host names, addresses, ports, URLs | Secret files: listed by name, never opened |
 | Values that are OSPREY's own words (`provider: anthropic`) | Paths, channel names, free text, large numbers | Anything git does not track |
 
-A value is kept only when it is in `scripts/vocabulary.txt`, the list of words
+A value is kept only when it is in `scripts/vocabulary.txt.gz`, the list of words
 OSPREY itself ships. Everything else becomes a placeholder such as `x3fa9c1d2`.
 The same original gives the same placeholder in every file, so a user name in the
 roster still matches its folder, and a channel keeps its separators and a field
