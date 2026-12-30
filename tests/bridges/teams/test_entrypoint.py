@@ -37,7 +37,6 @@ import importlib
 import json
 import logging
 import os
-import signal
 import subprocess
 import sys
 import threading
@@ -47,13 +46,12 @@ import httpx
 import pytest
 
 import osprey.bridges.teams.__main__ as main_module
-from osprey.bridges.core import CoreConfig, PipelineDeps, install_signal_handlers
+from osprey.bridges.core import CoreConfig, PipelineDeps
 from osprey.bridges.teams.__main__ import (
     CANNOT_START,
     QUIET_LIBRARIES,
     Wiring,
     build_wiring,
-    config_from_env,
     main,
     run,
     serve_events,
@@ -260,8 +258,13 @@ def factory_for(receiver: Any) -> tuple[Any, list[TeamsBridgeConfig]]:
 def test_main_exits_naming_every_missing_variable(monkeypatch: pytest.MonkeyPatch) -> None:
     """The environment is replaced wholesale rather than pruned by name: the process
     that runs these tests may itself carry a ``DISPATCH_*`` value, and a refusal test
-    that depends on the ambient environment proves nothing."""
+    that depends on the ambient environment proves nothing. Validation precedes
+    construction, so a misconfigured deployment fails on its environment rather than on
+    a Service Bus import or an unreachable namespace."""
     monkeypatch.setattr(os, "environ", {})
+    monkeypatch.setattr(
+        main_module, "build_wiring", lambda *a, **k: pytest.fail("built a wiring anyway")
+    )
 
     with pytest.raises(SystemExit) as exc:
         main()
@@ -308,31 +311,6 @@ def test_the_module_is_runnable_as_the_containers_command() -> None:
     assert finished.returncode != 0
     for name in REQUIRED_NAMES:
         assert name in finished.stderr, f"{name} missing from the abort: {finished.stderr}"
-
-
-def test_main_aborts_before_building_anything(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Validation precedes construction, so a misconfigured deployment fails on its
-    environment rather than on a Service Bus import or an unreachable namespace."""
-    monkeypatch.setattr(os, "environ", {})
-    monkeypatch.setattr(
-        main_module, "build_wiring", lambda *a, **k: pytest.fail("built a wiring anyway")
-    )
-
-    with pytest.raises(SystemExit):
-        main()
-
-
-def test_config_from_env_reads_a_complete_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(os, "environ", dict(COMPLETE_ENV))
-
-    parsed = config_from_env()
-
-    assert parsed.app_id == APP_ID
-    assert parsed.tenant_id == TENANT
-    assert parsed.servicebus_queue == QUEUE
-    assert parsed.version_tag == VERSION
-    assert parsed.core.trigger == "teams-question"
-    assert parsed.core.worker_url == WORKER_URL
 
 
 def test_run_refuses_an_incomplete_config(cfg: TeamsBridgeConfig) -> None:
@@ -589,21 +567,6 @@ def test_the_default_factory_is_the_packages_own_and_opens_nothing(cfg: TeamsBri
 
 
 # --- one stop event ----------------------------------------------------------
-
-
-@pytest.mark.usefixtures("_restore_signal_handlers")
-@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT])
-def test_both_signals_set_the_wirings_stop_event(
-    cfg: TeamsBridgeConfig, sig: signal.Signals
-) -> None:
-    wiring = build_wiring(cfg)
-    install_signal_handlers(wiring.stop)
-
-    handler = signal.getsignal(sig)
-    assert callable(handler)
-    handler(sig, None)
-
-    assert wiring.stop.is_set()
 
 
 def test_run_threads_one_event_through_the_engine_and_the_ingestion_loop(

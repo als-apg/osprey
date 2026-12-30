@@ -1885,6 +1885,40 @@ def test_a_uid_taken_before_a_move_earns_one_409_and_the_retry_starts(
     assert manager.manager_state == "starting_queue"
 
 
+def test_a_move_that_lands_while_a_start_is_under_way_refuses_it(
+    client: TestClient, manager: MockQueueServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The approved uid is compared with the manager's own, never a cached one.
+
+    Another client of the manager moves an item after the start has checked the
+    worker environment. The status that check read still holds the approved uid,
+    so a comparison against the client's cache would start the moved queue."""
+    monkeypatch.setenv(_TOKEN_ENV, _TOKEN)
+    for num_points in (3, 4):
+        revision = _draft_revision(client, num_points)
+        assert client.post("/queue/items", json={"draft_revision": revision}).status_code == 200
+    approved_uid = _queue_uid(client)
+    manager.cache_status()
+    ensure_environment = QueueBackend.ensure_environment_for_execute
+
+    async def then_an_item_is_moved(backend: QueueBackend) -> None:
+        await ensure_environment(backend)
+        await manager.item_move(uid="item-2", pos_dest="front")
+
+    monkeypatch.setattr(QueueBackend, "ensure_environment_for_execute", then_an_item_is_moved)
+
+    refused = client.post(
+        "/queue/start",
+        json={"expected_plan_queue_uid": approved_uid},
+        headers={"X-Launch-Token": _TOKEN},
+    )
+
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == qb.REASON_QUEUE_CHANGED_SINCE_APPROVAL
+    assert manager.autostart_enabled is False
+    assert "queue_start" not in manager.method_names()
+
+
 def test_the_uid_a_read_publishes_names_the_queue_that_read_returned(
     client: TestClient, manager: MockQueueServer, monkeypatch: pytest.MonkeyPatch
 ) -> None:

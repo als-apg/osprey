@@ -449,15 +449,21 @@ describe('sendPrompt: abort', () => {
 });
 
 describe('interrupt', () => {
-  test('POSTs to /api/chat/{id}/interrupt with the id encoded', async () => {
+  test.each([
+    ['holds the queue back and names the turn', { turn: 12 }, { send_queued: false, turn: 12 }],
+    [
+      'has the queue answered when told to',
+      { sendQueued: true },
+      { send_queued: true, turn: null },
+    ],
+  ])('POSTs with the id encoded, and %s', async (_what, options, body) => {
     const fetchMock = vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK' }));
     vi.stubGlobal('fetch', fetchMock);
 
-    await chat.interrupt('chat/1', { turn: 12 });
+    await chat.interrupt('chat/1', options);
     expect(firstUrl(fetchMock)).toBe('/api/chat/chat%2F1/interrupt');
     expect(firstInit(fetchMock).method).toBe('POST');
-    // Queued messages are held back, and the turn to stop is named.
-    expect(JSON.parse(firstInit(fetchMock).body)).toEqual({ send_queued: false, turn: 12 });
+    expect(JSON.parse(firstInit(fetchMock).body)).toEqual(body);
   });
 
   test('throws on a non-2xx status', async () => {
@@ -1054,15 +1060,5 @@ describe('the queue', () => {
       status: 404,
       slug: 'not_queued',
     });
-  });
-
-  test('interrupt asks for the queue to be answered next only when told to', async () => {
-    const fetchMock = vi.fn(async () => ({ ok: true, status: 204, statusText: 'No Content' }));
-    vi.stubGlobal('fetch', fetchMock);
-
-    await chat.interrupt('c', { sendQueued: true });
-
-    expect(firstUrl(fetchMock)).toBe('/api/chat/c/interrupt');
-    expect(JSON.parse(firstInit(fetchMock).body)).toEqual({ send_queued: true, turn: null });
   });
 });

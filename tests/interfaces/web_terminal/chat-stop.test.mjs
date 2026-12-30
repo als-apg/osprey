@@ -86,16 +86,6 @@ describe('the turn a stop names', () => {
 
     expect(turns()).toEqual([7]);
   });
-
-  test('goes with a request to answer the queue next too', async () => {
-    const { stop } = mount(7);
-    expect(await stop.ask({ sendQueued: true })).toBe(true);
-
-    expect(interrupt).toHaveBeenCalledWith(
-      'K1',
-      expect.objectContaining({ turn: 7, sendQueued: true })
-    );
-  });
 });
 
 describe('the answer', () => {
@@ -127,6 +117,7 @@ describe('the answer', () => {
     await vi.advanceTimersByTimeAsync(1);
 
     expect(await asked).toBe(false);
+    expect(dropped(0)).toBe(true);
     answer.resolve({});
     await vi.runAllTimersAsync();
     expect(notices).toEqual([NO_ANSWER]);

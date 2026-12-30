@@ -27,7 +27,6 @@ from __future__ import annotations
 import dataclasses
 import logging
 import os
-import signal
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -36,13 +35,12 @@ import httpx
 import pytest
 
 import osprey.bridges.google_chat.__main__ as main_module
-from osprey.bridges.core import PNG_MAGIC, CoreConfig, PipelineDeps, install_signal_handlers
+from osprey.bridges.core import PNG_MAGIC, CoreConfig, PipelineDeps
 from osprey.bridges.google_chat import client as client_module
 from osprey.bridges.google_chat.__main__ import (
     QUIET_LIBRARIES,
     Wiring,
     build_wiring,
-    config_from_env,
     main,
     run,
     serve_events,
@@ -244,8 +242,13 @@ def worker_route(body: bytes, content_type: str) -> tuple[httpx.Client, list[htt
 def test_main_exits_naming_every_missing_variable(monkeypatch: pytest.MonkeyPatch) -> None:
     """The environment is replaced wholesale rather than pruned by name: the process
     that runs these tests may itself carry a ``DISPATCH_*`` value, and a refusal test
-    that depends on the ambient environment proves nothing."""
+    that depends on the ambient environment proves nothing. Validation precedes
+    construction, so a misconfigured deployment fails on its environment rather than on
+    a Google import or an unreadable key file."""
     monkeypatch.setattr(os, "environ", {})
+    monkeypatch.setattr(
+        main_module, "build_wiring", lambda *a, **k: pytest.fail("built a wiring anyway")
+    )
 
     with pytest.raises(SystemExit) as exc:
         main()
@@ -268,30 +271,6 @@ def test_main_exits_when_the_dispatch_urls_render_empty(monkeypatch: pytest.Monk
     message = str(exc.value)
     assert "DISPATCHER_URL" in message
     assert "WORKER_URL" in message
-
-
-def test_main_aborts_before_building_anything(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Validation precedes construction, so a misconfigured deployment fails on its
-    environment rather than on a Google import or an unreadable key file."""
-    monkeypatch.setattr(os, "environ", {})
-    monkeypatch.setattr(
-        main_module, "build_wiring", lambda *a, **k: pytest.fail("built a wiring anyway")
-    )
-
-    with pytest.raises(SystemExit):
-        main()
-
-
-def test_config_from_env_reads_a_complete_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(os, "environ", dict(COMPLETE_ENV))
-
-    cfg = config_from_env()
-
-    assert cfg.subscription == SUBSCRIPTION
-    assert cfg.app_id == APP_ID
-    assert cfg.gcs_bucket == BUCKET
-    assert cfg.core.trigger == "gchat-question"
-    assert cfg.core.worker_url == WORKER_URL
 
 
 def test_run_refuses_an_incomplete_config(cfg: GoogleChatBridgeConfig) -> None:
@@ -456,21 +435,6 @@ def test_the_prior_artifact_fetcher_reads_the_worker_over_the_injected_client(
 
 
 # --- one stop event ----------------------------------------------------------
-
-
-@pytest.mark.usefixtures("_restore_signal_handlers")
-@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT])
-def test_both_signals_set_the_wirings_stop_event(
-    cfg: GoogleChatBridgeConfig, sig: signal.Signals
-) -> None:
-    wiring = build_wiring(cfg, chat_service=FakeChatService())
-    install_signal_handlers(wiring.stop)
-
-    handler = signal.getsignal(sig)
-    assert callable(handler)
-    handler(sig, None)
-
-    assert wiring.stop.is_set()
 
 
 def test_run_threads_one_event_through_the_engine_and_the_ingestion_loop(

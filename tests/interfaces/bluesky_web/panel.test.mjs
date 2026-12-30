@@ -950,25 +950,6 @@ describe('empty states assert knowledge, not counts', () => {
     return { status, items, runningItem: null, connected: true, frames: 1 };
   }
 
-  test('an unreadable manager never reads as an empty queue', () => {
-    // The bridge sends `items: []` alongside an unavailable summary, so a
-    // count-based empty state renders an outage as "nothing queued" — and an
-    // operator who believes it enqueues a duplicate of pending work.
-    const outage = queueEmptyState(stateWith({ available: false, reason: 'manager_unreachable' }));
-    expect(outage).toMatchObject({
-      hidden: false,
-      icon: 'triangle-alert',
-      message: 'Queue contents unknown',
-    });
-    // The halts are the part an operator must not doubt here.
-    expect(outage.detail).toContain('Stop and Abort are still sent');
-  });
-
-  test('a genuinely empty queue says so, once it has actually been read', () => {
-    const known = queueEmptyState(stateWith(summary()));
-    expect(known).toEqual({ hidden: false, message: 'Nothing queued.' });
-  });
-
   test('before the first frame the panel claims nothing', () => {
     const fresh = queueEmptyState(createInitialQueueState());
     expect(fresh.message).toContain('unknown');
@@ -3736,9 +3717,12 @@ describe('booting the shipped bundle', () => {
 
     panel.pushFrame(UNKNOWN_FRAME);
 
+    // The frame lists nothing. An operator who read that as "nothing queued"
+    // would enqueue a duplicate of pending work.
     expect(list.hidden).toBe(false);
     expect(list.querySelector('.osprey-state')).not.toBeNull();
     expect(list.textContent).toContain('Queue contents unknown');
+    expect(list.textContent).toContain('Stop and Abort are still sent');
     expect(list.textContent).not.toContain('Nothing queued');
 
     expect(panel.startBtn.disabled).toBe(true);
