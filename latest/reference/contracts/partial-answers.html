@@ -67,7 +67,7 @@
   <meta name="color-scheme" content="light dark"/>
   <meta name="docsearch:language" content="en"/>
   <meta name="docsearch:version" content="dev" />
-    <meta name="docbuild:last-update" content="Dec 29, 2026"/>
+    <meta name="docbuild:last-update" content="Dec 30, 2026"/>
   
     
     <script src="../../_static/searchtools.js"></script>
@@ -646,7 +646,10 @@ second map would state the refused and failed rows twice.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">archiver_read</span></code></dt><dd><p>A channel with no points in the requested window is answered, not missing:
 the data file has its column, and the <code class="docutils literal notranslate"><span class="pre">coverage</span></code> block says from the
-archive’s own facts why the window is empty.</p>
+archive’s own facts why the window is empty. When the archiver sends the
+newest sample from before the window in a raw read, the channel’s entry gives
+it as <code class="docutils literal notranslate"><span class="pre">last_before</span></code>, with its own time; it is not a point of the window. A
+labelled (bool or enum) channel is always read raw.</p>
 </dd>
 </dl>
 </section>
