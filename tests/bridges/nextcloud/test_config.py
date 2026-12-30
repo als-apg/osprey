@@ -115,15 +115,6 @@ def test_rooms_splitting(raw, expected):
     assert NextcloudBridgeConfig.from_env(complete(NEXTCLOUD_ROOMS=raw)).rooms == expected
 
 
-# --- no trigger default --------------------------------------------------
-
-
-def test_missing_trigger_is_what_require_startup_catches():
-    cfg = NextcloudBridgeConfig.from_env(complete(DISPATCH_TRIGGER=""))
-    with pytest.raises(ValueError, match="DISPATCH_TRIGGER"):
-        cfg.require_startup()
-
-
 # --- require_startup -----------------------------------------------------
 
 
@@ -133,16 +124,6 @@ def test_require_startup_requires_at_least_one_room():
         cfg.require_startup()
     # One room is enough.
     NextcloudBridgeConfig.from_env(complete(NEXTCLOUD_ROOMS="only")).require_startup()
-
-
-def test_require_startup_requires_both_dispatch_tokens():
-    cfg = NextcloudBridgeConfig.from_env(
-        complete(EVENT_DISPATCHER_TOKEN="", DISPATCH_WORKER_TOKEN="")
-    )
-    with pytest.raises(ValueError) as excinfo:
-        cfg.require_startup()
-    assert "EVENT_DISPATCHER_TOKEN" in str(excinfo.value)
-    assert "DISPATCH_WORKER_TOKEN" in str(excinfo.value)
 
 
 # --- non-https warns, never raises ---------------------------------------

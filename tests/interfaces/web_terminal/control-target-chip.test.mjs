@@ -1174,26 +1174,6 @@ describe('read ordering', () => {
     expect(shortText()).toBe('Live');
     expect(chipEl()?.dataset.targetKind).toBe('real');
   });
-
-  test('a refused read keeps the last view on screen and marks it', async () => {
-    await boot();
-    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => ({
-        ok: false,
-        status: 503,
-        statusText: 'Service Unavailable',
-        json: async () => ({ detail: { error: 'store_unavailable', message: 'no store' } }),
-      }))
-    );
-    await chipModule.refetch();
-    expect(anchorEl()?.hidden).toBe(false);
-    expect(shortText()).toBe('Rehearsal');
-    expect(chipEl()?.dataset.unconfirmed).toBe('true');
-    expect(chipModule.getState()?.unconfirmed_since).toEqual(expect.any(Number));
-    spy.mockRestore();
-  });
 });
 
 /* ---- the multi-user prefix ---------------------------------------------- */

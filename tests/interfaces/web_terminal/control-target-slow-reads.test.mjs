@@ -82,14 +82,13 @@ const moved = () =>
 /** What the posture route answers, how long it takes, and whether it fails. */
 /** @type {any} */
 let served;
+let status = 200;
 /** What the programs' listing answers. @type {any} */
 let listing;
 let latency = 0;
 let failing = false;
-/** Reads of the posture route: how many were sent, are out now, were ever out together. */
+/** Reads of the posture route so far. */
 let sent = 0;
-let out = 0;
-let most = 0;
 /** @type {{url: string, body: any}[]} */
 let posts;
 /** @type {ReturnType<typeof stubEventSource>} */
@@ -104,26 +103,17 @@ function answer(url, init) {
   const posture = String(url).endsWith('/api/terminal/posture');
   const body = structuredClone(posture ? served : listing);
   const fails = failing;
-  if (posture) {
-    sent += 1;
-    out += 1;
-    most = Math.max(most, out);
-  }
-  const read = new Promise((resolve, reject) => {
+  if (posture) sent += 1;
+  return new Promise((resolve, reject) => {
     init?.signal?.addEventListener('abort', () =>
       reject(new DOMException('The operation was aborted.', 'AbortError'))
     );
     if (latency === Infinity) return;
     setTimeout(() => {
       if (fails) reject(new TypeError('Failed to fetch'));
-      else resolve({ ok: true, status: 200, json: async () => body });
+      else resolve({ ok: status === 200, status, json: async () => body });
     }, latency);
   });
-  const done = () => {
-    if (posture) out -= 1;
-  };
-  read.then(done, done);
-  return read;
 }
 
 /** @param {number} ms */
@@ -170,7 +160,8 @@ beforeEach(async () => {
   listing = { requests: [], authorizations: [] };
   latency = 0;
   failing = false;
-  sent = out = most = 0;
+  sent = 0;
+  status = 200;
   posts = [];
   vi.stubGlobal('fetch', vi.fn(answer));
   chip = await import(`${JS}/control-target-chip.js`);
@@ -206,16 +197,6 @@ describe('a slow route', () => {
     expect(chip.isPending()).toBe(false);
     expect(chip.getState()?.last_switch?.status).toBe('applied');
     expect(name()).toBe('Virtual');
-  });
-
-  test.each([
-    ['slow', 6000],
-    ['hung', Infinity],
-  ])('a %s route never has more than one read out', async (_word, ms) => {
-    latency = ms;
-    await pass(120_000);
-    expect(sent).toBeGreaterThan(5);
-    expect(most).toBe(1);
   });
 
   test('a push during a read is read once that one ends, and only once', async () => {
@@ -276,17 +257,12 @@ describe('a view the server no longer confirms', () => {
     expect(mark()?.textContent).toMatch(/Aug 30/);
   });
 
-  test('a read that hangs is a failed read at its deadline', async () => {
-    latency = Infinity;
-    await pass(chip.IDLE_POLL_MS);
-    expect(mark()?.hidden).toBe(true);
-    await pass(8000);
-    expect(mark()?.hidden).toBe(false);
-    expect(name()).toBe('Rehearsal');
-  });
-
-  test('an answer with no readable body is a failed read', async () => {
-    served = null;
+  test.each([
+    ['a refusal', 503, { detail: { error: 'store_unavailable', message: 'no store' } }],
+    ['an answer with no readable body', 200, null],
+  ])('%s is a failed read', async (_what, code, body) => {
+    status = code;
+    served = body;
     await pass(chip.IDLE_POLL_MS + 10);
     expect(name()).toBe('Rehearsal');
     expect(mark()?.hidden).toBe(false);

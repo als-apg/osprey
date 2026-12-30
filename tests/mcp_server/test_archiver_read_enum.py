@@ -273,6 +273,47 @@ class TestLabelledChannelsAreReadRaw:
             "Injection",
         ]
 
+    @pytest.mark.parametrize("inside", [[0], []])
+    async def test_a_state_from_before_the_window_is_not_a_point_of_it(self, stubbed, inside):
+        """Also in an aggregate read, where the other channels keep every bin."""
+        fn, connector, _ = stubbed
+        served = {
+            "raw": {MODE: ([2, *inside], "2024-01-15T09:59:00Z")},
+            "mean": {DCCT: ([500.2], "2024-01-15T09:59:30Z")},
+        }
+        connector.get_data.side_effect = lambda *_window, processing, **_request: long_frame(
+            {
+                ch: pd.Series(values, index=pd.date_range(first, periods=len(values), freq="min"))
+                for ch, (values, first) in served[processing].items()
+            }
+        )
+
+        data = extract_response_dict(
+            await fn(
+                channels=[MODE, DCCT],
+                start_time="2024-01-15T10:00:00Z",
+                end_time="2024-01-15T10:05:00Z",
+                processing="mean",
+                bin_size=60,
+            )
+        )
+
+        entry = data["summary"]["per_channel"][MODE]
+        assert entry["points"] == len(inside)
+        assert entry.get("last", {}).get("label") == ("User operation" if inside else None)
+        assert entry["last_before"] == {
+            "timestamp": "2024-01-15T09:59:00+00:00",
+            "index": 2,
+            "label": "Machine studies",
+            "seconds_before_window": 60,
+        }
+        series = _data_file(data)["series"]
+        assert series[MODE]["values"] == inside
+        assert series[MODE]["last_before"] == entry["last_before"]
+        assert ("coverage" in data["summary"]) == (not inside)
+        assert data["summary"]["per_channel"][DCCT]["points"] == 1
+        assert "last_before" not in series[DCCT]
+
     async def test_an_aggregate_read_of_only_labelled_channels_never_aggregates(self, stubbed):
         fn, connector, _ = stubbed
         connector.get_data.return_value = _frame({MODE: [3]})

@@ -3,32 +3,40 @@
 Each adapter has its own suite for what is particular to it (its credentials, its wire
 format, its client). What is asserted here is the part that must read the same for all
 of them: the ``CoreConfig`` projection, the startup and boot requires, the mentions
-switch, and the ``ChannelOps`` conformance. One table row per adapter; an adapter that
-adds a startup variable adds it to its own suite's ``COMPLETE_ENV``, which this table
-reads.
+switch, the stop on a signal, and the ``ChannelOps`` conformance. One table row per
+adapter; an adapter that adds a startup variable adds it to its own suite's
+``COMPLETE_ENV``, which this table reads.
 """
 
 import dataclasses
 import inspect
+import os
+import signal
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from osprey.bridges.core import ChannelOps, CoreConfig, RoomRoster
 from osprey.bridges.google_chat import GoogleChatBridgeConfig
+from osprey.bridges.google_chat import __main__ as google_chat_main
 from osprey.bridges.google_chat import ops as google_chat_ops
 from osprey.bridges.google_chat import require_boot as google_chat_require_boot
 from osprey.bridges.google_chat.ops import GoogleChatOps
 from osprey.bridges.nextcloud_talk import NextcloudBridgeConfig
+from osprey.bridges.nextcloud_talk import __main__ as nextcloud_main
 from osprey.bridges.nextcloud_talk import ops as nextcloud_ops
 from osprey.bridges.nextcloud_talk.ops import NextcloudTalkOps
 from osprey.bridges.slack import SlackBridgeConfig
+from osprey.bridges.slack import __main__ as slack_main
 from osprey.bridges.slack import ops as slack_ops
 from osprey.bridges.slack import require_boot as slack_require_boot
 from osprey.bridges.slack.ops import SlackOps
 from osprey.bridges.teams import TeamsBridgeConfig
+from osprey.bridges.teams import __main__ as teams_main
 from osprey.bridges.teams import ops as teams_ops
 from osprey.bridges.teams import require_boot as teams_require_boot
 from osprey.bridges.teams.ops import TeamsOps
@@ -60,6 +68,8 @@ class Adapter:
     build_ops: Callable[[], Any] = dataclasses.field(kw_only=True)
     #: The adapter's ``ops`` module, which holds its ``_static_*`` type-check seams.
     ops_module: Any = dataclasses.field(kw_only=True)
+    #: The adapter's ``__main__``, the container's command.
+    main_module: Any = dataclasses.field(kw_only=True)
     #: Whether the adapter's ``ops`` module spells its ``RoomRoster`` type-check seam
     #: ``_static_room_conformance`` (slack's seam is ``_static_room_roster``, pinned in its own suite).
     room_roster: bool = dataclasses.field(default=False, kw_only=True)
@@ -82,6 +92,7 @@ TEAMS = Adapter(
     teams_require_boot,
     build_ops=lambda: teams_make_ops()[0],
     ops_module=teams_ops,
+    main_module=teams_main,
     room_roster=True,
 )
 GOOGLE_CHAT = Adapter(
@@ -93,6 +104,7 @@ GOOGLE_CHAT = Adapter(
     google_chat_require_boot,
     build_ops=lambda: google_chat_make_ops()[0],
     ops_module=google_chat_ops,
+    main_module=google_chat_main,
     room_roster=True,
 )
 NEXTCLOUD = Adapter(
@@ -103,6 +115,7 @@ NEXTCLOUD = Adapter(
     NextcloudTalkOps,
     build_ops=nextcloud_make_ops,
     ops_module=nextcloud_ops,
+    main_module=nextcloud_main,
     room_roster=True,
 )
 SLACK = Adapter(
@@ -114,6 +127,7 @@ SLACK = Adapter(
     slack_require_boot,
     build_ops=lambda: slack_make_ops()[0],
     ops_module=slack_ops,
+    main_module=slack_main,
 )
 
 ADAPTERS = (TEAMS, GOOGLE_CHAT, NEXTCLOUD, SLACK)
@@ -285,6 +299,33 @@ def test_absent_url_vars_still_fall_back_to_the_code_defaults(adapter):
         f"http://localhost:{default_port('worker', 1)}",
     )
     adapter.require_boot(cfg)  # no raise
+
+
+# --- the stop ----------------------------------------------------------------
+
+
+@pytest.mark.usefixtures("_restore_signal_handlers")
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT], ids=lambda sig: sig.name)
+@pytest.mark.parametrize("adapter", ADAPTERS, ids=adapter_id)
+def test_a_signal_sets_the_stop_event_the_bridge_runs_on(adapter, sig, monkeypatch):
+    # Compose stops the container with SIGTERM. A bridge that does not hear it keeps
+    # taking messages until it is killed.
+    wiring = SimpleNamespace(stop=threading.Event())
+    before = signal.getsignal(sig)
+    stopped = []
+
+    def run(running):
+        handler = signal.getsignal(sig)
+        assert handler is not before
+        handler(sig, None)
+        stopped.append(running.stop.is_set())
+
+    monkeypatch.setattr(os, "environ", adapter.bootable())
+    monkeypatch.setattr(adapter.main_module, "build_wiring", lambda _cfg: wiring)
+    monkeypatch.setattr(adapter.main_module, "run", run)
+    adapter.main_module.main()
+
+    assert stopped == [True]
 
 
 # --- mentions ----------------------------------------------------------------
