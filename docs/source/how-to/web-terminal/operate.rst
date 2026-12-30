@@ -863,7 +863,8 @@ be recorded, you are told plainly that it did not take effect. The chip never
 shows an off that was not recorded.
 
 **Widening** asks first. The confirmation names the target and says whether
-writes will still prompt.
+writes will still prompt. For the live machine it opens with *Cancel* selected,
+so a stray Enter changes nothing.
 
 - Tick *Don't ask again on any target* to skip the confirmation for every
   move to *asked* or *allowed*, the live machine included.
@@ -924,7 +925,8 @@ switch:
 
    A confirmation opens. It says where every control read and write goes
    next, and your write switch's position there: the write switch is per
-   target, and it does not travel with you. This dialog too can be skipped
+   target, and it does not travel with you. If you move to the live machine
+   and its writes are on, *Cancel* is selected. This dialog too can be skipped
    with its own *Don't ask again on any target*.
 
 #. Confirm the move.

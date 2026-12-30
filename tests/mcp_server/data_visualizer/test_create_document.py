@@ -141,6 +141,37 @@ Welcome to the presentation.
         # pdflatex called 2 times (2 passes)
         assert call_count == 2
 
+    async def test_latex_gets_no_credential_and_reads_only_its_folder(
+        self, tool_fn, simple_latex, monkeypatch
+    ):
+        """The source can read files into the PDF, its own process environment among them."""
+        monkeypatch.setenv("EXAMPLE_API_KEY", "secret")
+        monkeypatch.setenv("openin_any", "a")
+        environments = []
+
+        def mock_run(cmd, **kwargs):  # noqa: ARG001 - subprocess.run fixes this stand-in's signature
+            environments.append(kwargs["env"])
+            (Path(kwargs["cwd"]) / "document.pdf").write_bytes(b"%PDF-1.4 fake")
+            return MagicMock(returncode=0, stdout="", stderr="")
+
+        with (
+            scoped_patch(
+                "osprey.mcp_server.workspace.tools.create_document",
+                "shutil",
+                which=lambda _name: "/usr/bin/pdflatex",
+            ),
+            patch_subprocess(
+                "osprey.mcp_server.workspace.tools.create_document", side_effect=mock_run
+            ),
+        ):
+            await tool_fn(latex_source=simple_latex, title="Test Report")
+
+        assert len(environments) == 2
+        for environment in environments:
+            assert "EXAMPLE_API_KEY" not in environment
+            assert environment["PATH"]
+            assert (environment["openin_any"], environment["shell_escape"]) == ("p", "p")
+
     async def test_pdf_and_source_artifacts(self, tool_fn, simple_latex):
         """Verify both PDF and .tex source are saved as artifacts."""
 

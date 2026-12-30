@@ -209,10 +209,10 @@ function reportError(callbacks, err) {
  * forwarding events to *callbacks*. Returns synchronously with an abort handle
  * so the caller can cancel before the fetch resolves. The turn always ends with
  * exactly one `onClose()`; a user abort is silent (no `onError`). A 204 means
- * the request was abandoned server-side and carries no events, so the turn ends
- * the same silent way. A 202 means a turn was already running and the server
- * queued the prompt behind it: `onQueued` gets the queued entry, and no event
- * follows.
+ * the prompt was stopped, or the request abandoned, before the agent had it: no
+ * events follow, and the turn ends the same silent way. A 202 means a turn was
+ * already running and the server queued the prompt behind it: `onQueued` gets
+ * the queued entry, and no event follows.
  * @param {string} chatId
  * @param {string} prompt
  * @param {ChatCallbacks} [callbacks]
@@ -238,8 +238,8 @@ export function sendPrompt(chatId, prompt, callbacks = {}) {
         signal: controller.signal,
       });
       if (!res.ok) throw await transportError(res);
-      // 204: the server abandoned the request because this client's channel
-      // closed mid-turn. There is no body to stream, so end quietly.
+      // 204: the agent never got the prompt, because it was stopped first or
+      // this client's channel closed. There is no body to stream, so end quietly.
       if (res.status === 204) return;
       if (res.status === 202) {
         const { queued } = await res.json();
@@ -278,10 +278,12 @@ export function sendPrompt(chatId, prompt, callbacks = {}) {
  * Interrupt the in-flight turn for *chatId* server-side. The queued messages
  * are held back, shown as not sent, unless `sendQueued` asks the agent to
  * answer them once the turn has ended. `turn` names the turn to stop (the
- * `seq` of its `turn_start`); a later one is left alone. Resolves once the
- * agent took the interrupt or had nothing to stop, never as proof that the turn
- * ended. Rejects with a {@link TransportError}: 502 `interrupt_failed` when the
- * agent did not take it, 409 `turn_ended` when another turn runs.
+ * `seq` of its `turn_start`); a later one is left alone. With none named, the
+ * prompts whose turn has not started are stopped too. Resolves once the agent
+ * took the interrupt, the server keeps it for such a prompt, or there was
+ * nothing to stop, never as proof that the turn ended. Rejects with a
+ * {@link TransportError}: 502 `interrupt_failed` when the agent did not take it,
+ * 409 `turn_ended` when another turn runs.
  * @param {string} chatId
  * @param {{ sendQueued?: boolean, turn?: number | null, signal?: AbortSignal }} [options]
  * @returns {Promise<Response>}

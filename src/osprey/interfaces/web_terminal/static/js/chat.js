@@ -185,7 +185,7 @@ export function initChat(containerId = 'operator-container') {
   /** Stopping the turn on screen: what is asked, for which turn, and what came of it. */
   const turnStop = createTurnStop(stopBtn, {
     key: () => boundKey,
-    withdraw: () => handle?.abort(),
+    sending: () => handle !== null,
     notify: showNotice,
   });
 

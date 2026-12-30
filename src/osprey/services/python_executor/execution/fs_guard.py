@@ -42,8 +42,10 @@ Both postures (protected paths)
 
 Both postures (the secrets zone)
     Any open, read or write, of a ``.env`` or ``.env.*`` file under
-    ``secret_roots`` (at any depth) or of a ``/proc/<...>/environ`` or
-    ``/proc/<...>/cmdline`` file raises ``PermissionError``. This check runs
+    ``secret_roots`` (at any depth), of anything under a secret root's
+    ``var/runtime`` (the private keys ``osprey up`` mints) or of a
+    ``/proc/<...>/environ`` or ``/proc/<...>/cmdline`` file raises
+    ``PermissionError``. This check runs
     before the bypass markers and the permitted roots, so nothing carves a
     secret file back out, and under ``write_modes_only_targets`` it still
     applies to reads.
@@ -115,10 +117,11 @@ _WRITE_MODE_CHARS = "wax+"
 #   otherwise  -> always a write; one row per argument naming a path the call
 #                 may create, overwrite, or delete. Copy *sources* are reads and
 #                 are not listed; ``move``/``rename``/``replace`` list both
-#                 sides because they remove the original too. ``symlink``/
-#                 ``link`` list ``dst`` only: the link entry being created is
-#                 the write, while the source it points at is neither read nor
-#                 touched.
+#                 sides because they remove the original too, and ``link``
+#                 lists both because a hard link shares its source's inode:
+#                 resolve() does not follow it, so a write through the link
+#                 writes the source under a name no rule knows. ``symlink``
+#                 lists ``dst`` only: resolve() follows it at every later call.
 #
 # A row is ``(position, keyword aliases, contains, descriptor keyword)``:
 #
@@ -142,7 +145,10 @@ _PATH_ARGS: dict[str, tuple[_PathArg, ...]] = {
     "os.rmdir": ((0, ("path",), True, "dir_fd"),),
     "os.removedirs": ((0, ("name",), True, None),),
     "os.symlink": ((1, ("dst",), True, "dir_fd"),),
-    "os.link": ((1, ("dst",), True, "dst_dir_fd"),),
+    "os.link": (
+        (0, ("src",), False, "src_dir_fd"),
+        (1, ("dst",), True, "dst_dir_fd"),
+    ),
     "shutil.rmtree": ((0, ("path",), True, "dir_fd"),),
     "os.rename": ((0, ("src",), True, "src_dir_fd"), (1, ("dst",), True, "dst_dir_fd")),
     "os.replace": ((0, ("src",), True, "src_dir_fd"), (1, ("dst",), True, "dst_dir_fd")),
@@ -162,7 +168,10 @@ _PATH_ARGS: dict[str, tuple[_PathArg, ...]] = {
     "posix.mkdir": ((0, ("path",), False, "dir_fd"),),
     "posix.rmdir": ((0, ("path",), True, "dir_fd"),),
     "posix.symlink": ((1, ("dst",), True, "dir_fd"),),
-    "posix.link": ((1, ("dst",), True, "dst_dir_fd"),),
+    "posix.link": (
+        (0, ("src",), False, "src_dir_fd"),
+        (1, ("dst",), True, "dst_dir_fd"),
+    ),
     "posix.rename": ((0, ("src",), True, "src_dir_fd"), (1, ("dst",), True, "dst_dir_fd")),
     "posix.replace": ((0, ("src",), True, "src_dir_fd"), (1, ("dst",), True, "dst_dir_fd")),
 }
@@ -216,13 +225,15 @@ EXECUTOR_PATCH_TARGETS: tuple[str, ...] = (
     "shutil.rmtree",
 )
 
-#: What the visualization sandbox patches outright. ``io.open`` is *not* here
-#: — it belongs in ``write_modes_only_targets`` so pathlib reads keep passing.
-SANDBOX_PATCH_TARGETS: tuple[str, ...] = ("builtins.open",)
-
 #: The sandbox's write-modes-only set: closes ``Path.write_text`` without
 #: touching ``Path.read_text``.
-SANDBOX_WRITE_MODES_ONLY_TARGETS: tuple[str, ...] = ("io.open",)
+SANDBOX_WRITE_MODES_ONLY_TARGETS: tuple[str, ...] = ("io.open", "_io.open")
+
+#: What the visualization sandbox patches outright: the executor's entry points
+#: without the two above, so pathlib reads keep passing.
+SANDBOX_PATCH_TARGETS: tuple[str, ...] = tuple(
+    target for target in EXECUTOR_PATCH_TARGETS if target not in SANDBOX_WRITE_MODES_ONLY_TARGETS
+)
 
 _SUPPORTED_TARGETS: tuple[str, ...] = (
     *_MODE_BEARING_TARGETS,
@@ -282,6 +293,7 @@ def render_fs_guard(
     write_modes_only_targets: Iterable[str] = (),
     refusal_prefix: str | None = None,
     secret_roots: Iterable[str | Path] = (),
+    secret_paths: Iterable[str | Path] = (),
     protected_paths: Iterable[str | Path] | None = None,
 ) -> str:
     """Render the filesystem guard as source code to embed in a child script.
@@ -304,9 +316,13 @@ def render_fs_guard(
     :param refusal_prefix: Leading text on every refusal. Defaults to
         ``Sandbox:`` under ``default_deny`` and ``Protected path:`` otherwise.
     :param secret_roots: Both postures — a ``.env`` or ``.env.*`` file at any
-        depth under one of these is refused for read and write, ahead of every
-        other rule. ``/proc/<...>/environ`` and ``/proc/<...>/cmdline`` are
+        depth under one of these, and anything under its
+        :data:`~osprey.utils.workspace.RUNTIME_DIR_RELPATH`, is refused for
+        read and write, ahead of every other rule. ``/proc/<...>/environ`` and ``/proc/<...>/cmdline`` are
         refused whatever this holds.
+    :param secret_paths: Both postures — further resolved files and folders
+        refused like the secret roots' own. The executor passes none: agent code
+        opens the configured private key there to connect.
     :param protected_paths: Both postures — resolved locations a write may not
         land in, nor a delete or move hold, checked ahead of the bypass
         markers and the permitted roots. Baked into the emitted source like
@@ -355,6 +371,14 @@ def render_fs_guard(
         from osprey.utils.workspace import protected_write_paths
 
         protected_paths = protected_write_paths()
+
+    from osprey.utils.workspace import RUNTIME_DIR_RELPATH
+
+    secret_roots = _root_tuple(secret_roots)
+    secret_paths = (
+        *(str(Path(root) / RUNTIME_DIR_RELPATH) for root in secret_roots),
+        *_root_tuple(secret_paths),
+    )
 
     # (dotted, kind, path-arg spec, write-modes-only) — one row per rebound
     # name, consumed by a single loop in the emitted code.
@@ -410,7 +434,8 @@ def render_fs_guard(
         _OSPREY_FS_WRITE_DETAIL = {write_detail!r}
         _OSPREY_FS_ACCESS_DETAIL = {_ACCESS_DETAIL_ALLOWLIST!r}
         _OSPREY_FS_WRITE_MODE_CHARS = {_WRITE_MODE_CHARS!r}
-        _OSPREY_FS_SECRET_ROOTS = {_root_tuple(secret_roots)!r}
+        _OSPREY_FS_SECRET_ROOTS = {secret_roots!r}
+        _OSPREY_FS_SECRET_PATHS = {secret_paths!r}
         _OSPREY_FS_SECRET_DETAIL = {_SECRET_DETAIL!r}
         _OSPREY_FS_TARGETS = {tuple(table)!r}
         _OSPREY_FS_MODULES = {{{modules_literal}}}
@@ -515,7 +540,7 @@ def render_fs_guard(
 
 
         def _osprey_fs_is_secret(path):
-            """True for an env-chain file under a secret root or a /proc environment.
+            """True for an env-chain file, a minted key or a /proc environment.
 
             The name and the secret roots are compared casefolded. On a
             case-insensitive filesystem (macOS's default) ``.ENV`` and
@@ -525,8 +550,11 @@ def render_fs_guard(
             refusal to files spelled like a secret.
             """
             _name = path.name.casefold()
+            _folded = _OspreyGuardPath(str(path).casefold())
+            _paths = tuple(str(_path).casefold() for _path in _OSPREY_FS_SECRET_PATHS)
+            if _osprey_fs_under(_folded, _paths):
+                return True
             if _name == ".env" or _name.startswith(".env."):
-                _folded = _OspreyGuardPath(str(path).casefold())
                 _roots = tuple(str(_root).casefold() for _root in _OSPREY_FS_SECRET_ROOTS)
                 if _osprey_fs_under(_folded, _roots):
                     return True
@@ -570,25 +598,6 @@ def render_fs_guard(
                     f"{{_OSPREY_FS_PREFIX}} write denied for '{{path}}': it contains the "
                     f"protected location '{{_roots[_held]}}'. {{_OSPREY_FS_PROTECTED_DETAIL}}"
                 )
-
-
-        def _osprey_fs_link_source_check(candidate, dir_fd):
-            """Refuse a hard link whose source is a protected file.
-
-            A hard link shares the source's inode, and resolve() does not
-            follow hard links, so a link from a protected file into a permitted
-            root would make every later write through it a write to the
-            protected file. Only the protected paths apply: linking any other
-            readable file stays a read of it.
-            """
-            candidate = _osprey_fs_anchor(candidate, dir_fd)
-            if candidate is None or isinstance(candidate, int):
-                return
-            try:
-                path = _OspreyGuardPath(_osprey_os.fsdecode(candidate)).resolve()
-            except (TypeError, ValueError):
-                return
-            _osprey_fs_protected_check(path, False)
 
 
         def _osprey_fs_check(candidate, is_write, contains=False, dir_fd=None):
@@ -696,13 +705,8 @@ def render_fs_guard(
 
         def _osprey_fs_wrap_paths(dotted, spec):
             _original = _osprey_fs_capture(dotted)
-            _is_link = dotted in ("os.link", "posix.link")
 
             def _osprey_guarded_paths(*args, **kwargs):
-                if _is_link:
-                    _osprey_fs_link_source_check(
-                        args[0] if args else kwargs.get("src"), kwargs.get("src_dir_fd")
-                    )
                 for _position, _names, _contains, _fd_keyword in spec:
                     _dir_fd = kwargs.get(_fd_keyword) if _fd_keyword else None
                     if len(args) > _position:

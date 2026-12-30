@@ -31,8 +31,9 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Callable, Mapping
-from dataclasses import asdict
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, cast
 
@@ -48,6 +49,7 @@ from osprey.interfaces.web_terminal.operator_session import (
     POSTURE_SOURCE_LIVE,
     QUEUE_HELD,
     OperatorSession,
+    PromptStoppedError,
     TurnEndedError,
     TurnInProgressError,
     TurnSilenceTimeout,
@@ -61,7 +63,6 @@ from osprey.interfaces.web_terminal.routes.chat_attachments import mark_sent
 from osprey.interfaces.web_terminal.session_handoff import (
     SURFACE_CHAT,
     ChannelClosed,
-    ChannelToken,
     HandoffError,
     HandoffRefused,
     SpawnRequest,
@@ -121,7 +122,8 @@ class InterruptRequest(BaseModel):
     them once the interrupted turn has ended. Without it they are held back.
     ``turn`` names the turn to stop by the ``seq`` of its ``turn_start`` frame
     (``turn`` in the feed's ``hello``), so a stop that arrives late does not
-    reach the turn after it. Without it whatever runs is stopped.
+    reach the turn after it. Without it whatever runs is stopped, and so is
+    every prompt this server has received whose turn has not started.
     """
 
     send_queued: bool = False
@@ -134,6 +136,43 @@ class _TurnRunning(Exception):
     def __init__(self, session: OperatorSession) -> None:
         super().__init__("a turn is running for this chat")
         self.session = session
+
+
+@dataclass(eq=False)
+class _PromptStart:
+    """A prompt this server has received and no session holds yet.
+
+    It keeps the stop that arrives before there is a session to take it. It is
+    also the channel its hand-off waits on, which a stop closes.
+    """
+
+    request: Request
+    stopped: bool = False
+
+    async def is_closed(self) -> bool:
+        return self.stopped or await self.request.is_disconnected()
+
+
+def _prompt_starts(request: Request) -> dict[str, list[_PromptStart]]:
+    """The prompts on their way to a session, by chat id."""
+    state = request.app.state
+    if not hasattr(state, "chat_prompt_starts"):
+        state.chat_prompt_starts = {}
+    return cast("dict[str, list[_PromptStart]]", state.chat_prompt_starts)
+
+
+@contextmanager
+def _prompt_start(request: Request, chat_id: str) -> Iterator[_PromptStart]:
+    """List a prompt of *chat_id* as on its way for the length of the block."""
+    starts = _prompt_starts(request)
+    start = _PromptStart(request)
+    starts.setdefault(chat_id, []).append(start)
+    try:
+        yield start
+    finally:
+        starts[chat_id].remove(start)
+        if not starts[chat_id]:
+            del starts[chat_id]
 
 
 class ModelChoice(BaseModel):
@@ -267,7 +306,9 @@ def _turn_timeout_s(request: Request) -> float:
     return getattr(request.app.state, "chat_turn_timeout_s", _DEFAULT_TURN_TIMEOUT_S)
 
 
-async def _acquire_chat_turn(request: Request, chat_id: str) -> tuple[OperatorSession, int, bool]:
+async def _acquire_chat_turn(
+    request: Request, chat_id: str, start: _PromptStart
+) -> tuple[OperatorSession, int, bool]:
     """Take the session key for the chat, then mint this turn's guard.
 
     Every turn goes through :func:`acquire_surface`, because the key may be
@@ -297,6 +338,8 @@ async def _acquire_chat_turn(request: Request, chat_id: str) -> tuple[OperatorSe
     Raises:
         _TurnRunning: When a turn is already in flight; the caller queues the
             prompt behind it.
+        PromptStoppedError: When a stop reached *start* before the turn was
+            taken. From then on the session keeps a stop of this prompt.
     """
     cwd: str = request.app.state.project_cwd
     registry = request.app.state.operator_registry
@@ -353,7 +396,7 @@ async def _acquire_chat_turn(request: Request, chat_id: str) -> tuple[OperatorSe
             request.app,
             chat_id,
             SURFACE_CHAT,
-            ChannelToken(request.is_disconnected),
+            start,
             spawn=spawn,
         )
     except HandoffRefused as refused:
@@ -391,6 +434,9 @@ async def _acquire_chat_turn(request: Request, chat_id: str) -> tuple[OperatorSe
         # A turn started between the hand-off's own wait ending and this guard
         # being taken.
         raise _TurnRunning(session) from None
+    if start.stopped:
+        session.release_turn(token)
+        raise PromptStoppedError("the prompt was stopped while its agent was starting")
 
     pending = _pending_models(request).pop(chat_id, None)
     if pending is not None and pending != session.model:
@@ -423,6 +469,11 @@ async def chat(request: Request, body: ChatRequest, stream: bool = True):
     ``command_needs_idle``. With ``queue_only`` a prompt that finds no turn
     running is refused, 409 ``no_turn_running``, rather than starting one.
 
+    A prompt that is stopped before the agent has it never reaches the agent:
+    the answer is 204, or a stream that closes with no turn in it. One that was
+    to be queued is held in the queue instead. A client that goes away is not a
+    stop: once the agent has the prompt, its turn runs on.
+
     Query params:
         stream  If true (default), return an SSE event stream.
                 If false, buffer the full response and return JSON.
@@ -434,40 +485,46 @@ async def chat(request: Request, body: ChatRequest, stream: bool = True):
     if not prompt:
         raise HTTPException(status_code=422, detail="Prompt must not be empty")
 
-    # A command the chat does not list (``/login``, ``/model``, ``/config``) the
-    # CLI would run itself. Refused here, before the key is taken or a turn
-    # opens, so no client reaches it. The name goes back for the notice to say.
-    # The project's command files are read off the loop.
-    command = await asyncio.to_thread(
-        unavailable_command, prompt, Path(request.app.state.project_cwd)
-    )
-    if command is not None:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "error": "command_not_available",
-                "command": command,
-                "message": f"/{command} is not available in this chat.",
-            },
+    # Listed before the first await, so a stop finds the prompt from here on.
+    with _prompt_start(request, body.chat_id) as start:
+        # A command the chat does not list (``/login``, ``/model``, ``/config``) the
+        # CLI would run itself. Refused here, before the key is taken or a turn
+        # opens, so no client reaches it. The name goes back for the notice to say.
+        # The project's command files are read off the loop.
+        command = await asyncio.to_thread(
+            unavailable_command, prompt, Path(request.app.state.project_cwd)
         )
+        if command is not None:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "error": "command_not_available",
+                    "command": command,
+                    "message": f"/{command} is not available in this chat.",
+                },
+            )
 
-    live = request.app.state.operator_registry.get_chat_session(body.chat_id)
-    if live is not None and live.is_active and (live.in_flight or live.turn_running):
-        return await _queue_prompt(request, body.chat_id, live, prompt)
-    if body.queue_only:
-        raise HTTPException(
-            status_code=409,
-            detail={"error": "no_turn_running", "message": "No turn is running for this chat."},
-        )
+        live = request.app.state.operator_registry.get_chat_session(body.chat_id)
+        if live is not None and live.is_active and (live.in_flight or live.turn_running):
+            return await _queue_prompt(request, body.chat_id, live, prompt, held=start.stopped)
+        if body.queue_only:
+            raise HTTPException(
+                status_code=409,
+                detail={"error": "no_turn_running", "message": "No turn is running for this chat."},
+            )
 
-    try:
-        session, token, fresh_conversation = await _acquire_chat_turn(request, body.chat_id)
-    except _TurnRunning as running:
-        return await _queue_prompt(request, body.chat_id, running.session, prompt)
-    except ChannelClosed:
-        # The client hung up while the session key was being handed over.
-        # Nothing is left holding anything; there is simply nobody to answer.
-        return Response(status_code=204)
+        try:
+            session, token, fresh_conversation = await _acquire_chat_turn(
+                request, body.chat_id, start
+            )
+        except _TurnRunning as running:
+            return await _queue_prompt(
+                request, body.chat_id, running.session, prompt, held=start.stopped
+            )
+        except (ChannelClosed, PromptStoppedError):
+            # The client hung up while the session key was being handed over, or
+            # the prompt was stopped. Nothing is left holding anything.
+            return Response(status_code=204)
     # The prompt is accepted: the files it carries are the conversation's now,
     # and each new one is an artifact of this chat. File and index I/O, so off
     # the loop. The ids go to the turn-end record.
@@ -502,9 +559,12 @@ async def chat(request: Request, body: ChatRequest, stream: bool = True):
 
 
 async def _queue_prompt(
-    request: Request, chat_id: str, session: OperatorSession, prompt: str
+    request: Request, chat_id: str, session: OperatorSession, prompt: str, *, held: bool
 ) -> JSONResponse:
     """Queue *prompt* behind the turn *session* is in; the 202 names the queued entry.
+
+    With *held*, a stop came first: the prompt is held back from the agent, as
+    the stop holds back what was in the queue before it.
 
     A slash command is refused: what it does depends on the state the turn
     leaves, and the CLI runs a command between turns only.
@@ -518,7 +578,7 @@ async def _queue_prompt(
             },
         )
     try:
-        item = await session.enqueue(prompt)
+        item = await session.enqueue(prompt, held=held)
     except RuntimeError:
         # The agent ended between the busy check and the hand-over.
         raise HTTPException(
@@ -616,6 +676,8 @@ async def _stream_events(
                 yield ": heartbeat\n\n"
                 continue
             yield _sse(_strip_for_chat(event))
+    except PromptStoppedError:
+        pass  # No turn started, so no frame ends one: the stream closes.
     except TurnSilenceTimeout:
         yield _sse(_strip_for_chat(_timeout_event()))
     except asyncio.CancelledError:
@@ -665,7 +727,7 @@ async def _buffered_response(
     turn_timeout_s: float,
     *,
     on_turn_end: Callable[[], None] | None = None,
-) -> JSONResponse:
+) -> Response:
     """Run one turn to completion and return a single reduced JSON response.
 
     Consumes the same :meth:`OperatorSession.run_turn` machine as the SSE
@@ -700,6 +762,8 @@ async def _buffered_response(
                 is_error = bool(event.get("is_error"))
             elif etype == "error" and is_terminal_event(event):
                 is_error, error_msg, status_code = True, _error_text(event), 500
+    except PromptStoppedError:
+        return Response(status_code=204)
     except TurnSilenceTimeout:
         is_error, error_msg, status_code = True, "Timeout waiting for response", 504
     except asyncio.CancelledError:
@@ -736,16 +800,23 @@ async def interrupt_chat(
     (its consumer, or the pump for a turn whose tab went away) does that when
     the interrupt's result arrives.
 
-    204 when the agent took the interrupt, or when there was nothing to
-    interrupt (idempotent): it says the stop was asked, never that the turn
-    ended. 409 ``turn_ended`` when the turn the body names is over and another
-    one runs. 502 ``interrupt_failed`` when the agent did not take the
-    interrupt: the turn may still run.
+    A prompt whose turn has not started is stopped by a request that names no
+    turn: it is withheld from the agent, or interrupted as soon as the agent
+    begins to answer it. A prompt received after the stop is not touched.
+
+    204 when the agent took the interrupt, when the stop is kept for a prompt
+    on its way, or when there was nothing to interrupt (idempotent): it says
+    the stop was asked, never that the turn ended. 409 ``turn_ended`` when the
+    turn to stop is over and another one runs. 502 ``interrupt_failed`` when
+    the agent did not take the interrupt: the turn may still run.
     """
+    body = body or InterruptRequest()
+    if body.turn is None:
+        for start in _prompt_starts(request).get(chat_id, ()):
+            start.stopped = True
     registry = request.app.state.operator_registry
     session = registry.get_chat_session(chat_id)
     if session is not None:
-        body = body or InterruptRequest()
         try:
             await session.interrupt(send_queued=body.send_queued, turn=body.turn)
         except TurnEndedError:

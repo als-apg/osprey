@@ -679,12 +679,14 @@ export const PROGRAMS_SELF_ISSUE_SENTENCE =
  * `allowed`, that programs then authorize themselves), then the
  * turn-on sentence (C-WORDS): runs already going keep the state they started
  * with. The move's start adds nothing: off→allowed and asked→allowed arrive at
- * the same place.
+ * the same place. On the real machine the dialog opens on Cancel, so a stray
+ * Enter leaves its writes as they are.
  * @param {any} row
  * @param {string} kind
  * @param {'asked'|'allowed'} [to]  the position the move arrives at
  * @returns {{title: string, body: ConfirmRun[][], live: string|null,
- *            confirmLabel: string, targetKind: string, to: string|null}}
+ *            confirmLabel: string, targetKind: string, to: string|null,
+ *            focus: 'confirm'|'cancel'}}
  */
 export function turnOnConfirm(row, kind, to = 'asked') {
   const name = displayName(row, kind);
@@ -704,6 +706,7 @@ export function turnOnConfirm(row, kind, to = 'asked') {
     confirmLabel: `Set writes to ${position}`,
     targetKind: kind,
     to: position,
+    focus: kind === KIND_REAL ? 'cancel' : 'confirm',
   };
 }
 
@@ -725,12 +728,14 @@ const ARRIVAL_ENDINGS = {
  * position is per machine and does not travel; the word is stateWord's own, so
  * the dialog and the chip a moment later can never disagree. Neither line
  * claims a scope: the switch moves the whole deployment, and saying so twice
- * per dialog is filler.
+ * per dialog is filler. A move that arrives on the real machine with writes on
+ * opens on Cancel, as {@link turnOnConfirm} does there.
  * @param {any} row
  * @param {string} kind
  * @param {'off'|'asked'|'allowed'|'locked'} word  stateWord's answer for the row
  * @returns {{title: string, body: ConfirmRun[][], live: string|null,
- *            confirmLabel: string, targetKind: string, to: string|null}}
+ *            confirmLabel: string, targetKind: string, to: string|null,
+ *            focus: 'confirm'|'cancel'}}
  */
 export function switchConfirm(row, kind, word) {
   const armed = word === 'asked' || word === 'allowed';
@@ -749,6 +754,7 @@ export function switchConfirm(row, kind, word) {
     confirmLabel: 'Switch',
     targetKind: kind,
     to: known ? word : null,
+    focus: armed && kind === KIND_REAL ? 'cancel' : 'confirm',
   };
 }
 
