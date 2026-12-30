@@ -132,10 +132,9 @@ The skills
        left to do by hand. Never deploys, and commits only when asked.
    * - ``/osprey:deployment-shape``
      - Writes an anonymised copy of a deployment repository for the Osprey
-       maintainers: runs one script that keeps file names, configuration keys
-       and Osprey's own words and replaces every other value, then goes
-       through the result with the person. Reads only tracked files, never
-       opens a secret file, and sends nothing.
+       maintainers: keeps the structure of its configuration and the names and
+       words Osprey itself ships, and replaces every other name and value.
+       Reads only tracked files, never opens a secret one, sends nothing.
    * - ``/osprey:facility-review``
      - Resolves what the facility build flags, with the maintainer of the
        facility repository: starts from ``osprey facility validate``, groups
@@ -170,8 +169,7 @@ The skills
        test surface.
 
 In Codex the same skills are ``$design-philosophy``, ``$contribute``,
-``$pre-commit``, ``$release``, ``$setup``, ``$upgrade``, ``$deployment-shape``,
-``$facility-review``,
+``$pre-commit``, ``$release``, ``$setup``, ``$upgrade``, ``$deployment-shape``, ``$facility-review``,
 ``$upstream-scout``, ``$panel``, ``$build-app``, ``$housekeeping``,
 ``$doc-sync``, and ``$test-audit``.
 
