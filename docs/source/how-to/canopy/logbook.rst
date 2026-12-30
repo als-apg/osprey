@@ -9,7 +9,7 @@ again and return to its recorded setpoints.
 
 An entry can also hold the view of a CANOPY tool: its picture, its settings and
 the curves it drew. From the entry you can open the view again and compare it
-with live data. This works for the Waveform and Data Browser tools.
+with live data.
 
 .. _canopy-log-screen:
 
@@ -23,17 +23,16 @@ target and the capture time, and a picture of the screen and its data are
 attached. Complete the draft and press **Submit**. Nothing is in the logbook
 before that. If your terminal has no Logbook panel, the action is not offered.
 
-To log a waveform, open **Waveform Plot** in the **SCREENS** panel's sidebar,
-type the channel into **Add Live PV** and press Enter (in the demo, for example
-``SR:MAG:SEPTUM:01:CURRENT:WAVEFORM``). When the curve is drawn, press **Log
-this view** in the bar above the panel. If the panel is split into tiles, the
-action is in the **Log** menu (the notebook) in the bar of the tool's own tile.
-The draft opens as it does for a screen, with the channels in the subject. To
-log one particular shot, choose **Pause** in the **⋯** menu of the bar first:
-the entry then keeps the paused curve and the time it was taken.
+To log the view of a tool, open the tool under **Tools** in the **SCREENS**
+panel's sidebar and add your channels. For a waveform, for example, open
+**Waveform Plot**, type the channel into **Add Live PV** and press Enter (in the
+demo, ``SR:MAG:SEPTUM:01:CURRENT:WAVEFORM``). When the curve is drawn, press
+**Log this view** in the bar above the panel. If the panel is split into tiles,
+the action is in the **Log** menu (the notebook) in the bar of the tool's own
+tile. The draft opens as it does for a screen, with the channels in the subject.
 
-A **Data Browser (Trace)** tab is logged the same way, with all its plots and
-formula curves.
+To log one particular moment of a waveform or a correlation, choose **Pause** in
+the **⋯** menu of the bar first.
 
 To add a further screen or view to the same entry, leave the draft unsent, go to
 that screen or view and choose **Add to open draft**, next to the log action.
@@ -58,19 +57,23 @@ For each screen the entry holds:
 For each view the entry holds:
 
 - the picture;
-- the tool's settings, its drawings and the statistics it showed;
+- the tool's settings, its drawings, and the statistics and fit lines it showed;
 - every curve as it was drawn, with the time of its data and the reference it
-  was compared with. A disconnected channel is listed as such.
+  was compared with or, in a correlation, the channel it was plotted against. A
+  disconnected channel is listed as such.
 
-The entry can keep fewer points of a curve than the channel has. Waveform draws
-at most 4096 points of a curve unless you change **Decimation** (under
-**Acquisition**, **More**), and only drawn points are kept. The entry's
-**Signals** table gives the number of points at the source, drawn and kept for
-each curve, and a notice says when points are missing.
+Only drawn points are kept, so the entry can hold fewer points of a curve than
+the channel has. Under **Acquisition**, **Decimation** (in **More**) limits what
+Waveform draws, by default to 4096 points of a curve, and **Max points** what
+Correlation draws, by default to the latest 1000. The entry's **Signals** table
+gives the number of points at the source, drawn and kept for each curve, and a
+notice says when points are missing.
 
 Data larger than 1 MiB is cut to that size, and the entry says that the record
 was cut. Of a screen, what an operator can set is dropped last. Of a view, only
-points of the curves are left out, and the peaks stay.
+points are left out. A curve keeps its peaks. A correlation keeps a sample with
+the smallest and largest values and the points farthest from the fit line. The
+fit and the statistics stay those of all the points drawn.
 
 The entry lists the control target, the capture time and a screen's writes or a
 view's settings under its text. For a write to an array it shows the first eight
@@ -133,30 +136,26 @@ machine:
 - **Show recorded** draws the curves as they were logged. Nothing in the tab is
   live, so it needs no connection to the machine. A line above the view gives
   the time of the data, in your browser's time zone.
-- **Reopen live** reads the same channels again, with the logged settings. In the
-  Data Browser, a fixed time range shows the logged period, and a relative one,
-  such as the last hour, shows the present. In Waveform, the curves and a
-  reference channel are live, and a rolling mean starts anew. A snapshot taken as
-  reference, a frozen shot and curves that already came from the logbook are
-  taken from the entry.
+- **Reopen live** reads the same channels again up to the present, with the
+  logged settings. Only a fixed time range in the Data Browser shows the logged
+  period again. A snapshot taken as reference, a frozen shot and curves that
+  already came from the logbook are taken from the entry.
 
 To compare a logged view with live data:
 
 1. Press **Show recorded**.
-2. Under **Signals**, type the channel into **Add Live PV** and press Enter. It
+2. Under **Signals**, type the channel into the **Add** field and press Enter. It
    can be the channel of a recorded curve: the live curve is drawn beside the
-   recorded one, whose name in the legend ends with the time of its data.
+   recorded one, whose name in the legend gives the time of its data, in UTC.
 
-   In the Data Browser the field is **Add PV**, and the curve goes to the plot in
-   front. It is shifted in time so that the present lies at the end of the recorded
-   period. The legend gives the curve's own time, in UTC, and the shift, for
-   example *shifted by −7 d*.
+   In the Data Browser the curve goes to the plot in front. It is shifted in time
+   so that the present lies at the end of the recorded period, and the legend
+   gives the shift, for example *shifted by −7 d*. In a correlation the channel is
+   plotted against the same X channel.
 
-3. If the view was logged with a reference subtracted, switch **Subtract
-   reference** off to see both curves as measured. While it is on, the recorded
-   curve has the logged reference subtracted. The live curve has the same
-   snapshot subtracted, or else the present value of the reference channel or
-   its own new rolling mean.
+3. If a waveform was logged with a reference subtracted, switch **Subtract
+   reference** off to see both curves as measured. While it is on, the two can
+   have different references subtracted.
 4. To keep the comparison, press **Log this view**. In the new entry each
    recorded curve keeps its time and control target and names the entry it came
    from.
