@@ -28,6 +28,7 @@ import json
 import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 from typing import Any
 from urllib.parse import parse_qsl, quote
 
@@ -378,28 +379,34 @@ def _span(curve: dict[str, Any]) -> tuple[datetime, datetime]:
     return _ends(curve["time"])
 
 
-def _covers_its_period(view: dict[str, Any]) -> None:
+#: How far apart samples may be in ms, about three times the demo's step.
+_NEAR_MS = 30_000
+
+
+def _times(view: dict[str, Any], curve: dict[str, Any], start: float, end: float) -> list[float]:
+    """When *curve* has values from *start* to *end*, in ms. A record also has points next to its period."""
+    t, y = (view["columns"][curve["data"][use]] for use in ("t", "y"))
+    return [at for at, value in zip(t, y, strict=True) if value is not None and start <= at <= end]
+
+
+def _covers_its_period(view: dict[str, Any], *, whole: bool = False) -> None:
     """Assert that the formula curve of *view* is there wherever its input's is, and nowhere else.
 
     The input's curve can have a hole: the demo's archive begins to record a few minutes
-    after the last sample it was filled with.
+    after the last sample it was filled with. *whole* also asserts that there is none, as in
+    every period before that.
     """
     beam = _curve(view, BEAM)
     (mirror,) = (curve for curve in view["curves"] if curve["expression"] == MIRROR)
     start, end = (at.timestamp() * 1000 for at in _span(beam))
-
-    def times(curve: dict[str, Any]) -> list[float]:
-        t, y = (view["columns"][curve["data"][use]] for use in ("t", "y"))
-        valued = (at for at, value in zip(t, y, strict=True) if value is not None)
-        # A record also has the points next to the period.
-        return [at for at in valued if start <= at <= end]
-
-    formula, samples = times(mirror), times(beam)
+    formula, samples = (_times(view, curve, start, end) for curve in (mirror, beam))
     assert formula and samples
-    near = 30_000  # In ms, about three samples.
     for have, want in ((formula, samples), (samples, formula)):
-        far = [t for t in want if min(abs(t - at) for at in have) >= near]
+        far = [t for t in want if min(abs(t - at) for at in have) >= _NEAR_MS]
         assert not far, [f"{datetime.fromtimestamp(t / 1000, UTC):%FT%TZ}" for t in far]
+    if whole:
+        apart = max(b - a for a, b in pairwise([start, *samples, end]))
+        assert apart < _NEAR_MS, f"a hole of {apart / 1000:.0f} s in the input's curve"
 
 
 def _laid_over(curve: dict[str, Any], end: str) -> None:
@@ -604,7 +611,7 @@ def test_a_formula_covers_every_period_it_is_asked_for(operator: Operator) -> No
         key = _two_plots(operator, *ranges)
         view = _shows(operator, key, _complete)
         assert _span(_curve(view, BEAM)) == _ends(ranges[0])
-        _covers_its_period(view)
+        _covers_its_period(view, whole=True)
         _draws(operator, key, view)
         # Two open windows would take all connections a browser has to one host.
         operator.page.close()
