@@ -107,6 +107,8 @@ EXEMPT_FILES = frozenset(
         "packages/osprey-panels/changelog.d/panels-package.added.md",
         "packages/osprey-facility/src/osprey_facility/schema/_generated/facility-4.schema.json",
         "tests/facility/test_no_old_facility_paths.py",
+        # The words OSPREY has shipped, old ones included: an older deployment uses them.
+        "plugins/osprey/skills/deployment-shape/scripts/vocabulary.txt",
         "tests/facility/test_no_old_facility_paths_detects.py",
     }
 )

@@ -70,7 +70,13 @@ DOCSTRING_ROOTS = (
 )
 
 #: Whole files that declare the retired paths.
-EXEMPT_FILES = frozenset({"src/osprey/repo_layout.py"})
+EXEMPT_FILES = frozenset(
+    {
+        "src/osprey/repo_layout.py",
+        # The words OSPREY has shipped, old ones included: an older deployment uses them.
+        "plugins/osprey/skills/deployment-shape/scripts/vocabulary.txt",
+    }
+)
 
 #: Whole files exempt by name wherever they sit.
 EXEMPT_NAMES = frozenset({"CHANGELOG.md"})
