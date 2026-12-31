@@ -1,15 +1,17 @@
 row: deployment
 format: 60
 kind: notice
-title: The response check fails where nothing vouches for the model
+title: The response check judges correctors it used to pass over
 refuse_from: "2026.12"
 note: >-
   This is for a facility that keeps an `imported/mml/<model>.response.json`.
-  `osprey facility validate` now exits 1 in two cases that passed before: the
-  export states a sizable response of a corrector that no judged block covers
-  (`correctors not judged`, with the setpoints), or it has blocks and none of
-  them is judged (`judged blocks 0`). Check the roll of those correctors in the
-  deck first; a corrector is judged on the monitors of the plane it steers. If
-  the deck is right, the export lacks the blocks of that plane: export and
-  import again with them. A response the exporter refused is not checked and
-  fails nothing. Without a kept response export there is nothing to do.
+  `osprey facility validate` can now exit 1 where it passed before. A corrector
+  on a rolled magnet is judged on the monitors of the plane it steers, so its
+  blocks can fail with `above floor 0` or `columns not reversed 0 of <n>`. An
+  export that states a sizable response of a corrector no judged block covers
+  fails with `correctors not judged` and the setpoints, and one that has blocks
+  of which none is judged with `judged blocks 0`. Check the roll of those
+  correctors in the deck first, then their polarity. If both are right, the
+  export lacks the blocks of the plane they steer: export and import again with
+  them. A response the exporter refused is not checked and fails nothing.
+  Without a kept response export there is nothing to do.
