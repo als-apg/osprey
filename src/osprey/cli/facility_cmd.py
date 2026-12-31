@@ -9,10 +9,11 @@ temporary directory with the build's ``--skip-deps`` semantics and discarded, so
 every view :func:`osprey.facility.views.outputs.render_facility_outputs` writes is
 checked against a real render without a file of it reaching the repo. On a clean
 tree the response check runs before the render and prints one line per kept
-response export. When the check left rows out of the comparison, a second line
-for that model follows on stderr, giving the number of rows left out and the
-count per reason (unwired, no width, unsolved, table calibration); it does not
-change the verdict or the exit code. A device whose stated s lies outside its
+response export; an export the exporter refused is not checked, and its line
+gives the reason. When the check set corrector columns aside as reversed, or
+left rows out of the comparison, a further line for that model gives their
+number, per block or per reason (unwired, no width, unsolved, table
+calibration); neither changes the verdict or the exit code. A device whose stated s lies outside its
 periodic model's deck prints one warning on stderr; it does not change the exit
 code. A scenario that moves a readback beyond its setpoint's tolerance, and a
 lane whose float setpoints declare no tolerance, print the build's
@@ -153,11 +154,13 @@ def validate(ctx: click.Context, repo: Path | None, all_limits: bool) -> None:
     Exits 0 when the tree builds, every kept response export passes its check
     and every view renders; otherwise prints each error line to stderr and
     exits 1. Each model with a kept response export prints one
-    ``response check <model>:`` line to stderr, pass or fail. When the check
-    left rows out of the comparison, a second line for that model follows on
-    stderr, giving the number of rows left out and the count per reason
-    (unwired, no width, unsolved, table calibration); it does not change the
-    verdict or the exit code. A device whose stated s lies outside its
+    ``response check <model>:`` line to stderr, pass or fail; an export the
+    exporter refused is not checked, and its line gives the reason. When the
+    check set corrector columns aside as reversed, a further line for that
+    model gives their number, in all and per block. When it left rows out of
+    the comparison, another gives the number of rows left out and the count
+    per reason (unwired, no width, unsolved, table calibration). Neither
+    changes the verdict or the exit code. A device whose stated s lies outside its
     periodic model's deck prints one warning per device on stderr; it does
     not change the exit code. A scenario that moves a readback beyond its
     setpoint's tolerance, and a lane whose float setpoints declare no
