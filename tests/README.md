@@ -66,9 +66,15 @@ Each run creates its own temporary root, `{temproot}/osprey-tests-*`
 an xdist run's workers live under it. A green run removes it. A red run keeps
 it, with only its failing tests' `tmp_path` directories
 (`tmp_path_retention_policy = "failed"` in `pyproject.toml`), and names it in
-the summary (`temporary files kept at …`). Nothing else on the host numbers or
-prunes it. Pass `--basetemp` to choose the place yourself; it is then never
-removed. Never add `--basetemp` to a launcher.
+the summary (`temporary files kept at …`). A later run removes it: a run that
+claims a root first deletes every `osprey-tests-*` root beside it that has not
+changed for 3 days, and says how many in its summary. "Changed" is the newest
+modification time of the root and the entries directly in it, which a working
+run renews with every test that asks for a temporary directory. Set
+`OSPREY_TEST_ROOT_KEEP_DAYS` to another number of days, or to `0` to keep every
+root. Pass `--basetemp` to choose the place yourself. The directory given there
+is never removed, by that run or a later one, so a script that gives each run a
+new one fills the disk. Never add `--basetemp` to a launcher.
 
 A run owns its ports the same way; section 6 says how a test takes one.
 
