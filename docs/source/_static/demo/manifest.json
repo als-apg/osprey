@@ -4,34 +4,34 @@
       "release": null,
       "themes": {
         "dark": {
-          "duration_s": 57.52,
+          "duration_s": 85.0,
           "mp4": {
             "name": "canopy-screens-dark.mp4",
-            "sha256": "dca06334ca6056b70d64925cec691e8b2aeb0e4b31666a97b1d5b7862b00b92d"
+            "sha256": "2ead74f2241e89ac39f802dd20896bbcbd72c9c17011b827dfc5903d61579dbf"
           },
-          "osprey_version": "2026.11.1.post2359+g4cc26db4a.d20261225",
+          "osprey_version": "2026.11.1.post2778+g2fb9ea3ab.d20261231",
           "poster": {
             "name": "canopy-screens-dark-poster.jpg",
-            "sha256": "2c301f8b6ff4a41648079cd6cc2eecbb3dc3d40fea7dd080cd526027f69dc1f8"
+            "sha256": "63e5c8e85497b2ea52f9ab7cd384065617ffead56545e00d7cd24e40d8dc8163"
           },
-          "real_session_s": 89.6,
-          "recorded_at": "2026-12-25T16:15:31.196556+00:00",
-          "speed": 2.42
+          "real_session_s": 131.2,
+          "recorded_at": "2026-12-31T19:32:43.271300+00:00",
+          "speed": 2.43
         },
         "light": {
-          "duration_s": 57.52,
+          "duration_s": 85.0,
           "mp4": {
             "name": "canopy-screens-light.mp4",
-            "sha256": "9dfbc3bb4e7375bc1a6f7c51d8658d26bd51735c1ac6f886e94a1f0483ab1fa6"
+            "sha256": "8d6659392a5827371e7c62b08dce0e8c09b8d5773101423896bbed1cf3ee28e5"
           },
-          "osprey_version": "2026.11.1.post2359+g4cc26db4a",
+          "osprey_version": "2026.11.1.post2778+g2fb9ea3ab",
           "poster": {
             "name": "canopy-screens-light-poster.jpg",
-            "sha256": "8e12d2eb14db0f81488b505ea0b307480fcdab2acefe7bc0ec46118850de2ed0"
+            "sha256": "fb56950d37e5b1c3aee1e4712a35100272f3c3b75ee58891253a1be85215540c"
           },
-          "real_session_s": 78.5,
-          "recorded_at": "2026-12-25T16:04:42.253116+00:00",
-          "speed": 2.03
+          "real_session_s": 129.9,
+          "recorded_at": "2026-12-31T19:00:26.146803+00:00",
+          "speed": 2.42
         }
       }
     },
