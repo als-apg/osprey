@@ -4507,7 +4507,7 @@ def _left_out_steerers(document: dict[str, Any]) -> Iterator[FacilityBuildWarnin
             )
         )
         engine = lookup_engine(str(model.get("engine")))
-        if not groups or engine is None:
+        if not groups or engine is None or getattr(engine, "steered_planes", None) is None:
             continue
         name = str(model["name"])
         roles = measurement_groups(records, name)
@@ -4520,13 +4520,18 @@ def _left_out_steerers(document: dict[str, Any]) -> Iterator[FacilityBuildWarnin
         for address, entry in sorted(wiring(records, name).items()):
             if address in held or entry.get("engine_role") != "setpoint" or entry.get("held"):
                 continue
+            devices = [
+                device
+                for device in sorted(holding)
+                if any(str(channel["id"]) == address for channel in records.channels_on(device))
+            ]
+            if not devices:
+                continue
             plane = entry.get("plane")
             own = engine.describe(stated[str(entry["id"])])["plane"]
             if own is None or own == plane:
                 continue
-            for device in sorted(holding):
-                if all(str(channel["id"]) != address for channel in records.channels_on(device)):
-                    continue
+            for device in devices:
                 role = next((role for role, steers in ROLE_PLANES.items() if steers == plane), None)
                 yield FacilityBuildWarning(
                     "steerer-left-out",
