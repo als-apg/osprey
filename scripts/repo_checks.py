@@ -2588,6 +2588,9 @@ E2E_OFF_CI: dict[str, str] = {
     "tests/e2e/browser/test_tool_trace.py": (
         "deploys the demo stack with a CANOPY payload; run where a skip fails"
     ),
+    "tests/e2e/browser/test_tool_correlation.py": (
+        "deploys the demo stack with a CANOPY payload; run where a skip fails"
+    ),
 }
 
 

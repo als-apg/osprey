@@ -10,7 +10,7 @@ three groups:
   view you have open, take a screenshot, read a channel, search channel names,
   check a screen for errors. No prompt.
 - **Arrange** --- open, close, split and zoom tabs, open a collection, set
-  the Data Browser's channels, open a logged view again (``get_workspace``,
+  a tool's channels, open a logged view again (``get_workspace``,
   ``set_workspace``). No prompt, because none of it touches the machine. What
   changed is highlighted, each batch is a row in the terminal's activity log
   (**☰ More**), and anything the agent closes comes back with the closed-tabs
@@ -39,10 +39,9 @@ A screenshot carries this data beside the image, but not your writes: like a
 read of a screen by name, it renders the screen afresh, away from your
 window. Neither adds a row.
 
-The agent reads an open view of the Waveform or Data Browser tool as it reads
-the screen on view. It gets the settings, the curves as drawn and the
-statistics, and it is told which curves come from the logbook. It cannot read or
-log the view of another tool, and a screenshot cannot show a tool.
+The agent reads an open view of a tool as it reads the screen on view. It gets
+the settings, the curves as drawn and the statistics, and it is told which
+curves come from the logbook. A screenshot cannot show a tool.
 
 Ask the agent to log what you have open ("put this waveform in the logbook"),
 and it writes a logbook draft with the picture and the data of your own tab, or
@@ -51,7 +50,7 @@ draft is yours to complete and submit (:ref:`canopy-log-screen`).
 
 The agent can also work with a logged view: read its curves from the entry, open
 it in your window live or as recorded, add a live curve beside the recorded one
-and switch the subtraction of the reference on or off
+and, in a waveform, switch the subtraction of the reference on or off
 (:ref:`canopy-open-logged-view`). None of this takes a prompt, and the activity
 log names the entry whose view was opened.
 

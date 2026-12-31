@@ -125,8 +125,9 @@ screen adds ``screen``. A tool adds ``kind``, ``tool`` (its ``id``, ``title`` an
 ``curves``. A tool's ``title`` and ``summary`` stay as shown and can name a channel.
 ``sql_query`` does the same for a row that selects ``metadata``;
 ``metadata->'screen_records'`` returns the lists. An item of ``curves`` there has
-``label``, ``channel``, ``role``, ``connected``, ``time``, ``counts``, ``reference``,
-``recorded`` and ``trails``, the number of its trails.
+``label``, ``channel``, ``xChannel`` (the channel a correlation is plotted against, else
+``null``), ``role``, ``connected``, ``time``, ``counts``, ``reference``, ``recorded`` and
+``trails``, the number of its trails.
 
 ``entry_screen_record`` takes an ``entry_id`` and a ``record`` number (default 1).
 Without ``part`` it returns ``{available, record, record_count, source?, header,
