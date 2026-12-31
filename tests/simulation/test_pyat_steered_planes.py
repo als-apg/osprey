@@ -23,6 +23,9 @@ from osprey.simulation.engines import pyat as engine
 QUARTER = math.pi / 2
 KICK = 1.0e-6
 
+#: What a quarter turn makes of the two coils of the bend ``B``.
+SWAPPED = {"B:0": "y", "B:1": "x"}
+
 
 def _bend(name: str, roll: float) -> Any:
     bend = at.Dipole(name, 1.0, 0.1, KickAngle=[0.0, 0.0])
@@ -124,17 +127,35 @@ def test_only_a_kick_split_within_one_percent_has_no_plane(
     assert engine.steered_planes(deck, [_trim("C", 0)]) == named
 
 
-@pytest.mark.parametrize(("degrees", "named"), [(45.0, {}), (46.2, {"B:0": "y"})])
-def test_a_strong_bend_keeps_its_plane_past_an_eighth_of_a_turn(
-    tmp_path: Path, degrees: float, named: dict[str, str]
+@pytest.mark.parametrize("angle", [0.1, 1.0, QUARTER])
+@pytest.mark.parametrize(
+    ("degrees", "named"), [(44.5, {}), (45.0, {"B:0": None, "B:1": None}), (45.5, SWAPPED)]
+)
+def test_a_bend_that_bends_out_of_the_plane_changes_both_coils_at_an_eighth_of_a_turn(
+    tmp_path: Path, angle: float, degrees: float, named: dict[str, str | None]
 ) -> None:
-    """The exit rotation carries the bend's geometry, and the tracked beam agrees."""
-    bend = at.Dipole("B", 1.0, 0.3, KickAngle=[0.0, 0.0])
-    at.tilt_elem(bend, math.radians(degrees))
+    """The deck rolls the bend with its reference frame, whatever its strength."""
+    bend = at.Dipole("B", 1.0, angle, KickAngle=[0.0, 0.0])
+    at.transform_elem(bend, tilt_frame=math.radians(degrees))
     deck = _deck(tmp_path, bend)
 
-    assert engine.steered_planes(deck, [_trim("B", 0)]) == named
-    assert _moved(deck, "B", 0) == named.get("B:0", "x")
+    assert engine.steered_planes(deck, [_trim("B", 0), _trim("B", 1)]) == named
+    if degrees != 45.0:
+        assert [_moved(deck, "B", index) for index in (0, 1)] == (
+            ["y", "x"] if named else ["x", "y"]
+        )
+
+
+@pytest.mark.parametrize(("degrees", "named"), [(45.0, {}), (46.3, {"B:1": "x"}), (47.5, SWAPPED)])
+def test_the_coils_of_a_bend_rolled_as_an_error_change_later_and_apart(
+    tmp_path: Path, degrees: float, named: dict[str, str]
+) -> None:
+    """The frame stays level, so the exit rotation carries the bend's own angle too."""
+    bend = at.Dipole("B", 1.0, 0.5, KickAngle=[0.0, 0.0])
+    at.transform_elem(bend, tilt=math.radians(degrees))
+    deck = _deck(tmp_path, bend)
+
+    assert engine.steered_planes(deck, [_trim("B", 0), _trim("B", 1)]) == named
 
 
 @pytest.mark.parametrize(("kept", "plane"), [("R1", "x"), ("R2", "y")])

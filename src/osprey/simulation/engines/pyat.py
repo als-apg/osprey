@@ -202,9 +202,8 @@ OPTICS_AXES: dict[str, int] = {"x": 0, "y": 1}
 _INDEX_PLANES: dict[int, str] = {0: "x", 1: "y"}
 
 #: How near, relative to the larger, the two parts of a rolled element's kick
-#: are for it to steer no one plane: 0.3 degrees either side of an even split.
-#: Only a deck that means an even split comes that near, a weak bend rolled by
-#: an eighth of a turn included, whose own geometry turns the kick a little.
+#: are for it to steer no one plane: 0.3 degrees of roll either side of an even
+#: split, which only a deck that means an even split comes near.
 _EVEN_SPLIT = 0.01
 
 #: The kind of device an element attribute drives, for the attributes that
@@ -1360,8 +1359,13 @@ def steered_planes(deck: Deck, wiring: Iterable[Any]) -> dict[str, str | None]:
     index 1 ``y``. The kick of a rolled element leaves it turned by the
     element's exit rotation ``R2``: a quarter turn steers the other plane.
     The plane is the one that takes the larger part of the kick: the element's
-    own axis up to an eighth of a turn, or a few degrees more on a strong bend.
-    A kick whose two parts are equal within :data:`_EVEN_SPLIT` steers no one
+    own axis up to a roll of 45 degrees and the other beyond it. That holds for
+    a corrector and for a bend of any strength rolled with its reference frame,
+    one that bends out of the plane. A bend rolled as an alignment error
+    (``tilt``, the frame level) carries its own angle in ``R2``, so its coils
+    change later and not together: index 0 at 45.6 and index 1 at 45.3 degrees
+    on a bend of 0.3 rad, at 52.6 and 48.7 on one of 1 rad. In between both
+    steer ``x``. A kick whose two parts are equal within :data:`_EVEN_SPLIT` steers no one
     plane. The parts of a kick over several elements are summed by the size of
     each element's weight. Only the element's own rotation is read: a kick
     turned by separate elements around it keeps the plane :func:`describe`

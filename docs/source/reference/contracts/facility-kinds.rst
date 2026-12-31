@@ -177,11 +177,21 @@ magnet: the setpoints the model wires to a lattice element, by ``element`` or
 by ``slices``, ``hcor`` and ``vcor`` each those of its plane, which for a
 steerer on a rolled element is the plane it steers, not the element's own axis.
 That is the plane that takes the larger part of its kick: the element's own
-axis up to a roll of 45 degrees and the other plane beyond it, or a few degrees
-later on a strong bend, whose own geometry turns the kick too. A steerer whose
+axis up to a roll of 45 degrees and the other plane beyond it. A steerer whose
 two parts are equal within 1 percent, 0.3 degrees either side of that angle, is
-in neither. The build prints a ``steerer-left-out`` warning for a steerer on a
-rolled element that is in a corrector group and in no corrector role.
+in neither. On a bend the angle is 45 degrees when the deck rolls the reference
+frame with the bend, as for one that bends out of the plane. A bend the deck
+rolls as an alignment error turns its two coils over later and not together, on
+a bend of 0.3 rad at 45.6 degrees (index 0) and 45.3 degrees (index 1), on one
+of 1 rad at 52.6 and 48.7 degrees. In between both coils are in ``hcor``, and
+the pyAML view stops on a device that holds the two, since a pyAML magnet has
+one strength per plane.
+
+The build prints a ``steerer-left-out`` warning for a steerer on a rolled
+element that is in a corrector group and in no corrector role, unless the
+device's other coil is in that role. A role a listed kind needs that a roll
+leaves empty stops the build, and the stop names the roll.
+
 A written input the model wires with no element, such as an input a supply
 sums into its setpoint, is a member of no magnet role, whatever device it is
 on, unless its channel names the member device in ``endpoint_of``: a supply
