@@ -1367,7 +1367,8 @@ def steered_planes(deck: Deck, wiring: Iterable[Any]) -> dict[str, str | None]:
     on a bend of 0.3 rad, at 52.6 and 48.7 on one of 1 rad. In between both
     steer ``x``. A kick whose two parts are equal within :data:`_EVEN_SPLIT` steers no one
     plane. The parts of a kick over several elements are summed by the size of
-    each element's weight. Only the element's own rotation is read: a kick
+    each element's weight; one whose every weight is zero kicks in neither
+    plane and keeps its own. Only the element's own rotation is read: a kick
     turned by separate elements around it keeps the plane :func:`describe`
     states.
 
@@ -1398,6 +1399,8 @@ def steered_planes(deck: Deck, wiring: Iterable[Any]) -> dict[str, str | None]:
             horizontal, vertical = _turned_kick(loaded.lattice[index], axis)
             parts[0] += abs(weight * horizontal)
             parts[1] += abs(weight * vertical)
+        if not any(parts):
+            continue
         if math.isclose(*parts, rel_tol=_EVEN_SPLIT):
             turned[record_id] = None
         elif (plane := _INDEX_PLANES[parts.index(max(parts))]) != own:

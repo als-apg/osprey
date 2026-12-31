@@ -197,6 +197,20 @@ def test_a_kick_over_several_elements_is_judged_as_one(tmp_path: Path) -> None:
     assert engine.steered_planes(deck, wiring) == {"ROLLED": "y", "MOSTLY_ROLLED": "y"}
 
 
+@pytest.mark.parametrize("roll", [0.0, QUARTER])
+def test_a_kick_whose_every_weight_is_zero_keeps_its_own_plane(tmp_path: Path, roll: float) -> None:
+    """It moves the beam in neither plane, which is no even split between the two."""
+    deck = _deck(tmp_path, _bend("B", roll))
+    record = {
+        "id": "Z",
+        "inputs": [{"address": "Z"}],
+        "slices": [{"element": "B", "weight": 0.0}],
+        "engine": {"attribute": "KickAngle", "index": 0},
+    }
+
+    assert engine.steered_planes(deck, [record]) == {}
+
+
 def test_only_a_kick_is_turned(tmp_path: Path) -> None:
     """A strength steers no plane, and a monitor's reading is no kick."""
     deck = _deck(tmp_path, _bend("B", QUARTER), at.Monitor("M"))
