@@ -144,7 +144,9 @@ class BoundState:
         approver: Who approved: ``human``, ``dispatch_policy`` or ``write_switch``.
         ask_state: ``complete`` when the prompt a person answered was shown whole,
             ``warned`` when a part of it was cut, left out or possibly out of view,
-            and ``None`` when no person is known to have been asked.
+            and ``None`` when no person is known to have been asked. A terminal is
+            taken for 140 columns wide; a narrower one can hide the end of a
+            ``complete`` prompt.
     """
 
     bound: bool

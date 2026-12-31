@@ -474,11 +474,14 @@ everything. What ``check_approved_call`` returns says so in ``ask_state``:
 - ``complete``: the prompt was shown whole.
 - ``warned``: the display lines were left out; a value over 500 characters, the
   app's or the tool's name or the gateway address was cut; or the person was
-  asked in a terminal and the prompt was longer than a terminal shows. Such a
-  prompt says that it is long and sends the person to the web chat, which shows
-  all of it.
+  asked in a terminal and the prompt was longer than a terminal 140 columns wide
+  shows. Such a prompt says that it is long and sends the person to the web chat,
+  which shows all of it.
 - ``None``: OSPREY cannot say that a person was asked, as at *allowed* or in a
   dispatch job.
+
+OSPREY does not know how wide the person's terminal is. In one narrower than 140
+columns the end of a prompt can be out of view although the state is ``complete``.
 
 A ``warned`` call still runs. Refuse it in the tool when the write needs a
 person who read the whole list:

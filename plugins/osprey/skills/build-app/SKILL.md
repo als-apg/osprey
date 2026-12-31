@@ -324,9 +324,10 @@ Hold to these, and take their exact rule names from the summary:
 - `ask_state` on what `check_approved_call` returns says what the person saw:
   `complete`; `warned` when display lines were left out, a value over 500
   characters or a name on the card was cut, or the person was asked in a terminal
-  and the prompt was longer than one shows; `None` when no person is known to
-  have been asked. A `warned` call still runs: where the write needs the whole
-  list read, refuse it with
+  and the prompt was longer than a terminal 140 columns wide shows (in a narrower
+  one the end can be out of view and the state still `complete`); `None` when no
+  person is known to have been asked. A `warned` call still runs: where the write
+  needs the whole list read, refuse it with
   `if bound.ask_state == "warned": raise ApprovalRefused(..)`.
 - Keep the app's and the tool's name together within 38 characters. Longer ones
   can be cut on the card, and then every yes is `warned`.

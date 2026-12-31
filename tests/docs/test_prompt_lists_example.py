@@ -19,6 +19,7 @@ from osprey.apps.manifest import Approval
 from osprey.apps.sdk import BoundState
 from tests.docs._rst_blocks import code_blocks
 from tests.hooks.conftest import import_hook
+from tests.hooks.dialog_width_sweep import TEXT_COLUMNS, WINDOW_COLUMNS
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _PAGE = _REPO_ROOT / "docs" / "source" / "how-to" / "apps" / "build-your-own-app.rst"
@@ -77,6 +78,16 @@ def test_the_stated_ask_state_is_the_hooks(path: Path) -> None:
         assert f"{mark}{word}{mark}" in text
     assert f'bound.ask_state == "{approval._ASK_WARNED}"' in text
     assert f"a value over {render.MAX_VALUE_CHARS} characters" in text
+
+
+@pytest.mark.parametrize("path", [_PAGE, _SKILL], ids=["page", "skill"])
+def test_the_stated_terminal_width_is_the_one_the_hook_assumes(path: Path) -> None:
+    """A row of the text is what a window of that width has room for, so in a narrower
+    one a prompt called whole can lose its end."""
+    hook_log = import_hook("osprey_hook_log")
+    text = " ".join(path.read_text(encoding="utf-8").split())
+    assert hook_log._DIALOG_COLUMNS == TEXT_COLUMNS
+    assert f"a terminal {WINDOW_COLUMNS} columns wide" in text
 
 
 @pytest.mark.parametrize("path", [_PAGE, _SKILL], ids=["page", "skill"])
