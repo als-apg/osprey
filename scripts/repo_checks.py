@@ -343,7 +343,7 @@ _MACOS_RUNS = (
     "tests/facility/test_mml_fixtures_wellformed.py::TestSyntheticExport::test_the_synthetic_fixture_regenerates_byte_identically",
     "tests/facility/test_mml_fixtures_wellformed.py::TestSyntheticExport::test_the_synthetic_ring_boots",
     "tests/facility/test_mml_synthetic_fixture.py",
-    "tests/facility/test_response_check.py::test_a_measured_export_prints_its_wrapped_positions_then_one_line_and_exits_0",
+    "tests/facility/test_response_check.py::test_a_measured_export_prints_its_wrapped_positions_then_its_lines_and_exits_0",
     "tests/facility/test_response_check.py::test_spear3_holds_its_counts",
     "tests/interfaces/web_terminal/test_audit_routes.py::test_only_the_entries_this_identity_wrote_are_served",
     "tests/interfaces/web_terminal/test_process_tree.py",

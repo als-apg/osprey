@@ -29,11 +29,18 @@ noise level, whose sign says nothing about the model. Of a corrector rolled by
 part of a quarter turn they are the smaller part of its kick, which the check
 does not hold to the export either.
 
-**Every corrector is judged somewhere.** A corrector with an entry above the
+**A corrector nothing judges fails.** A corrector with an entry above the
 floor in an unjudged part and none in a judged one fails the check: the export
 states a response the model does not put in that plane, as when the deck rolls
 a corrector the machine does not. A family that steers nothing, such as a
-quadrupole's, is not held to it. An export of which no block is judged fails.
+quadrupole's, is not held to it. This does not find every wrong roll: a small
+one stays inside the band, and one corrector among many moves neither the
+median nor the share a block is judged on past its bar.
+
+**An export that judges nothing.** An export with blocks of which none is
+judged fails. One the exporter refused (``{"refused": <message>}``), as for a
+machine with no stored response, states nothing about the model: its line gives
+the message, and it fails nothing. Neither does one that lists no block.
 
 **Rows are matched through the import's row table.** A response export states
 a ``DeviceList`` per side; each row is matched to the device the import
@@ -60,7 +67,8 @@ comparison and counted on the second line.
 
 **Reversed columns are set aside.** Inside a judged block, a corrector whose
 entries above the floor disagree in sign on more than half of its compared
-entries is left out of what the block counts.
+entries is left out of what the block counts. ``validate`` prints how many
+columns of which blocks it set aside.
 
 **The machine is the block's origin.** A block whose export says ``model`` was
 computed from the deck, so it states the machine as designed: its correctors
@@ -74,8 +82,8 @@ block is read more loosely:
 the median size of model over file, above the floor, sits in 0.8 to 1.25 and
 the sign agrees on at least 0.95 of the entries above the floor. Either way a
 judged block needs one entry above the floor, in a column that is not reversed.
-A model passes when every judged block of its export passes and every corrector
-is judged, and the line names the block nearest its bar.
+A model passes when every judged block of its export passes and no corrector is
+left unjudged, and the line names the block nearest its bar.
 
 The engine is the plug-in the model's ``engine`` names, loaded through its entry
 point.
@@ -146,6 +154,9 @@ MEASURED_RATIO = (0.8, 1.25)
 
 #: The share of a measured block's entries above the floor agreeing in sign.
 MEASURED_SIGN = 0.95
+
+#: How many correctors nothing judges the verdict line names.
+_NAMED_CORRECTORS = 3
 
 #: File-name suffix of a model's kept response export under the layer.
 RESPONSE_SUFFIX = ".response.json"
@@ -495,46 +506,55 @@ def _verdicts(block: Block) -> list[Verdict]:
 
 
 def _unjudged(blocks: Sequence[Block]) -> list[Verdict]:
-    """One failing figure per block that holds correctors nothing judges.
+    """One failing figure per block that holds correctors nothing judges, naming them.
 
     Such a corrector has an entry above the floor in a part that is not
     judged, and none above it in one that is.
     """
 
-    def sizable(block: Block) -> set[str]:
-        return {entry.actuator_address for entry in block.entries if entry.above_floor}
+    def sizable(block: Block) -> list[str]:
+        """The correctors with an entry above the floor, in the export's order."""
+        columns = {
+            entry.actuator_device: entry.actuator_address
+            for entry in block.entries
+            if entry.above_floor
+        }
+        return [columns[column] for column in sorted(columns)]
 
     judged = {address for block in blocks if block.judged for address in sizable(block)}
-    return [
-        Verdict(
-            block.name,
-            block.origin,
-            f"correctors not judged {len(missed)}",
-            "0",
-            False,
-            -math.inf,
-        )
-        for block in blocks
-        if block.steers and not block.judged and (missed := sizable(block) - judged)
-    ]
+    found: list[Verdict] = []
+    for block in blocks:
+        if block.judged or not block.steers:
+            continue
+        missed = [address for address in sizable(block) if address not in judged]
+        if not missed:
+            continue
+        named = ", ".join(missed[:_NAMED_CORRECTORS])
+        if len(missed) > _NAMED_CORRECTORS:
+            named += f" and {len(missed) - _NAMED_CORRECTORS} more"
+        figure = f"correctors not judged {len(missed)}: {named}"
+        found.append(Verdict(block.name, block.origin, figure, "0", False, -math.inf))
+    return found
 
 
 def judge(blocks: Iterable[Block], origin: str = "") -> Verdict:
     """Return the figure of the judged blocks that sits nearest its bar.
 
     A failing figure comes before a passing one, so the verdict passes only
-    when every judged block passes every figure it is held to and every
-    corrector is judged in one of them.
+    when every judged block passes every figure it is held to and no corrector
+    is left unjudged.
 
     Args:
         blocks: The banded blocks of one export.
         origin: The origin word to state when no block is judged.
 
     Returns:
-        The worst figure; a failing ``judged blocks 0`` when no block is
-        judged, because nothing was held to a bar.
+        The worst figure; ``judged blocks 0`` when no block is judged, which
+        fails an export that has blocks and passes one that has none.
     """
     held = tuple(blocks)
+    if not held:
+        return Verdict("-", origin, "judged blocks 0", "0", True, math.inf)
     found = [verdict for block in held if block.judged for verdict in _verdicts(block)]
     if not found:
         return Verdict("-", origin, "judged blocks 0", "1", False, -math.inf)
@@ -550,11 +570,18 @@ class ModelCheck:
         model: The model's name.
         verdict: The figure nearest its bar.
         left_out: The export's rows the check did not compare.
+        reversed_columns: How many columns each judged block set aside as
+            reversed, by block name; a block that set none aside is not listed.
+        refused: Why the exporter wrote no response, blank when it gave no
+            reason; ``None`` when it wrote one. A refused export is not
+            checked, and its ``verdict`` passes.
     """
 
     model: str
     verdict: Verdict
     left_out: LeftOut = field(default_factory=LeftOut)
+    reversed_columns: tuple[tuple[str, int], ...] = ()
+    refused: str | None = None
 
     @property
     def passed(self) -> bool:
@@ -564,6 +591,9 @@ class ModelCheck:
     @property
     def line(self) -> str:
         """The verdict line ``osprey facility validate`` prints for the model."""
+        if self.refused is not None:
+            reason = f": {self.refused}" if self.refused else ""
+            return f"response check {self.model}: not checked, the export was refused{reason}"
         verdict = self.verdict
         word = "pass" if verdict.passed else "fail"
         return (
@@ -573,20 +603,26 @@ class ModelCheck:
 
     @property
     def lines(self) -> list[str]:
-        """The verdict line, then the rows left out when the check left any out.
+        """The verdict line, then the reversed columns and the rows left out, where there are any.
 
         A row the export marks ``Status`` 0 is the export's own exclusion and
         is not counted.
         """
+        said = [self.line]
+        if self.reversed_columns:
+            total = sum(count for _, count in self.reversed_columns)
+            blocks = ", ".join(f"{name} {count}" for name, count in self.reversed_columns)
+            said.append(
+                f"response check {self.model}: reversed columns set aside {total} ({blocks})"
+            )
         left = self.left_out
-        if not left.total:
-            return [self.line]
-        return [
-            self.line,
-            f"response check {self.model}: left out {left.total} rows ({left.unwired} unwired, "
-            f"{left.no_width} no width, {left.unsolved} unsolved, "
-            f"{left.table_calibration} table calibration)",
-        ]
+        if left.total:
+            said.append(
+                f"response check {self.model}: left out {left.total} rows "
+                f"({left.unwired} unwired, {left.no_width} no width, {left.unsolved} unsolved, "
+                f"{left.table_calibration} table calibration)"
+            )
+        return said
 
 
 def report(checks: Iterable[ModelCheck], file: IO[Any] | None = None) -> bool:
@@ -936,6 +972,20 @@ class _Gathered:
     origin: str
 
 
+def _kept_export(facility_dir: Path, name: str) -> dict[str, Any]:
+    """A model's kept response export; empty when its document is no mapping."""
+    path = facility_dir / LAYER_DIR / f"{name}{RESPONSE_SUFFIX}"
+    response = json.loads(path.read_text(encoding="utf-8"))
+    return response if isinstance(response, dict) else {}
+
+
+def _refusal(response: Mapping[str, Any]) -> str | None:
+    """Why the exporter wrote no response, on one line; ``None`` when it wrote one."""
+    if "refused" not in response or response.get("blocks"):
+        return None
+    return " ".join(exported_word(response["refused"]).split())
+
+
 def compare(
     facility_dir: Path, document: Mapping[str, Any], model: Mapping[str, Any]
 ) -> tuple[Block, ...]:
@@ -952,9 +1002,7 @@ def compare(
         entries are judged in part as two; empty when the export states none.
     """
     name = model["name"]
-    layer = facility_dir / LAYER_DIR
-    response = json.loads((layer / f"{name}{RESPONSE_SUFFIX}").read_text(encoding="utf-8"))
-    stated = response.get("blocks") if isinstance(response, dict) else None
+    stated = _kept_export(facility_dir, str(name)).get("blocks")
     blocks = [block for block in stated or [] if isinstance(block, dict)]
 
     mapping = read_mapping(facility_dir / MAPPING_FILE)
@@ -1123,8 +1171,20 @@ def check_responses(facility_dir: Path, document: Mapping[str, Any]) -> list[Mod
     for model in sorted(document.get("models", []), key=lambda entry: str(entry.get("name"))):
         if not (layer / f"{model.get('name')}{RESPONSE_SUFFIX}").is_file():
             continue
+        name = str(model["name"])
         blocks = compare(facility_dir, document, model)
         origin = next((block.origin for block in blocks), "unstated")
-        left_out = sum((block.left_out for block in blocks), LeftOut())
-        checks.append(ModelCheck(str(model["name"]), judge(blocks, origin), left_out))
+        checks.append(
+            ModelCheck(
+                name,
+                judge(blocks, origin),
+                left_out=sum((block.left_out for block in blocks), LeftOut()),
+                reversed_columns=tuple(
+                    (block.name, len(block.reversed_columns))
+                    for block in blocks
+                    if block.reversed_columns
+                ),
+                refused=_refusal(_kept_export(facility_dir, name)),
+            )
+        )
     return checks
