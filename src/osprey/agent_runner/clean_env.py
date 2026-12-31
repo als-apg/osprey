@@ -134,7 +134,7 @@ _NONESSENTIAL_TRAFFIC_SWITCH = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"
 #: browser signs in to a Claude subscription. It carries the stripped prefix but
 #: is the operator's credential, as a provider key is, so a provider that
 #: launches on a login keeps it on every launch path.
-CLAUDE_LOGIN_TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"  # noqa: S105 - a variable name
+CLAUDE_LOGIN_TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"  # noqa: S105 -- names an environment variable, holds no secret
 
 _KEPT_PREFIXED: frozenset[str] = _TELEMETRY_SWITCHES | {
     _NONESSENTIAL_TRAFFIC_SWITCH,
