@@ -112,6 +112,44 @@ def test_a_steerer_halfway_between_the_planes_has_none(
     assert engine.steered_planes(deck, [_trim("C", 0), _trim("C", 1)]) == {"C:0": None, "C:1": None}
 
 
+@pytest.mark.parametrize(
+    ("degrees", "named"),
+    [(44.5, {}), (44.8, {"C:0": None}), (45.2, {"C:0": None}), (45.5, {"C:0": "y"})],
+)
+def test_only_a_kick_split_within_one_percent_has_no_plane(
+    tmp_path: Path, degrees: float, named: dict[str, str | None]
+) -> None:
+    deck = _deck(tmp_path, _corrector("C", math.radians(degrees)))
+
+    assert engine.steered_planes(deck, [_trim("C", 0)]) == named
+
+
+@pytest.mark.parametrize(("degrees", "named"), [(45.0, {}), (46.2, {"B:0": "y"})])
+def test_a_strong_bend_keeps_its_plane_past_an_eighth_of_a_turn(
+    tmp_path: Path, degrees: float, named: dict[str, str]
+) -> None:
+    """The exit rotation carries the bend's geometry, and the tracked beam agrees."""
+    bend = at.Dipole("B", 1.0, 0.3, KickAngle=[0.0, 0.0])
+    at.tilt_elem(bend, math.radians(degrees))
+    deck = _deck(tmp_path, bend)
+
+    assert engine.steered_planes(deck, [_trim("B", 0)]) == named
+    assert _moved(deck, "B", 0) == named.get("B:0", "x")
+
+
+@pytest.mark.parametrize(("kept", "plane"), [("R1", "x"), ("R2", "y")])
+def test_the_rotation_at_the_exit_is_the_one_that_turns_a_kick(
+    tmp_path: Path, kept: str, plane: str
+) -> None:
+    """The beam meets the kick after the entrance rotation and before the exit one."""
+    corrector = _corrector("C", 0.0)
+    setattr(corrector, kept, getattr(_corrector("ROLLED", QUARTER), kept))
+    deck = _deck(tmp_path, corrector)
+
+    assert engine.steered_planes(deck, [_trim("C", 0)]) == ({} if plane == "x" else {"C:0": plane})
+    assert _moved(deck, "C", 0) == plane
+
+
 def test_a_readback_of_the_kick_follows_the_roll_too(tmp_path: Path) -> None:
     deck = _deck(tmp_path, _bend("B", QUARTER))
 

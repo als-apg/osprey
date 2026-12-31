@@ -353,7 +353,9 @@ What a plug-in is given and asked for:
     element the deck rolls it states the element's own axis. The optional
     ``steered_planes(deck, wiring)`` returns ``{record id: plane}`` for each
     record that steers another plane than that, such as a trim on a bend
-    rolled a quarter turn, and the build writes its plane instead.
+    rolled a quarter turn, and the build writes its plane instead. The pyAT
+    engine names the plane that takes the larger part of the kick, and
+    ``None`` for a kick whose two parts are equal within 1 percent.
   - ``refresh`` is ``pass`` for a value each write's solve updates,
     ``periodic`` for one only the periodic solve publishes, ``fast`` for one
     read at the fast period, or ``event`` for one that changes with each
