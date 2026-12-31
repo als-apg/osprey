@@ -188,9 +188,11 @@ the pyAML view stops on a device that holds the two, since a pyAML magnet has
 one strength per plane.
 
 The build prints a ``steerer-left-out`` warning for a steerer on a rolled
-element that is in a corrector group and in no corrector role, unless the
-device's other coil is in that role. A role a listed kind needs that a roll
-leaves empty stops the build, and the stop names the roll.
+element that is in a corrector group and in no corrector role. A coil that
+steers one plane gets none while the other coil of its element is in the
+group's role, as in a combined corrector used in one plane. A role a listed
+kind needs that a roll leaves empty stops the build, and the stop names the
+roll.
 
 A written input the model wires with no element, such as an input a supply
 sums into its setpoint, is a member of no magnet role, whatever device it is

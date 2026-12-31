@@ -211,6 +211,67 @@ def test_the_build_names_both_coils_of_a_combined_corrector_between_the_planes(
     ]
 
 
+def _with_the_trim_on_the_combined_corrector(roll: float) -> dict[str, Any]:
+    """The trim's channels on SR/COR1, the device of the level SCOR, in both groups."""
+    tree = _tree(roll)
+    for channel in tree["records/channels.yaml"]:
+        if channel["id"] in ("TRIM:SP", "TRIM:RB"):
+            channel["on"] = {"device": "SR/COR1"}
+    for group in ("SR/HCM", "SR/VCM"):
+        _drop(tree, group, "SR/TRIM")
+    return tree
+
+
+def test_the_build_names_a_steerer_between_the_planes_beside_another_magnet_s_coils(
+    tmp_path: Path,
+) -> None:
+    """Both coils of SCOR are in their roles; the trim, on another element, is in none."""
+    assert _warnings(tmp_path, _with_the_trim_on_the_combined_corrector(math.pi / 4)) == [
+        "facility: steerer-left-out: device SR/COR1 — setpoint TRIM:SP is in no corrector role "
+        "of model SR: the deck rolls its element, and it steers no one plane; fix: correct the "
+        "element's roll in the deck, or put TRIM:SP on a device of its own outside "
+        "groups SR/HCM, SR/VCM"
+    ]
+
+
+def test_the_build_names_a_steerer_of_the_other_plane_beside_another_magnet_s_coil(
+    tmp_path: Path,
+) -> None:
+    """SR/COR1 is in the horizontal group alone, where SCOR's own coil is in the role."""
+    tree = _drop(_with_the_trim_on_the_combined_corrector(math.pi / 2), "SR/VCM", "SR/COR1")
+    # A level steerer of the vertical plane keeps that role from being empty.
+    deck = tree["simulation/decks/sr.json"]
+    tree["simulation/decks/sr.json"] = Deck(
+        lambda lattice_module: [
+            *(found := deck.elements(lattice_module))[:1],
+            lattice_module.Corrector("COR9", 0.0, [0.0, 0.0]),
+            *found[1:],
+        ]
+    )
+    tree["records/channels.yaml"].append(
+        {"id": "COR9:SP", "role": "setpoint", "unit": "A", "on": {"device": "SR/TRIM"}}
+    )
+    model(tree, "SR")["wiring"].append(
+        calibrated_setting("COR9:SP", "KickAngle", 1, element="COR9")
+    )
+    (vertical,) = [group for group in tree["records/groups.yaml"] if group["id"] == "SR/VCM"]
+    vertical["members"].append("SR/TRIM")
+
+    assert _warnings(tmp_path, tree) == [
+        "facility: steerer-left-out: device SR/COR1 — setpoint TRIM:SP is in no corrector role "
+        "of model SR: the deck rolls its element, and it steers the y plane; fix: name a group "
+        "that holds SR/COR1 as `groups.vcor`, or put TRIM:SP on a device of its own "
+        "outside group SR/HCM"
+    ]
+
+
+@pytest.mark.parametrize("roll", [0.0, math.pi / 2])
+def test_the_build_is_silent_on_a_trim_in_a_role_beside_another_magnet_s_coils(
+    tmp_path: Path, roll: float
+) -> None:
+    assert _warnings(tmp_path, _with_the_trim_on_the_combined_corrector(roll)) == []
+
+
 def test_the_stop_of_a_role_the_roll_empties_names_the_roll(tmp_path: Path) -> None:
     tree = with_correctors(with_rf(measured_tree()))
     tree["simulation/decks/sr.json"] = measured_sr_deck()

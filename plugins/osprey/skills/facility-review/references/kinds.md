@@ -372,7 +372,8 @@ A warning: a corrector group holds a steerer whose element the deck rolls, and t
 steerer is in neither the `hcor` nor the `vcor` role. The detail says which plane it
 steers, or that it steers no one plane because its kick splits evenly between the two.
 A response measurement and the pyAML view leave it out. A combined corrector used in one
-plane gets no warning for the coil its group leaves out.
+plane gets no warning for the coil its group leaves out; a steerer on another element of
+the same device does.
 
 Look at: the roll of the element in the deck, and the groups that
 `simulation/measurement/<model>.yaml` names as `hcor` and `vcor`.
@@ -382,7 +383,8 @@ turns its kick into the other plane; or the roll in the deck is wrong.
 
 Ask whether the magnet is really rolled by that much. If it is, name a group that holds
 the device under the role of the plane it steers. If not, correct the deck. A steerer that
-really kicks evenly in both planes belongs in no corrector group.
+really kicks evenly in both planes belongs in no corrector group; where its device has
+other steerers in one, give it a device of its own.
 
 ## Profile and machine root
 

@@ -4495,12 +4495,14 @@ class _TurnedSteerer:
         devices: The devices of the corrector groups it is a channel of.
         own: The plane of its element's own axis.
         plane: The plane it steers; ``None`` when it steers no one plane.
+        elements: The deck elements it acts on.
     """
 
     address: str
     devices: tuple[str, ...]
     own: str
     plane: str | None
+    elements: frozenset[str]
 
     @property
     def steers(self) -> str:
@@ -4524,6 +4526,12 @@ def _corrector_groups(model: Mapping[str, Any], records: FacilityRecords) -> dic
     }
 
 
+def _acts_on(record: Mapping[str, Any]) -> frozenset[str]:
+    """The deck elements a wiring record names, by ``element`` or by ``slices``."""
+    pieces = record.get("slices") or [record]
+    return frozenset(str(piece["element"]) for piece in pieces if piece.get("element") is not None)
+
+
 def _turned_steerers(model: Mapping[str, Any], records: FacilityRecords) -> list[_TurnedSteerer]:
     """The steerers of a model's corrector groups whose plane is not their element's own axis."""
     from osprey_connectors.simulation.engine_runtime import lookup_engine
@@ -4542,10 +4550,12 @@ def _turned_steerers(model: Mapping[str, Any], records: FacilityRecords) -> list
     for address, entry in sorted(wiring(records, str(model["name"])).items()):
         if address not in holding or entry.get("engine_role") != "setpoint" or entry.get("held"):
             continue
-        own = engine.describe(stated[str(entry["id"])])["plane"]
+        record = stated[str(entry["id"])]
+        own = engine.describe(record)["plane"]
         plane = entry.get("plane")
         if own is not None and own != plane:
-            found.append(_TurnedSteerer(address, tuple(holding[address]), str(own), plane))
+            devices = tuple(holding[address])
+            found.append(_TurnedSteerer(address, devices, str(own), plane, _acts_on(record)))
     return found
 
 
@@ -4555,11 +4565,12 @@ def _left_out_steerers(document: dict[str, Any]) -> Iterator[FacilityBuildWarnin
     A corrector role holds the setpoints of its groups' devices that steer its
     plane. A steerer whose plane is not its element's own axis can be in a
     corrector group and in no corrector role, which its groups do not show.
-    There is no line for a device whose other coil is in the role of each
-    corrector group that holds the device: that is a combined corrector used
-    in one plane, rolled or not.
+    There is no line for a coil that steers one plane while the other coil of
+    the same element is in the role of each corrector group that holds the
+    device: that is a combined corrector used in one plane, rolled or not. A
+    setpoint of the device that acts on another element is no such coil.
     """
-    from osprey_facility.measurement_groups import ROLE_PLANES, measurement_groups
+    from osprey_facility.measurement_groups import ROLE_PLANES, measurement_groups, wiring
 
     records = FacilityRecords(document)
     for model in sorted(document.get("models", []), key=lambda record: str(record["name"])):
@@ -4571,13 +4582,21 @@ def _left_out_steerers(document: dict[str, Any]) -> Iterator[FacilityBuildWarnin
         groups = _corrector_groups(model, records)
         members = measurement_groups(records, name)
         held = {address for role in groups for address in members.get(role, ())}
+        entries = wiring(records, name)
         for steerer in turned:
             if steerer.address in held:
                 continue
             for device in steerer.devices:
-                on = {str(channel["id"]) for channel in records.channels_on(device)}
+                others = held.intersection(
+                    str(channel["id"]) for channel in records.channels_on(device)
+                )
+                coils = {
+                    address for address in others if _acts_on(entries[address]) == steerer.elements
+                }
                 roles = [role for role, devices in groups.items() if device in devices]
-                if all(on.intersection(members.get(role, ())) for role in roles):
+                if steerer.plane and all(
+                    coils.intersection(members.get(role, ())) for role in roles
+                ):
                     continue
                 holding = [
                     group
@@ -4597,7 +4616,12 @@ def _left_out_steerers(document: dict[str, Any]) -> Iterator[FacilityBuildWarnin
                         if role
                         else "correct the element's roll in the deck"
                     )
-                    + f", or take {device} out of {_groups_text(list(dict.fromkeys(holding)))}",
+                    + (
+                        f", or put {steerer.address} on a device of its own outside "
+                        if others
+                        else f", or take {device} out of "
+                    )
+                    + _groups_text(list(dict.fromkeys(holding))),
                 )
 
 
