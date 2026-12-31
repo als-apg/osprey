@@ -1352,7 +1352,8 @@ The operator screens drawn from the built facility are written by
    ``facility: kind-deferred: measurement <model> — …; fix: …`` warning, in
    ``osprey build`` and in this command; the exit code is unchanged.
    A steerer on an element the deck rolls that a corrector group holds and
-   neither the ``hcor`` nor the ``vcor`` role does prints one
+   neither the ``hcor`` nor the ``vcor`` role does, unless the device's other
+   coil is in the role, prints one
    ``facility: steerer-left-out: device <id> — …; fix: …`` warning, in
    ``osprey build`` and in this command; the exit code is unchanged.
    A group whose sources state different members prints one

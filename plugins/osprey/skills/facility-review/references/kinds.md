@@ -371,7 +371,8 @@ selecting another mode; that choice is a profile decision.
 A warning: a corrector group holds a steerer whose element the deck rolls, and the
 steerer is in neither the `hcor` nor the `vcor` role. The detail says which plane it
 steers, or that it steers no one plane because its kick splits evenly between the two.
-A response measurement and the pyAML view leave it out.
+A response measurement and the pyAML view leave it out. A combined corrector used in one
+plane gets no warning for the coil its group leaves out.
 
 Look at: the roll of the element in the deck, and the groups that
 `simulation/measurement/<model>.yaml` names as `hcor` and `vcor`.

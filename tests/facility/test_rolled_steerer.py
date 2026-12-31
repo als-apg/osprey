@@ -135,10 +135,10 @@ def _warnings(root: Path, tree: dict[str, Any]) -> list[str]:
     return [warning.line for warning in warnings]
 
 
-def _out_of(tree: dict[str, Any], group_id: str) -> dict[str, Any]:
-    """``tree`` with the trim's device taken out of one group."""
+def _drop(tree: dict[str, Any], group_id: str, device: str) -> dict[str, Any]:
+    """``tree`` with a device taken out of one group."""
     (group,) = [group for group in tree["records/groups.yaml"] if group["id"] == group_id]
-    group["members"].remove("SR/TRIM")
+    group["members"].remove(device)
     return tree
 
 
@@ -153,7 +153,7 @@ def test_the_build_names_a_steerer_between_the_planes(tmp_path: Path) -> None:
 def test_the_build_names_a_steerer_the_groups_of_the_other_plane_alone_hold(
     tmp_path: Path,
 ) -> None:
-    assert _warnings(tmp_path, _out_of(_tree(math.pi / 2), "SR/VCM")) == [
+    assert _warnings(tmp_path, _drop(_tree(math.pi / 2), "SR/VCM", "SR/TRIM")) == [
         "facility: steerer-left-out: device SR/TRIM — setpoint TRIM:SP is in no corrector role "
         "of model SR: the deck rolls its element, and it steers the y plane; fix: name a group "
         "that holds SR/TRIM as `groups.vcor`, or take SR/TRIM out of group SR/HCM"
@@ -165,9 +165,107 @@ def test_the_build_is_silent_on_a_steerer_in_a_corrector_role(tmp_path: Path, ro
     assert _warnings(tmp_path, _tree(roll)) == []
 
 
+def _with_a_rolled_combined_corrector(tree: dict[str, Any], roll: float) -> dict[str, Any]:
+    """``tree`` with SCOR, the corrector steered in both planes, rolled too."""
+    deck = tree["simulation/decks/sr.json"]
+
+    def elements(lattice_module: Any) -> list[Any]:
+        found = deck.elements(lattice_module)
+        for element in found:
+            if element.FamName == "SCOR":
+                lattice_module.tilt_elem(element, roll)
+        return found
+
+    tree["simulation/decks/sr.json"] = Deck(elements)
+    return tree
+
+
+def test_the_build_is_silent_on_a_rolled_combined_corrector_used_in_one_plane(
+    tmp_path: Path,
+) -> None:
+    """The vertical group holds the coil that steers y; the other coil is left out on purpose."""
+    tree = _drop(_with_a_rolled_combined_corrector(_tree(0.0), math.pi / 2), "SR/HCM", "SR/COR1")
+
+    records = view_inputs(tmp_path / "roles", tree).records
+    assert measurement_groups(records, "SR")["vcor"] == ["SCOR:H:SP"]
+    assert _warnings(tmp_path, tree) == []
+
+
+def test_the_build_names_both_coils_of_a_combined_corrector_between_the_planes(
+    tmp_path: Path,
+) -> None:
+    tree = _with_a_rolled_combined_corrector(_tree(0.0), math.pi / 4)
+    # A level steerer of the vertical plane keeps that role from being empty.
+    tree["records/channels.yaml"].append(
+        {"id": "TRIM:V:SP", "role": "setpoint", "unit": "A", "on": {"device": "SR/TRIM"}}
+    )
+    model(tree, "SR")["wiring"].append(
+        calibrated_setting("TRIM:V:SP", "KickAngle", 1, element="TB")
+    )
+
+    lines = _warnings(tmp_path, tree)
+
+    assert [line.split(" is in no ")[0] for line in lines] == [
+        "facility: steerer-left-out: device SR/COR1 — setpoint SCOR:H:SP",
+        "facility: steerer-left-out: device SR/COR1 — setpoint SCOR:V:SP",
+    ]
+
+
+def test_the_stop_of_a_role_the_roll_empties_names_the_roll(tmp_path: Path) -> None:
+    tree = with_correctors(with_rf(measured_tree()))
+    tree["simulation/decks/sr.json"] = measured_sr_deck()
+    _with_a_rolled_combined_corrector(tree, math.pi / 4)
+    tree["simulation/measurement/SR.yaml"] |= {"kinds": ["orm"], "corrector_delta": 1.0e-5}
+
+    with pytest.raises(FacilityBuildError) as stopped:
+        view_inputs(tmp_path, tree)
+
+    assert stopped.value.kind == "reference-missing"
+    assert stopped.value.detail == (
+        "kind orm needs `groups.hcor`; group SR/HCM holds no x-plane setpoint model SR wires: "
+        "the deck rolls the element of SCOR:H:SP, which steers no one plane"
+    )
+    assert stopped.value.remedy.endswith("or correct the roll in the deck")
+
+
+def test_the_stop_of_a_role_no_roll_empties_does_not_name_one(tmp_path: Path) -> None:
+    tree = with_correctors(with_rf(measured_tree()))
+    tree["simulation/measurement/SR.yaml"] |= {"kinds": ["orm"], "corrector_delta": 1.0e-5}
+    tree["simulation/measurement/SR.yaml"]["groups"]["hcor"] = "SR/Q"
+    tree["simulation/measurement/SR.yaml"]["groups"].pop("quad", None)
+
+    with pytest.raises(FacilityBuildError) as stopped:
+        view_inputs(tmp_path, tree)
+
+    assert "x-plane setpoint" in stopped.value.detail
+    assert "roll" not in str(stopped.value)
+
+
+def test_the_view_stops_on_a_device_whose_two_coils_steer_one_plane(tmp_path: Path) -> None:
+    """On a strong bend the two coils change plane at different rolls."""
+    tree = _tree(math.pi / 2)
+    deck = tree["simulation/decks/sr.json"]
+
+    def elements(lattice_module: Any) -> list[Any]:
+        found = deck.elements(lattice_module)
+        bend = lattice_module.Dipole("STRONG", 1.0, 1.0)
+        lattice_module.tilt_elem(bend, math.radians(50.5))
+        for element in found:
+            if element.FamName == "SCOR":
+                element.R1, element.R2 = bend.R1, bend.R2
+        return found
+
+    tree["simulation/decks/sr.json"] = Deck(elements)
+
+    records = view_inputs(tmp_path / "roles", tree).records
+    assert measurement_groups(records, "SR")["hcor"] == ["SCOR:H:SP", "SCOR:V:SP"]
+    with pytest.raises(FacilityBuildError, match="not one per corrector plane"):
+        write_view(tmp_path / "view", tree)
+
+
 def test_the_build_is_silent_on_a_level_steerer_its_groups_leave_out(tmp_path: Path) -> None:
     """A combined corrector used in one plane is named in the groups of that plane alone."""
-    assert _warnings(tmp_path, _out_of(_tree(0.0), "SR/HCM")) == []
+    assert _warnings(tmp_path, _drop(_tree(0.0), "SR/HCM", "SR/TRIM")) == []
 
 
 @pytest.mark.parametrize("roll", [0.0, math.pi / 2, -math.pi / 2])

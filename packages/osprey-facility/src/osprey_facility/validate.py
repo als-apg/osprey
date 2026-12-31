@@ -4462,7 +4462,8 @@ def check_measurement(validated: Validated) -> list[FacilityBuildError]:
     mounts the tree.
 
     A steerer on an element the deck rolls that the corrector groups name and
-    neither ``hcor`` nor ``vcor`` holds gets a ``steerer-left-out`` warning.
+    neither ``hcor`` nor ``vcor`` holds gets a ``steerer-left-out`` warning,
+    and a corrector role such steerers leave empty a stop that names the roll.
 
     Args:
         validated: What the earlier stages produced.
@@ -4485,67 +4486,146 @@ def check_measurement(validated: Validated) -> list[FacilityBuildError]:
     return stops
 
 
+@dataclass(frozen=True)
+class _TurnedSteerer:
+    """A steerer of a corrector group that the deck's roll turns out of its own plane.
+
+    Attributes:
+        address: The setpoint.
+        devices: The devices of the corrector groups it is a channel of.
+        own: The plane of its element's own axis.
+        plane: The plane it steers; ``None`` when it steers no one plane.
+    """
+
+    address: str
+    devices: tuple[str, ...]
+    own: str
+    plane: str | None
+
+    @property
+    def steers(self) -> str:
+        """What it steers, as a line says it."""
+        return f"the {self.plane} plane" if self.plane else "no one plane"
+
+
+def _corrector_groups(model: Mapping[str, Any], records: FacilityRecords) -> dict[str, set[str]]:
+    """The corrector roles a model's measurement names, each to the devices of its groups."""
+    from osprey_facility.measurement_groups import ROLE_PLANES
+
+    named = (model.get("measurement") or {}).get("groups") or {}
+    return {
+        role: {
+            str(member)
+            for group in group_families(named[role])
+            for member in (records.record("group", group) or {}).get("members") or []
+        }
+        for role in ROLE_PLANES
+        if named.get(role) is not None
+    }
+
+
+def _turned_steerers(model: Mapping[str, Any], records: FacilityRecords) -> list[_TurnedSteerer]:
+    """The steerers of a model's corrector groups whose plane is not their element's own axis."""
+    from osprey_connectors.simulation.engine_runtime import lookup_engine
+    from osprey_facility.measurement_groups import wiring
+
+    grouped = sorted(set().union(*_corrector_groups(model, records).values()))
+    engine = lookup_engine(str(model.get("engine")))
+    if not grouped or engine is None or getattr(engine, "steered_planes", None) is None:
+        return []
+    holding: dict[str, list[str]] = {}
+    for device in grouped:
+        for channel in records.channels_on(device):
+            holding.setdefault(str(channel["id"]), []).append(device)
+    stated = {str(record["id"]): record for record in model.get("wiring") or []}
+    found = []
+    for address, entry in sorted(wiring(records, str(model["name"])).items()):
+        if address not in holding or entry.get("engine_role") != "setpoint" or entry.get("held"):
+            continue
+        own = engine.describe(stated[str(entry["id"])])["plane"]
+        plane = entry.get("plane")
+        if own is not None and own != plane:
+            found.append(_TurnedSteerer(address, tuple(holding[address]), str(own), plane))
+    return found
+
+
 def _left_out_steerers(document: dict[str, Any]) -> Iterator[FacilityBuildWarning]:
     """One line per steerer the deck's roll turns out of both corrector roles.
 
     A corrector role holds the setpoints of its groups' devices that steer its
     plane. A steerer whose plane is not its element's own axis can be in a
     corrector group and in no corrector role, which its groups do not show.
+    There is no line for a device whose other coil is in the role of each
+    corrector group that holds the device: that is a combined corrector used
+    in one plane, rolled or not.
     """
-    from osprey_connectors.simulation.engine_runtime import lookup_engine
-    from osprey_facility.measurement_groups import ROLE_PLANES, measurement_groups, wiring
+    from osprey_facility.measurement_groups import ROLE_PLANES, measurement_groups
 
     records = FacilityRecords(document)
     for model in sorted(document.get("models", []), key=lambda record: str(record["name"])):
-        named = (model.get("measurement") or {}).get("groups") or {}
-        groups = list(
-            dict.fromkeys(
-                group
-                for role in ROLE_PLANES
-                if named.get(role) is not None
-                for group in group_families(named[role])
-            )
-        )
-        engine = lookup_engine(str(model.get("engine")))
-        if not groups or engine is None or getattr(engine, "steered_planes", None) is None:
+        turned = _turned_steerers(model, records)
+        if not turned:
             continue
         name = str(model["name"])
-        roles = measurement_groups(records, name)
-        held = {address for role in ROLE_PLANES for address in roles.get(role, ())}
-        stated = {str(record["id"]): record for record in model.get("wiring") or []}
-        holding: dict[str, list[str]] = {}
-        for group in groups:
-            for member in (records.record("group", group) or {}).get("members") or []:
-                holding.setdefault(str(member), []).append(group)
-        for address, entry in sorted(wiring(records, name).items()):
-            if address in held or entry.get("engine_role") != "setpoint" or entry.get("held"):
+        named = model["measurement"]["groups"]
+        groups = _corrector_groups(model, records)
+        members = measurement_groups(records, name)
+        held = {address for role in groups for address in members.get(role, ())}
+        for steerer in turned:
+            if steerer.address in held:
                 continue
-            devices = [
-                device
-                for device in sorted(holding)
-                if any(str(channel["id"]) == address for channel in records.channels_on(device))
-            ]
-            if not devices:
-                continue
-            plane = entry.get("plane")
-            own = engine.describe(stated[str(entry["id"])])["plane"]
-            if own is None or own == plane:
-                continue
-            for device in devices:
-                role = next((role for role, steers in ROLE_PLANES.items() if steers == plane), None)
+            for device in steerer.devices:
+                on = {str(channel["id"]) for channel in records.channels_on(device)}
+                roles = [role for role, devices in groups.items() if device in devices]
+                if all(on.intersection(members.get(role, ())) for role in roles):
+                    continue
+                holding = [
+                    group
+                    for role in roles
+                    for group in group_families(named[role])
+                    if device in ((records.record("group", group) or {}).get("members") or ())
+                ]
+                role = next((r for r, plane in ROLE_PLANES.items() if plane == steerer.plane), None)
                 yield FacilityBuildWarning(
                     "steerer-left-out",
                     "device",
                     device,
-                    f"setpoint {address} is in no corrector role of model {name}: the deck rolls "
-                    f"its element, and it steers {f'the {plane} plane' if role else 'no one plane'}",
+                    f"setpoint {steerer.address} is in no corrector role of model {name}: the "
+                    f"deck rolls its element, and it steers {steerer.steers}",
                     (
                         f"name a group that holds {device} as `groups.{role}`"
                         if role
                         else "correct the element's roll in the deck"
                     )
-                    + f", or take {device} out of {_groups_text(holding[device])}",
+                    + f", or take {device} out of {_groups_text(list(dict.fromkeys(holding)))}",
                 )
+
+
+def _roll_of_an_empty_role(
+    model: Mapping[str, Any], records: FacilityRecords, role: str
+) -> tuple[str, str]:
+    """What the stop of a corrector role that holds nothing adds where a roll emptied it.
+
+    Returns:
+        The end of the stop's detail and of its remedy; both empty when the
+        deck turns no steerer of the role's groups out of the role's plane.
+    """
+    from osprey_facility.measurement_groups import ROLE_PLANES
+
+    devices = _corrector_groups(model, records).get(role, set())
+    turned = [
+        steerer
+        for steerer in _turned_steerers(model, records)
+        if steerer.own == ROLE_PLANES[role] and devices.intersection(steerer.devices)
+    ]
+    if not turned:
+        return "", ""
+    first, more = turned[0], len(turned) - 1
+    others = f", and of {more} more of its steerers" if more else ""
+    return (
+        f": the deck rolls the element of {first.address}, which steers {first.steers}{others}",
+        ", or correct the roll in the deck",
+    )
 
 
 def _groups_text(value: Any) -> str:
@@ -4705,11 +4785,14 @@ def _measurement_stops(
                         if plane
                         else "setpoint"
                     )
+                    rolled, unroll = (
+                        _roll_of_an_empty_role(model, records, member) if plane else ("", "")
+                    )
                     yield _measurement_missing(
                         name,
                         f"kind {kind} needs `{slot}`; {_groups_text(named)} holds no {wiring} "
-                        f"model {name} wires",
-                        f"name a group holding a {wiring} model {name} wires as `{slot}`",
+                        f"model {name} wires{rolled}",
+                        f"name a group holding a {wiring} model {name} wires as `{slot}`{unroll}",
                     )
                 elif not is_group and str(named) not in wired:
                     yield _measurement_missing(
