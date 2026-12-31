@@ -15208,7 +15208,7 @@ def test_the_unit_shards_cover_the_test_tree__mutation_ignores_below_the_top_lev
 
 
 def test_the_unit_shards_cover_the_test_tree__mutation_cli_b_keeps_templates() -> None:
-    """cli-b stops ignoring tests/cli/templates: those modules run in both cli shards."""
+    """cli-b stops ignoring tests/cli/templates: those modules run in two cli shards."""
     paths, ignores = framework_checks.UNIT_SELECTION.shards["cli-b"]
     kept = tuple(i for i in ignores if i != "tests/cli/templates")
     assert len(kept) == len(ignores) - 1, "cli-b no longer ignores templates; mutation is stale"
@@ -15218,13 +15218,13 @@ def test_the_unit_shards_cover_the_test_tree__mutation_cli_b_keeps_templates() -
 
 
 def test_the_unit_shards_cover_the_test_tree__mutation_cli_globs_disagree() -> None:
-    """cli-b's glob takes one letter more than cli-a's complement leaves it:
+    """cli-c's glob takes one letter more than the other two shards leave it:
     the modules of that letter run in no shard."""
-    paths, ignores = framework_checks.UNIT_SELECTION.shards["cli-b"]
-    widened = tuple(i.replace("[a-h]", "[a-i]") for i in ignores)
-    assert widened != ignores, "cli-b's glob is not [a-h]; mutation is stale"
-    mutated = _with_shard("cli-b", paths, widened)
-    with pytest.raises(AssertionError, match=r"tests/cli/test_i\w*\.py is in 0 shards"):
+    paths, ignores = framework_checks.UNIT_SELECTION.shards["cli-c"]
+    widened = tuple(i.replace("[a-o]", "[a-p]") for i in ignores)
+    assert widened != ignores, "cli-c's glob is not [a-o]; mutation is stale"
+    mutated = _with_shard("cli-c", paths, widened)
+    with pytest.raises(AssertionError, match=r"tests/cli/test_p\w*\.py is in 0 shards"):
         test_the_unit_shards_cover_the_test_tree_exactly_once(_load_workflow(), mutated)
 
 
