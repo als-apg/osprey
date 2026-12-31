@@ -102,3 +102,17 @@ def test_an_unknown_revision_always_rebuilds(tmp_path: Path) -> None:
     benchmark.record_images_built(stamp, None)
     assert not stamp.exists()
     assert not benchmark.images_built_for(stamp, None)
+
+
+def test_the_plan_stack_build_follows_a_forced_provider(tmp_path, monkeypatch):
+    """A run pointed at one provider builds the plan stack with it, not the pinned one."""
+    from tests.e2e._orm_stack import init_args
+
+    def provider_edits() -> list[str]:
+        args = init_args("p", output_dir=tmp_path, provider="als-apg")
+        return [edit for edit in args if edit.startswith("provider=")]
+
+    monkeypatch.delenv("OSPREY_E2E_FORCE_PROVIDER", raising=False)
+    assert provider_edits() == ["provider=als-apg"]
+    monkeypatch.setenv("OSPREY_E2E_FORCE_PROVIDER", "anthropic")
+    assert provider_edits() == ["provider=anthropic"]

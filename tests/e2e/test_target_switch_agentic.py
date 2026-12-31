@@ -81,7 +81,7 @@ from typing import Any
 import pytest
 import yaml
 
-from osprey.agent_runner import await_mcp_ready, expected_mcp_servers, sdk_env
+from osprey.agent_runner import await_mcp_ready, expected_mcp_servers
 from osprey.agent_runner.launcher import project_agent_cli_path
 from osprey.agent_runner.primitives import SDK_MESSAGE_MAX_BYTES, _ingest_tool_result
 from osprey.mcp_server.control_system.connector_host_manager import default_target
@@ -120,6 +120,7 @@ from tests.e2e.sdk_helpers import (
     _bind_approval_policy,
     _default_opus_model,
     _persist_mcp_sidecar,
+    agent_env,
     dump_agent_transcript,
     e2e_budget_cap,
     hook_attachments,
@@ -1368,7 +1369,7 @@ async def run_switch_conversation(
         permission_mode="default",
         max_turns=max_turns,
         max_budget_usd=e2e_budget_cap(max_budget_usd),
-        env=sdk_env(render),
+        env=agent_env(render),
         stderr=lambda line: stderr_lines.append(line),
         setting_sources=["project"],
         can_use_tool=_can_use_tool,
