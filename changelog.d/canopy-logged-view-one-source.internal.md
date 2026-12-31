@@ -1,0 +1,1 @@
+The logbook card of a screen and of a tool share one frame, the status route of a logged record reads each kind in one branch, and `entry_create` keeps the refusals of adding to an open draft in one function.
