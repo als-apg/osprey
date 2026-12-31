@@ -6,6 +6,8 @@ the notice tells its reader is so in the running code.
 
 from __future__ import annotations
 
+import math
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -26,10 +28,14 @@ from osprey.upgrade.stamp import (
     write_deployment_stamp,
 )
 from osprey_facility.errors import FacilityBuildError
+from osprey_facility.layers.mml.response_check import judge
 from osprey_facility.ledger import load_ledger
+from osprey_facility.measurement_groups import measurement_groups
 from tests._simulator_view import write_scenarios_view
 from tests.cli._lifecycle_build import invoke_build, stub_build
 from tests.facility._pyaml_trees import measured_tree, view_inputs
+from tests.facility.test_response_check import _block
+from tests.facility.test_rolled_steerer import _tree, _with_a_rolled_combined_corrector
 from tests.upgrade.entry_steps import write_files
 from tests.upgrade.test_upgrade_from_2026_11 import UNEDITED, _unpack, _upgrade_to_current
 
@@ -45,6 +51,8 @@ TERMINAL, ADMIN = "web.terminal", "web.config_panel.enabled"
         "056-pyaml-names",
         "057-blank-bind-address",
         "058-line-tracks-one-turn",
+        "059-steerer-role-follows-roll",
+        "060-response-check-unjudged",
     ],
 )
 def test_the_entry_is_a_notice(folder: str) -> None:
@@ -269,3 +277,44 @@ def test_the_samples_the_notice_states_keep_the_length_of_the_arrays(line_deck: 
     block = pyat_engine.prepare(line_deck, settings, model="LINE").turn_by_turn
     assert block is not None
     assert (block.trigger_sample, block.turns, block.samples) == (10, 1, 260)
+
+
+# --- 059-steerer-role-follows-roll --------------------------------------------
+
+
+@pytest.mark.parametrize(("degrees", "roles"), [(44, ["hcor"]), (45, []), (46, ["vcor"])])
+def test_a_rolled_trim_is_in_the_role_the_notice_names(
+    tmp_path: Path, degrees: int, roles: list[str]
+) -> None:
+    """2026.11.1 had it in ``hcor`` at every roll."""
+    members = measurement_groups(view_inputs(tmp_path, _tree(math.radians(degrees))).records, "SR")
+
+    assert [role for role in ("hcor", "vcor") if "TRIM:SP" in members[role]] == roles
+
+
+def test_the_build_stops_at_a_role_the_roll_empties(tmp_path: Path) -> None:
+    tree = _with_a_rolled_combined_corrector(_tree(math.pi / 2), math.pi / 4)
+
+    with pytest.raises(FacilityBuildError, match="needs `groups.hcor`"):
+        view_inputs(tmp_path, tree)
+
+
+# --- 060-response-check-unjudged ----------------------------------------------
+
+
+def test_the_response_check_fails_in_the_two_cases_the_notice_names() -> None:
+    """2026.11.1 passed both."""
+    agreeing = [(1.0, 1.0)] * 10
+    unjudged = _block("model", agreeing, judged=False)
+    of_another = _block("model", agreeing, name="BPMy")
+    of_another = replace(
+        of_another,
+        entries=tuple(replace(e, actuator_address="OTHER") for e in of_another.entries),
+    )
+
+    for blocks, figure in [
+        ([unjudged], "judged blocks 0"),
+        ([unjudged, of_another], "correctors not judged 1: A0"),
+    ]:
+        verdict = judge(blocks)
+        assert (verdict.figure, verdict.passed) == (figure, False)
