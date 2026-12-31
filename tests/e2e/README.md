@@ -300,6 +300,32 @@ export AMSC_MAG_BASE_URL="https://your-endpoint.example.org/v1"
 export ANTHROPIC_API_KEY="your-key"
 ```
 
+### Running on a Claude login
+
+A host where Claude Code is signed in to a Claude subscription can run the
+agent lanes without an API key. Name `anthropic` for every project and export
+no `ANTHROPIC_API_KEY`:
+
+```bash
+unset ANTHROPIC_API_KEY
+export OSPREY_E2E_FORCE_PROVIDER="anthropic"
+export OSPREY_E2E_FORCE_MODEL="claude-haiku-5-5"
+uv run pytest tests/e2e/ -v
+```
+
+OSPREY launches the `anthropic` provider's agent on the login when it holds no
+key, and the suite follows: the credential gate accepts the login, and the
+judge asks its questions through `claude -p`.
+
+What a login does not reach:
+
+- OSPREY's own model calls (the in-context channel finder, session naming,
+  logbook compose). They go to the API and need a key; tests of those features
+  fail on a login run.
+- A launch with its own `CLAUDE_CONFIG_DIR`, and a launch inside a container.
+  Those see the login only through `CLAUDE_CODE_OAUTH_TOKEN`, the long-lived
+  token `claude setup-token` issues.
+
 ### Which provider the build-and-run lanes use
 
 The lanes that `osprey init` a real deployment repo and run an agent against it

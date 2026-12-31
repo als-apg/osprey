@@ -35,6 +35,7 @@ from urllib.parse import urlsplit
 
 import httpx
 import pytest
+import yaml
 
 from osprey.agent_runner.project_paths import CLAUDE_CONFIG_DIR_ENV
 from osprey.interfaces.live_switches import STORE_ROOT_ENV as SWITCH_STORE_ENV
@@ -67,7 +68,7 @@ from tests.fixtures.settings_walk.harness import (
     WalkTerminals,
     open_walk,
 )
-from tests.fixtures.settings_walk.serve import SERVE_FILE
+from tests.fixtures.settings_walk.serve import SERVE_FILE, _own_port_block
 from tests.fixtures.settings_walk.terminal import front_door
 from tests.interfaces.web_terminal.settings_page.conftest import (  # noqa: F401
     walk,
@@ -534,3 +535,28 @@ class TestTheLauncher:
             process.terminate()
             output, _ = process.communicate(timeout=60)
         assert "not enabled (--no-forge)" in output
+
+
+def test_a_served_render_names_no_port_of_the_default_block(tmp_path):
+    """A panel's ``url`` moves with its port, so no panel reaches a deployment on this host."""
+    config = {
+        "services": {"web": {"port_host": 10071, "port": 8000}},
+        "web": {
+            "panels": {
+                "bluesky": {"url": "${BLUESKY_WEB_URL:-http://localhost:10071}"},
+                "events": {"url": "http://127.0.0.1:10010/dashboard"},
+                "elsewhere": {"url": "http://localhost:8080"},
+            }
+        },
+    }
+    (tmp_path / "config.yml").write_text(yaml.safe_dump(config), encoding="utf-8")
+
+    base = _own_port_block(tmp_path, set())
+
+    moved = yaml.safe_load((tmp_path / "config.yml").read_text(encoding="utf-8"))
+    assert moved["services"]["web"] == {"port_host": base + 71, "port": 8000}
+    assert {name: panel["url"] for name, panel in moved["web"]["panels"].items()} == {
+        "bluesky": f"${{BLUESKY_WEB_URL:-http://localhost:{base + 71}}}",
+        "events": f"http://127.0.0.1:{base + 10}/dashboard",
+        "elsewhere": "http://localhost:8080",
+    }

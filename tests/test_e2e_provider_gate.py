@@ -30,6 +30,7 @@ from tests._nested_pytest import run_nested_pytest, with_harness_path
 from tests.conftest import _e2e_provider_availability
 from tests.e2e import conftest as e2e_conftest
 from tests.e2e import project_build, sdk_helpers
+from tests.e2e import provider as provider_module
 from tests.e2e.provider import (
     E2E_MODEL,
     E2E_PROVIDER_ENV,
@@ -618,6 +619,87 @@ def test_a_missing_key_names_the_provider_and_its_variable(
     assert not available
     assert provider in reason
     assert key_var in reason
+
+
+def _login_provider() -> tuple[str, str]:
+    """A provider that launches on a Claude login when its key is unset."""
+    from osprey.models.provider_registry import get_provider_registry
+
+    registry = get_provider_registry()
+    for provider, key_var in sorted(PROVIDER_API_KEYS.items()):
+        adapter = registry.get_provider(provider)
+        if key_var and adapter is not None and adapter.supports_interactive_login:
+            return provider, key_var
+    raise AssertionError("no registered provider launches on a Claude login")
+
+
+def test_a_login_provider_without_a_key_is_available_when_signed_in(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The product launches such a provider's agent on the Claude login, so a
+    gate that demanded the key would skip a lane that would have run."""
+    provider, key_var = _login_provider()
+    monkeypatch.setenv(E2E_PROVIDER_ENV, provider)
+    monkeypatch.delenv(key_var, raising=False)
+    monkeypatch.setattr(provider_module, "claude_signed_in", lambda: True)
+    assert provider_module.runs_on_claude_login()
+    assert _e2e_provider_availability() == (True, "")
+
+
+def test_a_login_provider_without_a_key_or_a_login_says_both(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider, key_var = _login_provider()
+    monkeypatch.setenv(E2E_PROVIDER_ENV, provider)
+    monkeypatch.delenv(key_var, raising=False)
+    monkeypatch.setattr(provider_module, "claude_signed_in", lambda: False)
+    available, reason = _e2e_provider_availability()
+    assert not available
+    assert key_var in reason
+    assert "signed in" in reason
+
+
+def test_a_key_takes_a_run_off_the_login(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider, key_var = _login_provider()
+    monkeypatch.setenv(E2E_PROVIDER_ENV, provider)
+    monkeypatch.setenv(key_var, "test-key")
+    assert not provider_module.runs_on_claude_login()
+
+
+def test_a_provider_that_cannot_sign_in_is_never_a_login_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider, key_var = _a_provider_needing(key=True)
+    monkeypatch.setenv(E2E_PROVIDER_ENV, provider)
+    monkeypatch.delenv(key_var, raising=False)
+    assert not provider_module.runs_on_claude_login()
+
+
+def test_the_login_token_counts_as_signed_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider_module.claude_signed_in.cache_clear()
+    monkeypatch.setenv(provider_module.CLAUDE_LOGIN_TOKEN_ENV, "token")
+    try:
+        assert provider_module.claude_signed_in()
+    finally:
+        provider_module.claude_signed_in.cache_clear()
+
+
+def test_a_forced_login_run_answers_the_gateway_markers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A forced run overrides a module's gateway pin, so the forced provider's
+    credential is what the pinned module needs."""
+    from tests.conftest import _has_als_apg_api_key, _has_any_provider_api_key
+
+    provider, key_var = _login_provider()
+    for variable in {value for value in PROVIDER_API_KEYS.values() if value}:
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setattr(provider_module, "claude_signed_in", lambda: True)
+
+    monkeypatch.setenv(E2E_PROVIDER_ENV, provider)
+    assert not _has_als_apg_api_key()
+    assert _has_any_provider_api_key()
+
+    monkeypatch.setenv(FORCE_PROVIDER_ENV, provider)
+    assert _has_als_apg_api_key()
 
 
 def test_an_unknown_provider_is_a_reason_not_a_crash(monkeypatch: pytest.MonkeyPatch) -> None:

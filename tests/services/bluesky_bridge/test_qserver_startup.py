@@ -1423,6 +1423,57 @@ def test_namespace_builds_devices_on_the_run_engine_loop_when_none_are_supplied(
     assert callable(namespace["sample_scan"])
 
 
+def test_the_connect_limit_leaves_the_device_build_its_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The limit is for a control system that does not answer. A facility's
+    device file can take longer than that to read and build, on a machine that
+    answers at once, and the worker still opens."""
+    from osprey.services.bluesky_bridge.devices import _specs_from_file
+
+    plans = _catalog(tmp_path, monkeypatch)
+    env = _stock_devices_env(tmp_path)
+    connector = FakeConnector()
+    monkeypatch.setattr(
+        qserver_startup, "create_connector", lambda: asyncio.sleep(0, result=connector)
+    )
+    monkeypatch.setattr(qserver_startup, "CONNECT_TIMEOUT", 0.05)
+    read = _specs_from_file.specs_from_file
+
+    def slow_read(path: Path) -> Any:
+        time.sleep(0.3)
+        return read(path)
+
+    monkeypatch.setattr(_specs_from_file, "specs_from_file", slow_read)
+
+    namespace = qserver_startup.build_namespace(env=env, plans=plans)
+
+    assert isinstance(namespace["corrector_01"], ConnectorSettable)
+
+
+def test_a_connect_that_never_answers_fails_the_worker_open(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A dead control system fails the open; it never leaves the manager waiting."""
+    from osprey_connectors.factory import ConnectorFactory
+
+    class Silent:
+        async def connect(self, config: dict[str, Any]) -> None:  # noqa: ARG002
+            await asyncio.Event().wait()
+
+    _posture_config(monkeypatch, tmp_path)
+    _pin_lane(monkeypatch, None)
+    monkeypatch.setattr(
+        ConnectorFactory,
+        "build_control_system_connector",
+        lambda *args, **kwargs: (Silent(), {}),
+    )
+    monkeypatch.setattr(qserver_startup, "CONNECT_TIMEOUT", 0.05)
+
+    with pytest.raises(TimeoutError, match="control system did not connect within"):
+        asyncio.run(qserver_startup.create_connector())
+
+
 def test_queueserver_recognizes_every_plan_and_device_in_the_namespace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

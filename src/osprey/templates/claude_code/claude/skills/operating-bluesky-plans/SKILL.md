@@ -93,7 +93,9 @@ It returns `{status, capability}`. `status` is bridge liveness and is
 deliberately independent of capability — `"ok"` never implies a deployment can
 run a plan. `capability` is `{can_execute, reason, detail, retryable}`:
 
-- `can_execute: true` (`reason: "executable"`) — plans can run here.
+- `can_execute: true` (`reason: "executable"`) — plans can run here. A
+  `worker_error` beside it says why the plan worker last failed to open; a
+  Start tries again, so tell the human before they rely on it.
 - `can_execute: false` — they cannot. `reason` is the machine-readable code
   (`browse_only_connector`, `unsupported_connector`, `config_unreadable`,
   `manager_not_configured`, `manager_unreachable`) and `detail` is the

@@ -662,6 +662,8 @@ def test_capability_serializes_to_the_wire_shape() -> None:
         "lane_target": "live",
         "lane_degraded": None,
         "retryable": False,
+        "worker_open": None,
+        "worker_error": None,
     }
 
 
@@ -801,6 +803,52 @@ async def test_ensure_environment_gives_up_after_its_bounded_retries(
     with pytest.raises(EnvironmentUnavailableError):
         await backend.ensure_environment()
     assert manager.method_names().count("environment_open") == 2
+
+
+async def test_capability_says_whether_the_worker_is_open(connector, fast_backend) -> None:
+    connector("virtual_accelerator")
+
+    opened = await fast_backend(FakeManager(status=status_doc())).capability()
+    closed = await fast_backend(
+        FakeManager(status=status_doc(worker_environment_exists=False))
+    ).capability()
+
+    assert (opened.can_execute, opened.worker_open, opened.worker_error) == (True, True, None)
+    assert (closed.can_execute, closed.worker_open, closed.worker_error) == (True, False, None)
+
+
+async def test_capability_keeps_a_failed_open_until_the_worker_is_open(
+    connector, fast_backend
+) -> None:
+    """The deployment still executes plans, so the next Start tries again; the
+    record says the last attempt failed rather than nothing."""
+    connector("virtual_accelerator")
+    manager = FakeManager(status=status_doc(worker_environment_exists=False))
+    backend = fast_backend(manager)
+    with pytest.raises(EnvironmentUnavailableError) as excinfo:
+        await backend.ensure_environment()
+
+    failed = await backend.capability()
+
+    assert failed.can_execute is True
+    assert failed.worker_open is False
+    assert failed.worker_error == str(excinfo.value)
+
+    manager.responses["status"] = status_doc()
+    assert await backend.ensure_environment() is True
+    recovered = await backend.capability()
+    assert (recovered.worker_open, recovered.worker_error) == (True, None)
+
+
+async def test_a_refusal_says_nothing_about_the_worker(connector, fast_backend) -> None:
+    """The bridge did not ask, so it has no answer to give."""
+    connector(IN_PROCESS)
+
+    record = (await fast_backend(FakeManager(status=status_doc())).capability()).to_dict()
+
+    assert record["can_execute"] is False
+    assert record["worker_open"] is None
+    assert record["worker_error"] is None
 
 
 async def test_ensure_environment_survives_a_refused_open(connector, fast_backend) -> None:

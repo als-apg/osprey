@@ -77,6 +77,27 @@ def test_an_executing_bridge(monkeypatch):
     assert str(seen[0].url) == "http://127.0.0.1:10080/health"
 
 
+def test_a_worker_that_failed_to_open_warns(monkeypatch):
+    monkeypatch.delenv("BLUESKY_BRIDGE_URL", raising=False)
+    handle, _ = _bridge(
+        _capability(worker_open=False, worker_error="The worker environment did not open")
+    )
+    row = _rows(_BLUESKY, handler=handle)["bluesky.capability"]
+
+    assert row.status is Status.WARNING
+    assert row.value == "worker closed · va"
+    assert "did not open" in row.message
+
+
+def test_a_worker_still_opening_is_no_fault(monkeypatch):
+    monkeypatch.delenv("BLUESKY_BRIDGE_URL", raising=False)
+    handle, _ = _bridge(_capability(worker_open=False, worker_error=None))
+    row = _rows(_BLUESKY, handler=handle)["bluesky.capability"]
+
+    assert row.status is Status.OK
+    assert row.value == "can execute · va · worker not open"
+
+
 def test_a_browse_only_bridge_is_not_a_fault(monkeypatch):
     monkeypatch.delenv("BLUESKY_BRIDGE_URL", raising=False)
     handle, _ = _bridge(_capability(can_execute=False, reason="browse_only_connector"))

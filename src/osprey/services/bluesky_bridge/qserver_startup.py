@@ -105,10 +105,12 @@ ZMQ_CURVE_SERVER_PUBLIC_KEY_ENV = "BLUESKY_ZMQ_CURVE_SERVER_PUBLIC_KEY"
 misconfiguration and is refused rather than silently publishing unencrypted."""
 
 CONNECT_TIMEOUT = 30.0
-"""Seconds :func:`build_namespace` waits for the async device build to finish
-on the RunEngine's loop. Generous enough for real Channel Access connects
-(IOC startup, network hiccups), bounded so a dead IOC fails the environment
-open instead of hanging the manager forever."""
+"""Seconds :func:`create_connector` waits for the control system to connect.
+Generous enough for real Channel Access connects (IOC startup, network
+hiccups), bounded so a dead IOC fails the environment open instead of hanging
+the manager forever. It covers the connect alone: reading a facility's device
+file and building its devices asks nothing of the control system, and takes as
+long as the file is large."""
 
 
 def resolve_control_system_type() -> str:
@@ -252,7 +254,12 @@ async def create_connector() -> Any:
         control_target=require_lane_target("build the worker's connector"),
         per_type_limits=not lane_degraded,
     )
-    await connector.connect(type_config)
+    try:
+        await asyncio.wait_for(connector.connect(type_config), CONNECT_TIMEOUT)
+    except TimeoutError as exc:
+        raise TimeoutError(
+            f"the {control_system_type} control system did not connect within {CONNECT_TIMEOUT:g} s"
+        ) from exc
     logger.info(
         "qserver_startup: connected the worker's OSPREY connector (type=%s, %s, %s)",
         control_system_type,
@@ -1114,18 +1121,13 @@ def subscribe_document_callbacks(
 
 
 def _await_on_loop(coro: Any, loop: Any) -> Any:
-    """Run ``coro`` to completion on ``loop`` from this thread, bounded by ``CONNECT_TIMEOUT``.
+    """Run ``coro`` to completion on ``loop`` from this thread.
 
     Device construction is ``async`` and the devices it builds bind their I/O
     to whichever loop awaits them, so it has to be awaited on the RunEngine's
     own loop — the one the run itself will drive — not a throwaway one.
     """
-    future = asyncio.run_coroutine_threadsafe(coro, loop)
-    try:
-        return future.result(timeout=CONNECT_TIMEOUT)
-    except TimeoutError:
-        future.cancel()
-        raise
+    return asyncio.run_coroutine_threadsafe(coro, loop).result()
 
 
 def stage_startup_script() -> Path:
