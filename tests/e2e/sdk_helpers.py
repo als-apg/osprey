@@ -167,6 +167,16 @@ def render_dir(repo: Path) -> Path:
 harness_config_dir: Path | None = None
 
 
+def agent_env(render: Path) -> dict[str, str]:
+    """The environment of an agent under test: the project's own, minus account connectors.
+
+    A Claude login brings the claude.ai connectors of its account (mail,
+    calendar, documents) into every session. An agent under test must see the
+    project's servers and no others, so the switch that loads them is off.
+    """
+    return {**sdk_env(render), "ENABLE_CLAUDEAI_MCP_SERVERS": "false"}
+
+
 def trust_render(repo: Path) -> None:
     """Trust the render as a workspace in the Claude Code state this run uses.
 
@@ -1793,7 +1803,7 @@ async def run_sdk_query(
         permission_mode="bypassPermissions",
         max_turns=max_turns,
         max_budget_usd=e2e_budget_cap(max_budget_usd),
-        env=sdk_env(render),
+        env=agent_env(render),
         stderr=lambda line: stderr_lines.append(line),
         setting_sources=["project"],
         disallowed_tools=_with_one_shot_floor(disallowed_tools),
@@ -2032,7 +2042,7 @@ async def run_sdk_query_with_hooks(
         permission_mode="default",
         max_turns=max_turns,
         max_budget_usd=e2e_budget_cap(max_budget_usd),
-        env=sdk_env(render),
+        env=agent_env(render),
         stderr=lambda line: stderr_lines.append(line),
         setting_sources=["project"],
         can_use_tool=_can_use_tool,
