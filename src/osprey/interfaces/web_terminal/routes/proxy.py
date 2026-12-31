@@ -2918,15 +2918,23 @@ async def _viewer_config(request: Request) -> dict:
     return config
 
 
-async def _viewer_screens(request: Request) -> list | None:
-    """The entries of the viewer's screen manifest, or ``None`` without a usable answer."""
+async def _viewer_screens(request: Request) -> list:
+    """The entries of the viewer's screen manifest.
+
+    Raises:
+        ScreenLogRefused: The viewer gave no usable answer.
+    """
     relayed = await _ask_panel(request, CANOPY_PANEL_ID, "GET", _VIEWER_MANIFEST_PATH)
-    if relayed.status_code != 200:
-        return None
-    # A large library's manifest is megabytes of JSON.
-    manifest = await run_in_threadpool(screen_log.object_in, relayed.body)
-    screens = manifest.get("screens")
-    return screens if isinstance(screens, list) else None
+    screens = None
+    if relayed.status_code == 200:
+        # A large library's manifest is megabytes of JSON.
+        manifest = await run_in_threadpool(screen_log.object_in, relayed.body)
+        screens = manifest.get("screens")
+    if not isinstance(screens, list):
+        raise screen_log.ScreenLogRefused(
+            502, "viewer_unavailable", "The screen library did not answer."
+        )
+    return screens
 
 
 # The source is a path: an entry id may hold a slash.
@@ -2949,36 +2957,30 @@ async def logbook_screen_status(source: str, request: Request) -> Response:
     if unavailable is not None:
         return unavailable
     panel = _viewer_unavailable(request) is None
-    screens: list | None = None
-    config: dict | None = None
+    panel_url = f"{compute_url_prefix()}/panel/{CANOPY_PANEL_ID}"
     try:
         record = await _logged_record(request, source)
         if record is None:
             raise screen_log.ScreenLogRefused(
                 404, record_restore.REFUSED_NOT_FOUND, "The logbook has no such screen record."
             )
-        tool = record_restore.is_tool(record)
-        if panel and tool:
-            config = await _viewer_config(request)
-        elif panel:
-            # A draft is in no library, so there is nothing to look up.
-            screens = [] if record_restore.is_draft(record) else await _viewer_screens(request)
-            if screens is None:
-                raise screen_log.ScreenLogRefused(
-                    502, "viewer_unavailable", "The screen library did not answer."
-                )
+        if record_restore.is_tool(record):
+            config = await _viewer_config(request) if panel else None
+            served = await run_in_threadpool(_context_target)
+            answer = record_restore.tool_status_reply(
+                source, record, served, panel_url=panel_url, config=config
+            )
+        else:
+            screens: list | None = None
+            if panel:
+                # A draft is in no library, so there is nothing to look up.
+                screens = [] if record_restore.is_draft(record) else await _viewer_screens(request)
+            served = await run_in_threadpool(_context_target)
+            answer = record_restore.status_reply(
+                source, record, served, panel_url=panel_url, screens=screens
+            )
     except screen_log.ScreenLogRefused as refusal:
         return _logbook_refusal(refusal)
-    served = await run_in_threadpool(_context_target)
-    panel_url = f"{compute_url_prefix()}/panel/{CANOPY_PANEL_ID}"
-    if tool:
-        answer = record_restore.tool_status_reply(
-            source, record, served, panel_url=panel_url, config=config
-        )
-    else:
-        answer = record_restore.status_reply(
-            source, record, served, panel_url=panel_url, screens=screens
-        )
     return JSONResponse(answer, headers={"cache-control": "no-store"})
 
 
