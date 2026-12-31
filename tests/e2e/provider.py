@@ -19,6 +19,7 @@ from typing import Any
 
 import yaml
 
+from osprey.agent_runner.clean_env import CLAUDE_LOGIN_TOKEN_ENV as CLAUDE_LOGIN_TOKEN_ENV
 from osprey.profiles.providers import PROVIDERS_FILENAME, load_provider_catalog
 
 #: Environment variable naming the provider the build-and-run e2e lanes drive.
@@ -106,12 +107,6 @@ def e2e_provider() -> str:
     if selected:
         return selected
     raise RuntimeError(provider_refusal())
-
-
-#: The long-lived token ``claude setup-token`` issues for a Claude subscription.
-#: Claude Code reads it wherever it runs, so it is how a login reaches a launch
-#: that has its own ``CLAUDE_CONFIG_DIR`` or runs in a container.
-CLAUDE_LOGIN_TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
 
 
 def runs_on_claude_login() -> bool:
