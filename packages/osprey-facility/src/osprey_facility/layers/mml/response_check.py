@@ -17,13 +17,14 @@ a share of the whole export's scale::
     |model - file| <= 0.05 * max(|file|, 0.1 * rms(every compared entry))
 
 **Which blocks are judged.** A block pairs a monitor family with a corrector
-family. The mapping's wiring block states the engine words of each family, and
-the plane follows from them: a monitor reads its ``axis``, a kick drives the
-plane of its ``index``. A block whose two planes are the same is judged; any
-other block is compared and judged by nothing. An unjudged block's sign
-agreement is not counted: its model entries there are the deck's coupling, at
-the noise level, so whether their sign matches the export's says nothing about
-the model.
+family. The ``plane`` of each wiring record is the one its monitor reads or its
+corrector steers, which on an element the deck rolls is not the element's own
+axis. An entry whose two planes are the same is judged; any other entry is
+compared and judged by nothing. A family can hold a rolled corrector beside
+unrolled ones, so a block with entries of both sorts is returned in two parts
+of one name, the judged one first. An unjudged part's sign agreement is not
+counted: its model entries there are the deck's coupling, at the noise level,
+so whether their sign matches the export's says nothing about the model.
 
 **Rows are matched through the import's row table.** A response export states
 a ``DeviceList`` per side; each row is matched to the device the import
@@ -295,7 +296,7 @@ class LeftOut:
 
 @dataclass(frozen=True)
 class Block:
-    """One monitor family against one corrector family.
+    """One monitor family against one corrector family, or the part of it one verdict covers.
 
     Attributes:
         monitor_family: The family the rows were read on, as the export names it.
@@ -863,7 +864,7 @@ class _Gathered:
         block: The export's block.
         monitor_family: The block's monitor family.
         actuator_family: The block's corrector family.
-        judged: Whether the two families work in the same plane.
+        judged: Whether a kept corrector steers the plane a kept monitor reads.
         rows: The kept monitor rows, by export row, each with its record.
         swept: Each corrector column to sweep: its export column, its record
             and its hardware width.
@@ -893,8 +894,8 @@ def compare(
             filled ``wiring``.
 
     Returns:
-        The banded blocks, in the order the export writes them; empty when the
-        export states none.
+        The banded blocks, in the order the export writes them, a block whose
+        entries are judged in part as two; empty when the export states none.
     """
     name = model["name"]
     layer = facility_dir / LAYER_DIR
@@ -917,17 +918,23 @@ def compare(
         family_rows = table.get((str(name), family), {})
         return _family_records(document, model, family_rows, wired.engine, direction)
 
-    def plane(family: str, direction: str) -> str | None:
-        """The transverse plane the model's engine says a family's records work in."""
+    def planes(kept: Mapping[int, Any], family: str, direction: str) -> set[str]:
+        """The planes the kept records of a family work in.
+
+        Of a family with no kept record, the one the model's engine says its
+        engine words mean, so that a block nothing matches is not passed over.
+        """
+        if kept:
+            return {record["plane"] for record in kept.values() if record.get("plane")}
         wired = wiring.get(family)
         if wired is None or wired.engine is None:
-            return None
+            return set()
         record = {"element": family, "direction": direction, "engine": wired.engine.words()}
         try:
-            stated: str | None = _engine(model).describe(record)["plane"]
+            stated = _engine(model).describe(record)["plane"]
         except ValueError:
-            return None
-        return stated
+            return set()
+        return {stated} if stated else set()
 
     gathered: list[_Gathered] = []
     # The sweeps of each machine: the one designed, the one wired.
@@ -937,8 +944,6 @@ def compare(
         designed = _states_the_design(origin)
         monitor_family = exported_word(_side(block, "monitor").get("family"))
         actuator_family = exported_word(_side(block, "actuator").get("family"))
-        monitor_plane = plane(monitor_family, "read")
-        actuator_plane = plane(actuator_family, "write")
         rows, left_rows = _kept_rows(block, "monitor", records(monitor_family, "read"))
         correctors = {
             key: record
@@ -946,6 +951,7 @@ def compare(
             if _steps_an_element(record)
         }
         columns, left_columns = _kept_rows(block, "actuator", correctors)
+        judged = planes(rows, monitor_family, "read") & planes(columns, actuator_family, "write")
         left_out = left_rows + left_columns
         tabled = [row for row, monitor in rows.items() if _table_calibrated(monitor)]
         for row in tabled:
@@ -970,7 +976,7 @@ def compare(
                 block=block,
                 monitor_family=monitor_family,
                 actuator_family=actuator_family,
-                judged=monitor_plane is not None and monitor_plane == actuator_plane,
+                judged=bool(judged),
                 rows=rows,
                 swept=swept,
                 left_out=left_out,
@@ -993,7 +999,8 @@ def compare(
 
     drafts: list[Block] = []
     for kept in gathered:
-        entries: list[Entry] = []
+        # The entries that are judged, and those that are not.
+        parts: dict[bool, list[Entry]] = {True: [], False: []}
         left_out = kept.left_out
         responses = measured_by.get(_states_the_design(kept.origin), {})
         for column, actuator, width in kept.swept:
@@ -1006,7 +1013,8 @@ def compare(
                 model_value = measured.get(monitor["address"])
                 if file_value is None or model_value is None:
                     continue
-                entries.append(
+                plane = actuator.get("plane")
+                parts[plane is not None and plane == monitor.get("plane")].append(
                     Entry(
                         monitor_address=monitor["address"],
                         actuator_address=actuator["address"],
@@ -1016,16 +1024,21 @@ def compare(
                         model_value=model_value,
                     )
                 )
-        drafts.append(
-            Block(
-                monitor_family=kept.monitor_family,
-                actuator_family=kept.actuator_family,
-                origin=kept.origin,
-                entries=tuple(entries),
-                judged=kept.judged,
-                left_out=left_out,
+        for judged_part in (True, False):
+            if not parts[judged_part] and judged_part is not kept.judged:
+                continue
+            drafts.append(
+                Block(
+                    monitor_family=kept.monitor_family,
+                    actuator_family=kept.actuator_family,
+                    origin=kept.origin,
+                    entries=tuple(parts[judged_part]),
+                    judged=judged_part,
+                    left_out=left_out,
+                )
             )
-        )
+            # The rows left out are the whole block's: its first part carries them.
+            left_out = LeftOut()
 
     floor = FLOOR_FRACTION * _rms(entry.file_value for draft in drafts for entry in draft.entries)
     return tuple(banded(draft, floor) for draft in drafts)

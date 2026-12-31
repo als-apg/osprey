@@ -1060,3 +1060,158 @@ def test_a_measured_block_is_held_against_the_machine_as_wired(
     assert [_model_values(block) for block in blocks[1:]] == [
         _model_values(block) for block in plain[1:]
     ]
+
+
+# --- a corrector on a rolled element ------------------------------------------------
+
+
+def _with_rolled_correctors(source: Path, root: Path, *elements: str) -> Path:
+    """A copy of ``source`` whose deck rolls correctors a quarter turn, with a matching export.
+
+    ``HC_<n>`` elements hold the coils of both corrector families, so a roll
+    turns ``HC`` to the vertical plane and ``VC`` to the horizontal one. The
+    kept export states what the rolled model computes.
+
+    Args:
+        source: The repo to copy.
+        root: Where the copy goes.
+        elements: The start of each rolled element's name.
+    """
+    import at
+
+    shutil.copytree(source, root)
+    facility = _facility(root)
+    deck = facility / LAYER_DIR / "decks" / "SR.json"
+    lattice = at.load_lattice(str(deck))
+    for element in lattice:
+        if element.FamName.startswith(elements):
+            at.tilt_elem(element, math.pi / 2)
+    at.save_lattice(lattice, str(deck))
+    measurement = facility / "simulation" / "measurement" / "SR.yaml"
+    stated = yaml.safe_load(measurement.read_text(encoding="utf-8"))
+    stated["groups"] |= {"hcor": ["HC", "VC"], "vcor": ["HC", "VC"]}
+    measurement.write_text(yaml.safe_dump(stated), encoding="utf-8")
+
+    path = facility / LAYER_DIR / "SR.response.json"
+    response = json.loads(path.read_text(encoding="utf-8"))
+    named = {
+        (block["monitor"]["family"], block["actuator"]["family"]): block
+        for block in response["blocks"]
+    }
+    for block in _compared(root):
+        data = named[(block.monitor_family, block.actuator_family)]["data"]
+        for entry in block.entries:
+            data[entry.monitor_device - 1][entry.actuator_device - 1] = entry.model_value
+    path.write_text(json.dumps(response), encoding="utf-8")
+    return root
+
+
+def _compared(repo: Path) -> tuple[Block, ...]:
+    facility = _facility(repo)
+    document = build_facility(facility, project_name="scratch", extra_checks=FRAMEWORK_CHECKS)
+    return compare(facility, document, _model(document, "SR"))
+
+
+def _judged_columns(blocks: tuple[Block, ...], *, judged: bool = True) -> dict[str, set[int]]:
+    """The columns of each judged, or each unjudged, block, by the block's name."""
+    return {
+        block.name: {entry.actuator_device for entry in block.entries}
+        for block in blocks
+        if block.judged is judged
+    }
+
+
+def test_a_rolled_corrector_family_is_judged_in_the_plane_it_steers(
+    synthetic: Path, tmp_path: Path
+) -> None:
+    repo = _with_rolled_correctors(synthetic, tmp_path / "rolled", "HC_")
+
+    blocks = _compared(repo)
+
+    every = {1, 2, 3, 4}
+    assert _judged_columns(blocks) == {"BPMx/VC": every, "BPMy/HC": every}
+    assert _judged_columns(blocks, judged=False) == {"BPMx/HC": every, "BPMy/VC": every}
+    assert ModelCheck("SR", judge(blocks)).passed
+
+
+def test_one_rolled_corrector_of_a_family_is_judged_apart_from_the_others(
+    synthetic: Path, synthetic_blocks: tuple[Block, ...], tmp_path: Path
+) -> None:
+    """The family's blocks each hold one judged part and one that is not."""
+    repo = _with_rolled_correctors(synthetic, tmp_path / "rolled", "HC_4_")
+
+    blocks = _compared(repo)
+
+    assert _judged_columns(blocks) == {
+        "BPMx/HC": {1, 2, 3},
+        "BPMx/VC": {4},
+        "BPMy/HC": {4},
+        "BPMy/VC": {1, 2, 3},
+    }
+    assert _judged_columns(blocks, judged=False) == {
+        "BPMx/HC": {4},
+        "BPMx/VC": {1, 2, 3},
+        "BPMy/HC": {1, 2, 3},
+        "BPMy/VC": {4},
+    }
+    assert sum(len(block.entries) for block in blocks) == sum(
+        len(block.entries) for block in synthetic_blocks
+    )
+    assert ModelCheck("SR", judge(blocks)).passed
+
+
+@pytest.mark.parametrize("factor", [2.0, -10.0])
+def test_a_wrong_response_of_the_one_rolled_corrector_fails(
+    synthetic: Path, tmp_path: Path, factor: float
+) -> None:
+    repo = _with_rolled_correctors(synthetic, tmp_path / "rolled", "HC_4_")
+    path = _facility(repo) / LAYER_DIR / "SR.response.json"
+    response = json.loads(path.read_text(encoding="utf-8"))
+    (block,) = [
+        block
+        for block in response["blocks"]
+        if (block["monitor"]["family"], block["actuator"]["family"]) == ("BPMy", "HC")
+    ]
+    block["data"] = [
+        [*row[:3], factor * row[3]] if isinstance(row[3], float) else row for row in block["data"]
+    ]
+    path.write_text(json.dumps(response), encoding="utf-8")
+
+    verdict = judge(_compared(repo))
+
+    assert (verdict.block, verdict.passed) == ("BPMy/HC", False)
+
+
+def test_the_rows_left_out_of_a_block_in_two_parts_are_counted_once(
+    synthetic: Path, tmp_path: Path
+) -> None:
+    repo = _with_rolled_correctors(synthetic, tmp_path / "rolled", "HC_4_")
+    path = _facility(repo) / LAYER_DIR / "SR.response.json"
+    response = json.loads(path.read_text(encoding="utf-8"))
+    for block in response["blocks"]:
+        if block["actuator"]["family"] == "HC":
+            block["actuator_delta"] = [None, 1.0e-2, 1.0e-2, 1.0e-2]
+    path.write_text(json.dumps(response), encoding="utf-8")
+
+    blocks = _compared(repo)
+
+    assert _judged_columns(blocks)["BPMx/HC"] == {2, 3}
+    assert _judged_columns(blocks, judged=False)["BPMx/HC"] == {4}
+    assert sum((block.left_out for block in blocks), LeftOut()) == LeftOut(no_width=2)
+
+
+def test_a_judged_part_whose_every_column_is_left_out_fails(
+    synthetic: Path, tmp_path: Path
+) -> None:
+    """The other part's entries, which nothing judges, do not stand in for it."""
+    repo = _with_rolled_correctors(synthetic, tmp_path / "rolled", "HC_4_")
+    path = _facility(repo) / LAYER_DIR / "SR.response.json"
+    response = json.loads(path.read_text(encoding="utf-8"))
+    for block in response["blocks"]:
+        if block["actuator"]["family"] == "HC":
+            block["actuator_delta"] = [1.0e-2, 1.0e-2, 1.0e-2, None]
+    path.write_text(json.dumps(response), encoding="utf-8")
+
+    verdict = judge(_compared(repo))
+
+    assert (verdict.block, verdict.figure, verdict.passed) == ("BPMy/HC", "above floor 0", False)
