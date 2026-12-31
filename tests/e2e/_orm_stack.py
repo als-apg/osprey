@@ -64,7 +64,7 @@ from tests.e2e._deploy_support import (
 from tests.e2e._facility_select import corrector_addresses, monitor_addresses, repo_view
 from tests.e2e.profile_edits import e2e_scenario_pin, set_pairs
 from tests.e2e.project_build import init_and_build
-from tests.e2e.provider import forced_model
+from tests.e2e.provider import build_provider, forced_model
 
 if TYPE_CHECKING:
     from click.testing import CliRunner, Result
@@ -392,8 +392,9 @@ def init_args(
         # the stores). Build-only callers may leave it unset —
         # a render binds nothing.
         args += ["--set", f"port_base={port_base}"]
+    # A run pointed at one provider builds with it, whatever the caller pinned.
     if provider is not None:
-        args += ["--set", f"provider={provider}"]
+        args += ["--set", f"provider={build_provider(provider)}"]
     # A run told to use one model everywhere builds with it too: a subagent
     # runs the model id the build wrote into its definition.
     model = forced_model() or model
