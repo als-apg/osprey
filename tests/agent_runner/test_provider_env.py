@@ -833,6 +833,44 @@ class TestInjectProviderEnv:
         assert "ANTHROPIC_MODEL" not in env
         assert env["HOME"] == "/home"
 
+    @staticmethod
+    def _anthropic(**fields):
+        return ClaudeCodeModelSpec(
+            provider="anthropic",
+            default_model_id="m",
+            env_block={},
+            auth_env_var="ANTHROPIC_API_KEY",
+            auth_secret_env="ANTHROPIC_API_KEY",
+            **fields,
+        )
+
+    def test_a_login_launch_without_a_key_keeps_the_login_token(self):
+        env = {"CLAUDE_CODE_OAUTH_TOKEN": "login"}
+        inject_provider_env(env, self._anthropic())
+        assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "login"
+
+    def test_a_key_takes_the_login_token_out(self):
+        env = {"CLAUDE_CODE_OAUTH_TOKEN": "login", "ANTHROPIC_API_KEY": "key"}
+        inject_provider_env(env, self._anthropic())
+        assert "CLAUDE_CODE_OAUTH_TOKEN" not in env
+        assert env["ANTHROPIC_API_KEY"] == "key"
+
+    def test_a_provider_that_cannot_sign_in_never_gets_the_login_token(self):
+        """A gateway launch must not carry a subscription token its provider never named."""
+        for env in (
+            {"CLAUDE_CODE_OAUTH_TOKEN": "login", "CBORG_API_KEY": "k"},
+            {"CLAUDE_CODE_OAUTH_TOKEN": "login"},
+        ):
+            spec = ClaudeCodeModelSpec(
+                provider="cborg",
+                default_model_id="m",
+                env_block={},
+                auth_env_var="ANTHROPIC_AUTH_TOKEN",
+                auth_secret_env="CBORG_API_KEY",
+            )
+            inject_provider_env(env, spec)
+            assert "CLAUDE_CODE_OAUTH_TOKEN" not in env
+
     def test_injects_env_block(self):
         env = {}
         spec = ClaudeCodeModelSpec(

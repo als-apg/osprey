@@ -30,6 +30,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from osprey.agent_runner.clean_env import CLAUDE_LOGIN_TOKEN_ENV
 from osprey.build.claude_code_telemetry import TELEMETRY_ENV_VARS, record_telemetry_env
 from osprey.models.display import CLAUDE_CODE_ALIASES, claude_code_alias_candidates
 from osprey.models.provider_registry import (
@@ -523,6 +524,12 @@ def _warn_on_invalid_proxy_env(environ: Mapping[str, str]) -> None:
             )
 
 
+def _launches_on_a_login(provider: str) -> bool:
+    """Whether *provider*'s agent signs in to a Claude subscription when it holds no key."""
+    adapter = get_provider_registry().get_provider(provider)
+    return bool(adapter is not None and adapter.supports_interactive_login)
+
+
 def inject_provider_env(
     environ: MutableMapping[str, str],
     spec: ClaudeCodeModelSpec,
@@ -572,6 +579,12 @@ def inject_provider_env(
     # Scrub all managed vars
     for var in MANAGED_ENV_VARS:
         environ.pop(var, None)
+
+    # The login token is a credential of one kind of launch only: a provider
+    # that signs in to a Claude subscription, holding no key. Any other launch
+    # would bill, or fail on, an account the configured provider never named.
+    if secret or not _launches_on_a_login(spec.provider):
+        environ.pop(CLAUDE_LOGIN_TOKEN_ENV, None)
 
     # Inject provider env block
     for key, value in spec.env_block.items():
@@ -654,8 +667,11 @@ def withhold_provider_env(
     if project_dir is not None:
         apply_env_chain(environ, chain_files(Path(project_dir)))
     _warn_on_invalid_proxy_env(environ)
-    withheld = sorted(var for var in MANAGED_ENV_VARS if var in environ)
-    for var in MANAGED_ENV_VARS:
+    # The login token too: a personal ``/login`` is the user's own account, and
+    # a token in the deployment's environment is somebody else's.
+    scrubbed = MANAGED_ENV_VARS | {CLAUDE_LOGIN_TOKEN_ENV}
+    withheld = sorted(var for var in scrubbed if var in environ)
+    for var in scrubbed:
         environ.pop(var, None)
     return withheld
 
