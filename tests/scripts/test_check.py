@@ -1123,11 +1123,6 @@ SHARD_SELECTIONS = {
     "cli-a": ["tests/cli", "--ignore-glob=tests/cli/test_[!a-h]*", *SWEEP_IGNORES],
     "cli-b": [
         "tests/cli",
-        "packages/osprey-connectors/tests",
-        "packages/osprey-facility/tests",
-        "packages/osprey-panels/tests",
-        "packages/osprey-pyorbit/tests",
-        "packages/osprey-dt4acc/tests",
         "--ignore=tests/cli/templates",
         "--ignore-glob=tests/cli/test_[a-h]*",
         *SWEEP_IGNORES,
@@ -1155,6 +1150,16 @@ SHARD_SELECTIONS = {
         "--ignore=tests/infrastructure",
         "--ignore=tests/docs",
         "--ignore=tests/templates",
+        "--ignore=tests/upgrade",
+        *SWEEP_IGNORES,
+    ],
+    "rest-d": [
+        "tests/upgrade",
+        "packages/osprey-connectors/tests",
+        "packages/osprey-facility/tests",
+        "packages/osprey-panels/tests",
+        "packages/osprey-pyorbit/tests",
+        "packages/osprey-dt4acc/tests",
         *SWEEP_IGNORES,
     ],
     "rest-c": [

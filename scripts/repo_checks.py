@@ -199,6 +199,10 @@ _REST_C = (
     "tests/templates",
 )
 
+#: The test directories of the ``rest-d`` shard, which also runs the packages'
+#: own suites. None of them starts a container.
+_REST_D = ("tests/upgrade",)
+
 #: The tests/cli modules of the ``cli-a`` shard, by the first letter of the name
 #: after ``test_``: a-h with tests/cli/templates is about half the directory's
 #: test time. ``cli-b`` takes every other top-level module, so a new module
@@ -676,12 +680,13 @@ UNIT_SELECTION = UnitSelection(
     shards={
         "cli-a": (("tests/cli",), (f"tests/cli/test_[!{_CLI_A_LETTERS}]*",)),
         "cli-b": (
-            ("tests/cli", *_PACKAGE_ROOTS),
+            ("tests/cli",),
             ("tests/cli/templates", f"tests/cli/test_[{_CLI_A_LETTERS}]*"),
         ),
         "rest-a": (_REST_A, ()),
-        "rest-b": (("tests/",), ("tests/cli", *_REST_A, *_REST_C)),
+        "rest-b": (("tests/",), ("tests/cli", *_REST_A, *_REST_C, *_REST_D)),
         "rest-c": (_REST_C, ()),
+        "rest-d": ((*_REST_D, *_PACKAGE_ROOTS), ()),
     },
     subsets={"macos": _MACOS_RUNS},
     # A dead worker ends the sweep with its report instead of being replaced.
