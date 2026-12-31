@@ -8876,6 +8876,39 @@ def test_no_lane_builds_the_virtual_accelerator_image_inline__mutation_pastes_th
 
 
 # ---------------------------------------------------------------------------
+# deploy-e2e runs the engine-package lane as several parts on runners of their own; a case no
+# part lists would run nowhere.
+def _engine_lane_default_cases() -> list[str]:
+    script = (REPO_ROOT / "scripts" / "va" / "engine_package_check.sh").read_text(encoding="utf-8")
+    match = re.search(r'^CASES="\$\{ENGINE_LANE_CASES:-([a-z0-9 ]+)\}"$', script, re.MULTILINE)
+    assert match, "engine_package_check.sh no longer states its default cases in CASES="
+    return match.group(1).split()
+
+
+def _deploy_parts_engine_cases(wf: dict[str, Any]) -> list[str]:
+    cells = _jobs(wf)["deploy-e2e"]["strategy"]["matrix"]["include"]
+    return [case for cell in cells for case in str(cell.get("engine_cases", "")).split()]
+
+
+def test_the_deploy_parts_run_every_engine_lane_case(workflow: dict[str, Any]) -> None:
+    """Each case of the engine-package lane runs in exactly one part of deploy-e2e, and the
+    lane step hands its part's list to the script."""
+    assert sorted(_deploy_parts_engine_cases(workflow)) == sorted(_engine_lane_default_cases())
+    steps = _jobs(workflow)["deploy-e2e"]["steps"]
+    lane = next(step for step in steps if step.get("name") == "Engine package lane")
+    assert lane["env"]["ENGINE_LANE_CASES"] == "${{ matrix.engine_cases }}"
+    assert lane["if"] == "matrix.engine_cases"
+
+
+def test_the_deploy_parts_run_every_engine_lane_case__mutation_a_case_dropped() -> None:
+    mutated = _load_workflow()
+    cells = _jobs(mutated)["deploy-e2e"]["strategy"]["matrix"]["include"]
+    cell = next(cell for cell in cells if "dt4acc" in str(cell.get("engine_cases", "")))
+    cell["engine_cases"] = cell["engine_cases"].replace("dt4acc", "").strip()
+    with pytest.raises(AssertionError):
+        test_the_deploy_parts_run_every_engine_lane_case(mutated)
+
+
 # deploy-e2e holds no key and runs on Dependabot; lint proves the lockfile before sync can heal it
 # ---------------------------------------------------------------------------
 
@@ -15175,7 +15208,7 @@ def test_the_unit_shards_cover_the_test_tree__mutation_ignores_below_the_top_lev
 
 
 def test_the_unit_shards_cover_the_test_tree__mutation_cli_b_keeps_templates() -> None:
-    """cli-b stops ignoring tests/cli/templates: those modules run in both cli shards."""
+    """cli-b stops ignoring tests/cli/templates: those modules run in two cli shards."""
     paths, ignores = framework_checks.UNIT_SELECTION.shards["cli-b"]
     kept = tuple(i for i in ignores if i != "tests/cli/templates")
     assert len(kept) == len(ignores) - 1, "cli-b no longer ignores templates; mutation is stale"
@@ -15185,13 +15218,13 @@ def test_the_unit_shards_cover_the_test_tree__mutation_cli_b_keeps_templates() -
 
 
 def test_the_unit_shards_cover_the_test_tree__mutation_cli_globs_disagree() -> None:
-    """cli-b's glob takes one letter more than cli-a's complement leaves it:
+    """cli-c's glob takes one letter more than the other two shards leave it:
     the modules of that letter run in no shard."""
-    paths, ignores = framework_checks.UNIT_SELECTION.shards["cli-b"]
-    widened = tuple(i.replace("[a-h]", "[a-i]") for i in ignores)
-    assert widened != ignores, "cli-b's glob is not [a-h]; mutation is stale"
-    mutated = _with_shard("cli-b", paths, widened)
-    with pytest.raises(AssertionError, match=r"tests/cli/test_i\w*\.py is in 0 shards"):
+    paths, ignores = framework_checks.UNIT_SELECTION.shards["cli-c"]
+    widened = tuple(i.replace("[a-o]", "[a-p]") for i in ignores)
+    assert widened != ignores, "cli-c's glob is not [a-o]; mutation is stale"
+    mutated = _with_shard("cli-c", paths, widened)
+    with pytest.raises(AssertionError, match=r"tests/cli/test_p\w*\.py is in 0 shards"):
         test_the_unit_shards_cover_the_test_tree_exactly_once(_load_workflow(), mutated)
 
 
