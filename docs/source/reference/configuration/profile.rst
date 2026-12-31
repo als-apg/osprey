@@ -928,7 +928,7 @@ file-writing tools the deny floor leaves reachable:
   recorded as the assistant's, approved by the terminal's login when the
   session knows it. Where nobody can answer --- a dispatch run, or a session
   in ``bypassPermissions``, ``dontAsk`` or any mode outside ``default``,
-  ``acceptEdits`` and ``plan`` --- the write is refused. No setting loosens
+  ``auto``, ``acceptEdits`` and ``plan`` --- the write is refused. No setting loosens
   this, and no login drops it: as a ``PreToolUse`` guard the deployment
   selects, it reaches every login render (:ref:`profile-custom-hooks`).
 - ``NotebookEdit`` is held to the agent-data ``artifacts/`` and ``notebooks/``

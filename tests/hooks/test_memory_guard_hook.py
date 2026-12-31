@@ -570,7 +570,7 @@ def _items(notebook):
     return notebook.service.list_notes()["items"]
 
 
-@pytest.mark.parametrize("mode", ["default", "acceptEdits", "plan"])
+@pytest.mark.parametrize("mode", ["default", "auto", "acceptEdits", "plan"])
 def test_a_note_asks_in_every_mode_a_person_answers(notebook, mode):
     result = notebook.run(
         {"file_path": str(notebook.path), "content": "- Beam current is in mA\n"},
