@@ -378,7 +378,10 @@ Check the result
 export carried a response matrix it also compares that matrix with the one the
 imported model computes, and prints one ``response check <model>: …`` line. A
 failing check exits 1. A corrector is judged on the monitors of the plane it
-steers, which on an element the deck rolls is not the element's own axis. When
+steers, which on an element the deck rolls is not the element's own axis; one
+rolled halfway is judged on both. A corrector the export states a sizable
+response of and no block judges fails the check (``correctors not judged <n>``),
+and so does an export of which no block is judged (``judged blocks 0``). When
 the check left rows out of the comparison, a second
 line for that model follows on stderr, giving the number of rows left out and
 the count per reason (unwired, no width, unsolved, table calibration); it does

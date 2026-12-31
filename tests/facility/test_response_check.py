@@ -14,6 +14,7 @@ import io
 import json
 import math
 import shutil
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -554,8 +555,41 @@ def test_a_cross_plane_block_is_judged_by_nothing() -> None:
     assert (
         _line(cross, good) == "response check SR: model BPMy/HCM inside band 1.000 (pass at 0.99)"
     )
-    assert ModelCheck("SR", judge([cross], "model")).line == (
-        "response check SR: model - judged blocks 0 (pass at 0)"
+
+
+def test_an_export_no_block_of_which_is_judged_fails() -> None:
+    cross = _block("model", [(1.0, 1.0)] * 10, judged=False)
+
+    for blocks in ([cross], []):
+        check = ModelCheck("SR", judge(blocks, "model"))
+        assert check.line == "response check SR: model - judged blocks 0 (fail at 1)"
+        assert not check.passed
+
+
+def test_a_corrector_judged_only_below_the_floor_fails() -> None:
+    """Its sizable entries are in the part nothing judges, so nothing vouches for it."""
+    good = _block("measured", [(1.0, 1.0), (0.001, 0.001)] * 10, columns=2, name="BPMy")
+    cross = _block("measured", [(0.001, 1.0), (1.0, 0.001)] * 10, columns=2, judged=False)
+
+    assert _line(good, cross) == (
+        "response check SR: measured BPMx/HCM correctors not judged 1 (fail at 0)"
+    )
+    assert _line(good) == (
+        "response check SR: measured BPMy/HCM median ratio 1.000 (pass at 0.8 to 1.25)"
+    )
+
+
+def test_a_family_that_steers_nothing_is_not_held_to_a_judged_entry() -> None:
+    good = _block("model", [(1.0, 1.0)] * 10, name="BPMy")
+    strength = replace(
+        _block("model", [(1.0, 1.0)] * 10, judged=False), actuator_family="QF", steers=False
+    )
+    strength = replace(
+        strength, entries=tuple(replace(e, actuator_address="Q") for e in strength.entries)
+    )
+
+    assert _line(good, strength) == (
+        "response check SR: model BPMy/HCM inside band 1.000 (pass at 0.99)"
     )
 
 
@@ -584,6 +618,12 @@ def test_a_reversed_column_is_set_aside() -> None:
     assert block.counts.compared == 4
     assert _line(block) == (
         "response check SR: measured BPMx/HCM median ratio 1.000 (pass at 0.8 to 1.25)"
+    )
+
+
+def test_a_block_whose_every_column_is_reversed_says_so() -> None:
+    assert _line(_block("model", [(1.0, -1.0)] * 4)) == (
+        "response check SR: model BPMx/HCM columns not reversed 0 of 1 (fail at 1)"
     )
 
 
@@ -1065,17 +1105,21 @@ def test_a_measured_block_is_held_against_the_machine_as_wired(
 # --- a corrector on a rolled element ------------------------------------------------
 
 
-def _with_rolled_correctors(source: Path, root: Path, *elements: str) -> Path:
-    """A copy of ``source`` whose deck rolls correctors a quarter turn, with a matching export.
+def _with_rolled_correctors(
+    source: Path, root: Path, *elements: str, roll: float = math.pi / 2, matching: bool = True
+) -> Path:
+    """A copy of ``source`` whose deck rolls correctors, a quarter turn unless told.
 
-    ``HC_<n>`` elements hold the coils of both corrector families, so a roll
-    turns ``HC`` to the vertical plane and ``VC`` to the horizontal one. The
-    kept export states what the rolled model computes.
+    ``HC_<n>`` elements hold the coils of both corrector families, so a quarter
+    turn takes ``HC`` to the vertical plane and ``VC`` to the horizontal one.
 
     Args:
         source: The repo to copy.
         root: Where the copy goes.
         elements: The start of each rolled element's name.
+        roll: The roll, in rad.
+        matching: Whether the kept export states what the rolled model
+            computes; else it stays the level machine's.
     """
     import at
 
@@ -1085,13 +1129,15 @@ def _with_rolled_correctors(source: Path, root: Path, *elements: str) -> Path:
     lattice = at.load_lattice(str(deck))
     for element in lattice:
         if element.FamName.startswith(elements):
-            at.tilt_elem(element, math.pi / 2)
+            at.tilt_elem(element, roll)
     at.save_lattice(lattice, str(deck))
     measurement = facility / "simulation" / "measurement" / "SR.yaml"
     stated = yaml.safe_load(measurement.read_text(encoding="utf-8"))
     stated["groups"] |= {"hcor": ["HC", "VC"], "vcor": ["HC", "VC"]}
     measurement.write_text(yaml.safe_dump(stated), encoding="utf-8")
 
+    if not matching:
+        return root
     path = facility / LAYER_DIR / "SR.response.json"
     response = json.loads(path.read_text(encoding="utf-8"))
     named = {
@@ -1215,3 +1261,92 @@ def test_a_judged_part_whose_every_column_is_left_out_fails(
     verdict = judge(_compared(repo))
 
     assert (verdict.block, verdict.figure, verdict.passed) == ("BPMy/HC", "above floor 0", False)
+
+
+def _keep_blocks(repo: Path, *names: str) -> None:
+    """Cut the kept export down to the blocks of these names."""
+    path = _facility(repo) / LAYER_DIR / "SR.response.json"
+    response = json.loads(path.read_text(encoding="utf-8"))
+    response["blocks"] = [
+        block
+        for block in response["blocks"]
+        if f"{block['monitor']['family']}/{block['actuator']['family']}" in names
+    ]
+    assert len(response["blocks"]) == len(names)
+    path.write_text(json.dumps(response), encoding="utf-8")
+
+
+def test_a_corrector_between_the_planes_is_judged_in_both(synthetic: Path, tmp_path: Path) -> None:
+    repo = _with_rolled_correctors(synthetic, tmp_path / "rolled", "HC_4_", roll=math.pi / 4)
+
+    blocks = _compared(repo)
+
+    assert _judged_columns(blocks) == {
+        "BPMx/HC": {1, 2, 3, 4},
+        "BPMx/VC": {4},
+        "BPMy/HC": {4},
+        "BPMy/VC": {1, 2, 3, 4},
+    }
+    assert ModelCheck("SR", judge(blocks)).passed
+
+
+@pytest.mark.parametrize("roll", [30, 45, 60, 90])
+def test_a_deck_that_rolls_a_level_corrector_fails(
+    synthetic: Path, tmp_path: Path, roll: int
+) -> None:
+    repo = _with_rolled_correctors(
+        synthetic, tmp_path / "rolled", "HC_4_", roll=math.radians(roll), matching=False
+    )
+
+    assert not judge(_compared(repo)).passed
+
+
+def test_a_deck_that_rolls_a_corrector_out_of_every_block_of_the_export_fails(
+    synthetic: Path, tmp_path: Path
+) -> None:
+    """The export holds the two blocks of a level machine; the others still pass."""
+    repo = _with_rolled_correctors(synthetic, tmp_path / "rolled", "HC_4_", matching=False)
+    _keep_blocks(repo, "BPMx/HC", "BPMy/VC")
+
+    assert ModelCheck("SR", judge(_compared(repo))).line == (
+        "response check SR: model BPMx/HC correctors not judged 1 (fail at 0)"
+    )
+
+
+def test_a_deck_that_rolls_every_corrector_out_of_the_export_fails(
+    synthetic: Path, tmp_path: Path
+) -> None:
+    repo = _with_rolled_correctors(synthetic, tmp_path / "rolled", "HC_", matching=False)
+    _keep_blocks(repo, "BPMx/HC", "BPMy/VC")
+
+    assert ModelCheck("SR", judge(_compared(repo), "model")).line == (
+        "response check SR: model - judged blocks 0 (fail at 1)"
+    )
+
+
+def test_a_rolled_corrector_the_two_blocks_state_nothing_sizable_of_passes(
+    synthetic: Path, tmp_path: Path
+) -> None:
+    """Both sides agree that it moves no beam in the exported planes."""
+    repo = _with_rolled_correctors(synthetic, tmp_path / "rolled", "HC_4_")
+    _keep_blocks(repo, "BPMx/HC", "BPMy/VC")
+
+    assert ModelCheck("SR", judge(_compared(repo))).passed
+
+
+def test_a_rolled_corrector_of_reversed_polarity_is_named_reversed(
+    synthetic: Path, tmp_path: Path
+) -> None:
+    repo = _with_rolled_correctors(synthetic, tmp_path / "rolled", "HC_4_")
+    path = _facility(repo) / LAYER_DIR / "SR.response.json"
+    response = json.loads(path.read_text(encoding="utf-8"))
+    for block in response["blocks"]:
+        if (block["monitor"]["family"], block["actuator"]["family"]) == ("BPMy", "HC"):
+            block["data"] = [
+                [*row[:3], -row[3]] if isinstance(row[3], float) else row for row in block["data"]
+            ]
+    path.write_text(json.dumps(response), encoding="utf-8")
+
+    assert ModelCheck("SR", judge(_compared(repo))).line == (
+        "response check SR: model BPMy/HC columns not reversed 0 of 1 (fail at 1)"
+    )

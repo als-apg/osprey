@@ -19,12 +19,21 @@ a share of the whole export's scale::
 **Which blocks are judged.** A block pairs a monitor family with a corrector
 family. The ``plane`` of each wiring record is the one its monitor reads or its
 corrector steers, which on an element the deck rolls is not the element's own
-axis. An entry whose two planes are the same is judged; any other entry is
+axis. An entry whose two planes are the same is judged, and so is every entry
+of a corrector rolled halfway, which steers both planes. Any other entry is
 compared and judged by nothing. A family can hold a rolled corrector beside
 unrolled ones, so a block with entries of both sorts is returned in two parts
 of one name, the judged one first. An unjudged part's sign agreement is not
-counted: its model entries there are the deck's coupling, at the noise level,
-so whether their sign matches the export's says nothing about the model.
+counted: of a level corrector its model entries are the deck's coupling, at the
+noise level, whose sign says nothing about the model. Of a corrector rolled by
+part of a quarter turn they are the smaller part of its kick, which the check
+does not hold to the export either.
+
+**Every corrector is judged somewhere.** A corrector with an entry above the
+floor in an unjudged part and none in a judged one fails the check: the export
+states a response the model does not put in that plane, as when the deck rolls
+a corrector the machine does not. A family that steers nothing, such as a
+quadrupole's, is not held to it. An export of which no block is judged fails.
 
 **Rows are matched through the import's row table.** A response export states
 a ``DeviceList`` per side; each row is matched to the device the import
@@ -64,8 +73,9 @@ reproduced: at least 0.99 of its counted entries inside the band. A measured
 block is read more loosely:
 the median size of model over file, above the floor, sits in 0.8 to 1.25 and
 the sign agrees on at least 0.95 of the entries above the floor. Either way a
-judged block needs one entry above the floor. A model passes when every judged
-block of its export passes, and the line names the block nearest its bar.
+judged block needs one entry above the floor, in a column that is not reversed.
+A model passes when every judged block of its export passes and every corrector
+is judged, and the line names the block nearest its bar.
 
 The engine is the plug-in the model's ``engine`` names, loaded through its entry
 point.
@@ -307,6 +317,8 @@ class Block:
         reversed_columns: The columns of a judged block set aside as reversed,
             by ``actuator_device``.
         left_out: The export's rows of the block that were not compared.
+        steers: Whether the corrector family steers the beam, so that each of
+            its correctors has to be judged somewhere.
     """
 
     monitor_family: str
@@ -316,6 +328,7 @@ class Block:
     judged: bool
     reversed_columns: tuple[int, ...] = ()
     left_out: LeftOut = field(default_factory=LeftOut)
+    steers: bool = True
 
     @property
     def name(self) -> str:
@@ -433,6 +446,11 @@ def _share(value: float) -> str:
 def _verdicts(block: Block) -> list[Verdict]:
     """Every figure one judged block is held to, each against its bar."""
     counts = block.counts
+    if not counts.checked and block.reversed_columns:
+        columns = len({entry.actuator_device for entry in block.entries})
+        kept = columns - len(block.reversed_columns)
+        figure = f"columns not reversed {kept} of {columns}"
+        return [Verdict(block.name, block.origin, figure, "1", False, -math.inf)]
     if not counts.checked:
         return [Verdict(block.name, block.origin, "above floor 0", "1", False, -math.inf)]
     if block.origin == MODEL_ORIGIN:
@@ -476,23 +494,51 @@ def _verdicts(block: Block) -> list[Verdict]:
     ]
 
 
+def _unjudged(blocks: Sequence[Block]) -> list[Verdict]:
+    """One failing figure per block that holds correctors nothing judges.
+
+    Such a corrector has an entry above the floor in a part that is not
+    judged, and none above it in one that is.
+    """
+
+    def sizable(block: Block) -> set[str]:
+        return {entry.actuator_address for entry in block.entries if entry.above_floor}
+
+    judged = {address for block in blocks if block.judged for address in sizable(block)}
+    return [
+        Verdict(
+            block.name,
+            block.origin,
+            f"correctors not judged {len(missed)}",
+            "0",
+            False,
+            -math.inf,
+        )
+        for block in blocks
+        if block.steers and not block.judged and (missed := sizable(block) - judged)
+    ]
+
+
 def judge(blocks: Iterable[Block], origin: str = "") -> Verdict:
     """Return the figure of the judged blocks that sits nearest its bar.
 
     A failing figure comes before a passing one, so the verdict passes only
-    when every judged block passes every figure it is held to.
+    when every judged block passes every figure it is held to and every
+    corrector is judged in one of them.
 
     Args:
         blocks: The banded blocks of one export.
         origin: The origin word to state when no block is judged.
 
     Returns:
-        The worst figure; a passing ``judged blocks 0`` when no block is
+        The worst figure; a failing ``judged blocks 0`` when no block is
         judged, because nothing was held to a bar.
     """
-    found = [verdict for block in blocks if block.judged for verdict in _verdicts(block)]
+    held = tuple(blocks)
+    found = [verdict for block in held if block.judged for verdict in _verdicts(block)]
     if not found:
-        return Verdict("-", origin, "judged blocks 0", "0", True, math.inf)
+        return Verdict("-", origin, "judged blocks 0", "1", False, -math.inf)
+    found += _unjudged(held)
     return min(found, key=lambda verdict: (verdict.passed, verdict.margin))
 
 
@@ -667,6 +713,12 @@ def _steps_an_element(record: Mapping[str, Any]) -> bool:
     whole deck, which a per-corrector sweep does not step.
     """
     return record.get("element") is not None or bool(record.get("slices"))
+
+
+def _planes(record: Mapping[str, Any]) -> tuple[str, ...]:
+    """The planes a monitor reads or a steerer acts in: both of one rolled halfway."""
+    plane = record.get("plane")
+    return ("x", "y") if plane is None else (str(plane),)
 
 
 def _family_records(
@@ -865,6 +917,7 @@ class _Gathered:
         monitor_family: The block's monitor family.
         actuator_family: The block's corrector family.
         judged: Whether a kept corrector steers the plane a kept monitor reads.
+        steers: Whether the corrector family steers the beam.
         rows: The kept monitor rows, by export row, each with its record.
         swept: Each corrector column to sweep: its export column, its record
             and its hardware width.
@@ -876,6 +929,7 @@ class _Gathered:
     monitor_family: str
     actuator_family: str
     judged: bool
+    steers: bool
     rows: dict[int, Mapping[str, Any]]
     swept: list[tuple[int, Mapping[str, Any], float]]
     left_out: LeftOut
@@ -918,23 +972,29 @@ def compare(
         family_rows = table.get((str(name), family), {})
         return _family_records(document, model, family_rows, wired.engine, direction)
 
-    def planes(kept: Mapping[int, Any], family: str, direction: str) -> set[str]:
-        """The planes the kept records of a family work in.
-
-        Of a family with no kept record, the one the model's engine says its
-        engine words mean, so that a block nothing matches is not passed over.
-        """
-        if kept:
-            return {record["plane"] for record in kept.values() if record.get("plane")}
+    def own_plane(family: str, direction: str) -> str | None:
+        """The plane the model's engine says a family's engine words mean, on a level element."""
         wired = wiring.get(family)
         if wired is None or wired.engine is None:
-            return set()
+            return None
         record = {"element": family, "direction": direction, "engine": wired.engine.words()}
         try:
-            stated = _engine(model).describe(record)["plane"]
+            stated: str | None = _engine(model).describe(record)["plane"]
         except ValueError:
+            return None
+        return stated
+
+    def planes(kept: Mapping[int, Any], own: str | None) -> set[str]:
+        """The planes the kept records of a family work in.
+
+        Of a family with no kept record its ``own`` one, so that a block
+        nothing matches is not passed over.
+        """
+        if own is None:
             return set()
-        return {stated} if stated else set()
+        if not kept:
+            return {own}
+        return {plane for record in kept.values() for plane in _planes(record)}
 
     gathered: list[_Gathered] = []
     # The sweeps of each machine: the one designed, the one wired.
@@ -951,7 +1011,8 @@ def compare(
             if _steps_an_element(record)
         }
         columns, left_columns = _kept_rows(block, "actuator", correctors)
-        judged = planes(rows, monitor_family, "read") & planes(columns, actuator_family, "write")
+        steered = own_plane(actuator_family, "write")
+        judged = planes(rows, own_plane(monitor_family, "read")) & planes(columns, steered)
         left_out = left_rows + left_columns
         tabled = [row for row, monitor in rows.items() if _table_calibrated(monitor)]
         for row in tabled:
@@ -977,6 +1038,7 @@ def compare(
                 monitor_family=monitor_family,
                 actuator_family=actuator_family,
                 judged=bool(judged),
+                steers=steered is not None,
                 rows=rows,
                 swept=swept,
                 left_out=left_out,
@@ -1013,8 +1075,8 @@ def compare(
                 model_value = measured.get(monitor["address"])
                 if file_value is None or model_value is None:
                     continue
-                plane = actuator.get("plane")
-                parts[plane is not None and plane == monitor.get("plane")].append(
+                judged_entry = kept.steers and monitor.get("plane") in _planes(actuator)
+                parts[judged_entry].append(
                     Entry(
                         monitor_address=monitor["address"],
                         actuator_address=actuator["address"],
@@ -1035,6 +1097,7 @@ def compare(
                     entries=tuple(parts[judged_part]),
                     judged=judged_part,
                     left_out=left_out,
+                    steers=kept.steers,
                 )
             )
             # The rows left out are the whole block's: its first part carries them.
