@@ -25,7 +25,8 @@ ruling is written. File formats are in `decision-files.md`.
 - [Vocabulary and values](#vocabulary-and-values): `class-unknown`, `pair-invalid`,
   `value-invalid`, `limit-invalid`, `behaviour-invalid`, `behaviour-missing`
 - [Models, wiring and views](#models-wiring-and-views): `wiring-conflict`,
-  `model-conflict`, `engine-missing`, `engine-invalid`, `view-unsupported`
+  `model-conflict`, `engine-missing`, `engine-invalid`, `view-unsupported`,
+  `steerer-left-out`
 - [Profile and machine root](#profile-and-machine-root): `profile-invalid`,
   `machine-missing`, `machine-restated`
 
@@ -364,6 +365,23 @@ facility one. Report it; do not change the model to make the stop go away.
 The profile selects a view the facility's sources cannot feed, such as a channel finder
 mode whose files are absent. The ruling is a choice between adding the files and
 selecting another mode; that choice is a profile decision.
+
+### steerer-left-out
+
+A warning: a corrector group holds a steerer whose element the deck rolls, and the
+steerer is in neither the `hcor` nor the `vcor` role. The detail says which plane it
+steers, or that it steers no one plane because its kick splits evenly between the two.
+A response measurement and the pyAML view leave it out.
+
+Look at: the roll of the element in the deck, and the groups that
+`simulation/measurement/<model>.yaml` names as `hcor` and `vcor`.
+
+Usual causes: the device is in the group of its element's own axis alone, while the roll
+turns its kick into the other plane; or the roll in the deck is wrong.
+
+Ask whether the magnet is really rolled by that much. If it is, name a group that holds
+the device under the role of the plane it steers. If not, correct the deck. A steerer that
+really kicks evenly in both planes belongs in no corrector group.
 
 ## Profile and machine root
 

@@ -1,0 +1,3 @@
+The build warns `steerer-left-out` for a steerer on a rolled element that a
+corrector group holds and neither the `hcor` nor the `vcor` role does, and says
+which plane it steers.

@@ -176,11 +176,16 @@ roles, ``hcor``, ``vcor``, ``quad`` and ``sext``, hold the setpoints that set a
 magnet: the setpoints the model wires to a lattice element, by ``element`` or
 by ``slices``, ``hcor`` and ``vcor`` each those of its plane, which for a
 steerer on a rolled element is the plane it steers, not the element's own axis.
-A steerer rolled halfway between the planes is in neither. A written input
-the model wires with no element, such as an input a supply sums into its
-setpoint, is a member of no magnet role, whatever device it is on, unless its
-channel names the member device in ``endpoint_of``: a supply that feeds
-several magnets beside their own supplies is in their role. A role a
+That is the plane that takes the larger part of its kick: the element's own
+axis up to a roll of 45 degrees and the other plane beyond it, or a few degrees
+later on a strong bend, whose own geometry turns the kick too. A steerer whose
+two parts are equal within 1 percent, 0.3 degrees either side of that angle, is
+in neither. The build prints a ``steerer-left-out`` warning for a steerer on a
+rolled element that is in a corrector group and in no corrector role.
+A written input the model wires with no element, such as an input a supply
+sums into its setpoint, is a member of no magnet role, whatever device it is
+on, unless its channel names the member device in ``endpoint_of``: a supply
+that feeds several magnets beside their own supplies is in their role. A role a
 kind declares with the sort ``setpoints`` holds every setpoint the model wires
 on its devices, with or without an element.
 

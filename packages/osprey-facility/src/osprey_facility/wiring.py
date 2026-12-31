@@ -358,7 +358,7 @@ def _describe_record(
     if record["id"] in turned:
         description = {**description, "plane": turned[record["id"]]}
     try:
-        _check_description(model, record, description, pairs, wired)
+        _check_description(model, record, description, pairs, wired, turned)
     except FacilityBuildError as stop:
         return [stop]
     slots = {key: description[key] for key in _DESCRIPTION_KEYS}
@@ -381,6 +381,7 @@ def _check_description(
     description: Mapping[str, Any],
     pairs: frozenset[str],
     wired: frozenset[str] = frozenset(),
+    turned: Mapping[str, Any] = MappingProxyType({}),
 ) -> None:
     """Stop when an engine's description contradicts the schema or the facility file.
 
@@ -402,11 +403,12 @@ def _check_description(
     for key, word in said:
         if not isinstance(word, str | None) or word not in words[key]:
             stated = ", ".join(sorted(str(w) for w in words[key] if w is not None))
+            source = "steered_planes" if key == "plane" and address in turned else "describe"
             raise FacilityBuildError(
                 "engine-invalid",
                 str(model["name"]),
                 stating_files(model, None, fallback=_MODELS_FILE),
-                f"make the engine's describe() give {address} a {key} of {stated}",
+                f"make the engine's {source}() give {address} a {key} of {stated}",
                 record_kind="model",
                 detail=(
                     f"the engine describes {address} with {key} {word!r}, "

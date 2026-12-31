@@ -4461,6 +4461,9 @@ def check_measurement(validated: Validated) -> list[FacilityBuildError]:
     block and the roles nobody here declares are left to the deployment that
     mounts the tree.
 
+    A steerer on an element the deck rolls that the corrector groups name and
+    neither ``hcor`` nor ``vcor`` holds gets a ``steerer-left-out`` warning.
+
     Args:
         validated: What the earlier stages produced.
 
@@ -4473,12 +4476,71 @@ def check_measurement(validated: Validated) -> list[FacilityBuildError]:
         it takes none of, or the two group roles that name one group.
     """
     document: dict[str, Any] = need(validated.document)
+    validated.warnings.extend(_left_out_steerers(document))
     if validated.judges_kinds:
         return list(_measurement_stops(document))
     deferred: list[FacilityBuildWarning] = []
     stops = list(_measurement_stops(document, deferred))
     validated.warnings.extend(deferred)
     return stops
+
+
+def _left_out_steerers(document: dict[str, Any]) -> Iterator[FacilityBuildWarning]:
+    """One line per steerer the deck's roll turns out of both corrector roles.
+
+    A corrector role holds the setpoints of its groups' devices that steer its
+    plane. A steerer whose plane is not its element's own axis can be in a
+    corrector group and in no corrector role, which its groups do not show.
+    """
+    from osprey_connectors.simulation.engine_runtime import lookup_engine
+    from osprey_facility.measurement_groups import ROLE_PLANES, measurement_groups, wiring
+
+    records = FacilityRecords(document)
+    for model in sorted(document.get("models", []), key=lambda record: str(record["name"])):
+        named = (model.get("measurement") or {}).get("groups") or {}
+        groups = list(
+            dict.fromkeys(
+                group
+                for role in ROLE_PLANES
+                if named.get(role) is not None
+                for group in group_families(named[role])
+            )
+        )
+        engine = lookup_engine(str(model.get("engine")))
+        if not groups or engine is None:
+            continue
+        name = str(model["name"])
+        roles = measurement_groups(records, name)
+        held = {address for role in ROLE_PLANES for address in roles.get(role, ())}
+        stated = {str(record["id"]): record for record in model.get("wiring") or []}
+        holding: dict[str, list[str]] = {}
+        for group in groups:
+            for member in (records.record("group", group) or {}).get("members") or []:
+                holding.setdefault(str(member), []).append(group)
+        for address, entry in sorted(wiring(records, name).items()):
+            if address in held or entry.get("engine_role") != "setpoint" or entry.get("held"):
+                continue
+            plane = entry.get("plane")
+            own = engine.describe(stated[str(entry["id"])])["plane"]
+            if own is None or own == plane:
+                continue
+            for device in sorted(holding):
+                if all(str(channel["id"]) != address for channel in records.channels_on(device)):
+                    continue
+                role = next((role for role, steers in ROLE_PLANES.items() if steers == plane), None)
+                yield FacilityBuildWarning(
+                    "steerer-left-out",
+                    "device",
+                    device,
+                    f"setpoint {address} is in no corrector role of model {name}: the deck rolls "
+                    f"its element, and it steers {f'the {plane} plane' if role else 'no one plane'}",
+                    (
+                        f"name a group that holds {device} as `groups.{role}`"
+                        if role
+                        else "correct the element's roll in the deck"
+                    )
+                    + f", or take {device} out of {_groups_text(holding[device])}",
+                )
 
 
 def _groups_text(value: Any) -> str:

@@ -21,8 +21,11 @@ import yaml
 
 from osprey.apps.sdk.testing import calibrated_setting, measured_sr_deck, model
 from osprey.facility.views.pyaml import CONFIGURATION_FILE, view_names
+from osprey_facility.build import build_facility_with_warnings
+from osprey_facility.errors import FacilityBuildError
 from osprey_facility.measurement_groups import measurement_groups
 from osprey_facility.records import FacilityRecords
+from tests._builds import FRAMEWORK_CHECKS
 from tests.facility._pyaml_trees import (
     measured_tree,
     view_inputs,
@@ -110,6 +113,61 @@ def test_a_trim_between_the_planes_is_in_neither_role(tmp_path: Path) -> None:
     assert _trim_record(records)["plane"] is None
     members = measurement_groups(records, "SR")
     assert "TRIM:SP" not in members["hcor"] + members["vcor"]
+
+
+def test_a_plane_the_schema_does_not_state_names_the_function_that_gave_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from osprey.simulation.engines import pyat
+
+    monkeypatch.setattr(
+        pyat, "steered_planes", lambda deck, wiring: {str(r["id"]): "z" for r in wiring}
+    )
+    with pytest.raises(FacilityBuildError, match=r"make the engine's steered_planes\(\) give "):
+        view_inputs(tmp_path, _tree(0.0))
+
+
+def _warnings(root: Path, tree: dict[str, Any]) -> list[str]:
+    facility = view_inputs(root, tree).facility_dir
+    _, warnings = build_facility_with_warnings(
+        facility, project_name="scratch", extra_checks=FRAMEWORK_CHECKS
+    )
+    return [warning.line for warning in warnings]
+
+
+def _out_of(tree: dict[str, Any], group_id: str) -> dict[str, Any]:
+    """``tree`` with the trim's device taken out of one group."""
+    (group,) = [group for group in tree["records/groups.yaml"] if group["id"] == group_id]
+    group["members"].remove("SR/TRIM")
+    return tree
+
+
+def test_the_build_names_a_steerer_between_the_planes(tmp_path: Path) -> None:
+    assert _warnings(tmp_path, _tree(math.pi / 4)) == [
+        "facility: steerer-left-out: device SR/TRIM — setpoint TRIM:SP is in no corrector role "
+        "of model SR: the deck rolls its element, and it steers no one plane; fix: correct the "
+        "element's roll in the deck, or take SR/TRIM out of groups SR/HCM, SR/VCM"
+    ]
+
+
+def test_the_build_names_a_steerer_the_groups_of_the_other_plane_alone_hold(
+    tmp_path: Path,
+) -> None:
+    assert _warnings(tmp_path, _out_of(_tree(math.pi / 2), "SR/VCM")) == [
+        "facility: steerer-left-out: device SR/TRIM — setpoint TRIM:SP is in no corrector role "
+        "of model SR: the deck rolls its element, and it steers the y plane; fix: name a group "
+        "that holds SR/TRIM as `groups.vcor`, or take SR/TRIM out of group SR/HCM"
+    ]
+
+
+@pytest.mark.parametrize("roll", [0.0, 0.01, math.radians(30), math.pi / 2])
+def test_the_build_is_silent_on_a_steerer_in_a_corrector_role(tmp_path: Path, roll: float) -> None:
+    assert _warnings(tmp_path, _tree(roll)) == []
+
+
+def test_the_build_is_silent_on_a_level_steerer_its_groups_leave_out(tmp_path: Path) -> None:
+    """A combined corrector used in one plane is named in the groups of that plane alone."""
+    assert _warnings(tmp_path, _out_of(_tree(0.0), "SR/HCM")) == []
 
 
 @pytest.mark.parametrize("roll", [0.0, math.pi / 2, -math.pi / 2])
