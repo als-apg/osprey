@@ -49,7 +49,7 @@ from osprey.agent_runner import launcher
 from osprey.agent_runner.project_paths import CLAUDE_CONFIG_DIR_ENV
 from osprey.cli.templates.scaffolding import _DEFAULT_CLAUDE_CLI_VERSION
 from tests.e2e.profile_edits import set_pairs
-from tests.e2e.provider import build_model, build_provider, e2e_provider
+from tests.e2e.provider import CLAUDE_LOGIN_TOKEN_ENV, build_model, build_provider, e2e_provider
 
 pytestmark = [
     pytest.mark.slow,
@@ -93,6 +93,10 @@ def _osprey_bin() -> Path:
 
 def _is_session_var(key: str) -> bool:
     """Whether *key* belongs to a Claude Code session the test may run inside."""
+    if key == CLAUDE_LOGIN_TOKEN_ENV:
+        # A credential, not a session's setting: a launch with its own config
+        # directory signs in with it.
+        return False
     return key == "CLAUDECODE" or key.startswith(("OTEL_", "CLAUDE_CODE_"))
 
 

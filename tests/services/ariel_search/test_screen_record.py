@@ -267,10 +267,11 @@ _SNAPSHOT = {
 
 
 def _curve(label: str, channel: str | None, time: dict | None, counts: tuple, **over) -> dict:
-    """The digest of a connected live curve without a reference or trails."""
+    """The digest of a connected live curve without an X channel, a reference or trails."""
     curve = {
         "label": label,
         "channel": channel,
+        "xChannel": None,
         "role": "curve",
         "connected": True,
         "time": time,
@@ -299,8 +300,8 @@ TOOL_DIGESTS = {
         ],
         "stripCharts": False,
         "curves": [
-            _curve("SR01:RF:FWD:POWER", "SR01:RF:FWD:POWER", _CORRELATED, (4988, 4988, 8)),
-            _curve("SR01:RF:REFL:POWER", "SR01:RF:REFL:POWER", _CORRELATED, (4988, 4988, 8)),
+            _curve(name, name, _CORRELATED, (4988, 4988, 8), xChannel="SR01:RF:VOLTAGE:SP")
+            for name in ("SR01:RF:FWD:POWER", "SR01:RF:REFL:POWER")
         ],
         "target": _PRODUCTION,
         "origin": "window",
@@ -454,6 +455,18 @@ def test_trails_are_counted_on_their_own_curve():
         ("held", 0),
         ("curve", 0),
     ]
+
+
+@pytest.mark.parametrize("name", ["correlation", "waveform-from-record"])
+def test_a_curve_has_the_x_channel_the_record_states_for_it(name):
+    record = _tool_record(name)
+    first, second, *_ = record["curves"]
+    first["xChannel"] = {"name": " A:X  <b>", "units": None}
+    second["xChannel"] = None
+
+    curves = _tool_digest(record)["curves"]
+
+    assert [curve["xChannel"] for curve in curves[:2]] == [" A:X  <b>", None]
 
 
 @pytest.mark.parametrize("role", ["curve", "input", "reference", "axis", "trigger"])
