@@ -53,7 +53,8 @@ def test_the_stated_caps_are_the_renderers(path: Path) -> None:
     assert f"{render.MAX_LISTED_CHARS:,} characters" in text
 
 
-def test_the_stated_number_of_display_lines_is_the_renderers() -> None:
+def test_the_stated_limits_of_display_lines_are_the_renderers() -> None:
     render = import_hook("osprey_prompt_render")
     text = " ".join(_PAGE.read_text(encoding="utf-8").split())
-    assert f"The card shows the first {render.MAX_DISPLAY_LINES} and counts the rest" in text
+    lines, chars = render.MAX_DISPLAY_LINES, render.MAX_DISPLAY_LINE_CHARS
+    assert f"up to {lines} lines of up to {chars} characters each" in text

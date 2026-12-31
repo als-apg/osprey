@@ -433,8 +433,10 @@ tool server's ``writes:``, so every call is judged as a write, in this order:
    ``display_lines_key``
       A key of that state holding lines to show under the prompt — one per
       channel for a write of several setpoints — so the operator sees every
-      setpoint the write will make. The card shows the first 20 and counts the
-      rest. This is the one way to show a list of the state: a
+      setpoint the write will make. The list is never cut: the card shows up to
+      500 lines of up to 200 characters each, counted once ``&``, ``<`` and
+      quotes are escaped, and over either limit the call is refused. This is the
+      one way to show a list of the state: a
       ``{{ state.<key> }}`` placeholder takes a single value.
    ``bind.state_fields``
       Values of the state copied into the call as ``approved_*`` fields: the
