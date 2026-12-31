@@ -55,10 +55,9 @@ from tests.e2e.browser.test_screen_log import (
 from tests.e2e.browser.test_screen_restore import SIMULATED_NAME, _open_writable
 from tests.e2e.browser.test_tool_agent import (
     _call,
-    _captured,
     _command,
-    _draft_by_agent,
-    _files,
+    _logged_by_agent,
+    _open_record,
     _tab,
 )
 from tests.e2e.browser.test_tool_log import (
@@ -74,6 +73,7 @@ from tests.e2e.browser.test_tool_log import (
     _pause,
     _show_panel,
     _show_tool,
+    _shows_a_picture,
     _stated,
     _text_of,
     _tool_page,
@@ -81,7 +81,6 @@ from tests.e2e.browser.test_tool_log import (
     _wait,
 )
 from tests.e2e.browser.test_tool_reopen import (
-    ACTIONS,
     LANDING_A,
     LOW,
     OTHER,
@@ -94,15 +93,15 @@ from tests.e2e.browser.test_tool_reopen import (
     _entry_card,
     _entry_with,
     _exported,
-    _find_canopy,
     _landing_a,
     _live_drawn,
+    _names_origins,
+    _open_tab,
     _open_view,
     _points,
     _same,
     _set_septum,
     _shown_name,
-    _tabs,
     _turn_to,
     septum_screen,  # noqa: F401
     simulated_again,  # noqa: F401
@@ -212,9 +211,9 @@ def _collected(view: dict[str, Any]) -> bool:
     )
 
 
-def _plot(operator: Operator, query: str = PLOT) -> str:
-    """Open a plot and wait until it has all its rows; return the tab's key."""
-    key = _show_tool(operator, CORRELATION, query)
+def _plot(operator: Operator) -> str:
+    """Open :data:`PLOT` and wait until it has all its rows; return the tab's key."""
+    key = _show_tool(operator, CORRELATION, PLOT)
     _shows(
         operator, key, lambda v: _collected(v) and all(len(_rows(v, c)) >= 40 for c in v["curves"])
     )
@@ -226,18 +225,6 @@ def _paused_plot(operator: Operator) -> str:
     key = _plot(operator)
     _pause(operator, on=True)
     _shows(operator, key, lambda view: view["mode"] == "paused")
-    return key
-
-
-def _open(operator: Operator, entry: str, show: str) -> str:
-    """Open the logged view of *entry* with the card's button; return the key of its new tab."""
-    before = _tabs(operator)
-    button = f'[data-record-action="{ACTIONS[show]}"]'
-    _entry_card(operator, entry).locator(button).click(timeout=60_000)
-    # The reader navigates the panel, which may give it a new document.
-    _find_canopy(operator)
-    _wait(lambda: len(_tabs(operator) - before) == 1, f"{show} opened no tab of its own")
-    (key,) = _tabs(operator) - before
     return key
 
 
@@ -607,8 +594,7 @@ def test_a_paused_plot_is_logged(operator: Operator) -> None:
     shown = _statistics(operator, key, recorded=False)
     draft = _log_view(operator)
     ariel = _draft_holds(operator, draft, 1)
-    picture = ariel.locator("#file-preview .card img")
-    assert picture.evaluate("(img) => img.decode().then(() => img.naturalWidth)") > 0
+    _shows_a_picture(ariel)
     subject, details = _text_of(ariel)
     entry = _send(operator, ariel)
     record = _tool_record(operator, entry)
@@ -665,7 +651,7 @@ def test_show_recorded_draws_the_points_of_the_capture(operator: Operator) -> No
     entry = _log(operator, _paused_plot(operator))
     record = _tool_record(operator, entry)
 
-    key = _open(operator, entry, "recorded")
+    key = _open_tab(operator, entry, "recorded")
     for reloaded in (False, True):
         if reloaded:
             _reload(operator, key)
@@ -685,13 +671,11 @@ def test_show_recorded_draws_the_points_of_the_capture(operator: Operator) -> No
 def test_live_points_from_a_screens_channel_menu_are_logged_beside_the_recorded_ones(
     operator: Operator,
 ) -> None:
-    from playwright.sync_api import expect
-
     _open_wide(operator)
     entry = _log(operator, _paused_plot(operator))
     record = _tool_record(operator, entry)
     logged = datetime.fromisoformat(record["capturedAt"])
-    key = _open(operator, entry, "recorded")
+    key = _open_tab(operator, entry, "recorded")
     _shows(operator, key, _collected)
     _add_from_screen(operator, key)
     for reloaded in (False, True):
@@ -714,17 +698,11 @@ def test_live_points_from_a_screens_channel_menu_are_logged_beside_the_recorded_
     (live,) = _live(second)
     assert (live["channel"], live["xChannel"]["name"]) == (Y, X)
     assert _span(live)[1] > logged
-    rows = _entry_card(operator, again).locator("[data-record-signals] tbody tr")
-    expect(rows).to_have_count(3)
-    origin = f"From record 1 of entry {entry}, control target {SIMULATED_NAME}, live values"
-    for row, curve in zip(rows.all(), second["curves"], strict=True):
-        named = row.get_by_text(origin, exact=True)
-        expect(named).to_have_count(0 if curve["recorded"] is None else 1)
-        at = _card_time(operator, curve["time"]["from"])
-        expect(row.locator("td").nth(1)).to_have_text(re.compile(f"^{re.escape(at)} to "))
+    assert len(second["curves"]) == 3
+    _names_origins(operator, again, second, entry)
 
     # Opened once more, the points of both entries are recorded, each from its own.
-    twice = _open(operator, again, "recorded")
+    twice = _open_tab(operator, again, "recorded")
     view = _shows(operator, twice, _collected)
     assert _live(view) == []
     assert _origins(view) == [*_origins(second), _origin_in(second, again)]
@@ -806,7 +784,7 @@ def test_reopen_live_brings_back_every_setting(
     assert _lacks(_settings(record), asked) == []
     logged = datetime.fromisoformat(record["capturedAt"])
 
-    key = _open(operator, entry, "live")
+    key = _open_tab(operator, entry, "live")
     for reloaded in (False, True):
         if reloaded:
             _reload(operator, key)
@@ -843,29 +821,14 @@ def test_reopen_live_brings_back_every_setting(
 def test_the_agent_adds_live_points_to_a_logged_plot(operator: Operator) -> None:
     _open_wide(operator)
     _paused_plot(operator)
-    read = _call(operator, RECORD_TOOL)
-    assert read["available"] is True, read
-    assert read["header"]["tool"]["id"] == CORRELATION
-    text, picture = _captured(operator, read)
-    paths = [read["capture"][name] for name in ("record_path", "image_path")]
-    draft = _draft_by_agent(
-        operator, subject="Correctors and septum", details="A minute of each", file_paths=paths
+    entry, record = _logged_by_agent(
+        operator, CORRELATION, "Correctors and septum", "A minute of each"
     )
-    ariel = _draft_holds(operator, draft, 1)
-    assert _files(operator, draft, ".json") == [text]
-    assert _files(operator, draft, ".png") == [picture]
-    entry = _send(operator, ariel)
-    record = _tool_record(operator, entry)
-    assert record == json.loads(text)
     assert [c["channel"] for c in record["curves"]] == [Y, OTHER_Y]
 
     operator.page.set_viewport_size(WINDOW_BESIDE)
     _show_panel(operator)
-    opening = {"tool": CORRELATION, "record": f"1-{entry}", "show": "recorded"}
-    opened, state = _command(operator, "open_tool", **opening)
-    assert opened["status"] == "applied", opened
-    key = opened["key"]
-    assert state["instances"][key]["record"] == {"source": f"1-{entry}", "show": "recorded"}
+    key = _open_record(operator, CORRELATION, f"1-{entry}", "recorded")
     view = _shows(operator, key, _collected)
     assert (view["mode"], _live(view)) == ("recorded", [])
     _keeps(view, record)
@@ -962,7 +925,7 @@ def test_a_change_of_the_control_target(operator: Operator) -> None:
     entry = _log(operator, logged)
     record = _tool_record(operator, entry)
     assert low(record)
-    mixed = _open(operator, entry, "recorded")
+    mixed = _open_tab(operator, entry, "recorded")
     _shows(operator, mixed, _collected)
     _add_from_screen(operator, mixed)
     _shows(operator, mixed, lambda view: _compares(view) and low(view))

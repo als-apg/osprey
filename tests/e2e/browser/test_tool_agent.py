@@ -186,14 +186,42 @@ def _command(operator: Operator, cmd: str, **args: Any) -> tuple[dict[str, Any],
     return result, reply["state"]
 
 
-def _open_record(operator: Operator, source: str, show: str) -> str:
-    """Let the agent open the record *source*; return the key of its tab, which is on view."""
-    result, state = _command(operator, "open_tool", tool=WAVEFORM, record=source, show=show)
+def _logged_by_agent(
+    operator: Operator, tool: str, subject: str, details: str
+) -> tuple[str, dict[str, Any]]:
+    """Let the agent log the view of *tool* on view; return the entry's id and its record.
+
+    Draft and entry hold the very record and picture the agent was given.
+    """
+    read = _call(operator, RECORD_TOOL)
+    assert read["available"] is True, read
+    assert read["header"]["tool"]["id"] == tool
+    text, picture = _captured(operator, read)
+    paths = [read["capture"][name] for name in ("record_path", "image_path")]
+    draft = _draft_by_agent(operator, subject=subject, details=details, file_paths=paths)
+    ariel = _draft_holds(operator, draft, 1)
+    assert _files(operator, draft, ".json") == [text]
+    assert _files(operator, draft, ".png") == [picture]
+    entry = _send(operator, ariel)
+    record = _tool_record(operator, entry)
+    assert record == json.loads(text)
+    return entry, record
+
+
+def _open_record(operator: Operator, tool: str, source: str, show: str) -> str:
+    """Let the agent open the record *source* of *tool*; return the key of its tab, on view."""
+    result, state = _command(operator, "open_tool", tool=tool, record=source, show=show)
     assert result["status"] == "applied", result
     assert state["active"] == result["key"]
     assert state["instances"][result["key"]]["record"] == {"source": source, "show": show}
-    _drawn(operator, result["key"])
     return result["key"]
+
+
+def _open_waveform(operator: Operator, source: str, show: str) -> str:
+    """Open a Waveform record as :func:`_open_record` does, and wait until its tab draws it."""
+    key = _open_record(operator, WAVEFORM, source, show)
+    _drawn(operator, key)
+    return key
 
 
 def _tab(operator: Operator, key: str) -> dict[str, Any]:
@@ -325,13 +353,13 @@ def test_the_agent_opens_the_record_it_read(operator: Operator) -> None:
 
     _show_panel(operator)
     before = _newest(operator)
-    recorded = _open_record(operator, source, "recorded")
+    recorded = _open_waveform(operator, source, "recorded")
     ((name, drawn),) = _exported(operator).items()
     assert name == f"Δ {_shown_name(captured)}"
     _same(drawn, _points(stored, captured))
     read_recorded = _read_window(operator, "recorded")
 
-    live = _open_record(operator, source, "live")
+    live = _open_waveform(operator, source, "live")
     assert live != recorded
     _live_drawn(operator, live)
     _subtracts(operator, live, on=True)
@@ -353,7 +381,7 @@ def test_the_agent_changes_a_recorded_view(operator: Operator, reference: str) -
     assert captured["reference"]["kind"] == reference
     name = _shown_name(captured)
     _show_panel(operator)
-    key = _open_record(operator, f"1-{entry}", "recorded")
+    key = _open_waveform(operator, f"1-{entry}", "recorded")
     _subtracts(operator, key, on=True)
 
     # The tab's query is its whole state, so the agent changes it and sends it back.
