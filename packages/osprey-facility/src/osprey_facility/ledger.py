@@ -162,7 +162,7 @@ def load_ledger(directory: Path, row: str) -> tuple[list[LedgerEntry], list[str]
     return list(entries), list(errors)
 
 
-_State = tuple[tuple[str, int, int, int, int], ...]
+_State = tuple[tuple[str, int, int, int, int, int], ...]
 
 _LOADED: dict[tuple[str, str], tuple[_State, list[LedgerEntry], list[str]]] = {}
 """What :func:`load_ledger` answered per directory and row, with the state it answered for."""
@@ -172,20 +172,27 @@ _SETTLED_NS = 2_000_000_000
 
 
 def _directory_state(directory: Path) -> _State | None:
-    """The name, mode, size, inode and modification time of everything below ``directory``.
+    """The name, mode, size, inode and both change times of everything below ``directory``.
 
     None when something below it changed within the last two seconds: a file
     rewritten at the same size inside one tick of the filesystem clock keeps its
-    modification time, so so young a state cannot say that nothing changed.
+    modification time, so so young a state cannot say that nothing changed. None
+    also when a link is below it, whose target this does not look at.
     """
-    found: list[tuple[str, int, int, int, int]] = []
+    found: list[tuple[str, int, int, int, int, int]] = []
     newest = 0
     for dirpath, dirnames, filenames in os.walk(directory, followlinks=False):
         dirnames.sort()
         for name in [dirpath, *(os.path.join(dirpath, name) for name in sorted(filenames))]:
             held = os.lstat(name)
+            if stat.S_ISLNK(held.st_mode):
+                return None
             newest = max(newest, held.st_mtime_ns, held.st_ctime_ns)
-            found.append((name, held.st_mode, held.st_size, held.st_ino, held.st_mtime_ns))
+            found.append(
+                (name, held.st_mode, held.st_size, held.st_ino, held.st_mtime_ns, held.st_ctime_ns)
+            )
+        if any(os.path.islink(os.path.join(dirpath, name)) for name in dirnames):
+            return None
     if time.time_ns() - newest < _SETTLED_NS:
         return None
     return tuple(found)
