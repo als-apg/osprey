@@ -849,6 +849,20 @@ class TestInjectProviderEnv:
         inject_provider_env(env, self._anthropic())
         assert env["CLAUDE_CODE_OAUTH_TOKEN"] == "login"
 
+    def test_the_login_token_goes_to_anthropic_and_no_other_host(self):
+        direct = {"CLAUDE_CODE_OAUTH_TOKEN": "login"}
+        inject_provider_env(direct, self._anthropic_at("https://api.anthropic.com"))
+        assert direct["CLAUDE_CODE_OAUTH_TOKEN"] == "login"
+
+        elsewhere = {"CLAUDE_CODE_OAUTH_TOKEN": "login"}
+        inject_provider_env(elsewhere, self._anthropic_at("https://gateway.example.org"))
+        assert "CLAUDE_CODE_OAUTH_TOKEN" not in elsewhere
+
+    def _anthropic_at(self, base_url):
+        spec = self._anthropic()
+        spec.env_block["ANTHROPIC_BASE_URL"] = base_url
+        return spec
+
     def test_a_key_takes_the_login_token_out(self):
         env = {"CLAUDE_CODE_OAUTH_TOKEN": "login", "ANTHROPIC_API_KEY": "key"}
         inject_provider_env(env, self._anthropic())

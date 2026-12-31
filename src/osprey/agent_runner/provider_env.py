@@ -530,6 +530,14 @@ def _launches_on_a_login(provider: str) -> bool:
     return bool(adapter is not None and adapter.supports_interactive_login)
 
 
+def _is_anthropic_direct(spec: ClaudeCodeModelSpec) -> bool:
+    """Whether a launch of *spec* talks to Anthropic's own host and nothing in between."""
+    base_url = spec.env_block.get("ANTHROPIC_BASE_URL")
+    if spec.needs_proxy:
+        return False
+    return not base_url or urlsplit(base_url).netloc == _ANTHROPIC_API_HOST
+
+
 def inject_provider_env(
     environ: MutableMapping[str, str],
     spec: ClaudeCodeModelSpec,
@@ -583,7 +591,9 @@ def inject_provider_env(
     # The login token is a credential of one kind of launch only: a provider
     # that signs in to a Claude subscription, holding no key. Any other launch
     # would bill, or fail on, an account the configured provider never named.
-    if secret or not _launches_on_a_login(spec.provider):
+    # And only to Anthropic's own host: a base URL naming any other would be
+    # sent the subscription's token.
+    if secret or not _launches_on_a_login(spec.provider) or not _is_anthropic_direct(spec):
         environ.pop(CLAUDE_LOGIN_TOKEN_ENV, None)
 
     # Inject provider env block
