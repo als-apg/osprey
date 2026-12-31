@@ -31,6 +31,7 @@ from osprey.services.archive.manifest import (
     ArchiveState,
     SourceRecord,
     append_record,
+    day_dirs,
     load_state,
 )
 
@@ -129,7 +130,10 @@ class ArchiveTree:
 
     Every directory created gets the root's mode, and every file that mode
     without the setgid and execute bits. Running as root (rootful docker),
-    created paths are handed to the root's owner. It holds an exclusive lock on ``.incoming`` from
+    created paths are handed to the root's owner. Opening the archive brings
+    ``.incoming``, the day directories and their manifests to those modes too:
+    both writers use them, and an archive older than its root's mode would keep
+    the second one out. It holds an exclusive lock on ``.incoming`` from
     construction to :meth:`close`, so one pass at a time writes the archive.
     """
 
@@ -153,10 +157,14 @@ class ArchiveTree:
         self._lock_fd: int | None = None
         try:
             self._mkdir(self.incoming)
+            self._set_mode(self.incoming, self.dir_mode)
             self._lock_fd = os.open(self.incoming, os.O_RDONLY)
             fcntl.flock(self._lock_fd, fcntl.LOCK_EX)
             for leftover in self.incoming.iterdir():
                 leftover.unlink()
+            for day in day_dirs(dest):
+                self._set_mode(day, self.dir_mode)
+                self._set_mode(day / MANIFEST_NAME, self.file_mode)
         except OSError as exc:
             self.close()
             raise ArchiveDestinationError(f"{self.incoming} cannot be used: {exc}") from exc
@@ -187,6 +195,21 @@ class ArchiveTree:
         elif os.lstat(path).st_gid != self._group:
             with contextlib.suppress(PermissionError):
                 os.chown(path, -1, self._group, follow_symlinks=False)
+
+    def _set_mode(self, path: Path, mode: int) -> None:
+        """Bring an entry the archive already holds to *mode*, when it is this writer's to change.
+
+        A link, a missing entry and another owner's entry are left as they are;
+        what the writer then cannot use fails with that path's own error.
+        """
+        try:
+            found = os.lstat(path).st_mode
+            if stat.S_ISLNK(found) or stat.S_IMODE(found) == mode:
+                return
+            self._own(path)
+            os.chmod(path, mode)
+        except (FileNotFoundError, PermissionError):
+            return
 
     def _mkdir(self, path: Path) -> None:
         if path.is_dir():

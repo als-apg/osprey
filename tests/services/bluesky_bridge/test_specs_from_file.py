@@ -843,23 +843,45 @@ def _scale_document(settables: int, readables: int) -> dict[str, list[dict[str, 
     }
 
 
+def test_the_device_file_is_read_with_the_libyaml_loader(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PyYAML's pure-Python scanner takes five times as long, tens of seconds
+    on a facility's file, and the worker is closed for all of it."""
+    import yaml
+
+    from osprey_connectors import yaml_loader
+
+    used: list[type] = []
+    load = yaml.load
+
+    def recording(stream: Any, Loader: type) -> Any:
+        used.append(Loader)
+        return load(stream, Loader=Loader)
+
+    monkeypatch.setattr(yaml, "load", recording)
+
+    found = specs_from_file(_write(tmp_path, _scale_document(3, 2)))
+
+    assert len(found.readables) == 2
+    assert used == [yaml_loader.safe_loader()]
+
+
 @pytest.mark.slow
-def test_facility_scale_document_parses_and_builds_within_the_worker_budget(
+def test_facility_scale_document_parses_and_builds_whole(
     tmp_path: Path,
 ) -> None:
     """A ~13k-entry device file parses and builds, and the wall-time it costs
     is reported.
 
-    The worker awaits parse plus construction inside a single
-    ``qserver_startup.CONNECT_TIMEOUT`` window, so this is a soft measurement
-    of how much of that budget a facility-sized file consumes. No threshold is
-    asserted: the number is machine-dependent, and a timing assertion here
-    would be a flake generator rather than a guard. Run with ``-s`` to see the
-    report line.
+    The worker environment stays closed while the file is read and its devices
+    are built, so this is a soft measurement of how long a facility-sized file
+    keeps it closed. No threshold is asserted: the number is machine-dependent,
+    and a timing assertion here would be a flake generator rather than a guard.
+    Run with ``-s`` to see the report line.
     """
     pytest.importorskip("ophyd_async")
     from osprey.services.bluesky_bridge.devices.connector import build_devices
-    from osprey.services.bluesky_bridge.qserver_startup import CONNECT_TIMEOUT
 
     path = _write(tmp_path, _scale_document(_SCALE_SETTABLES, _SCALE_READABLES))
 
@@ -885,13 +907,11 @@ def test_facility_scale_document_parses_and_builds_within_the_worker_budget(
 
     devices, build_seconds = asyncio.run(build_and_probe())
 
-    total_seconds = parse_seconds + build_seconds
     print(
         f"\n[scale] {len(devices)} devices "
         f"({len(settables)} settable, {len(readables)} readable): "
         f"parse {parse_seconds:.2f}s + build {build_seconds:.2f}s "
-        f"= {total_seconds:.2f}s of the {CONNECT_TIMEOUT:.0f}s worker budget "
-        f"({total_seconds / CONNECT_TIMEOUT:.0%})"
+        f"= {parse_seconds + build_seconds:.2f}s"
     )
 
     # The deterministic half: nothing was dropped on the way through, and the

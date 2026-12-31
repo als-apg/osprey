@@ -727,6 +727,11 @@ class Capability:
             of :func:`resolve_lane_connector_type`. Independent of
             ``can_execute``: such a lane executes plans perfectly well, against
             a machine the config never tied to its target.
+        worker_open: Whether the manager reports an open worker environment,
+            ``None`` when ``can_execute`` is False and it was not asked. A
+            closed worker does not change ``can_execute``: every Start opens it.
+        worker_error: Why this bridge's last attempt to open the worker failed,
+            ``None`` when it did not fail or the worker is open.
     """
 
     can_execute: bool
@@ -735,6 +740,8 @@ class Capability:
     lane: str
     lane_target: str | None
     lane_degraded: str | None = None
+    worker_open: bool | None = None
+    worker_error: str | None = None
 
     def __post_init__(self) -> None:
         executable = self.reason == REASON_EXECUTABLE
@@ -762,6 +769,8 @@ class Capability:
             "lane_target": self.lane_target,
             "lane_degraded": self.lane_degraded,
             "retryable": self.retryable,
+            "worker_open": self.worker_open,
+            "worker_error": self.worker_error,
         }
 
 
@@ -864,6 +873,8 @@ class QueueBackend:
     ) -> None:
         self._manager = manager
         self._external_worker = external_worker
+        # Why the last attempt to open the worker environment failed.
+        self._environment_error: str | None = None
         self._env_open_attempts = env_open_attempts
         self._env_open_polls = env_open_polls
         self._env_poll_interval = env_poll_interval
@@ -1647,6 +1658,7 @@ class QueueBackend:
         for attempt in range(1, self._env_open_attempts + 1):
             status = await self.status(reload=True)
             if is_environment_open(status):
+                self._environment_error = None
                 return True
 
             if status.get("manager_state") != "creating_environment":
@@ -1658,6 +1670,7 @@ class QueueBackend:
                     logger.debug("environment_open refused on attempt %d: %s", attempt, exc)
 
             if await self._await_environment():
+                self._environment_error = None
                 return True
 
             logger.warning(
@@ -1666,9 +1679,10 @@ class QueueBackend:
                 self._env_open_attempts,
             )
 
-        raise EnvironmentUnavailableError(
+        self._environment_error = (
             f"The worker environment did not open after {self._env_open_attempts} attempts."
         )
+        raise EnvironmentUnavailableError(self._environment_error)
 
     async def ensure_environment_for_execute(self) -> None:
         """Guard the armed path: refuse unless plans can actually run right now.
@@ -1794,7 +1808,7 @@ class QueueBackend:
             )
 
         try:
-            await self.status()
+            status = await self.status()
         except QueueBackendError as exc:
             return Capability(
                 can_execute=False,
@@ -1805,12 +1819,15 @@ class QueueBackend:
                 detail=f"The queue server is not answering, so plans cannot be executed: {exc}",
             )
 
+        worker_open = is_environment_open(status)
         return Capability(
             can_execute=True,
             reason=REASON_EXECUTABLE,
             lane=lane,
             lane_target=lane_target,
             lane_degraded=lane_degraded,
+            worker_open=worker_open,
+            worker_error=None if worker_open else self._environment_error,
             detail=f"Plans execute against the {connector_type!r} connector.",
         )
 

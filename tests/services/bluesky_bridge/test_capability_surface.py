@@ -108,6 +108,8 @@ def _capability(response: httpx.Response) -> dict[str, Any]:
         "lane_target",
         "lane_degraded",
         "retryable",
+        "worker_open",
+        "worker_error",
     }
     assert isinstance(capability["can_execute"], bool)
     assert capability["reason"] in _ALL_REASONS
