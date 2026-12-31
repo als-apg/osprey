@@ -100,6 +100,12 @@
     A rule opening with `//` names an absolute path (a single `/` would be read
     against the working directory). Read only, and exactly that directory. -#}
 {%- set _ = allow_entries.append('"Read(/' ~ chat_uploads_dir ~ '/**)"') -%}
+{#- A CANOPY screen record names its screenshot by absolute path, in the
+    captures directory under the agent-data root. Read only, exactly that
+    directory, and only in a render that shows the CANOPY panel. -#}
+{%- for glob in canopy_capture_read_globs -%}
+{%- set _ = allow_entries.append('"Read(/' ~ glob ~ ')"') -%}
+{%- endfor -%}
 {#- Per-server tool permissions -#}
 {%- for s in servers if s.enabled -%}
 {%- for tool in s.permissions_allow -%}
