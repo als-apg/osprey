@@ -280,30 +280,74 @@ whatever you send.
 
 To compare a logged view with live data, open it with `show: "recorded"`, read
 the `query` it then has, and send it back with the live channel added. In
-Waveform that is one more `pv=<NAME>` after any `pv` already there, for
-example the channel of a recorded curve. The live curve is drawn beside the
-recorded ones, and the view can be read and logged again like any other.
+Waveform, and on the first plot of Trace, that is one more `pv=<NAME>` after
+any `pv` already there, for example the channel of a recorded curve. In
+Correlation it is one more `y=<NAME>`, which is plotted against the `x` of the
+query. For another plot of Trace see the end of "trace" below. The live curve
+is drawn beside the recorded ones, and the view can be read and logged again
+like any other.
 
 ### trace
 
-At most 12 distinct `pv` values; the query needs a `pv` or a `range`.
+At most 12 distinct channels, counting the curves of all plots and the inputs
+of all formulas; the query needs a `pv` or a `range`.
 
 ```text
 pv=<NAME>&pv=<NAME>...&range=<relative span, e.g. -1h>
-pv=<NAME>...&range=custom&from=<datetime-local>[&to=<datetime-local>]
+pv=<NAME>...&range=custom&from=<time>[&to=<time>]
 ...&plot=<JSON>      optional: axes, trace looks, plot options
+...&plots=<JSON>     optional: the plots after the first, and every formula curve
 ```
 
-No `range` means `-1h`. A relative span is `-<n>` followed by `m` (minutes),
-`h`, `d`, `w` or `M` (months); `<n>` may be decimal, e.g. `-1.5h`. `from` and
-`to` are local wall time, `YYYY-MM-DDTHH:MM` with optional seconds and no
-zone; no `to` means until now, and `from` must be before `to`.
+No `range` means `-1h`. A relative span is `-<n>` followed by `s`, `m`
+(minutes), `h`, `d`, `w` or `M` (months); `<n>` may be decimal, e.g. `-1.5h`.
+`from` and `to` are UTC with a `Z`, `YYYY-MM-DDTHH:MM:SSZ`, or local wall time
+without a zone, `YYYY-MM-DDTHH:MM`; the seconds are optional in both, and no
+other zone is read. No `to` means until now, and `from` must be before `to`.
 
-`plot` is JSON with `"v":1`; any other version is ignored and the PVs and
-range still open. Leave it out unless the user asks for axes or looks: Trace
-opens with drag-to-zoom, the tooltip on and the crosshair off.
+`pv`, `range`, `from`, `to` and `plot` are the first plot. `plot` is JSON with
+`"v":1`; any other version is ignored and the PVs and range still open. Leave
+it out unless the user asks for axes or looks: Trace opens with drag-to-zoom,
+the tooltip and the crosshair on.
+
+`plots` is JSON with `"v":1` too, URL-encoded like every value. This one adds a
+second plot with the curve `B`, and a formula curve on it:
+
+```
+{"v":1,"plots":[{"range":"-1h","pvs":["B"]}],"formulas":[{"plot":1,"expression":"{a}*2","inputs":{"a":"B"}}]}
+```
+
+- Each entry of `plots` is one more plot: `pvs`, and `range`, `from`, `to` and
+  `plot` as for the first plot.
+- A formula names its plot in `plot`, counted from 0: 0 is the first plot, 1
+  the first entry of `plots`. Each of its `inputs` is the PV of a curve on that
+  same plot; with any other PV the formula draws nothing.
 
 Example: `pv=A&range=-30m`
+
+On a tab with a `record`, and only there, the query has more to say. Plots are
+counted from 0 here too:
+
+- `view=tabs` or `view=grid`: how the plots are shown.
+- `active=<plot>`: the plot in front.
+- `win=<plot>,<from>,<to>`: the window that plot shows instead of its range,
+  two UTC times with a `Z`; one `win` per plot that was panned or zoomed. A new
+  range goes without `win`: leave out the `win` of that plot when you change
+  its `range`, `from` or `to`, or it keeps showing the old window.
+- `dhide=<plot>,...`: the plots whose drawings are hidden; empty means none.
+- `keep=<key>,...`: these keys, any of `plot`, `plots` and `pv`, have the value
+  in the record, because it does not fit the query. Send `keep` back as it is.
+  A key you write as well has the value you write, so a `plots` beside
+  `keep=plots` replaces all plots after the first and all formula curves.
+
+`pv`, `pvs` and `formulas` name live curves only, so the `pvs` of a plot with
+nothing but recorded curves is empty. To add a live curve to the second plot,
+add its channel to the `pvs` of the first entry of `plots` and leave the rest
+as it was reported. With the channel `B`, and before URL-encoding:
+
+```
+range=custom&from=2026-09-30T17:00:00Z&to=2026-09-30T18:00:00Z&plots={"v":1,"plots":[{"range":"custom","from":"2026-09-30T17:00:00Z","to":"2026-09-30T18:00:00Z","pvs":["B"]}]}&view=tabs&active=1
+```
 
 ### correlation
 
@@ -325,6 +369,16 @@ drag=pan             a left-drag pans (default: a zoom box)
 
 Neither `trig` nor `dt` means a 1 s timer. A `lookback` with a leading `-`
 is unusable and falls back to 1h.
+
+On a tab with a `record`, and only there, the query has more to say:
+
+- `dy=recorded:<id>`: the density view shows the recorded curve with this `id`,
+  not a live Y.
+- `dhide=0`: the drawings are hidden; an empty value shows them.
+- `keep=<key>,...`: these keys have the value in the record, because it does
+  not fit the query. Send `keep` back as it is. A key you write as well has
+  the value you write, so a `y` beside `keep=y` replaces all the live Ys, and a
+  `dt` beside `keep=trig` samples on the timer.
 
 Example: `x=XFER:DIAG:BPM:01:POSITION:X&y=XFER:DIAG:BPM:02:POSITION:X`
 

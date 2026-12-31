@@ -415,6 +415,20 @@ async def test_a_batch_refuses_every_operation_with_one_answer():
     assert connector.writes == [("PV:A", 1.0), ("PV:B", 2.0)]
 
 
+@pytest.mark.usefixtures("armed_held")
+async def test_a_batch_of_a_connectors_own_that_puts_directly_is_held():
+    class _OwnBatch(RecordingConnector):
+        async def write_multiple_channels(self, operations, timeout=None):  # noqa: ARG002 - the connector interface fixes this signature
+            self.writes.extend(operations)
+            return []
+
+    connector = _OwnBatch()
+    _flag()
+    results = await connector.write_multiple_channels([("PV:A", 1.0), ("PV:B", 2.0)])
+    assert [r.outcome for r in results] == [WriteOutcome.REFUSED] * 2
+    assert connector.writes == []
+
+
 async def test_a_corrupt_record_refuses_the_write(armed_held):
     connector = RecordingConnector()
     _corrupt(armed_held)

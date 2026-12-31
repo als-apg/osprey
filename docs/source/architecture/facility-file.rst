@@ -24,7 +24,8 @@ The facility file
 ``build/facility.json`` is every record of the facility in one document,
 under a ``schema`` header: ``identity``, ``classes``, the ``signals`` and
 ``relation_types`` tables, ``places``, ``devices``, ``channels``, ``groups``,
-``models`` with their wiring and inputs, ``limits`` and ``scenarios``. A model's *deck* is the lattice file its simulation engine
+``models`` with their wiring and inputs, ``limits``, ``scenarios`` and the
+``machine_state`` list. A model's *deck* is the lattice file its simulation engine
 loads, and its *wiring* is the set of records that tie channels to elements
 of that deck: each record is one quantity of a device or place, with the
 channels that set it under ``inputs`` and those that read it under ``reads``.
@@ -201,7 +202,7 @@ stages and a stage runs only when every earlier one is clean:
      - Every id a record names exists; device classes and signal roles are
        known.
    * - records
-     - The pair, value, limits and behaviour rules.
+     - The pair, value, limits, machine state and behaviour rules.
    * - wiring
      - Fills each wiring record's direction and value range and each of its
        channels' unit and start value from its model's engine, and marks each command channel; then
@@ -533,6 +534,8 @@ records with the signals ``arm``, ``armed``, ``armed_word`` (stating its
 per element whose passing charge is read, naming any ``element`` of the deck,
 and a ``pulsed_kick`` record per pulsed magnet, naming its ``element`` and
 stating ``plane`` and optionally ``scale``, ``pulse`` and ``start``. A
+``shot_turns`` record is the turns a shot tracks, optionally stating its
+``start``. A
 ``shot_fault`` record, a setting the simulator alone has, names a monitor or an
 element whose charge is read and makes it miss a shot; a ``delivery_delay``
 record, another, serves a shot's arrays late. Each array channel is declared

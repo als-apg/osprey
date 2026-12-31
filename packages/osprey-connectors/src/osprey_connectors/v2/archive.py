@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 
 from osprey_connectors.v2.record import FrozenTuple, Instant, Record
 from osprey_connectors.v2.service import Unavailable
 
-__all__ = ["Archive", "Bin", "Gap", "History", "Sample"]
+__all__ = ["Archive", "Bin", "Gap", "History", "NoValue", "Sample"]
 
 
 class Gap(Record):
@@ -45,6 +46,10 @@ class History(Record):
     samples: FrozenTuple[Sample] = ()
 
 
+class NoValue(Record):
+    """The channel is archived, but the archive gave no sample from the time looked at."""
+
+
 class Bin(Record):
     """What the samples from *start* on, one width long, come to.
 
@@ -77,6 +82,25 @@ class Archive(ABC):
         Raises:
             ValueError: *channel* is no channel's name, *since* or *until* states no
                 zone, or *until* is before *since*.
+        """
+
+    @abstractmethod
+    async def values_at(
+        self, channels: Sequence[str], at: datetime, *, lookback: timedelta, deadline: float
+    ) -> Mapping[str, Sample | NoValue | None | Unavailable] | Unavailable:
+        """The last sample of each of *channels* up to *at*, which is read to the millisecond.
+
+        Every name in *channels* is a key. Its answer is :class:`NoValue` when the archive
+        gave no sample from the *lookback* before *at*, ``None`` when the channel is not
+        archived, and :class:`Unavailable` when it is not known which. When the archive did
+        not answer at all, that is the one answer.
+
+        A value the archive has no number for is not-a-number. A ``gap`` can be left out
+        here: :meth:`history` has it.
+
+        Raises:
+            ValueError: One of *channels* is no channel's name, *at* states no zone, or
+                *lookback* is not a whole number of days.
         """
 
     @abstractmethod

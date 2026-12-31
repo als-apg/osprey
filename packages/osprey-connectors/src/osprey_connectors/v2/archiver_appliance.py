@@ -18,18 +18,31 @@ These points were read in its source and seen in a running 2.5.0:
   that is starting is HTTP 503.
 - ``areWeArchivingPV`` is no help: it leaves out the field of a name, so it says yes to
   a field that is not archived, and no to ``ca://`` names that can be read.
+
+These were read in the source of 2.5.0 and not seen in a running one:
+
+- ``getDataAtTime`` leaves out a channel without a sample. It leaves one out as well
+  when a part of the appliance fails, and only its log says so.
+- It answers ``X.HIHI`` with the value of ``X`` when both are recorded together, and
+  leaves out ``ca://`` names.
+- What JSON has no number for, it answers with ``null``, and so an array that holds one.
+- An alias can be answered under the channel's real name, and ``filterArchivedPVs``
+  says no to it.
+- ``searchPeriod`` is a period of days, ``P30D``. A sample can be some weeks older.
 """
 
 from __future__ import annotations
 
 import asyncio
+import math
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from pydantic import Field
 from typing_extensions import override
 
-from osprey_connectors.v2.archive import Archive, Bin, Gap, History, Sample
+from osprey_connectors.v2.archive import Archive, Bin, Gap, History, NoValue, Sample
 from osprey_connectors.v2.http import HttpReader, HttpService, NotFound
 from osprey_connectors.v2.record import ForeignRecord, FrozenTuple
 from osprey_connectors.v2.service import Unavailable
@@ -39,6 +52,13 @@ __all__ = ["ArchiverAppliance"]
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _SECOND = timedelta(seconds=1)
 _TICK = timedelta(milliseconds=1)
+_DAY = timedelta(days=1)
+
+#: How many channels are asked for by themselves at a time.
+_AT_ONCE = 10
+
+#: What is known of one channel at one moment.
+_Answer = Sample | NoValue | None | Unavailable
 
 #: Seconds since 1970, within the years a datetime holds.
 _Seconds = Annotated[int, Field(ge=0, le=253_402_300_799)]
@@ -56,14 +76,26 @@ class _Stamped(ForeignRecord):
     secs: _Seconds
     nanos: Annotated[int, Field(ge=0, lt=1_000_000_000)]
     severity: int
+
+
+class _Value(_Stamped):
+    """A channel's value at one moment.
+
+    What else is said of it is the channel's newest, not of that moment.
+    """
+
+    val: int | float | str | FrozenTuple[int | float | str] | None
+
+
+class _Recorded(_Stamped):
     fields: _Fields = _Fields()
 
 
-class _Sample(_Stamped):
+class _Sample(_Recorded):
     val: int | float | str | FrozenTuple[int | float | str]
 
 
-class _Bin(_Stamped):
+class _Bin(_Recorded):
     val: Annotated[FrozenTuple[float], Field(min_length=5, max_length=5)]
 
 
@@ -95,6 +127,46 @@ class ArchiverAppliance(Archive):
             return found
         # A long history takes a while: the event loop gets its turns.
         return await asyncio.to_thread(_history, found, since, until)
+
+    @override
+    async def values_at(
+        self, channels: Sequence[str], at: datetime, *, lookback: timedelta, deadline: float
+    ) -> Mapping[str, Sample | NoValue | None | Unavailable] | Unavailable:
+        names = {channel: channel.removesuffix(".VAL") for channel in channels}
+        for name in names.values():
+            _check_name(name)
+        if at.utcoffset() is None:
+            raise ValueError("at states no zone")
+        if lookback < _DAY or lookback % _DAY:
+            raise ValueError("lookback is not a whole number of days, one or more")
+        clock = asyncio.get_running_loop().time
+        end = clock() + deadline
+        # The request for many answers a name with a field, or a protocol, wrongly.
+        together: list[str] = []
+        alone: list[str] = []
+        for name in dict.fromkeys(names.values()):
+            (alone if "." in name or "://" in name else together).append(name)
+
+        found: dict[str, _Answer] = {}
+        if together:
+            answers = await self._together(together, at, lookback // _DAY, deadline)
+            if isinstance(answers, Unavailable):
+                return answers
+            found = answers
+        turns = asyncio.Semaphore(_AT_ONCE)
+
+        async def by_itself(name: str) -> _Answer:
+            async with turns:
+                history = await self.history(name, since=at, until=at, deadline=end - clock())
+            if not isinstance(history, History):
+                return history
+            return history.samples[-1] if history.samples else history.before or NoValue()
+
+        found |= zip(alone, await asyncio.gather(*map(by_itself, alone)), strict=True)
+        silent = [answer for answer in found.values() if isinstance(answer, Unavailable)]
+        if silent and not together and len(silent) == len(found):
+            return silent[0]
+        return {channel: _within(found[name], at, lookback) for channel, name in names.items()}
 
     @override
     async def bins(
@@ -139,6 +211,38 @@ class ArchiverAppliance(Archive):
         reply = await self._http.get("bpl", "getVersion", reply=_Version, deadline=deadline)
         return reply if isinstance(reply, Unavailable) else f"{reply.version} answered"
 
+    async def _together(
+        self, names: list[str], at: datetime, days: int, deadline: float
+    ) -> dict[str, _Answer] | Unavailable:
+        """What the bulk request says of *names*, none of which has a field."""
+        clock = asyncio.get_running_loop().time
+        end = clock() + deadline
+        values = await self._http.ask(
+            "data/getDataAtTime",
+            names,
+            params={"at": _text(at), "searchPeriod": f"P{days}D", "includeProxies": "false"},
+            reply=dict[str, _Value],
+            deadline=deadline,
+        )
+        if isinstance(values, Unavailable):
+            return values
+        found: dict[str, _Answer] = {
+            name: _sample(values[name]) for name in names if name in values
+        }
+        left_out = [name for name in names if name not in values]
+        if not left_out:
+            return found
+        archived = await self._http.ask(
+            "bpl/filterArchivedPVs", left_out, reply=tuple[str, ...], deadline=end - clock()
+        )
+        if isinstance(archived, Unavailable):
+            return found | dict.fromkeys(left_out, archived)
+        unlisted: _Answer = None
+        if others := sorted(values.keys() - set(names)):
+            unlisted = Unavailable(reason=f"answered for {others[0]}, which may be its real name")
+        listed = set(archived)
+        return found | {name: NoValue() if name in listed else unlisted for name in left_out}
+
     async def _samples(
         self, channel: str, since: datetime, until: datetime, deadline: float
     ) -> tuple[_Sample, ...] | None | Unavailable:
@@ -162,9 +266,13 @@ class ArchiverAppliance(Archive):
         return reply[0].data if reply else ()
 
 
-def _check(channel: str, since: datetime, until: datetime) -> None:
+def _check_name(channel: str) -> None:
     if not channel or "(" in channel:
         raise ValueError(f"{channel!r} is not a channel: the appliance reads name(...) as a sum")
+
+
+def _check(channel: str, since: datetime, until: datetime) -> None:
+    _check_name(channel)
     if since.utcoffset() is None or until.utcoffset() is None:
         raise ValueError("since or until states no zone")
     if until < since:
@@ -199,6 +307,17 @@ def _history(found: tuple[_Sample, ...], since: datetime, until: datetime) -> Hi
         before=earlier[-1] if earlier else None,
         samples=tuple(sample for sample in samples if since <= sample.at <= until),
     )
+
+
+def _sample(entry: _Value) -> Sample:
+    value = math.nan if entry.val is None else entry.val
+    return Sample(at=_at(entry), value=value, severity=entry.severity)
+
+
+def _within(answer: _Answer, at: datetime, lookback: timedelta) -> _Answer:
+    if isinstance(answer, Sample) and at - answer.at > lookback:
+        return NoValue()
+    return answer
 
 
 def _gap(fields: _Fields) -> Gap | None:

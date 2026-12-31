@@ -63,6 +63,34 @@ def read_facts(
     return read(root, project_name or root.name)
 
 
+def machine_state_channels() -> list[tuple[Mapping[str, Any], Mapping[str, Any]]]:
+    """Read the channels of the facility's machine state list from the render's facility file.
+
+    Stable: part of the application SDK's public surface.
+
+    Returns:
+        One pair per listed channel, in the list's order: its entry as the facility
+        wrote it (``channel`` and, where stated, ``system``, ``kind`` and ``limit``),
+        and the channel's record (``label``, ``unit``, ``value_type`` and the rest,
+        each where stated; empty when the file has no record of the channel).
+        An empty list when the facility has no machine state list.
+
+    Raises:
+        ValueError: The facility file is missing, cannot be read or carries a header
+            this reader does not read; the message names the rebuild
+            (``osprey build``).
+    """
+    from osprey_facility.reading import REBUILD
+    from osprey_facility.records import FacilityRecords
+
+    path = facility_file()
+    records = FacilityRecords.from_file(path)
+    if records is None:
+        raise ValueError(f"{path} does not exist {REBUILD}")
+    entries = records.document.get("machine_state", ())
+    return [(entry, records.channel(entry["channel"]) or {}) for entry in entries]
+
+
 def tool_keys(facts: Mapping[str, Any], model: str, kind: str) -> list[str]:
     """The keys the measure tool takes for *kind* on *model*, from a facts document.
 

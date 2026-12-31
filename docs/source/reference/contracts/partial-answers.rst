@@ -112,4 +112,7 @@ Two exceptions
 ``archiver_read``
    A channel with no points in the requested window is answered, not missing:
    the data file has its column, and the ``coverage`` block says from the
-   archive's own facts why the window is empty.
+   archive's own facts why the window is empty. When the archiver sends the
+   newest sample from before the window in a raw read, the channel's entry gives
+   it as ``last_before``, with its own time; it is not a point of the window. A
+   labelled (bool or enum) channel is always read raw.

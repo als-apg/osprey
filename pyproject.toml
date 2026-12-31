@@ -667,6 +667,7 @@ mypy_path = """\
 src/osprey/templates/claude_code/claude/hooks:\
 src/osprey/templates/services/teams_bridge/relay:\
 src/osprey/profiles/presets/apps/lattice:\
+src/osprey/profiles/presets/apps/machine-state:\
 src/osprey/profiles/presets/apps/panel-builder:\
 src:packages/osprey-connectors/src:packages/osprey-facility/src:packages/osprey-optimizer/src:packages/osprey-panels/src:packages/osprey-pyorbit/src:packages/osprey-dt4acc/src:packages/pyaml-cs-osprey/src"""
 explicit_package_bases = true
@@ -898,6 +899,7 @@ testpaths = [
 # image imports it.
 pythonpath = [
     "src/osprey/profiles/presets/apps/lattice",
+    "src/osprey/profiles/presets/apps/machine-state",
     "src/osprey/profiles/presets/apps/panel-builder",
     "packages/osprey-connectors/tests",
     "packages/osprey-facility/tests",

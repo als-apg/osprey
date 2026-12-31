@@ -609,6 +609,7 @@ class TestDescribe:
             "pulsed_kick",
             "shot_fault",
             "delivery_delay",
+            "shot_turns",
         }
         assert turn.BEAM_SIGNALS <= turn.SETTING_SIGNALS & turn.RING_SIGNALS
         assert set(turn.SHOT_SIGNALS) <= turn.RING_SIGNALS - turn.SETTING_SIGNALS
@@ -647,6 +648,15 @@ class TestDescribe:
             (_record("offset_px", "SR:INJ:DPX", element="Q", write=True), "names an element"),
             (_record("mismatch_x", "SR:INJ:MX"), "is a setting; wire it under `inputs`"),
             (_record("offset_z", "SR:INJ:DZ", write=True), "unknown signal 'offset_z'"),
+            (_record("shot_turns", "SR:TBT:N"), "is a setting; wire it under `inputs`"),
+            (_record("shot_turns", "SR:TBT:N", element="Q", write=True), "names an element"),
+            (
+                {
+                    **_record("shot_turns", "SR:TBT:N", write=True),
+                    "engine": {"signal": "shot_turns", "plane": "x"},
+                },
+                "beside plane",
+            ),
         ],
         ids=lambda value: (
             record_addresses(value)[0] if isinstance(value, dict) else str(value)[:30]
@@ -656,6 +666,16 @@ class TestDescribe:
         with pytest.raises(ValueError, match=record_addresses(record)[0]) as caught:
             engine.describe(record)
         assert text in str(caught.value)
+
+    def test_the_turns_a_shot_tracks_is_a_setpoint_that_may_state_a_start(self) -> None:
+        record = _record("shot_turns", "SR:TBT:N", write=True)
+        record["engine"]["start"] = 100
+        assert engine.describe(record) == {
+            "engine_role": "setpoint",
+            "plane": None,
+            "refresh": "pass",
+            "kind": "shot_turns",
+        }
 
     @pytest.mark.parametrize(
         ("signal", "element", "write"),

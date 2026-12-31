@@ -623,7 +623,17 @@ async def test_a_stamp_that_agrees_with_entry_lets_the_write_through(tmp_path, m
     connector.write_channel.assert_awaited_once()
 
 
-async def test_a_stamp_for_a_different_write_is_not_this_calls_approval(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "stamped",
+    [
+        [{"channel": "OTHER:PV", "value": 42.0}],
+        [{"channel": "TEST:PV", "value": 1.0}],
+    ],
+    ids=["another-channel", "another-value"],
+)
+async def test_a_stamp_for_a_different_write_is_not_this_calls_approval(
+    tmp_path, monkeypatch, stamped
+):
     """The stamp is keyed by the payload: another write's stamp vouches for nothing.
 
     Without the key, one approval would vouch for a different set of channels
@@ -632,7 +642,7 @@ async def test_a_stamp_for_a_different_write_is_not_this_calls_approval(tmp_path
     """
     _prepare(tmp_path, monkeypatch)
     _write_record("live", 4)
-    _stamp_approval([{"channel": "OTHER:PV", "value": 1.0}], target="live", generation=4)
+    _stamp_approval(stamped, target="live", generation=4)
 
     connector = AsyncMock()
     connector.write_channel.return_value = _write_result()

@@ -4,10 +4,10 @@ Transport shape mirrors `draft.py`: an `APIRouter` of REST routes plus a
 `GET /queue/events` SSE stream with
 hello/heartbeat/disconnect-on-overflow semantics. Unlike the draft, the state
 itself lives in the RE manager (and the Redis it persists to) — this module
-owns NO queue state beyond `_last_summary`, the last-status cache the SSE
-poller diffs against, and `_devices_allowed_cache`, the add-time pre-check's
-device-name set keyed on the manager's own `devices_allowed_uid`. Everything
-the routes report is fetched through the stateless
+owns NO queue state beyond `_last_summary`, the summary of the last frame the
+SSE poller sent, which it diffs against, and `_devices_allowed_cache`, the
+add-time pre-check's device-name set keyed on the manager's own
+`devices_allowed_uid`. Everything the routes report is fetched through the stateless
 :class:`~.queue_backend.QueueBackend` at request time.
 
 **Arming policy.** Nothing here moves hardware directly, but two
@@ -140,6 +140,7 @@ from .queue_backend import (
     REASON_MANAGER_NOT_IDLE,
     REASON_PLAN_REGISTRY_UNREADABLE,
     REASON_QUEUE_CHANGED_SINCE_APPROVAL,
+    REASON_QUEUE_CHANGED_WHILE_READ,
     REASON_UNKNOWN_DEVICE,
     REFUSAL_REASONS,
     ExecutionUnavailableError,
@@ -843,10 +844,14 @@ def _status_summary(status: dict[str, Any]) -> dict[str, Any]:
 
 
 def _unavailable_summary(reason: str, detail: str) -> dict[str, Any]:
-    """The summary published when the manager (or backend) cannot be read.
+    """The summary published when the queue cannot be read whole.
 
-    ``detail`` is the backend's own sentence, so a reader is told the cause the
-    backend stated and nothing it could not tell apart.
+    That is a status the manager did not give, or a list it did not give or
+    that names another queue than the status (`_read_items`). ``detail`` is the
+    backend's own sentence where it gave one, so a reader is told the cause the
+    backend stated and nothing it could not tell apart. Every manager key is
+    ``None``, ``plan_queue_uid`` with them, so nothing here names a queue a
+    start could be bound to.
     """
     summary: dict[str, Any] = {
         "available": False,
@@ -932,18 +937,48 @@ def _public_item(item: Any) -> Any:
     return item if public == item else public
 
 
-async def _frame_from(summary: dict[str, Any], frame_type: str) -> dict[str, Any]:
-    """A full snapshot frame: summary plus the current items, freshly fetched."""
-    items: list[Any] = []
-    running_item: Any = None
-    if summary.get("available"):
+async def _read_items(summary: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The list *summary* describes, with the summary that describes it.
+
+    An empty list says "nothing is queued", so it is returned only when the
+    manager said so. A list that could not be read, or that names another queue
+    than the summary, comes back as an unavailable summary and no list.
+
+    The queue can move between the two reads in ordinary use (a start takes the
+    first item off it), so a list that names another queue is read once more,
+    with a fresh summary, before it is reported as unknown.
+    """
+    for reread in (False, True):
+        if reread:
+            summary = await _current_summary()
+        if not summary["available"]:
+            return summary, {}
         try:
             queue_state = await _get_backend().items()
-            items = [_public_item(item) for item in (queue_state.get("items") or [])]
-            running_item = _public_item(_with_progress(queue_state.get("running_item")))
-        except QueueBackendError as exc:  # pragma: no cover - narrow race
-            logger.debug("queue item fetch failed after a good status read: %s", exc)
-    return {"type": frame_type, "status": summary, "items": items, "running_item": running_item}
+        except QueueBackendError as exc:
+            return _unavailable_summary(exc.reason, str(exc)), {}
+        listed_uid = queue_state.get("plan_queue_uid")
+        if listed_uid is None or listed_uid == summary["plan_queue_uid"]:
+            return summary, queue_state
+    return _unavailable_summary(
+        REASON_QUEUE_CHANGED_WHILE_READ,
+        "The queue changed while it was being read, so its contents are not known yet.",
+    ), {}
+
+
+async def _frame_from(summary: dict[str, Any], frame_type: str) -> dict[str, Any]:
+    """A full snapshot frame: the current items, freshly fetched, and their summary.
+
+    The frame's ``status`` is the summary that belongs to its list, which is not
+    always *summary*: see `_read_items`.
+    """
+    summary, queue_state = await _read_items(summary)
+    return {
+        "type": frame_type,
+        "status": summary,
+        "items": [_public_item(item) for item in (queue_state.get("items") or [])],
+        "running_item": _public_item(_with_progress(queue_state.get("running_item"))),
+    }
 
 
 def _format_sse(frame: dict[str, Any]) -> str:
@@ -973,12 +1008,21 @@ def _notify_change() -> None:
 
 
 async def _poll_once() -> None:
+    """Send one frame if the queue differs from the last frame sent.
+
+    The baseline is the status the last frame CARRIED, never the one read
+    before its list: after a frame that reported an unread list as unknown, a
+    status that has not changed still differs from the baseline, so the list is
+    read again on every tick until it goes out.
+    """
     global _last_summary
     summary = await _current_summary()
     if summary == _last_summary:
         return
     frame = await _frame_from(summary, "queue")
-    _last_summary = summary
+    if frame["status"] == _last_summary:
+        return
+    _last_summary = frame["status"]
     _broadcast(frame)
 
 
@@ -1839,7 +1883,8 @@ async def start_queue(
     orders that hand a client a uid take the summary BEFORE the items
     (`get_queue` awaits ``status(reload=True)`` then ``items()``; `_frame_from`
     is handed the poller's summary and then reads items), so the uid a client
-    holds is never NEWER than the list it rendered — only ever older. A uid
+    holds is never NEWER than the list it rendered — only ever older. A stream
+    frame also carries no uid at all unless its list was read. A uid
     that still matches therefore covers the list the approver looked at, and a
     uid that moved only between those two reads costs a 409 on a queue nobody
     changed — answered by re-reading and starting again.
@@ -2120,8 +2165,10 @@ async def queue_events() -> StreamingResponse:
     summary, so every add/move/remove/start/stop/history append yields one
     frame). Bridge-side mutations wake the poller immediately; out-of-band
     changes (the manager draining the queue) surface within one poll tick
-    (~1 s). Heartbeats and the disconnect-on-overflow slow-consumer policy
-    are exactly `draft.py`'s.
+    (~1 s). A frame whose list could not be read, or was read from another
+    queue than its status, says ``available: false`` with no
+    ``plan_queue_uid``; the list follows as soon as it is read. Heartbeats and
+    the disconnect-on-overflow slow-consumer policy are exactly `draft.py`'s.
     """
     subscriber, hello = await _subscribe()
 

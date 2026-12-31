@@ -1,0 +1,68 @@
+# Machine state: the values of the facility's list of channels on the real machine,
+# saved and compared. One backend holds the saved states and reads the values; the
+# view in the Channels tab and the agent's tools both ask it. Nothing is written to
+# the machine: a saved state is kept and compared, never put back.
+contract: 1
+name: machine-state
+summary: >-
+  Saves the values of the facility's machine-state list on the real machine and
+  compares two moments: now, a saved state, or the archiver at a past time.
+containers:
+  machine-state:
+    runtime: osprey
+    command: [python, -m, machine_state_app.server]
+    health: /health
+    # It reads the machine and writes nothing to it: every connector write it makes is refused.
+    reads_target: true
+    # The saved states and the record of who saved, marked and deleted them.
+    state: var/machine-state
+panel:
+  label: Machine state
+  container: machine-state
+  # No page and no tab of its own: the view is in the Channels tab.
+  door_only: true
+  # A comparison reads the machine and the archiver, each bounded well below this.
+  read_timeout_s: 60
+  # Saving and marking are the confirm tools' routes. Deleting is the page's alone.
+  agent_routes:
+    - [GET, /api/status]
+    - [GET, /api/states]
+    - [GET, /api/state]
+    - [GET, /api/compare]
+  # The terminals that show the application hand the container their secrets, so
+  # its gate admits them; without a grant every proxied request is refused.
+  roster_grant: {}
+tools:
+  module: machine_state_app.tools
+  read: [machine_state_status, machine_state_list, machine_state_open, machine_state_compare]
+  # Both change what everybody sees and neither touches the machine: the person is
+  # asked on every login whatever its write tier.
+  confirm:
+    - tool: machine_state_save
+      prompt: >-
+        Save a machine state named "{{ input.name }}" with the values of
+        {{ input.at }} and the comment "{{ input.comment }}". A saved state
+        cannot be changed afterwards. Nothing is written to the machine.
+      route: [POST, /api/states]
+      bind:
+        input_digests:
+          - field: approved_request
+            over: [name, comment, at]
+    - tool: machine_state_mark
+      prompt: >-
+        Mark the machine state "{{ input.name }}" as the reference everybody
+        compares with. It replaces the one marked now, if there is one.
+        Nothing is written to the machine.
+      route: [POST, /api/reference]
+      bind:
+        input_digests:
+          - field: approved_request
+            over: [name]
+  errors:
+    # A save whose answer was lost may still have been stored.
+    unreachable: >-
+      The machine-state backend did not answer. Check the machine-state container
+      with osprey health, and read machine_state_list before saving again.
+    refused: >-
+      Nothing was saved or marked. The sentence before this one says why; pass it on.
+skills: [machine-state]

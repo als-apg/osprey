@@ -173,7 +173,8 @@ class Container(_Strict):
     health: BackendPath | None = None
     drives_target: StrictBool = False
     #: The container reads the target and writes nothing to it: it runs in a
-    #: read-only run, so every connector write it makes is refused.
+    #: read-only run, so every connector write it makes is refused. It holds the
+    #: control tree, read-only, so it reads the machine a request's owner is on.
     reads_target: StrictBool = False
     control_identity: StrictBool = False
     state: NonEmpty | None = None

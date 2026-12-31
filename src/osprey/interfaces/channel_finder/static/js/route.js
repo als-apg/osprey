@@ -4,8 +4,9 @@
  *
  * One statement of what a panel hash looks like (Deep links, Panel view
  * contract): `#/channel/<name>`, `#/server/<name>`, `#/channels?q=<words>&server=<name>`,
- * `#/servers` (the server fleet) and `#/<view>`, where `<name>` is one
- * percent-encoded segment.
+ * `#/servers` (the server fleet),
+ * `#/machine-state?a=<side>&b=<side>&system=<name>&show=<group>` (a comparison)
+ * and `#/<view>`, where `<name>` is one percent-encoded segment.
  * {@link parseRoute} reads a hash and {@link formatRoute} writes one; they are
  * inverses. Values are encoded with encodeURIComponent and never through
  * URLSearchParams, so a `+` is a plus. No imports and no side effects, so any
@@ -35,40 +36,56 @@ export function familyOf(view) {
 
 /**
  * Route parameters: `name` for pv and ioc; for channels, the view's words `q`
- * and the filters, one list per {@link FACET_KEYS} key.
- * @typedef {{ name?: string, q?: string } & Partial<Record<FacetKey, string[]>>} RouteParams
+ * and the filters, one list per {@link FACET_KEYS} key; for machine-state, the
+ * two sides `a` and `b`, the chosen systems and the open group `show`. A side
+ * and a group are the text of the link, not checked here.
+ * @typedef {{
+ *   name?: string,
+ *   q?: string,
+ *   a?: string,
+ *   b?: string,
+ *   system?: string[],
+ *   show?: string,
+ * } & Partial<Record<FacetKey, string[]>>} RouteParams
  */
 
 /** @typedef {{ view: string, params: RouteParams }} Route */
 
 /**
- * @param {string} key
- * @returns {key is FacetKey}
+ * The query params a view carries, in hash order.
+ * @type {Record<string, readonly (keyof RouteParams)[]>}
  */
-function isFacetKey(key) {
-  return /** @type {readonly string[]} */ (FACET_KEYS).includes(key);
-}
+const QUERY_KEYS = {
+  channels: ['q', ...FACET_KEYS],
+  'machine-state': ['a', 'b', 'system', 'show'],
+};
+
+/** The query params that repeat, each a list. @type {ReadonlySet<string>} */
+const LIST_KEYS = new Set([...FACET_KEYS, 'system']);
+
+/** @param {string} view @returns {readonly (keyof RouteParams)[]} */
+const queryKeys = (view) => (Object.hasOwn(QUERY_KEYS, view) ? QUERY_KEYS[view] : []);
 
 /**
- * The All PVs params of a route's query: `q` once, the filters as lists, any
- * other key ignored. Values are decoded as a `<name>` is and not by
- * URLSearchParams, because a `+` in them is a plus; a malformed one throws.
+ * The params of a view's query: a list for each of {@link LIST_KEYS}, the first
+ * value of any other key, and nothing for a key the view does not carry or an
+ * empty value. Only `q` counts when it is empty: it clears the shared words.
+ * Values are decoded as a `<name>` is and not by URLSearchParams, because a `+`
+ * in them is a plus; a malformed one throws.
+ * @param {string} view
  * @param {string} query
  * @returns {RouteParams}
  */
-function channelsParams(query) {
-  /** @type {RouteParams} */
+function queryParams(view, query) {
+  /** @type {Record<string, any>} */
   const params = {};
   for (const part of query.split('&')) {
     const at = part.indexOf('=');
-    if (at < 0) continue;
-    const key = part.slice(0, at);
+    const key = queryKeys(view).find((known) => known === part.slice(0, at));
     const value = part.slice(at + 1);
-    if (key === 'q') {
-      params.q ??= decodeURIComponent(value);
-    } else if (isFacetKey(key) && value) {
-      (params[key] ??= []).push(decodeURIComponent(value));
-    }
+    if (at < 0 || !key || (!value && key !== 'q')) continue;
+    if (LIST_KEYS.has(key)) (params[key] ??= []).push(decodeURIComponent(value));
+    else params[key] ??= decodeURIComponent(value);
   }
   return params;
 }
@@ -93,8 +110,7 @@ export function parseRoute(hash) {
       return { view, params: { name: decodeURIComponent(rest[0]) } };
     }
     if (rest.length) return null;
-    if (view === 'channels') return { view, params: channelsParams(query) };
-    return { view: view || 'explore', params: {} };
+    return { view: view || 'explore', params: queryParams(view, query) };
   } catch {
     return null; // malformed percent-encoding
   }
@@ -113,12 +129,10 @@ export function formatRoute({ view, params }) {
     if (params.name === undefined) throw new TypeError(`a ${view} route needs a name`);
     return `#/${view}/${encodeURIComponent(params.name)}`;
   }
-  if (view !== 'channels') return `#/${view}`;
-  const parts = params.q === undefined ? [] : [`q=${encodeURIComponent(params.q)}`];
-  for (const key of FACET_KEYS) {
-    for (const value of params[key] ?? []) parts.push(`${key}=${encodeURIComponent(value)}`);
-  }
-  return parts.length ? `#/channels?${parts.join('&')}` : '#/channels';
+  const parts = queryKeys(view).flatMap((key) =>
+    [params[key] ?? []].flat().map((value) => `${key}=${encodeURIComponent(value)}`)
+  );
+  return parts.length ? `#/${view}?${parts.join('&')}` : `#/${view}`;
 }
 
 /**

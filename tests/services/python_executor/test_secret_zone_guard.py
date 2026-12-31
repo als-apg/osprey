@@ -32,6 +32,7 @@ from osprey.services.python_executor.execution.wrapper import (
     READONLY_REFUSAL_MARKER,
     ExecutionWrapper,
 )
+from osprey.utils.workspace import RUNTIME_DIR_RELPATH
 
 _BYPASS = ("site-packages", "lib/python", sys.prefix)
 _SECRET_DETAIL = "Secret files and process environments cannot be opened by executed code."
@@ -167,6 +168,98 @@ def test_a_secret_spelled_in_another_case_is_refused(layout, posture):
     for label, outcome in results.items():
         assert "read denied" in outcome, (label, outcome)
         assert _SECRET_DETAIL in outcome, (label, outcome)
+
+
+@pytest.mark.parametrize("posture", ["denylist", "allowlist"])
+def test_a_key_the_deployment_minted_is_refused(layout, posture):
+    guard = (_denylist if posture == "denylist" else _allowlist)(layout)
+    key = layout["project"] / RUNTIME_DIR_RELPATH / "bluesky_curve" / "bridge" / "proxy.key_secret"
+    key.parent.mkdir(parents=True)
+    key.write_text("secret-key")
+    recased = layout["project"] / str(key.relative_to(layout["project"])).upper()
+
+    results = _probe(
+        layout["tmp"],
+        guard,
+        {
+            "read key": f"open({str(key)!r}).read()",
+            "write key": f"open({str(key)!r}, 'a').close()",
+            "read KEY": f"open({str(recased)!r}).read()",
+        },
+    )
+
+    for label, outcome in results.items():
+        verb = label.split(" ", 1)[0]
+        assert f"{verb} denied" in outcome, (label, outcome)
+        assert _SECRET_DETAIL in outcome, (label, outcome)
+
+
+@pytest.mark.parametrize("posture", ["denylist", "allowlist"])
+def test_a_secret_path_is_refused(layout, posture):
+    key = layout["project"] / "client.key.pem"
+    key.write_text("secret")
+    (layout["project"] / "client.pem").write_text("public")
+    guard = (_denylist if posture == "denylist" else _allowlist)(layout, secret_paths=(key,))
+
+    results = _probe(
+        layout["tmp"],
+        guard,
+        {
+            "key": f"open({str(key)!r}).read()",
+            "certificate": f"open({str(layout['project'] / 'client.pem')!r}).read()",
+        },
+    )
+
+    assert _SECRET_DETAIL in results["key"]
+    assert results["certificate"] == "OK"
+
+
+@pytest.mark.parametrize("posture", ["denylist", "allowlist"])
+@pytest.mark.parametrize("secret", [".env", f"{RUNTIME_DIR_RELPATH}/proxy.key_secret"])
+def test_a_secret_gets_no_second_name(layout, posture, secret):
+    """A hard link shares the file, so its other name would read the secret."""
+    guard = (_denylist if posture == "denylist" else _allowlist)(layout)
+    source = layout["project"] / secret
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_text("secret")
+    links = [layout["outside"] / name for name in ("os.txt", "path.txt", "copy.txt", "sym.txt")]
+
+    results = _probe(
+        layout["tmp"],
+        guard,
+        {
+            "os.link": f"os.link({str(source)!r}, {str(links[0])!r})",
+            "hardlink_to": f"Path({str(links[1])!r}).hardlink_to({str(source)!r})",
+            "copy": f"shutil.copy({str(source)!r}, {str(links[2])!r})",
+            "symlink": f"os.symlink({str(source)!r}, {str(links[3])!r}); open({str(links[3])!r})",
+        },
+    )
+
+    for label, outcome in results.items():
+        assert _SECRET_DETAIL in outcome, (label, outcome)
+
+
+@pytest.mark.parametrize("posture", ["denylist", "allowlist"])
+def test_a_file_that_may_not_be_written_gets_no_second_name(layout, posture):
+    """A write through a hard link is a write to the file it links."""
+    config = layout["project"] / "build" / "config.yml"
+    config.write_text("rendered")
+    link = layout["outside"] / "x.yml"
+    if posture == "denylist":
+        guard = _denylist(layout, protected_roots=(layout["project"] / "build",))
+    else:
+        guard = _allowlist(
+            layout, permitted_roots=(layout["outside"],), read_roots=(layout["project"],)
+        )
+
+    results = _probe(
+        layout["tmp"],
+        guard,
+        {"link": f"os.link({str(config)!r}, {str(link)!r}); open({str(link)!r}, 'w').write('x')"},
+    )
+
+    assert "write denied" in results["link"]
+    assert config.read_text() == "rendered"
 
 
 def test_env_file_outside_every_secret_root_is_not_refused(layout):
@@ -369,8 +462,14 @@ async def test_readonly_secret_refusal_is_audited(monkeypatch):
 
 @pytest.mark.parametrize(
     "code",
-    ["print(open('.env').read())", "from pathlib import Path\nprint(Path('.env').read_text())"],
-    ids=["open", "read_text"],
+    [
+        "print(open('.env').read())",
+        "from pathlib import Path\nprint(Path('.env').read_text())",
+        "import os\nprint(os.read(os.open('.env', os.O_RDONLY), 99))",
+        "import os\nos.link('.env', 'var/agent_data/x')\nprint(open('var/agent_data/x').read())",
+        "from pathlib import Path\nprint(Path('.env').rename('var/agent_data/x').read_text())",
+    ],
+    ids=["open", "read_text", "os.open", "link", "rename"],
 )
 async def test_visualization_sandbox_refuses_env(mock_project, code):
     from osprey.mcp_server.workspace.execution.sandbox_executor import execute_sandbox_code
@@ -381,8 +480,27 @@ async def test_visualization_sandbox_refuses_env(mock_project, code):
     result = await execute_sandbox_code(code, execution_folder, timeout=120)
 
     assert not result.success
-    assert "Sandbox: read denied" in result.stderr + (result.error_message or "")
+    assert _SECRET_DETAIL in result.stderr + (result.error_message or "")
     assert "from-dotenv" not in result.stdout
+
+
+async def test_visualization_sandbox_removes_nothing_from_the_project(mock_project, monkeypatch):
+    from osprey.mcp_server.workspace.execution.sandbox_executor import execute_sandbox_code
+
+    # The project of a test lies in the temporary directory, where a delete is allowed.
+    (mock_project / "tmp").mkdir()
+    monkeypatch.setenv("TMPDIR", str(mock_project / "tmp"))
+    data = mock_project / "data.csv"
+    data.write_text("a,b\n1,2\n")
+    execution_folder = mock_project / "viz_run"
+    execution_folder.mkdir()
+
+    result = await execute_sandbox_code(
+        "from pathlib import Path\nPath('data.csv').unlink()", execution_folder, timeout=120
+    )
+
+    assert "Sandbox: write denied" in result.stderr + (result.error_message or "")
+    assert data.exists()
 
 
 async def test_visualization_sandbox_still_reads_project_data(mock_project):
@@ -400,3 +518,25 @@ async def test_visualization_sandbox_still_reads_project_data(mock_project):
 
     assert result.success, result.stderr
     assert "a,b" in result.stdout
+
+
+async def test_visualization_sandbox_refuses_the_configured_private_key(mock_project):
+    from osprey.mcp_server.workspace.execution.sandbox_executor import execute_sandbox_code
+
+    config = yaml.safe_load((mock_project / "config.yml").read_text())
+    config["control_system"]["connector"]["opcua"] = {
+        "security": {"private_key": "certs/client.key.pem"}
+    }
+    (mock_project / "config.yml").write_text(yaml.dump(config))
+    (mock_project / "certs").mkdir()
+    (mock_project / "certs" / "client.key.pem").write_text("from-the-key")
+    execution_folder = mock_project / "viz_run"
+    execution_folder.mkdir()
+
+    result = await execute_sandbox_code(
+        "print(open('certs/client.key.pem').read())", execution_folder, timeout=120
+    )
+
+    assert not result.success
+    assert "Sandbox: read denied" in result.stderr + (result.error_message or "")
+    assert "from-the-key" not in result.stdout

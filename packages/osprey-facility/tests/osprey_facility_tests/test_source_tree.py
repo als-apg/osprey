@@ -71,6 +71,7 @@ def test_every_slot_the_tree_names_is_declared() -> None:
         "signals",
         "models",
         "limits",
+        "machine_state",
         "behaviours",
         "engine_packages",
         "fixes",
@@ -305,7 +306,7 @@ def test_the_record_files_derive_in_order() -> None:
 
 
 def test_the_document_slot_files_derive_in_order() -> None:
-    validator_slots = ("limits", "classes", "signals", "identity", "documents")
+    validator_slots = ("limits", "classes", "signals", "identity", "documents", "machine_state")
     assert tuple((name, path(name)) for name in validator_slots) == pinned.TOP_SLOT_FILES
 
 

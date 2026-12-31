@@ -39,6 +39,11 @@
     "kind": "static",
     "osprey_version": "2026.9.0b3.post6849+gc2c5062ce.d20261110"
   },
+  "machine_state": {
+    "captured_utc": "2026-12-28T11:46:15.535959+00:00",
+    "kind": "static",
+    "osprey_version": "2026.11.1.post2441+gc29f09af6.d20261228"
+  },
   "multi_user_landing": {
     "captured_utc": "2026-11-11T16:54:14.780352+00:00",
     "kind": "static",

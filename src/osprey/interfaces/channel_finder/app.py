@@ -19,6 +19,8 @@ from fastapi.responses import FileResponse
 from osprey.interfaces._app_setup import configure_interface_app
 from osprey.utils.facility import facility_identity
 from osprey_connectors.workspace import agent_data_base_dir
+from osprey_facility import FACILITY_FILE
+from osprey_facility.reading import load_facility
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Callable, Mapping
@@ -44,6 +46,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "static"
+
+#: The panel id of the application the machine state view belongs to.
+MACHINE_STATE_PANEL_ID = "machine-state"
 
 
 def feedback_dir(config: Mapping[str, Any] | None) -> str:
@@ -316,6 +321,15 @@ def _resolve_channel_directory(config: Mapping[str, Any]) -> ResolvedSection | N
     return resolved
 
 
+def _serves_machine_states(config: Mapping[str, Any]) -> bool:
+    """Whether this login has the machine-state application and a real machine to use it on."""
+    from osprey.deployment.web_terminals.roster import config_declares_panel
+    from osprey_connectors.types import TARGET_LIVE, target_configured
+
+    has_application = config_declares_panel(config, MACHINE_STATE_PANEL_ID)
+    return has_application and target_configured(config.get("control_system"), TARGET_LIVE)
+
+
 def _create_lifespan(
     config: dict[str, Any],
     channel_directory: ResolvedSection | None,
@@ -366,6 +380,18 @@ def _create_lifespan(
         )
         identity = facility_identity(render_root, config.get("project_name"))
         app.state.facility_name = identity["name"] if identity is not None else ""
+
+        # Whether the panel has the machine state view: the application, a real
+        # machine and a list in the facility file. The file can be very large,
+        # so it is read last, once, and only the yes or no is kept.
+        app.state.machine_state = False
+        if _serves_machine_states(config):
+            try:
+                app.state.machine_state = bool(
+                    load_facility(render_root / FACILITY_FILE).get("machine_state")
+                )
+            except FileNotFoundError:
+                logger.info("No machine state view: this render has no facility file")
 
         # Initialize all available pipeline registries so the UI can switch
         available: list[str] = []

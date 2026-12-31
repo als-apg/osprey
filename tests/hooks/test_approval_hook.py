@@ -3126,7 +3126,17 @@ class _Governed:
         self.tmp_path = tmp_path
         self.hook_runner = hook_runner
 
-    def run(self, tool, call, position, approval=None, *, hook_config=None, tool_use_id="toolu_g"):
+    def run(
+        self,
+        tool,
+        call,
+        position,
+        approval=None,
+        *,
+        hook_config=None,
+        services=None,
+        tool_use_id="toolu_g",
+    ):
         write_control_context(
             self.root,
             target="va",
@@ -3138,6 +3148,7 @@ class _Governed:
                 {
                     "approval": approval or {"enabled": True, "default_policy": "always"},
                     "control_system": WRITES_ALLOWED_SECTION,
+                    **({"services": services} if services else {}),
                 }
             )
         )
@@ -3359,6 +3370,18 @@ def test_queue_add_follows_the_position(governed, position, expected):
 
     assert _decision(result) == expected
     assert governed.stamp()["position"] == position
+
+
+def test_queue_add_naming_no_lane_of_two_is_put_to_a_person_at_allowed(governed):
+    """The hook cannot tell which lane, so which switch, the add would run under.
+
+    The tool can: it adds to the lane of the login's target, so no later refusal
+    stands in for this prompt.
+    """
+    result = governed.run(QUEUE_ADD, {"draft_revision": 3}, "allowed", services=TWO_LANE_SERVICES)
+
+    assert _decision(result) == "ask"
+    assert governed.stamp()["approver"] == "human"
 
 
 def test_queue_add_keeps_its_prompt_when_refused_and_never_defers(governed):

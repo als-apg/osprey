@@ -449,12 +449,21 @@ describe('sendPrompt: abort', () => {
 });
 
 describe('interrupt', () => {
-  test('POSTs to /api/chat/{id}/interrupt with the id encoded', async () => {
+  test.each([
+    ['holds the queue back and names the turn', { turn: 12 }, { send_queued: false, turn: 12 }],
+    [
+      'has the queue answered when told to',
+      { sendQueued: true },
+      { send_queued: true, turn: null },
+    ],
+  ])('POSTs with the id encoded, and %s', async (_what, options, body) => {
     const fetchMock = vi.fn(async () => ({ ok: true, status: 200, statusText: 'OK' }));
     vi.stubGlobal('fetch', fetchMock);
 
-    await chat.interrupt('chat/1');
-    expect(fetchMock).toHaveBeenCalledWith('/api/chat/chat%2F1/interrupt', { method: 'POST' });
+    await chat.interrupt('chat/1', options);
+    expect(firstUrl(fetchMock)).toBe('/api/chat/chat%2F1/interrupt');
+    expect(firstInit(fetchMock).method).toBe('POST');
+    expect(JSON.parse(firstInit(fetchMock).body)).toEqual(body);
   });
 
   test('throws on a non-2xx status', async () => {
@@ -463,6 +472,35 @@ describe('interrupt', () => {
       vi.fn(async () => ({ ok: false, status: 404, statusText: 'Not Found' }))
     );
     await expect(chat.interrupt('c')).rejects.toThrow('HTTP 404: Not Found');
+  });
+
+  test('an interrupt the agent did not take rejects with the reason', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({ detail: { error: 'interrupt_failed' } }, { ok: false, status: 502 })
+      )
+    );
+    await expect(chat.interrupt('c')).rejects.toMatchObject({
+      status: 502,
+      slug: 'interrupt_failed',
+    });
+  });
+
+  test('a caller that gives up ends the request', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url, init) =>
+          new Promise((_resolve, reject) => {
+            init.signal.addEventListener('abort', () => reject(init.signal.reason));
+          })
+      )
+    );
+    const giveUp = new AbortController();
+    const asked = chat.interrupt('c', { signal: giveUp.signal });
+    giveUp.abort();
+    await expect(asked).rejects.toMatchObject({ name: 'AbortError' });
   });
 });
 
@@ -1022,15 +1060,5 @@ describe('the queue', () => {
       status: 404,
       slug: 'not_queued',
     });
-  });
-
-  test('interrupt asks for the queue to be answered next only when told to', async () => {
-    const fetchMock = vi.fn(async () => ({ ok: true, status: 204, statusText: 'No Content' }));
-    vi.stubGlobal('fetch', fetchMock);
-
-    await chat.interrupt('c', { sendQueued: true });
-
-    expect(firstUrl(fetchMock)).toBe('/api/chat/c/interrupt');
-    expect(JSON.parse(firstInit(fetchMock).body)).toEqual({ send_queued: true });
   });
 });

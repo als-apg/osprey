@@ -505,6 +505,16 @@ describe('queueControls', () => {
     });
   });
 
+  test('a queue with no uid closes start: there is no list to name', () => {
+    // A start names the list on screen. One that names none is "start whatever
+    // is queued", which nobody looking at this panel has approved.
+    for (const uid of [null, undefined, '']) {
+      const { start } = queueControls(stateWith(summary({ plan_queue_uid: uid }), [item()]));
+      expect(start.disabled).toBe(true);
+      expect(start.reason).toContain('no id for this list');
+    }
+  });
+
   test('the halt has NO disabled state in any queue condition', () => {
     // The bridge leaves a plain stop completely ungated by design, so there is
     // no state in which this panel may refuse to send one. The shape carries
@@ -939,21 +949,6 @@ describe('empty states assert knowledge, not counts', () => {
   function stateWith(status, items = []) {
     return { status, items, runningItem: null, connected: true, frames: 1 };
   }
-
-  test('an unreadable manager never reads as an empty queue', () => {
-    // The bridge sends `items: []` alongside an unavailable summary, so a
-    // count-based empty state renders an outage as "nothing queued" — and an
-    // operator who believes it enqueues a duplicate of pending work.
-    const outage = queueEmptyState(stateWith({ available: false, reason: 'manager_unreachable' }));
-    expect(outage.hidden).toBe(false);
-    expect(outage.message).toContain('unknown');
-    expect(outage.message).not.toContain('Nothing queued');
-  });
-
-  test('a genuinely empty queue says so, once it has actually been read', () => {
-    const known = queueEmptyState(stateWith(summary()));
-    expect(known.message).toBe('Nothing queued.');
-  });
 
   test('before the first frame the panel claims nothing', () => {
     const fresh = queueEmptyState(createInitialQueueState());
@@ -3698,12 +3693,67 @@ describe('booting the shipped bundle', () => {
     );
   });
 
-  test('a frame without a queue uid sends no expectation', async () => {
-    // A summary the manager could not fill carries no `plan_queue_uid`. There
-    // is nothing to bind to, so the body stays exactly what it was before any
-    // of this existed: the panel neither invents an expectation nor stops
-    // being able to start. Only the uid is nulled here so the control stays
-    // live and the body is the only thing under test.
+  /** The frame the bridge sends when it could not read the list. */
+  const UNKNOWN_FRAME = {
+    type: 'queue',
+    status: {
+      available: false,
+      reason: 'manager_unreachable',
+      retryable: true,
+      detail: "Queue server did not answer 'queue_get'",
+      manager_state: null,
+      plan_queue_uid: null,
+      queue_stop_pending: null,
+    },
+    items: [],
+    running_item: null,
+  };
+
+  test('an unread queue reads as unknown: Start is off, Stop and Abort are sent', async () => {
+    const panel = boot();
+    await import(`${BUNDLE}panel.js`);
+    const fetchMock = /** @type {any} */ (globalThis.fetch);
+    const list = /** @type {any} */ (document.getElementById('queue-empty'));
+
+    panel.pushFrame(UNKNOWN_FRAME);
+
+    // The frame lists nothing. An operator who read that as "nothing queued"
+    // would enqueue a duplicate of pending work.
+    expect(list.hidden).toBe(false);
+    expect(list.querySelector('.osprey-state')).not.toBeNull();
+    expect(list.textContent).toContain('Queue contents unknown');
+    expect(list.textContent).toContain('Stop and Abort are still sent');
+    expect(list.textContent).not.toContain('Nothing queued');
+
+    expect(panel.startBtn.disabled).toBe(true);
+    expect(panel.startBtn.title).toBe('The queue manager could not be read.');
+    panel.startBtn.click();
+    expect(startCalls(fetchMock)).toHaveLength(0);
+
+    const sent = (/** @type {string} */ path) =>
+      fetchMock.mock.calls.filter((/** @type {any[]} */ entry) => String(entry[0]).includes(path));
+    expect(panel.stopBtn.disabled).toBe(false);
+    panel.stopBtn.click();
+    expect(sent('/queue/stop')).toHaveLength(1);
+    expect(panel.abortBtn.disabled).toBe(false);
+    panel.abortBtn.click();
+    panel.abortBtn.click();
+    expect(sent('/queue/abort')).toHaveLength(1);
+
+    // The list arrives: a queue that is really empty says so, and can be armed.
+    panel.pushFrame({
+      type: 'queue',
+      status: summary({ plan_queue_uid: 'q7' }),
+      items: [],
+      running_item: null,
+    });
+    expect(list.textContent).toBe('Nothing queued.');
+    expect(panel.startBtn.disabled).toBe(false);
+    panel.startBtn.click();
+    expect(lastStartBody(fetchMock)).toEqual({ expected_plan_queue_uid: 'q7' });
+  });
+
+  test('a frame without a queue uid sends no start', async () => {
     const panel = boot();
     await import(`${BUNDLE}panel.js`);
     const fetchMock = /** @type {any} */ (globalThis.fetch);
@@ -3714,9 +3764,56 @@ describe('booting the shipped bundle', () => {
       items: [item()],
       running_item: null,
     });
+    expect(panel.startBtn.disabled).toBe(true);
     panel.startBtn.click();
 
-    await vi.waitFor(() => expect(lastStartBody(fetchMock)).toEqual({}));
+    expect(startCalls(fetchMock)).toHaveLength(0);
+  });
+
+  test('an unread queue between the two clicks of an abort does not cost a third', async () => {
+    // The frame says nothing about the running plan, so it is no evidence that
+    // the plan the operator is stopping has ended.
+    const panel = boot();
+    await import(`${BUNDLE}panel.js`);
+    const fetchMock = /** @type {any} */ (globalThis.fetch);
+
+    panel.pushFrame({
+      type: 'queue',
+      status: summary({ manager_state: 'executing_queue' }),
+      items: [],
+      running_item: item(),
+    });
+    panel.abortBtn.click();
+    panel.pushFrame(UNKNOWN_FRAME);
+    panel.abortBtn.click();
+
+    expect(
+      fetchMock.mock.calls.some((/** @type {any[]} */ entry) =>
+        String(entry[0]).includes('/queue/abort')
+      )
+    ).toBe(true);
+  });
+
+  test('a run is followed when it finishes, not when the queue goes unread', async () => {
+    const panel = boot();
+    await import(`${BUNDLE}panel.js`);
+    const fetchMock = /** @type {any} */ (globalThis.fetch);
+    const opened = () =>
+      fetchMock.mock.calls.some((/** @type {any[]} */ entry) =>
+        String(entry[0]).includes('/runs/run-1')
+      );
+
+    panel.pushFrame({
+      type: 'queue',
+      status: summary({ manager_state: 'executing_queue' }),
+      items: [],
+      running_item: item(),
+    });
+    panel.pushFrame(UNKNOWN_FRAME);
+    expect(opened()).toBe(false);
+
+    panel.pushFrame({ type: 'queue', status: summary(), items: [], running_item: null });
+    await vi.waitFor(() => expect(opened()).toBe(true));
   });
 
   /**

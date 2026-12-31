@@ -1,9 +1,11 @@
 """MCP tool: archiver_read — retrieve historical data from the archiver."""
 
+import asyncio
 import json
 import logging
 import math
 from collections import Counter
+from collections.abc import Container
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -57,6 +59,20 @@ REDUCED_WAVEFORM_NOTE = (
     "each the mean of a block of the live channel's elements, reduction.factors per axis. "
     "reduction.shape is the live channel's shape. Do not read a trace as the live shape."
 )
+
+#: The note added when an archiver sent a sample from before the window.
+BEFORE_WINDOW_NOTE = (
+    "per_channel.<channel>.last_before is the newest sample recorded before the window: "
+    "the last recorded value, not a measurement in the window. It is not in points, min, "
+    "max or mean. When you say it, give its time."
+)
+
+#: Seconds the archiver may take, over all empty channels of a read, to explain
+#: them. The data is there already and does not wait longer.
+COVERAGE_BUDGET_S = 10.0
+
+#: The note of an empty channel that the archiver was not asked about.
+NOT_ASKED_NOTE = "not asked: the time for all probes was over"
 
 #: Key of the archiver frame's ``attrs`` under which a connector names the
 #: waveform channels it returned reduced, each with its reduction.
@@ -175,6 +191,11 @@ def _classify_coverage(
     a_end = _pin_utc(md.archival_end) if md is not None else None
     if a_start is None or a_end is None:
         entry: dict[str, Any] = {"verdict": "coverage_unknown"}
+        if a_end is not None:
+            entry["archive_end"] = a_end.isoformat()
+        # A description beside "not known to be archived" is only why it cannot say.
+        if md is not None and md.is_archived and md.description:
+            entry["archiver_says"] = md.description
         if probe.note:
             entry["note"] = probe.note
         return entry
@@ -243,22 +264,33 @@ async def _probe_coverage(connector: Any, channels: list[str]) -> dict[str, _Cov
     A note names the failure's class only; its text, which can carry the
     archiver's URL, goes to the server log.
 
+    All probes share :data:`COVERAGE_BUDGET_S`. Past it no further channel is
+    asked: a request can run on in its thread after it is cancelled.
+
     A refused availability probe (an archiver that is not connected refuses
     it) is the note of a channel whose metadata answered. Failures degrade to
     ``coverage_unknown`` downstream rather than raising:
     the data that DID come back must never be lost to its own explanation.
     """
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + COVERAGE_BUDGET_S
     refused: str | None = None
     try:
-        availability = await connector.check_availability(channels)
+        async with asyncio.timeout_at(deadline):
+            availability = await connector.check_availability(channels)
     except Exception as exc:  # any probe failure degrades, none propagate
         logger.warning("archiver availability probe failed", exc_info=True)
         availability = {}
         refused = f"availability probe failed: {type(exc).__name__}"
     probes: dict[str, _CoverageProbe] = {}
     for ch in channels:
+        if loop.time() >= deadline:
+            note = refused or NOT_ASKED_NOTE
+            probes[ch] = _CoverageProbe(available=availability.get(ch), metadata=None, note=note)
+            continue
         try:
-            md = await connector.get_metadata(ch)
+            async with asyncio.timeout_at(deadline):
+                md = await connector.get_metadata(ch)
         except Exception as exc:
             logger.warning("archiver metadata probe failed for %s", ch, exc_info=True)
             note = f"metadata probe failed: {type(exc).__name__}"
@@ -269,9 +301,14 @@ async def _probe_coverage(connector: Any, channels: list[str]) -> dict[str, _Cov
 
 
 def _compose_coverage(
-    start_utc: datetime, end_utc: datetime, probes: dict[str, _CoverageProbe]
+    start_utc: datetime,
+    end_utc: datetime,
+    probes: dict[str, _CoverageProbe],
+    earlier: Container[str] = (),
 ) -> dict[str, Any] | None:
     """Explain the empty channels of a read, from facts — or admit not knowing.
+
+    *earlier* holds the channels that have a sample from before the window.
 
     Returns ``None`` when nothing was empty (the common path adds no block, no
     tokens, no schema noise). Never raises: an explanation that failed to
@@ -282,11 +319,17 @@ def _compose_coverage(
     channels = {ch: _classify_coverage(start_utc, end_utc, probe) for ch, probe in probes.items()}
     verdicts = {entry["verdict"] for entry in channels.values()}
     overall = next(iter(verdicts)) if len(verdicts) == 1 else "mixed"
-    return {
-        "verdict": overall,
-        "message": _coverage_message(start_utc, end_utc, overall, channels),
-        "channels": channels,
-    }
+    message = _coverage_message(start_utc, end_utc, overall, channels)
+    held = [ch for ch in channels if ch in earlier]
+    if held:
+        message += (
+            f" {', '.join(held)}: a channel recorded on change has no sample while its value does "
+            "not change, and a channel the archive lost has none either; this read cannot tell the "
+            "two apart. Say last_before with its time, not as a measurement in the window."
+        )
+    if any("archiver_says" in entry for entry in channels.values()):
+        message += " archiver_says is what the archiver says of the channel now, not of the window."
+    return {"verdict": overall, "message": message, "channels": channels}
 
 
 def _provenance(
@@ -350,6 +393,38 @@ def _trace_stats(trace: Any) -> dict[str, Any]:
         stats["max"] = float(finite.max())
         stats["mean"] = round(float(finite.mean()), 6)
     return stats
+
+
+def _json_values(column: "pd.Series[Any]") -> list[Any]:
+    """A value column as a JSON-safe list, with None for a null sample."""
+    # ``.astype(object)`` first is required or ``where`` puts NaN back in
+    # place of None on float columns.
+    return column.astype(object).where(column.notna(), None).tolist()
+
+
+def _last_before(
+    rows: "pd.DataFrame", start: datetime, options: tuple[str, ...] | None
+) -> dict[str, Any]:
+    """The newest of a channel's *rows* from before the window, with its own time.
+
+    A labelled channel (one with *options*) gives index and label, a waveform
+    channel the stats of the trace.
+    """
+    newest = rows.tail(1)
+    timestamp = newest["timestamp"].iloc[0]
+    (value,) = _json_values(newest["value"])
+    if options is not None:
+        index, label = _index_and_label(value, options)
+        sample = {"index": index, "label": label}
+    elif _is_trace(value):
+        sample = _trace_stats(value)
+    else:
+        sample = {"value": value}
+    return {
+        "timestamp": timestamp.isoformat(),
+        **sample,
+        "seconds_before_window": int((start - timestamp).total_seconds()),
+    }
 
 
 def _cadence_seconds(timestamps: "pd.Series[pd.Timestamp]") -> int | float | None:
@@ -451,6 +526,10 @@ async def archiver_read(
         window, ``summary.coverage`` explains why — the window precedes/follows
         the archive's real bounds, the channel was never recorded, or the
         window holds an honest gap — so an empty answer is never a silent one.
+        The newest sample from before the window, when a raw read brings one,
+        is ``last_before`` in the channel's entry, with its own time. It is the
+        last recorded value, not a point of the window: say it with its time,
+        not as a measurement in the window.
         The saved query block and the artifact's metadata additionally carry a
         provenance stamp naming the session's control-system target and the
         archiver that served the data.
@@ -641,11 +720,20 @@ async def archiver_read(
             reductions.update(frame.attrs.get(_REDUCTIONS_ATTR) or {})
         df = frames[0] if len(frames) == 1 else pd.concat(frames, ignore_index=True)
 
-        series: dict[str, dict[str, list[Any]]] = {}
+        series: dict[str, dict[str, Any]] = {}
         per_channel: dict[str, dict[str, Any]] = {}
         total_points = 0
 
-        by_channel = dict(tuple(df.groupby("channel", sort=False)))
+        # An archiver may send the newest sample from before the window ahead
+        # of a raw read's samples, at its own time. It is not a point of the
+        # window. A bin of an aggregate is: its stamp can lie before the start
+        # although its samples lie inside.
+        is_earlier = df["timestamp"] < start_dt
+        if processing != "raw":
+            is_earlier &= df["channel"].isin(list(labels))
+        earlier_rows = dict(tuple(df[is_earlier].groupby("channel", sort=False)))
+        earlier = {ch: earlier_rows[ch] for ch in unique_channels if ch in earlier_rows}
+        by_channel = dict(tuple(df[~is_earlier].groupby("channel", sort=False)))
         no_samples = df.iloc[:0]
 
         # A channel whose samples are sequences is a waveform. The budget is
@@ -654,10 +742,17 @@ async def archiver_read(
         waveform_channels = [
             ch
             for ch in unique_channels
-            if any(_is_trace(v) for v in by_channel.get(ch, no_samples)["value"])
+            if any(
+                _is_trace(v)
+                for rows in (by_channel, earlier)
+                for v in rows.get(ch, no_samples)["value"]
+            )
         ]
         trace_lengths = [
-            len(v) for ch in waveform_channels for v in by_channel[ch]["value"] if _is_trace(v)
+            len(v)
+            for ch in waveform_channels
+            for v in by_channel.get(ch, no_samples)["value"]
+            if _is_trace(v)
         ]
         elements = sum(trace_lengths)
         if elements > WAVEFORM_ELEMENT_BUDGET:
@@ -734,10 +829,7 @@ async def archiver_read(
                 per_channel[ch] = labelled_entry
                 continue
 
-            # NaN is not valid JSON; ``.astype(object)`` first is required or
-            # ``where`` puts NaN back in place of None on float columns.
-            values = sub["value"].astype(object).where(sub["value"].notna(), None).tolist()
-            series[ch] = {"timestamps": timestamps, "values": values}
+            series[ch] = {"timestamps": timestamps, "values": _json_values(sub["value"])}
 
             points = len(sub)
             total_points += points
@@ -752,11 +844,18 @@ async def archiver_read(
                 stats["mean"] = round(float(numeric.mean()), 6)
             per_channel[ch] = stats
 
+        for ch, rows in earlier.items():
+            last_before = _last_before(rows, start_dt, labels.get(ch))
+            per_channel[ch]["last_before"] = last_before
+            series[ch]["last_before"] = last_before
+
         empty_channels = [ch for ch in unique_channels if per_channel[ch]["points"] == 0]
         coverage = None
         if empty_channels:
             probes = await _probe_coverage(connector, empty_channels)
-            coverage = _compose_coverage(start_dt.astimezone(UTC), end_dt.astimezone(UTC), probes)
+            coverage = _compose_coverage(
+                start_dt.astimezone(UTC), end_dt.astimezone(UTC), probes, earlier
+            )
 
         # Full data payload goes to file; compact summary returned inline
         data_payload: dict[str, Any] = {
@@ -795,6 +894,8 @@ async def archiver_read(
         }
         if waveforms is not None:
             summary["waveforms"] = waveforms
+        if earlier:
+            summary["before_window"] = BEFORE_WINDOW_NOTE
         if coverage is not None:
             summary["coverage"] = coverage
         access_details = {
@@ -823,7 +924,9 @@ async def archiver_read(
                 "series": (
                     "each channel's own real samples as two parallel arrays of equal "
                     "length, timestamps ascending within the channel. Channels are "
-                    "NOT aligned to each other: independent timestamps and counts."
+                    "NOT aligned to each other: independent timestamps and counts. In a raw "
+                    "read a sample from before the window is not in the arrays: it is "
+                    "'last_before' beside them."
                 ),
                 "timestamps": "ISO-8601 UTC strings, one per sample.",
                 "values": (

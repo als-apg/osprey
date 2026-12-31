@@ -79,6 +79,11 @@ class ChannelFinderState {
     /** @type {DirectoryDescriptor|null} */
     this._directory = null;
 
+    // Whether machine states are served here, `machine_state` of GET
+    // /api/info; the machine-state route exists only then. It needs no directory.
+    /** @type {boolean} */
+    this.machineState = false;
+
     // Events: `curatedResults` (CuratedResults) after every curated search,
     // `directoryWords` (string, the target) when an answer comes from another
     // target than the one whose words were shown,

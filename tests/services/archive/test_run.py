@@ -309,6 +309,70 @@ def test_a_pass_waits_while_another_pass_holds_the_archive(trees):
     assert list((dest / ".incoming").iterdir()) == []
 
 
+def _mode(path: Path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+def _private_archive(dest: Path) -> tuple[Path, Path]:
+    """An archive from when its root was private: its day and that day's manifest."""
+    os.chmod(dest, 0o700)
+    archive_run.ArchiveTree(dest, DAY1).close()
+    day = dest / "2026-09-24"
+    day.mkdir(mode=0o700)
+    manifest = _put(day / MANIFEST_NAME, "")
+    os.chmod(manifest, 0o600)
+    return day, manifest
+
+
+def test_an_archive_made_private_takes_the_mode_its_root_has_now(trees):
+    """The second writer runs under another uid. It stages in ``.incoming`` and
+    reads every day's manifest, so what an earlier mode left behind locks it out
+    of the whole archive, not only of that day."""
+    _, dest = trees
+    day, manifest = _private_archive(dest)
+    note = _put(dest / "2026-09-24-manual" / "note.txt", "by hand")
+    os.chmod(note.parent, 0o700)
+    os.chmod(dest, 0o2770)
+
+    archive_run.ArchiveTree(dest, LATER).close()
+
+    assert _mode(dest / ".incoming") == 0o2770
+    assert _mode(day) == 0o2770
+    assert _mode(manifest) == 0o660
+    assert _mode(note.parent) == 0o700, "not the archive's, so not its to open"
+
+
+def test_a_link_in_the_archive_is_never_followed_to_a_mode_change(trees, tmp_path):
+    _, dest = trees
+    _private_archive(dest)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    os.chmod(outside, 0o700)
+    (dest / "2026-09-25").symlink_to(outside)
+    os.chmod(dest, 0o2770)
+
+    archive_run.ArchiveTree(dest, LATER).close()
+
+    assert _mode(outside) == 0o700
+
+
+def test_a_writer_that_does_not_own_an_old_entry_leaves_it(trees, monkeypatch):
+    """Only the owner may change a mode; the other writer goes on, and what it
+    then cannot read or write fails with that path's own error."""
+    _, dest = trees
+    day, _ = _private_archive(dest)
+    os.chmod(dest, 0o2770)
+
+    def refused(path, mode, **_):  # noqa: ARG001
+        raise PermissionError(1, "Operation not permitted", str(path))
+
+    monkeypatch.setattr(archive_run.os, "chmod", refused)
+
+    archive_run.ArchiveTree(dest, LATER).close()
+
+    assert _mode(day) == 0o700
+
+
 def test_a_directory_handed_to_the_roots_owner_keeps_the_setgid_bit(tmp_path, monkeypatch):
     """A chown clears setgid, so the mode is set after it: a second writer under
     another uid then files into the root's group, which the deployer reads."""

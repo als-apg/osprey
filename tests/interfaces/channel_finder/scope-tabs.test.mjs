@@ -4,7 +4,8 @@
  * Alarms · Archive · Feedback as the buttons of the toolbar seg `#cf-views` when
  * /api/info carries the directory descriptor (Alarms and Archive while their
  * service is configured), and Explore | Feedback otherwise; the graph paradigm
- * has no Feedback. An empty or unknown route lands on Curated. Nothing of it goes
+ * has no Feedback. Machine state stands before Feedback, with or without the
+ * directory, while /api/info says that machine states are served. An empty or unknown route lands on Curated. Nothing of it goes
  * to the hub's tile bar.
  *   npx vitest run tests/interfaces/channel_finder/scope-tabs.test.mjs
  *
@@ -39,6 +40,7 @@ const VIEW_MODULES = {
   alarms: ['alarms.js', 'mountAlarms', 'unmountAlarms'],
   archive: ['archive.js', 'mountArchive', 'unmountArchive'],
   servers: ['servers.js', 'mountServers', 'unmountServers'],
+  'machine-state': ['machine-state.js', 'mountMachineState', 'unmountMachineState'],
 };
 
 /** @type {EventListener[]} */
@@ -115,6 +117,9 @@ async function boot(info, hash = '', alarms = {}) {
         // The answer after a switch carries `directory_after_switch`, or no descriptor.
         const { directory_after_switch: directory, ...rest } = answer ?? {};
         delete rest.directory;
+        if ('machine_state_after_switch' in rest) {
+          rest.machine_state = rest.machine_state_after_switch;
+        }
         const { pipeline_type: type } = JSON.parse(opts.body);
         answer = directory
           ? { ...rest, directory, pipeline_type: type }
@@ -349,6 +354,38 @@ describe('a pipeline switch re-reads the descriptor', () => {
   }
 
   const PIPELINES = { available_pipelines: ['hierarchical', 'graph'] };
+
+  test('the Machine state tab follows the answer', async () => {
+    const { views } = await boot(
+      { ...WITHOUT_DIRECTORY, ...PIPELINES, machine_state: true },
+      '#/machine-state?a=reference&b=now'
+    );
+    await switchTo('graph');
+    await vi.waitFor(() =>
+      expect(names()).toEqual(['explore:Explore', 'machine-state:Machine state'])
+    );
+    expect(pressed()).toEqual(['machine-state']);
+    expect(views['machine-state'].mount).toHaveBeenLastCalledWith(expect.anything(), {
+      a: 'reference',
+      b: 'now',
+    });
+  });
+
+  test('the Machine state tab leaves when the answer stops saying so', async () => {
+    const { views } = await boot(
+      {
+        ...WITHOUT_DIRECTORY,
+        ...PIPELINES,
+        machine_state: true,
+        machine_state_after_switch: false,
+      },
+      '#/machine-state'
+    );
+    await switchTo('graph');
+    await vi.waitFor(() => expect(names()).toEqual(GRAPH_WITHOUT));
+    expect(views['machine-state'].unmount).toHaveBeenCalled();
+    expect(pressed()).toEqual(['explore']);
+  });
 
   test('the scope buttons appear when the answer starts carrying it', async () => {
     await boot({ ...WITHOUT_DIRECTORY, ...PIPELINES, directory_after_switch: DESCRIPTOR });
@@ -688,5 +725,78 @@ describe('the IOCs tab', () => {
     expect(pressed()).toEqual(['servers']);
     click('feedback');
     expect(views.servers.unmount).toHaveBeenCalled();
+  });
+});
+
+describe('the Machine state tab', () => {
+  const SERVED = { ...WITHOUT_DIRECTORY, machine_state: true };
+  const ALL = {
+    ...WITH_DIRECTORY,
+    directory: { ...DESCRIPTOR, configured_services: ['alarm_state', 'archive', 'fleet'] },
+    machine_state: true,
+  };
+
+  test('stands after Archive and before Feedback', async () => {
+    await boot(ALL);
+    expect(names()).toEqual([
+      'explore:Curated',
+      'channels:All PVs',
+      'servers:IOCs',
+      'alarms:Alarms',
+      'archive:Archive',
+      'machine-state:Machine state',
+      'feedback:Feedback',
+    ]);
+  });
+
+  test('needs no directory', async () => {
+    await boot(SERVED);
+    expect(names()).toEqual([
+      'explore:Explore',
+      'machine-state:Machine state',
+      'feedback:Feedback',
+    ]);
+  });
+
+  test.each([
+    ['false', { ...WITHOUT_DIRECTORY, machine_state: false }],
+    ['missing', WITHOUT_DIRECTORY],
+    ['unread', null],
+  ])('with the switch %s there is no tab, and its route falls back to Explore', async (_, info) => {
+    const { views } = await boot(info, '#/machine-state?a=reference&b=now');
+    expect(names()).toEqual(WITHOUT);
+    expect(views['machine-state'].mount).not.toHaveBeenCalled();
+    expect(pressed()).toEqual(['explore']);
+  });
+
+  test('a link mounts the view with both sides, the systems and the open group', async () => {
+    const { views } = await boot(
+      SERVED,
+      '#/machine-state?a=state%3As1&b=now&system=RF&system=Magnets&show=different'
+    );
+    expect(views['machine-state'].mount).toHaveBeenCalledTimes(1);
+    expect(views['machine-state'].mount).toHaveBeenCalledWith(
+      document.getElementById('view-container'),
+      { a: 'state:s1', b: 'now', system: ['RF', 'Magnets'], show: 'different' }
+    );
+    expect(pressed()).toEqual(['machine-state']);
+  });
+
+  test('the tab opens the view without params, and leaving unmounts it', async () => {
+    const { views } = await boot(SERVED);
+    click('machine-state');
+    expect(location.hash).toBe('#/machine-state');
+    expect(views['machine-state'].mount).toHaveBeenCalledWith(expect.anything(), {});
+    click('feedback');
+    expect(views['machine-state'].unmount).toHaveBeenCalledTimes(1);
+  });
+
+  test('the view states its comparison in the address without a new mount', async () => {
+    const { state, views } = await boot(SERVED, '#/machine-state');
+    const params = { a: 'reference', b: 'now', show: 'different' };
+    state.emit('replaceRoute', { view: 'machine-state', params });
+    expect(location.hash).toBe('#/machine-state?a=reference&b=now&show=different');
+    followHash();
+    expect(views['machine-state'].mount).toHaveBeenCalledTimes(1);
   });
 });

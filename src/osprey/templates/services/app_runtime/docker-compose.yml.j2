@@ -37,9 +37,10 @@
     on, and a `never` render refuses every write before an owner is read, so the
     bind arms nothing. The reads_target section hands a container that reads
     the target and writes nothing to it the staged config (the deployed
-    machines, addressed across the compose network) and the read-only run:
-    never the login map, the control tree or the guarded-run directory, so it
-    holds nothing an owned write is judged by. #}
+    machines, addressed across the compose network), the read-only control
+    tree, so a read for a login goes to the machine that login is on, and the
+    read-only run, which refuses every write before an owner is read. Never
+    the login map or the guarded-run directory. #}
 
 services:
   {{ key }}:
@@ -159,6 +160,9 @@ services:
       # deployed machines across the compose network. Both loaders read it.
       CONFIG_FILE: {{ osprey_container_project_dir }}/build/config.yml
       OSPREY_CONFIG: {{ osprey_container_project_dir }}/build/config.yml
+      # The read-only control tree, bound below: every login's record, which
+      # says the machine a request's owner is on.
+      OSPREY_CONTROL_CONTEXT_TREE: {{ osprey_container_control_tree_dir }}
 {%- if svc.ca_env %}
       # Channel Access from the bridge: the target's name server, with broadcast
       # discovery off, since UDP discovery does not cross the container boundary.
@@ -192,6 +196,7 @@ services:
       - {{ osprey_control_tree_mount_source }}:{{ osprey_container_control_tree_dir }}:ro
 {%- elif svc.reads_target %}
       - ./build/services/{{ key }}/config.yml:{{ osprey_container_project_dir }}/build/config.yml:ro
+      - {{ osprey_control_tree_mount_source }}:{{ osprey_container_control_tree_dir }}:ro
 {%- endif %}
 {%- for mount in mounts %}
 {#- The deployment's own mounts (`apps.<name>.services.<key>.mounts`), each

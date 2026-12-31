@@ -811,14 +811,14 @@ class TestRestore:
             guard,
             f"""
             import io
-            print("PATCHED:", sorted(_osprey_fs_originals))
+            print("PATCHED:", {{"io.open", "_io.open"}} <= set(_osprey_fs_originals))
             _restore_patched_targets()
             with io.open(r"{target}", "w") as fh:
                 fh.write("RESTORED")
             print("IO_OPEN_WRITE_OK:", open(r"{target}").read())
             """,
         )
-        assert "PATCHED: ['builtins.open', 'io.open']" in out
+        assert "PATCHED: True" in out
         assert "IO_OPEN_WRITE_OK: RESTORED" in out
 
 

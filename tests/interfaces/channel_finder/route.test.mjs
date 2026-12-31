@@ -48,6 +48,19 @@ describe('parseRoute', () => {
     ],
     ['#/channels?other=1&name=x', { view: 'channels', params: {} }],
     ['#/channels?name=x&page=2', { view: 'channels', params: {} }],
+    ['#/machine-state', { view: 'machine-state', params: {} }],
+    ['#/machine-state?', { view: 'machine-state', params: {} }],
+    [
+      '#/machine-state?show=same&system=B&b=now&system=A&a=state%3As1',
+      {
+        view: 'machine-state',
+        params: { a: 'state:s1', b: 'now', system: ['B', 'A'], show: 'same' },
+      },
+    ],
+    ['#/machine-state?a=now&a=reference', { view: 'machine-state', params: { a: 'now' } }],
+    ['#/machine-state?a=&system=&show=', { view: 'machine-state', params: {} }],
+    ['#/machine-state?q=x&server=y&name=z', { view: 'machine-state', params: {} }],
+    ['#/channels?a=now&system=A&show=same', { view: 'channels', params: {} }],
     ['#/channel/SR01%3AX', { view: 'channel', params: { name: 'SR01:X' } }],
     ['#/server/ioc-sr01', { view: 'server', params: { name: 'ioc-sr01' } }],
     ['#nonsense', { view: 'nonsense', params: {} }],
@@ -65,6 +78,9 @@ describe('parseRoute', () => {
     '#/channel/%zz',
     '#/channels?q=%zz',
     '#/channels?server=%zz',
+    '#/machine-state?a=%zz',
+    '#/machine-state?system=%zz',
+    '#/machine-state/s1',
   ])('%s has no route', (hash) => {
     expect(parseRoute(hash)).toBeNull();
   });
@@ -114,7 +130,7 @@ describe('parseRoute', () => {
 });
 
 /**
- * The shared example links, also read by test_panel_routes.py against the server's link builder.
+ * The shared example links, also read by test_panel_routes.py against the link builders in Python.
  * @type {[import('../../../src/osprey/interfaces/channel_finder/static/js/route.js').Route, string][]}
  */
 const FORMATS = JSON.parse(
@@ -159,9 +175,22 @@ describe('formatRoute', () => {
     }
   );
 
-  test.each(['explore', 'feedback', 'alarms', 'archive'])('the view %s round-trips', (view) => {
-    const route = { view, params: {} };
-    expect(parseRoute(formatRoute(route))).toEqual(route);
+  test.each(['explore', 'feedback', 'alarms', 'archive', 'machine-state'])(
+    'the view %s round-trips',
+    (view) => {
+      const route = { view, params: {} };
+      expect(formatRoute(route)).toBe(`#/${view}`);
+      expect(parseRoute(formatRoute(route))).toEqual(route);
+    }
+  );
+
+  test('a route writes the params of its own view alone', () => {
+    expect(formatRoute({ view: 'machine-state', params: { q: 'x', server: ['y'] } })).toBe(
+      '#/machine-state'
+    );
+    expect(formatRoute({ view: 'channels', params: { a: 'now', system: ['A'] } })).toBe(
+      '#/channels'
+    );
   });
 
   test('a pv route without a name throws', () => {
@@ -185,6 +214,7 @@ describe('familyOf', () => {
     ['feedback', 'feedback'],
     ['alarms', 'alarms'],
     ['archive', 'archive'],
+    ['machine-state', 'machine-state'],
   ])('%s belongs to %s', (view, family) => {
     expect(familyOf(view)).toBe(family);
   });

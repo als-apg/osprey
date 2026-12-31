@@ -30,7 +30,12 @@ from osprey.apps.sdk._approval import (
 from osprey.apps.sdk._bridges import bridges_for_target
 from osprey.apps.sdk._canopy import CanopyDraft, CanopyDraftUnavailable, read_canopy_draft
 from osprey.apps.sdk._corpus import Corpus, CorpusHit, CorpusUnavailable, corpus
-from osprey.apps.sdk._facts import facility_file, read_facts, tool_keys
+from osprey.apps.sdk._facts import (
+    facility_file,
+    machine_state_channels,
+    read_facts,
+    tool_keys,
+)
 from osprey.apps.sdk._model import ResponseMatrix, model_response_matrix
 from osprey.apps.sdk._serve import serve_tools
 from osprey.apps.sdk._target import owner_target
@@ -108,6 +113,7 @@ __all__ = [
     "launch_token_env",
     "load_by_path",
     "lock",
+    "machine_state_channels",
     "make_error",
     "model_response_matrix",
     "non_negative_seconds",

@@ -1,5 +1,5 @@
 {
-  "canopy": "d04b8473000c18b65f5a65947c3eec0ceda8b8d6",
+  "canopy": "0e2859b5a28abe166561bc84fc47a6c69db5fd22",
   "copies": [
     {
       "canopy_path": "tests/canopy_mcp/fixtures/ir-map.json",
@@ -29,7 +29,7 @@
     {
       "canopy_path": "src/canopy_mcp/skill/operator/SKILL.md",
       "osprey_path": "src/osprey/templates/claude_code/claude/skills/canopy-operator/SKILL.md",
-      "blob": "dc2c0e57654cfa57d76316585bd554c57a5aeefb"
+      "blob": "53a3619a14dbfcdbcaf9e4ac8885a922027f2cce"
     },
     {
       "canopy_path": "src/canopy_mcp/data/screen-record.schema.json",

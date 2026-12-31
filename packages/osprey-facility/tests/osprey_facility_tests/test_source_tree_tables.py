@@ -26,7 +26,7 @@ from osprey_facility.layers.mml import importer as mml_importer
 from osprey_facility.layers.mml import mapping as mml_mapping
 from osprey_facility.layers.mml import seed as mml_seed
 
-TOP_FILES: frozenset[str] = frozenset({"identity.yaml", "limits.yaml"})
+TOP_FILES: frozenset[str] = frozenset({"identity.yaml", "limits.yaml", "machine_state.yaml"})
 
 RECORD_FILES: tuple[tuple[str, str], ...] = (
     ("places.yaml", "place"),
@@ -46,6 +46,7 @@ TOP_SLOT_FILES: tuple[tuple[str, str], ...] = (
     ("signals", "vocabulary/signals.yaml"),
     ("identity", "identity.yaml"),
     ("documents", "provenance/documents.yaml"),
+    ("machine_state", "machine_state.yaml"),
 )
 
 FIXES_FILE = "provenance/fixes.yaml"

@@ -217,8 +217,9 @@ class CombineResult:
             ``relation_types`` (the vocabulary's relation types, by name), ``places``, ``devices``, ``channels``, ``groups`` (each with its
             effective ``kind``), ``models`` (each with its ``wiring``),
             ``limits`` (when a source states one), ``scenarios``, and
-            ``relations`` and ``documents`` (each when non-empty). Complete
-            only when ``errors`` is empty.
+            ``relations``, ``documents`` and ``machine_state`` (each when
+            non-empty; ``machine_state`` in its file's order). Complete only
+            when ``errors`` is empty.
         errors: Every stop found.
         dropped: ``(kind, id)`` of each record a ``drop`` removed, to the fix
             that removed it (a channel's or model's wiring records name the
@@ -1118,6 +1119,9 @@ class _Combiner:
             document["documents"] = sorted(
                 copy.deepcopy(self.sources.documents), key=lambda d: str(d["id"])
             )
+        if self.sources.machine_state:
+            # the file's order is the order the list is shown in
+            document["machine_state"] = copy.deepcopy(self.sources.machine_state)
         return document
 
     # --- the measurement kinds' settings patches -------------------------------

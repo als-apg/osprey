@@ -60,7 +60,9 @@ def archiver_read():
     from osprey.mcp_server.control_system.tools.archiver_read import archiver_read
 
     connector = AsyncMock()
-    connector.get_data.return_value = _make_archiver_df({"SR:DCCT": [500.0, 500.2]})
+    connector.get_data.return_value = _make_archiver_df(
+        {"SR:DCCT": [500.0, 500.2]}, first="2026-04-03T10:00:00Z"
+    )
     with patch(
         "osprey_connectors.factory.ConnectorFactory.create_archiver_connector",
         new_callable=AsyncMock,
