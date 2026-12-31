@@ -944,9 +944,19 @@ def _bounded_runs_take_the_plain_spool_path(request):
 
 
 def _has_als_apg_api_key() -> bool:
+    """Whether a module that pins the shared gateway can reach its model.
+
+    A run that forces one provider onto every project it builds
+    (``OSPREY_E2E_FORCE_PROVIDER``) overrides the pin, so there the forced
+    provider's credential is the one that counts.
+    """
     import os as _os
 
-    return bool(_os.environ.get("ALS_APG_API_KEY"))
+    from tests.e2e.provider import FORCE_PROVIDER_ENV
+
+    if _os.environ.get("ALS_APG_API_KEY"):
+        return True
+    return bool(_os.environ.get(FORCE_PROVIDER_ENV, "").strip()) and _has_e2e_provider_key()
 
 
 def _has_anthropic_api_key() -> bool:
@@ -958,14 +968,18 @@ def _has_anthropic_api_key() -> bool:
 def _has_any_provider_api_key() -> bool:
     """True if any supported LLM provider key is set.
 
-    Checks ALS_APG_API_KEY, CBORG_API_KEY, AMSC_MAG_API_KEY and ANTHROPIC_API_KEY.
+    Checks ALS_APG_API_KEY, CBORG_API_KEY, AMSC_MAG_API_KEY and ANTHROPIC_API_KEY,
+    then the credential of the provider the run named.
     """
     import os as _os
 
-    return any(
+    if any(
         _os.environ.get(k)
         for k in ("ALS_APG_API_KEY", "CBORG_API_KEY", "AMSC_MAG_API_KEY", "ANTHROPIC_API_KEY")
-    )
+    ):
+        return True
+    # The provider the run named may need no key of these four, or none at all.
+    return _has_e2e_provider_key()
 
 
 def _has_openai_api_key() -> bool:
@@ -1022,6 +1036,9 @@ def _e2e_provider_availability() -> tuple[bool, str]:
     source of truth). Gating on one gateway's key instead is what let a run
     naming another provider, and holding its credential, skip anyway.
 
+    A provider that launches on a Claude login when it has no key is available
+    on that login: the product runs the agent that way, so the gate does too.
+
     A run that named no provider reads as unavailable carrying the refusal's own
     message rather than raising: the e2e collection hook owns ending such a
     session, and keeping this predicate out of that business leaves the two free
@@ -1030,7 +1047,12 @@ def _e2e_provider_availability() -> tuple[bool, str]:
     import os as _os
 
     from osprey.models.provider_registry import PROVIDER_API_KEYS
-    from tests.e2e.provider import E2E_PROVIDER_ENV, e2e_provider
+    from tests.e2e.provider import (
+        E2E_PROVIDER_ENV,
+        claude_signed_in,
+        e2e_provider,
+        runs_on_claude_login,
+    )
 
     try:
         provider = e2e_provider()
@@ -1045,6 +1067,13 @@ def _e2e_provider_availability() -> tuple[bool, str]:
     key_var = PROVIDER_API_KEYS[provider]
     if key_var is None or _os.environ.get(key_var):
         return True, ""
+    if runs_on_claude_login():
+        if claude_signed_in():
+            return True, ""
+        return False, (
+            f"{key_var} not set and Claude Code is not signed in — the provider this "
+            f"run builds with is {provider!r}, which launches on a Claude login without a key"
+        )
     return False, f"{key_var} not set — the provider this run builds with is {provider!r}"
 
 

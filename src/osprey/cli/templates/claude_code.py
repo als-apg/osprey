@@ -126,6 +126,29 @@ def agent_output_read_globs(config: dict, project_dir: Path) -> list[str]:
     return [f"{root}/artifacts/**", f"{root}/data/**", f"{root}/sessions/*/data/**"]
 
 
+def canopy_capture_read_globs(config: dict, project_dir: Path) -> list[str]:
+    """The absolute globs over the CANOPY screen captures that settings.json lets the agent Read.
+
+    The CANOPY panel keeps one directory per capture under
+    ``<agent-data root>/canopy/captures``, and a screen record names its
+    screenshot there by absolute path. The rule names that directory, under the
+    root spelled as :func:`agent_output_read_globs` spells it, and nothing else of
+    the CANOPY store: the drafts, the push requests and the collections beside it
+    stay behind a card.
+
+    Returns:
+        The one glob over the captures directory; empty for a render that does not
+        show the CANOPY panel, which keeps no captures.
+    """
+    from osprey.integrations.canopy import CAPTURES_SUBPATH
+    from osprey.profiles.sidecar_panels import CANOPY_PANEL_ID
+
+    if CANOPY_PANEL_ID not in _shown_panels(config):
+        return []
+    captures = _resolved_agent_data_root(config, project_dir).joinpath(*CAPTURES_SUBPATH)
+    return [f"{_spellable(str(captures))}/**"]
+
+
 def agent_output_edit_globs(config: dict, project_dir: Path) -> list[str]:
     """The absolute globs settings.json lets the agent's file-editing tools write.
 
@@ -536,6 +559,9 @@ def config_derived_context(config: dict, project_dir: Path) -> dict[str, Any]:
         # The agent's own output it may Read, as absolute globs (see
         # agent_output_read_globs).
         "agent_output_read_globs": agent_output_read_globs(config, project_dir),
+        # The CANOPY screen captures the agent may Read, as absolute globs; none
+        # without the CANOPY panel (see canopy_capture_read_globs).
+        "canopy_capture_read_globs": canopy_capture_read_globs(config, project_dir),
         # The agent's own trees it may Edit, spelled like the Read globs (see
         # agent_output_edit_globs).
         "agent_output_edit_globs": agent_output_edit_globs(config, project_dir),

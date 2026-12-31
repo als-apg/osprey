@@ -49,6 +49,8 @@ _WIRE_KEYS = {
     "lane_target",
     "lane_degraded",
     "retryable",
+    "worker_open",
+    "worker_error",
 }
 
 
@@ -240,6 +242,8 @@ def test_to_dict_round_trips_the_lane_fields() -> None:
         "lane_target": "va",
         "lane_degraded": None,
         "retryable": False,
+        "worker_open": None,
+        "worker_error": None,
     }
 
 

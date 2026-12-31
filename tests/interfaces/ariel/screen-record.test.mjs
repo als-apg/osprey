@@ -57,6 +57,7 @@ function digest(n, over = {}) {
 const curve = (over = {}) => ({
   label: 'A:Y',
   channel: 'A:Y',
+  xChannel: null,
   role: 'curve',
   connected: true,
   time: { at: '2026-12-21T16:05:12.200Z' },
@@ -235,6 +236,7 @@ const EXAMPLES = {
       curve({
         label: name,
         channel: name,
+        xChannel: 'SR01:RF:VOLTAGE:SP',
         time: { from: '2026-12-21T16:10:00.000Z', to: '2026-12-21T16:18:18.700Z' },
         counts: { source: 4988, drawn: 4988, kept: 8 },
       })
@@ -883,11 +885,37 @@ describe("a tool's card", () => {
     expect(texts(root, '[data-record-title]')).toEqual(['Correlation (Power against voltage)']);
     const time = span('2026-12-21T16:10:00Z', '2026-12-21T16:18:18Z');
     expect(fact(root, 'data')).toEqual([time]);
+    const against = ['Against SR01:RF:VOLTAGE:SP'];
     expect(signals(root)).toEqual([
-      ['SR01:RF:FWD:POWER', [], time, '4988', '4988', '8'],
-      ['SR01:RF:REFL:POWER', [], time, '4988', '4988', '8'],
+      ['SR01:RF:FWD:POWER', against, time, '4988', '4988', '8'],
+      ['SR01:RF:REFL:POWER', against, time, '4988', '4988', '8'],
     ]);
     expect(texts(root, '[data-record-notice]')).toEqual([REDUCED, CUT]);
+  });
+
+  test('names the X channel of each curve that has one, in a view of any tool', () => {
+    // A digest stored by an earlier release does not hold the key.
+    const earlier = curve();
+    delete earlier.xChannel;
+    const recorded = provenance('1-e');
+    const curves = [
+      curve({ label: 'Power', xChannel: 'A:X' }),
+      curve(),
+      earlier,
+      curve({ channel: null, recorded, xChannel: 'B:X' }),
+    ];
+    const root = card(toolDigest(1, { curves }));
+    expect(signals(root).map((row) => row[1])).toEqual([
+      ['A:Y', 'Against A:X'],
+      [],
+      [],
+      [
+        'Formula',
+        'Against B:X',
+        'From record 1 of entry e, control target Production, live values',
+      ],
+    ]);
+    expect(root.textContent).not.toMatch(/undefined|null/);
   });
 
   test('has no writes and never says "screen"', () => {
@@ -999,7 +1027,7 @@ describe("a tool's card", () => {
     const time = { from: evil, to: evil };
     const counts = { source: evil, drawn: evil, kept: evil };
     const reference = { kind: evil, channel: evil, seconds: evil, time, recorded };
-    const all = { label: evil, time, counts, reference };
+    const all = { label: evil, xChannel: evil, time, counts, reference };
     const root = card(
       toolDigest(/** @type {any} */ (evil), {
         tool: { id: evil, title: evil, settingsVersion: evil },
@@ -1020,6 +1048,7 @@ describe("a tool's card", () => {
     expect(texts(root, '[data-record-title]')).toEqual([`${evil}`]);
     expect(fact(root, 'settings')).toEqual([evil]);
     expect(signals(root).map((row) => row[0])).toEqual([evil, evil, evil]);
+    for (const [, notes] of signals(root)) expect(notes).toContain(`Against ${evil}`);
   });
 
   test('stands beside the card of a screen, which keeps its writes', async () => {

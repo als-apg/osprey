@@ -389,7 +389,8 @@ async def health() -> dict:
     what the bridge in front of it can do:
 
     ``{"status": "ok", "capability": {"can_execute", "reason", "detail",
-    "lane", "lane_target", "lane_degraded", "retryable"}}``
+    "lane", "lane_target", "lane_degraded", "retryable", "worker_open",
+    "worker_error"}}``
 
     ``can_execute`` is the answer; ``reason`` is one of the machine-readable
     ``REASON_*`` codes in `queue_backend.py`, which panels and MCP tools branch
@@ -401,7 +402,8 @@ async def health() -> dict:
     which the host is what composes against the session's own target.
     ``lane_degraded`` is null unless the lane's declared target resolves to no
     connector type here, in which case it names what its worker was built as
-    instead.
+    instead. ``worker_open`` says whether the worker environment is open now,
+    and ``worker_error`` why the last attempt to open it failed.
     ``status: "ok"`` means
     only that this process is up — it is deliberately independent of
     ``can_execute``, because a browse-only deployment is a healthy deployment.

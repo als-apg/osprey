@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -251,19 +252,34 @@ def _free(port: int) -> bool:
     return True
 
 
-def _shift_ports(node: object, old: int, shift: int) -> None:
+#: A loopback address inside a config string, such as a panel's ``url``.
+_LOOPBACK_ADDRESS: Final = re.compile(r"(?<=//)(localhost|127\.0\.0\.1):(\d+)")
+
+
+def _shift_ports(node: object, old: int, shift: int) -> object:
+    """``node`` with every port of the block at ``old`` moved by ``shift``.
+
+    A port is a ``port`` or ``port_host`` number, or part of a loopback URL.
+    A URL left behind would reach whatever deployment runs on the default
+    block of this host, which refuses the walk's sign-in.
+    """
     from osprey.port_layout import BLOCK_SIZE
 
+    def moved(port: int) -> int:
+        return port + shift if old <= port < old + BLOCK_SIZE else port
+
     if isinstance(node, dict):
-        for key, value in node.items():
-            if key in ("port", "port_host") and isinstance(value, int):
-                if old <= value < old + BLOCK_SIZE:
-                    node[key] = value + shift
-            else:
-                _shift_ports(value, old, shift)
-    elif isinstance(node, list):
-        for child in node:
-            _shift_ports(child, old, shift)
+        return {
+            key: moved(value)
+            if key in ("port", "port_host") and isinstance(value, int)
+            else _shift_ports(value, old, shift)
+            for key, value in node.items()
+        }
+    if isinstance(node, list):
+        return [_shift_ports(child, old, shift) for child in node]
+    if isinstance(node, str):
+        return _LOOPBACK_ADDRESS.sub(lambda m: f"{m[1]}:{moved(int(m[2]))}", node)
+    return node
 
 
 def _own_port_block(render: Path, taken: set[int]) -> int:
@@ -289,7 +305,7 @@ def _own_port_block(render: Path, taken: set[int]) -> int:
         base = _FIRST_BLOCK + ((start + step) % span) * BLOCK_SIZE
         if base in taken or not all(_free(p) for p in set(layout_ports(base).values())):
             continue
-        _shift_ports(config, old, base - old)
+        config = _shift_ports(config, old, base - old)
         config.setdefault("deployment", {})["port_base"] = base
         path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
         return base

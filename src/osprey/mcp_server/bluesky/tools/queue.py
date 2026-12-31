@@ -1165,7 +1165,9 @@ async def queue_status() -> str:
         clear on its own. Relay ``detail`` to the human verbatim.
         ``manager_not_configured`` means this deployment has no queue server:
         hand it to the operator and never retry. ``manager_unreachable`` is
-        worth a later re-check only when ``retryable`` is true.
+        worth a later re-check only when ``retryable`` is true. A
+        ``worker_error`` beside ``can_execute: true`` says why the plan worker
+        last failed to open: a Start tries again, and may fail the same way.
 
         On a single lane, ``capability`` also carries ``lane_target``, the
         machine the lane runs plans on (``null`` when the build could name
