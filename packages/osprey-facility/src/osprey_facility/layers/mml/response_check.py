@@ -67,8 +67,9 @@ comparison and counted on the second line.
 
 **Reversed columns are set aside.** Inside a judged block, a corrector whose
 entries above the floor disagree in sign on more than half of its compared
-entries is left out of what the block counts. ``validate`` prints how many
-columns of which blocks it set aside.
+entries is left out of what the block counts. ``validate`` prints how many it
+set aside and names them: a polarity stated the other way and a corrector the
+deck wrongly rolls by half a turn look the same here.
 
 **The machine is the block's origin.** A block whose export says ``model`` was
 computed from the deck, so it states the machine as designed: its correctors
@@ -155,7 +156,7 @@ MEASURED_RATIO = (0.8, 1.25)
 #: The share of a measured block's entries above the floor agreeing in sign.
 MEASURED_SIGN = 0.95
 
-#: How many correctors nothing judges the verdict line names.
+#: How many correctors a line names before it counts the rest.
 _NAMED_CORRECTORS = 3
 
 #: File-name suffix of a model's kept response export under the layer.
@@ -355,6 +356,12 @@ class Block:
         return tuple(entry for entry in self.entries if entry.actuator_device not in aside)
 
     @property
+    def reversed_correctors(self) -> tuple[str, ...]:
+        """The addresses of the reversed columns, in the export's order."""
+        address = {entry.actuator_device: entry.actuator_address for entry in self.entries}
+        return tuple(address[column] for column in self.reversed_columns)
+
+    @property
     def counts(self) -> Figures:
         """The figures the block is judged on, reversed columns left out."""
         return figures(self.counted, judged=self.judged)
@@ -505,6 +512,13 @@ def _verdicts(block: Block) -> list[Verdict]:
     ]
 
 
+def _named(addresses: Sequence[str]) -> str:
+    """Correctors as a line names them: how many, then the first by address."""
+    named = f"{len(addresses)}: {', '.join(addresses[:_NAMED_CORRECTORS])}"
+    more = len(addresses) - _NAMED_CORRECTORS
+    return f"{named} and {more} more" if more > 0 else named
+
+
 def _unjudged(blocks: Sequence[Block]) -> list[Verdict]:
     """One failing figure per block that holds correctors nothing judges, naming them.
 
@@ -529,10 +543,7 @@ def _unjudged(blocks: Sequence[Block]) -> list[Verdict]:
         missed = [address for address in sizable(block) if address not in judged]
         if not missed:
             continue
-        named = ", ".join(missed[:_NAMED_CORRECTORS])
-        if len(missed) > _NAMED_CORRECTORS:
-            named += f" and {len(missed) - _NAMED_CORRECTORS} more"
-        figure = f"correctors not judged {len(missed)}: {named}"
+        figure = f"correctors not judged {_named(missed)}"
         found.append(Verdict(block.name, block.origin, figure, "0", False, -math.inf))
     return found
 
@@ -570,7 +581,7 @@ class ModelCheck:
         model: The model's name.
         verdict: The figure nearest its bar.
         left_out: The export's rows the check did not compare.
-        reversed_columns: How many columns each judged block set aside as
+        reversed_columns: The correctors each judged block set aside as
             reversed, by block name; a block that set none aside is not listed.
         refused: Why the exporter wrote no response, blank when it gave no
             reason; ``None`` when it wrote one. A refused export is not
@@ -580,7 +591,7 @@ class ModelCheck:
     model: str
     verdict: Verdict
     left_out: LeftOut = field(default_factory=LeftOut)
-    reversed_columns: tuple[tuple[str, int], ...] = ()
+    reversed_columns: tuple[tuple[str, tuple[str, ...]], ...] = ()
     refused: str | None = None
 
     @property
@@ -610,8 +621,8 @@ class ModelCheck:
         """
         said = [self.line]
         if self.reversed_columns:
-            total = sum(count for _, count in self.reversed_columns)
-            blocks = ", ".join(f"{name} {count}" for name, count in self.reversed_columns)
+            total = sum(len(aside) for _, aside in self.reversed_columns)
+            blocks = "; ".join(f"{name} {_named(aside)}" for name, aside in self.reversed_columns)
             said.append(
                 f"response check {self.model}: reversed columns set aside {total} ({blocks})"
             )
@@ -1180,7 +1191,7 @@ def check_responses(facility_dir: Path, document: Mapping[str, Any]) -> list[Mod
                 judge(blocks, origin),
                 left_out=sum((block.left_out for block in blocks), LeftOut()),
                 reversed_columns=tuple(
-                    (block.name, len(block.reversed_columns))
+                    (block.name, block.reversed_correctors)
                     for block in blocks
                     if block.reversed_columns
                 ),

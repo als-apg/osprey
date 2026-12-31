@@ -61,7 +61,10 @@ TREES: dict[str, tuple[str, ...]] = {
 SPEAR3_LINE = (
     "response check StorageRing: measured BPMx/HCM median ratio 0.922 (pass at 0.8 to 1.25)"
 )
-SPEAR3_REVERSED_LINE = "response check StorageRing: reversed columns set aside 3 (BPMx/HCM 3)"
+SPEAR3_REVERSED_LINE = (
+    "response check StorageRing: reversed columns set aside 3 "
+    "(BPMx/HCM 3: 09S-COR1H:CurrSetpt, 09S-COR2H:CurrSetpt, 09S-COR4H:CurrSetpt)"
+)
 #: The spear3 export states two positions 14 µm past its periodic deck's end; a
 #: clean validate places them modulo the deck and prints one line per device
 #: before its response-check line.
@@ -684,27 +687,32 @@ def test_a_reversed_column_is_set_aside() -> None:
     )
 
 
-def test_the_reversed_columns_of_a_passing_model_are_counted(
+def test_the_reversed_correctors_of_a_passing_model_are_named(
     synthetic: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The block passes without the column, and the second line says it was left aside."""
     repo = tmp_path / "reversed"
     shutil.copytree(synthetic, repo)
-    path = _facility(repo) / LAYER_DIR / "SR.response.json"
-    response = json.loads(path.read_text(encoding="utf-8"))
-    for block in response["blocks"]:
-        if (block["monitor"]["family"], block["actuator"]["family"]) == ("BPMx", "HC"):
-            block["data"] = [
-                [*row[:3], -row[3]] if isinstance(row[3], float) else row for row in block["data"]
-            ]
-    path.write_text(json.dumps(response), encoding="utf-8")
+    _reverse_the_fourth_corrector(repo, "BPMx")
 
     result = _validate(repo, monkeypatch)
 
     said = [line for line in result.stderr.splitlines() if "response check" in line]
-    assert said[1:] == ["response check SR: reversed columns set aside 1 (BPMx/HC 1)"]
+    assert said[1:] == [
+        "response check SR: reversed columns set aside 1 (BPMx/HC 1: QK:HC:4:CUR:SP)"
+    ]
     assert "(pass at" in said[0]
     assert result.exit_code == 0, result.output
+
+
+def test_the_reversed_correctors_are_named_up_to_three_per_block() -> None:
+    aside = (("BPMx/HC", ("A", "B", "C", "D")), ("BPMy/VC", ("E",)))
+    check = ModelCheck("SR", judge([_block("model", [(1.0, 1.0)])]), reversed_columns=aside)
+
+    assert check.lines[1:] == [
+        "response check SR: reversed columns set aside 5 "
+        "(BPMx/HC 4: A, B, C and 1 more; BPMy/VC 1: E)"
+    ]
 
 
 def test_a_block_whose_every_column_is_reversed_says_so() -> None:
@@ -1387,6 +1395,18 @@ def test_a_deck_that_rolls_a_level_corrector_fails(
     assert not judge(_compared(repo)).passed
 
 
+def _reverse_the_fourth_corrector(repo: Path, monitor_family: str) -> None:
+    """Turn the sign of HC's fourth column in the kept export's block of ``monitor_family``."""
+    path = _facility(repo) / LAYER_DIR / "SR.response.json"
+    response = json.loads(path.read_text(encoding="utf-8"))
+    for block in response["blocks"]:
+        if (block["monitor"]["family"], block["actuator"]["family"]) == (monitor_family, "HC"):
+            block["data"] = [
+                [*row[:3], -row[3]] if isinstance(row[3], float) else row for row in block["data"]
+            ]
+    path.write_text(json.dumps(response), encoding="utf-8")
+
+
 def _corrector(repo: Path, row: int) -> str:
     """The setpoint of one corrector row of HC."""
     (address,) = {
@@ -1436,14 +1456,7 @@ def test_a_rolled_corrector_of_reversed_polarity_is_named_reversed(
     synthetic: Path, tmp_path: Path
 ) -> None:
     repo = _with_rolled_correctors(synthetic, tmp_path / "rolled", "HC_4_")
-    path = _facility(repo) / LAYER_DIR / "SR.response.json"
-    response = json.loads(path.read_text(encoding="utf-8"))
-    for block in response["blocks"]:
-        if (block["monitor"]["family"], block["actuator"]["family"]) == ("BPMy", "HC"):
-            block["data"] = [
-                [*row[:3], -row[3]] if isinstance(row[3], float) else row for row in block["data"]
-            ]
-    path.write_text(json.dumps(response), encoding="utf-8")
+    _reverse_the_fourth_corrector(repo, "BPMy")
 
     assert ModelCheck("SR", judge(_compared(repo))).line == (
         "response check SR: model BPMy/HC columns not reversed 0 of 1 (fail at 1)"

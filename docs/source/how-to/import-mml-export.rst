@@ -390,10 +390,11 @@ line gives the exporter's reason:
 
 A corrector whose exported signs mostly disagree with the model's is set aside
 as reversed and not counted in its block. One line per model says how many
-there are and in which blocks. Look at each one: the polarity is wrong either in
-the wiring or in the export.
+there are and names the first three of each block. Look at each one: either the
+wiring and the export state opposite polarities, or the deck wrongly rolls the
+corrector by about half a turn.
 
-``response check <model>: reversed columns set aside <n> (<monitor family>/<corrector family> <n>, …)``
+``response check <model>: reversed columns set aside <n> (<monitor family>/<corrector family> <n>: <setpoint>, …)``
 
 When the check left rows out of the comparison, a further line for that model
 gives the number of rows left out and the count per reason (unwired, no width,

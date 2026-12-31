@@ -157,11 +157,11 @@ def validate(ctx: click.Context, repo: Path | None, all_limits: bool) -> None:
     ``response check <model>:`` line to stderr, pass or fail; an export the
     exporter refused is not checked, and its line gives the reason. When the
     check set corrector columns aside as reversed, a further line for that
-    model gives their number, in all and per block. When it left rows out of
-    the comparison, another gives the number of rows left out and the count
-    per reason (unwired, no width, unsolved, table calibration). Neither
-    changes the verdict or the exit code. A device whose stated s lies outside its
-    periodic model's deck prints one warning per device on stderr; it does
+    model gives their number and names the first three of each block. When it
+    left rows out of the comparison, another gives the number of rows left
+    out and the count per reason (unwired, no width, unsolved, table
+    calibration). Neither changes the verdict or the exit code. A device
+    whose stated s lies outside its periodic model's deck prints one warning per device on stderr; it does
     not change the exit code. A scenario that moves a readback beyond its
     setpoint's tolerance, and a lane whose float setpoints declare no
     tolerance, print the build's settle-tolerance warning on stderr; it does

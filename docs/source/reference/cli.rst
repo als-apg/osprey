@@ -1333,8 +1333,8 @@ The operator screens drawn from the built facility are written by
    and fails nothing. When the check set correctors aside as reversed, or left
    rows out of the comparison, a further line for that model follows on stderr;
    neither changes the verdict or the exit code. The first gives the number of
-   columns set aside, in all and per block:
-   ``response check <model>: reversed columns set aside <n> (<monitor family>/<corrector family> <n>, …)``.
+   columns set aside, in all and per block, and names the first three of each:
+   ``response check <model>: reversed columns set aside <n> (<monitor family>/<corrector family> <n>: <setpoint>, …)``.
    The other gives the number of rows left out and the count per reason
    (unwired, no width, unsolved, table calibration):
    ``response check <model>: left out <n> rows (<k> unwired, <j> no width, <u> unsolved, <t> table calibration)``.
