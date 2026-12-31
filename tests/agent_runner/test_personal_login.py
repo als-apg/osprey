@@ -87,6 +87,12 @@ class TestWithhold:
             "CLAUDE_CODE_USE_BEDROCK",
         ]
 
+    def test_the_deployment_login_token_is_withheld_too(self):
+        """A personal ``/login`` is the user's own account, never a token the deployment holds."""
+        env = {"CLAUDE_CODE_OAUTH_TOKEN": "deployment", "HOME": "/data/claude-config"}
+        assert withhold_provider_env(env) == ["CLAUDE_CODE_OAUTH_TOKEN"]
+        assert env == {"HOME": "/data/claude-config"}
+
     def test_the_project_env_chain_still_reaches_the_agent(self, tmp_path: Path):
         """MCP addressing from .env is unrelated to who pays for the model."""
         (tmp_path / ".env").write_text(
