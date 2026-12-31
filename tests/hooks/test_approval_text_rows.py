@@ -487,6 +487,58 @@ def test_the_target_is_cut_only_past_the_last_column(hook_log, over):
     assert first.endswith("…") is bool(over)
 
 
+def test_a_caller_learns_which_header_parts_were_cut(hook_log):
+    """A name that ends in an ellipsis of its own was not cut."""
+    names = ["Application: " + "a" * 60, "Tool: restore…"]
+    target = f"{LIVE} ({'g' * 64})"
+    cut: list[str] = []
+
+    text = hook_log.approval_text((names, [_LONG_FACT]), "", FOOTER, target_line=target, cut=cut)
+
+    assert cut == [target, names[0]]
+    assert text == hook_log.approval_text((names, [_LONG_FACT]), "", FOOTER, target_line=target)
+
+
+def test_a_header_that_fits_reports_no_cut(hook_log):
+    cut: list[str] = []
+    hook_log.approval_text((NAMES, FACTS), "x" * 5000, FOOTER, target_line=TARGET, cut=cut)
+    assert cut == []
+
+
+# --- the hook's own warning ---------------------------------------------------------
+
+WARNING = "LIST NOT SHOWN: there are 501 display lines, over 500."
+
+
+def test_the_warning_is_the_hooks_own_row_above_the_detail(hook_log):
+    text = hook_log.approval_text((NAMES, FACTS), "Set 3", FOOTER, TARGET, warning=WARNING)
+    header = [f"{HEADLINE} | {TARGET}", " | ".join(NAMES + FACTS)]
+    assert text.split("\n") == [*header, WARNING, "> Set 3", FOOTER]
+
+
+def test_the_warning_counts_as_a_row(hook_log):
+    detail = "\n".join(f"M{n}" for n in range(8))
+    text = hook_log.approval_text((NAMES, FACTS), detail, FOOTER, TARGET, warning=WARNING)
+    assert text.split("\n")[2:5] == [WARNING, _long_row(13), "> M0"]
+
+
+@pytest.mark.parametrize(
+    "lines", [["M1"] * 131_072, [*["M1"] * 499, "'" * 262_144]], ids=["too-many", "too-long"]
+)
+def test_the_longest_warning_is_one_row(approval, lines):
+    """The lists are the largest that a state of 256 KB can carry."""
+    entry = {"prompt": "Set it", "display_lines_key": "lines"}
+    _text, warning = approval._app_prompt(entry, {}, {"lines": lines}, [])
+    assert _drawn_columns(warning) <= COLUMNS
+
+
+@pytest.mark.parametrize(("rows", "whole"), [(11, True), (12, False)])
+def test_a_finished_text_is_measured_as_it_was_built(hook_log, rows, whole):
+    text = "\n".join(_rows(hook_log, "\n".join(f"M{n}" for n in range(rows - FRAME_ROWS))))
+    assert hook_log.terminal_shows_whole(text) is whole
+    assert ("\nLONG: " in text) is not whole
+
+
 def test_the_application_gives_way_before_the_tool(hook_log):
     names = ["Application: " + "a" * 60, "Tool: restore_every_setpoint"]
     row = hook_log.approval_text((names, [_LONG_FACT]), "", FOOTER).split("\n")[1]

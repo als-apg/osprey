@@ -16,6 +16,9 @@ from typing import Any
 
 import pytest
 
+from osprey.apps.sdk import check_approved_call
+from osprey.audit.call import call_scope
+from osprey_connectors.workspace import reset_config_cache
 from osprey_connectors_tests._harness import pin_identity, state_dir_under, write_control_context
 from tests.hooks.conftest import ask_reason, hook_audit_records, import_hook
 
@@ -164,7 +167,9 @@ def test_the_question_is_filed_in_the_agent_record(hook_runner, deployment, tmp_
     _run(hook_runner, deployment)
 
     records = hook_audit_records(tmp_path, "hook_approval")
-    assert [record["decision"] for record in records] == ["ask"]
+    assert [(record["decision"], record["detail"]) for record in records] == [
+        ("ask", f"ask_state={deployment.stamps()[0]['ask_state']}")
+    ]
 
 
 def test_the_switch_at_allowed_does_not_answer(hook_runner, deployment):
@@ -174,6 +179,31 @@ def test_the_switch_at_allowed_does_not_answer(hook_runner, deployment):
     result = _run(hook_runner, deployment, config=config)
 
     assert result["hookSpecificOutput"]["permissionDecision"] == "ask"
+
+
+@pytest.mark.parametrize("mode", ["default", "auto"])
+def test_a_yes_in_a_mode_that_asks_a_person_lets_the_tool_server_run(
+    hook_runner, deployment, monkeypatch, mode
+):
+    """The hook files the stamp, and the application's own server accepts it."""
+    config = deployment.config(apps={"share": {"confirm": {"propose_screen": ENTRY}}})
+    monkeypatch.setenv("OSPREY_CONFIG", str(config))
+    monkeypatch.setenv("OSPREY_APP_NAME", "share")
+    reset_config_cache()
+
+    asked = _run(hook_runner, deployment, config=config, mode=mode)
+    ask_reason(asked)
+    try:
+        with call_scope(TOOL_USE_ID, "conv"):
+            state = check_approved_call(
+                "propose_screen", asked["hookSpecificOutput"]["updatedInput"]
+            )
+    finally:
+        reset_config_cache()
+
+    assert deployment.stamps()[0]["permission_mode"] == mode
+    assert state.approver == "human"
+    assert state.ask_state == "complete"
 
 
 # --- the refusals ---------------------------------------------------------------
@@ -190,7 +220,9 @@ def test_a_dispatch_job_runs_no_confirm_tool(hook_runner, deployment, monkeypatc
     assert (record["decision"], record["reason"]) == ("refused", "app_denied_in_jobs")
 
 
-@pytest.mark.parametrize("mode", ["bypassPermissions", "acceptEdits", "dontAsk", "plan", None])
+@pytest.mark.parametrize(
+    "mode", ["bypassPermissions", "acceptEdits", "dontAsk", "plan", "someFutureMode", None]
+)
 def test_a_session_that_shows_no_prompt_runs_no_confirm_tool(hook_runner, deployment, mode):
     result = _run(hook_runner, deployment, mode=mode)
 

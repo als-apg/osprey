@@ -105,7 +105,7 @@ Per-tool policies from `approval.tools` in config.yml:
   every call is denied with the fix
 - **default_policy**: fail-closed default for unmapped tools
 - a tool in hook_config.json's `session_ask_groups` with no entry of its own
-  gets no decision from this hook in a prompted session: the permission flow
+  gets no decision from this hook in the `default` mode: the permission flow
   asks, and the operator's session allow answers the calls after it
 
 Creates an approval-preview notebook of the code whenever
@@ -135,14 +135,20 @@ read from `/panel/<panel_id><state_path>`. The call is bound to
 person bound to what the prompt showed, at `allowed` it runs bound and stamped
 the same way. It is refused, never asked, when its `require` is unmet, when the
 state cannot be read within the pre-flight budget, or when the render does not
-hand the tool to the switch. A dispatch job runs no tool that binds fetched
-state or that `dispatch.denied_app_tools` names.
+hand the tool to the switch. A list of display lines over the renderer's limits
+does not stop the call: it is left out, and a row of the hook's own says so. A
+dispatch job runs no tool that binds fetched state or that
+`dispatch.denied_app_tools` names.
 
 A tool keyed in `app_confirms` acts outside the control system. It is decided
 ahead of the write posture and the approval section, and by neither: every call
 is put to a person, bound to the declared digests of its inputs, and the stamp
 names `approver: human`. It is refused, never asked, in a dispatch job and under
 a permission mode in which the harness shows no prompt.
+
+An ask of either kind that reaches a person has an `ask_state`, on its stamp and
+its record entry: `complete`, or `warned` when a part of the prompt was cut, left
+out or may be out of view in a terminal (`_app_ask`).
 
 ## The write switch's position
 
@@ -251,6 +257,7 @@ from osprey_hook_log import (
     log_hook,
     short_tool_name,
     spelled_out,
+    terminal_shows_whole,
     write_tools,
 )
 
@@ -400,14 +407,11 @@ except ImportError:
 def build_approval_output(
     detail: str, hook_input=None, read_record=None, updated_input=None, header=((), ())
 ) -> dict:
-    """The ask envelope, with the target identity line in every text's first row.
+    """The ask envelope of one of OSPREY's own prompts, once its records are filed.
 
-    Every ask this hook emits goes out through here, which is why the identity
-    line is added here and not at the three call sites: a line that is assembled
-    per branch is a line that eventually goes missing from one of them, and the
-    absence of a `Target:` line is indistinguishable from a target that is not
-    the machine. It shares the headline's row so a long enrichment block (a full
-    queue listing, a plan's source) cannot push it out of view.
+    An application's ask is put together by :func:`_app_ask`. The text of both is
+    built by :func:`_ask_envelope`, and always before the records, so an ask whose
+    text cannot be built leaves none.
 
     *header* is the second row, a pair: the names the call goes by, which are cut
     where the row has no room, and the facts of it, such as the switch's position
@@ -432,13 +436,26 @@ def build_approval_output(
     envelope has reached the harness, from the binding this hook computed.
     """
     record = (read_record or _record_reader(hook_input))()
+    output = _ask_envelope(header, detail, hook_input, record, updated_input)
     _stamp_write_approval(hook_input, record)
     _record_ask(hook_input)
-    return _ask_envelope(header, detail, hook_input, record, updated_input)
+    return output
 
 
-def _ask_envelope(header, detail, hook_input, record, updated_input=None) -> dict:
-    """The ask envelope alone: no stamp, no audit entry."""
+def _ask_envelope(
+    header, detail, hook_input, record, updated_input=None, warning=None, cut=None
+) -> dict:
+    """The ask envelope alone, with the target identity line in its text's first row.
+
+    No stamp and no audit entry. Every ask this hook emits gets its text here,
+    which is why the identity line is added here and not per branch: a line that
+    is assembled per branch is a line that eventually goes missing from one of
+    them, and the absence of a `Target:` line is indistinguishable from a target
+    that is not the machine. It shares the headline's row so a long enrichment
+    block (a full queue listing, a plan's source) cannot push it out of view.
+
+    *warning* and *cut* are :func:`osprey_hook_log.approval_text`'s.
+    """
     specific: dict = {
         "hookEventName": "PreToolUse",
         "permissionDecision": "ask",
@@ -447,6 +464,8 @@ def _ask_envelope(header, detail, hook_input, record, updated_input=None) -> dic
             detail,
             "Review the operation above and approve to proceed.",
             target_line=_target_line(hook_input, record=record),
+            warning=warning,
+            cut=cut,
         ),
     }
     if updated_input is not None:
@@ -459,7 +478,13 @@ APPROVED_FIELD_PREFIX = "approved_"
 
 
 def _emit_ask(
-    output, hook_input, approved=None, review_id=None, position=None, review=None
+    output,
+    hook_input,
+    approved=None,
+    review_id=None,
+    position=None,
+    review=None,
+    ask_state=None,
 ) -> None:
     """Send the ask envelope, then leave its stamp.
 
@@ -474,20 +499,27 @@ def _emit_ask(
 
     *review* holds what the code review ahead of this prompt found, as the
     fields the executor reads back (see "Code review ahead of the prompt").
+
+    *ask_state* is an application ask's (:func:`_app_ask`).
     """
     json.dump(output, sys.stdout)
     sys.stdout.flush()
-    _stamp_ask(hook_input, approved=approved, review_id=review_id, position=position, review=review)
+    _stamp_ask(
+        hook_input,
+        approved=approved,
+        review_id=review_id,
+        position=position,
+        review=review,
+        ask_state=ask_state,
+    )
 
 
-def _record_ask(hook_input):
+def _record_ask(hook_input, ask_state=None):
     """Put this ask in the deployment's audit ledger, and never cost the prompt.
 
-    Emitted from the ask *builder* for the same reason the target line is: an
-    audit record assembled per branch is one that eventually goes missing from
-    a branch. The three call sites differ only in the prompt text they compose,
-    and the record names the tool rather than the prose, so one call here
-    covers every ask this hook can emit.
+    Every ask but one the write switch answered is filed here, once its text is
+    built. The entry names the tool rather than the prose, and in its detail an
+    application ask's *ask_state*.
 
     The reason is the same for all of them — an approval policy asked a human.
     Which policy did so is a debug fact and stays on the debug line; the ledger
@@ -501,6 +533,7 @@ def _record_ask(hook_input):
             decision=AUDIT_DECISION_ASK,
             subject=(hook_input or {}).get("tool_name", ""),
             reason="approval_required",
+            detail=f"ask_state={ask_state}" if ask_state else None,
         )
 
 
@@ -1144,7 +1177,9 @@ def _stamp_approver(position) -> str:
     return APPROVER_WRITE_SWITCH if position == _POSITION_ALLOWED else "human"
 
 
-def _stamp_ask(hook_input, approved=None, review_id=None, position=None, review=None) -> None:
+def _stamp_ask(
+    hook_input, approved=None, review_id=None, position=None, review=None, ask_state=None
+) -> None:
     """Leave the stamp that lets this ask's answer be recorded. Never raises.
 
     Keyed by the call's tool-use id, so the ``PostToolUse`` for that call finds
@@ -1164,6 +1199,9 @@ def _stamp_ask(hook_input, approved=None, review_id=None, position=None, review=
     ``answered_at``.
 
     *review* holds the code review's fields for the executor, when the prompt ran one.
+
+    *ask_state* says whether a person was shown an application's prompt whole, and
+    is absent on any other ask.
     """
     try:
         if not isinstance(hook_input, dict):
@@ -1188,6 +1226,8 @@ def _stamp_ask(hook_input, approved=None, review_id=None, position=None, review=
             payload["position"] = position
         if position == _POSITION_ALLOWED:
             payload["answered_at"] = payload["asked_at"]
+        if ask_state is not None:
+            payload["ask_state"] = ask_state
         payload.update(
             (key, value)
             for key, value in (approved or {}).items()
@@ -1221,11 +1261,12 @@ def _outcome_detail(stamp) -> str:
 #: line is the only record of the approval it is given.
 APPROVED_CALL_NOTE = "The operator approved this call at the approval prompt before it ran."
 
-#: The permission mode in which the CLI puts a hook's ask in front of a person,
-#: and the one the web terminal runs its agent in: the CLI's `default`. Under any
-#: other mode the hook cannot tell that a person answered, so the note is
-#: withheld: it must never claim an approval that did not happen.
-_PROMPTED_PERMISSION_MODES = frozenset({"default"})
+#: The permission modes in which the CLI puts a hook's ask in front of a person:
+#: `default`, which the web terminal runs its agent in, and `auto`, in which the
+#: CLI's classifier answers only the calls no hook asks about. Under any other
+#: mode the hook cannot tell that a person answered: it refuses a confirm tool,
+#: and it claims no approval by a person. `approval_record.py` restates the set.
+_PROMPTED_PERMISSION_MODES = frozenset({"default", "auto"})
 
 #: hook_config.json's key for the tool groups whose approval may stand for a session.
 SESSION_ASK_GROUPS_KEY = "session_ask_groups"
@@ -4046,8 +4087,9 @@ def _bound_input(tool_input, binding) -> dict:
 # the state route that state is read from, and the approved fields the call is
 # bound to. The render writes each declaration into `hook_config.json` under
 # `app_approvals`, keyed by the tool's full name. Every failure on this path
-# refuses the call with the application's own guidance; nothing here degrades
-# to a prompt that shows less than the declaration asked for.
+# refuses the call with the application's own guidance. The one part a prompt may
+# leave out is a list of display lines over the renderer's limits, and the prompt
+# then says so in a row of the hook's own.
 
 #: The `hook_config.json` key holding every application tool's declaration.
 APP_APPROVALS_KEY = "app_approvals"
@@ -4314,18 +4356,64 @@ def _app_names(entry, tool_name) -> list[str]:
     ]
 
 
-def _app_prompt(entry, tool_input, state) -> str:
-    """The declaration's text, then the application's display lines."""
+def _app_prompt(entry, tool_input, state, cut) -> tuple[str, str | None]:
+    """The declaration's text, then the application's display lines, and the warning.
+
+    A list over the renderer's limits is left out whole, and the warning says so;
+    without one it is ``None``. The path of each value the renderer cut is added
+    to *cut*.
+    """
     template = entry.get("prompt")
     if not isinstance(template, str):
         raise _AppRefused("refused", "the declaration has no prompt")
+    lines_key = entry.get("display_lines_key")
+    lines: list[str] = []
+    warning = None
     try:
-        rendered = _prompt_render.render_prompt(template, input=tool_input, state=state)
-        lines_key = entry.get("display_lines_key")
-        lines = _prompt_render.render_display_lines(state.get(lines_key)) if lines_key else []
+        rendered = _prompt_render.render_prompt(template, input=tool_input, state=state, cut=cut)
+        if lines_key:
+            try:
+                lines = _prompt_render.render_display_lines(state.get(lines_key))
+            except _prompt_render.DisplayLinesNotShown as exc:
+                warning = f"LIST NOT SHOWN: {exc}. Decline if you need the list to decide."
     except Exception as exc:
         raise _AppRefused("refused", f"the prompt cannot be rendered: {exc}") from exc
-    return "\n".join([rendered, *lines])
+    return "\n".join([rendered, *lines]), warning
+
+
+#: An application ask's state: the person was shown all of the prompt, or not.
+_ASK_COMPLETE = "complete"
+_ASK_WARNED = "warned"
+
+
+def _app_ask(
+    hook_input, entry, header, tool_input, state, record, updated_input
+) -> tuple[dict, str | None]:
+    """The envelope of an application's ask, and its ask state.
+
+    The prompt is the declaration's, over *tool_input* and *state*; the approved
+    call runs with *updated_input*. A prompt that cannot be rendered raises
+    :class:`_AppRefused`.
+
+    ``warned`` when the display lines are left out, when a value of the prompt, a
+    name in the header or the target line is cut, or when the ask is outside the
+    web chat and longer than a terminal's dialog shows; else ``complete``.
+    ``None`` where OSPREY cannot say that a person is asked: in a dispatch run and
+    under a permission mode that is not in :data:`_PROMPTED_PERMISSION_MODES`.
+    """
+    cut: list[str] = []
+    detail, warning = _app_prompt(entry, tool_input, state, cut)
+    output = _ask_envelope(header, detail, hook_input, record, updated_input, warning, cut)
+    if (
+        os.environ.get("OSPREY_DISPATCH_RUN") == "1"
+        or hook_input.get("permission_mode") not in _PROMPTED_PERMISSION_MODES
+    ):
+        return output, None
+    text = output["hookSpecificOutput"]["permissionDecisionReason"]
+    # A surface that does not name itself counts as a terminal.
+    in_chat = (os.environ.get("OSPREY_WEB_UX") or "").strip() == "chat"
+    whole = not (cut or warning) and (in_chat or terminal_shows_whole(text))
+    return output, _ASK_COMPLETE if whole else _ASK_WARNED
 
 
 def _app_approval(hook_input, tool_name, short_name, tool_input, config, entry):
@@ -4382,7 +4470,8 @@ def _app_approval(hook_input, tool_name, short_name, tool_input, config, entry):
         if unmet is not None:
             raise _AppRefused("refused", unmet)
         header = _app_header(entry, tool_name, target, hook_input, read_record(), position)
-        detail = _app_prompt(entry, kept, state)
+        bound = _bound_input(kept, binding)
+        ask, ask_state = _app_ask(hook_input, entry, header, kept, state, read_record(), bound)
     except _AppRefused as refused:
         _deny_app_call(
             hook_input,
@@ -4398,18 +4487,12 @@ def _app_approval(hook_input, tool_name, short_name, tool_input, config, entry):
             "app_refused",
         )
 
-    bound = _bound_input(kept, binding)
     if position == _POSITION_ALLOWED:
-        _allow_switch(
-            hook_input, tool_name, short_name, read_record(), bound, binding, header, detail
-        )
+        # Nobody is asked, so the state goes nowhere; a dispatch job is sent the ask.
+        _allow_switch(hook_input, tool_name, short_name, read_record(), bound, binding, ask)
     log_hook("approval", hook_input, status="ask", detail=f"position=asked tool={tool_name}")
-    _emit_ask(
-        build_approval_output(detail, hook_input, read_record, bound, header),
-        hook_input,
-        binding,
-        position=_POSITION_ASKED,
-    )
+    _record_ask(hook_input, ask_state)
+    _emit_ask(ask, hook_input, binding, position=_POSITION_ASKED, ask_state=ask_state)
     sys.exit(0)
 
 
@@ -4430,17 +4513,6 @@ _APP_OUTSIDE_LINE = "Acts outside the control system; the write switch does not 
 
 #: Audit reason of a confirm call refused because no person can be asked.
 _APP_CONFIRM_UNPROMPTED = "app_confirm_unprompted"
-
-
-def _app_confirm_prompt(entry, tool_input) -> str:
-    """The declared text of a confirm call."""
-    template = entry.get("prompt")
-    if not isinstance(template, str):
-        raise _AppRefused("refused", "the declaration has no prompt")
-    try:
-        return _prompt_render.render_prompt(template, input=tool_input, state={})
-    except Exception as exc:
-        raise _AppRefused("refused", f"the prompt cannot be rendered: {exc}") from exc
 
 
 def _app_confirm(hook_input, tool_name, tool_input, entry):
@@ -4485,8 +4557,10 @@ def _app_confirm(hook_input, tool_name, tool_input, entry):
         kept = _bound_input(tool_input, {})
         binding: dict = {}
         _bind_input_digests(bind, kept, binding)
-        detail = _app_confirm_prompt(entry, kept)
         header = _app_names(entry, tool_name), [_APP_OUTSIDE_LINE]
+        record = _record_reader(hook_input)()
+        bound = _bound_input(kept, binding)
+        ask, ask_state = _app_ask(hook_input, entry, header, kept, {}, record, bound)
     except _AppRefused as refused:
         _deny_app_call(
             hook_input,
@@ -4503,11 +4577,8 @@ def _app_confirm(hook_input, tool_name, tool_input, entry):
         )
 
     log_hook("approval", hook_input, status="ask", detail=f"confirm tool={tool_name}")
-    _emit_ask(
-        build_approval_output(detail, hook_input, None, _bound_input(kept, binding), header),
-        hook_input,
-        binding,
-    )
+    _record_ask(hook_input, ask_state)
+    _emit_ask(ask, hook_input, binding, ask_state=ask_state)
     sys.exit(0)
 
 
@@ -5023,13 +5094,11 @@ def _allow_governed(hook_input, tool_name, short_name, tool_input):
     _allow_switch(hook_input, tool_name, short_name, read_record(), updated_input, binding)
 
 
-def _allow_switch(
-    hook_input, tool_name, short_name, record, updated_input, binding, header=None, detail=""
-):
+def _allow_switch(hook_input, tool_name, short_name, record, updated_input, binding, ask=None):
     """Run a call the switch approved, with the records an ask leaves. Does not return.
 
-    *header* and *detail* are the ask envelope's text in a dispatch run; the
-    framework's names the tool and the position, an application's is its prompt.
+    *ask* is the envelope a dispatch run is sent, an application's with its prompt;
+    left unset, it names the tool and the position.
     """
     _stamp_write_approval(hook_input, record)
     if builtin_tool_name(tool_name) == _LANE_ADDRESSED_TOOL:
@@ -5048,9 +5117,8 @@ def _allow_switch(
     _stamp_ask(hook_input, approved=binding, position=_POSITION_ALLOWED)
     log_hook("approval", hook_input, status="allow", detail=f"position=allowed tool={short_name}")
     if os.environ.get("OSPREY_DISPATCH_RUN") == "1":
-        if header is None:
-            header = [f"Tool: {short_name}"], [f"Write switch: {_POSITION_ALLOWED}"]
-        output = _ask_envelope(header, detail, hook_input, record, updated_input)
+        header = [f"Tool: {short_name}"], [f"Write switch: {_POSITION_ALLOWED}"]
+        output = ask or _ask_envelope(header, "", hook_input, record, updated_input)
     else:
         output = build_allow_output()
         if updated_input is not None:
@@ -5258,15 +5326,17 @@ def main():
     if policy == _REFUSE_POLICY:
         _deny_refused_policy(hook_input, tool_name)
 
-    # A session-approvable tool with no stated policy: in a prompted session the
+    # A session-approvable tool with no stated policy: in the `default` mode the
     # permission flow asks, and a session allow rule the operator added answers
     # the calls after it. An ask from here would outrank that rule, so this hook
-    # raises none. Anywhere else nobody can be offered that choice, and the
-    # ordinary policy below decides.
+    # raises none. `default` alone, not every mode in which a hook's ask reaches a
+    # person: in `auto` the CLI's classifier would answer the call this hook left,
+    # and no person would be asked. There and in every other mode the ordinary
+    # policy below decides.
     if (
         short_name not in tool_policies
         and policy == "always"
-        and hook_input.get("permission_mode") in _PROMPTED_PERMISSION_MODES
+        and hook_input.get("permission_mode") == "default"
         and _is_session_ask_tool(tool_name)
     ):
         log_hook("approval", hook_input, status="defer", detail=f"session_ask tool={short_name}")

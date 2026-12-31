@@ -3775,16 +3775,17 @@ def _session_call(hook_runner, tmp_path, config, tool="mcp__screens__add_node", 
     )
 
 
-def test_a_session_tool_gets_no_decision_in_a_prompted_session(tmp_path, hook_runner, make_config):
+def test_a_session_tool_gets_no_decision_in_the_default_mode(tmp_path, hook_runner, make_config):
     """The permission flow asks, so a session allow rule can answer the next call."""
     config = make_config({"approval": {"enabled": True, "default_policy": "always"}})
     assert _session_call(hook_runner, tmp_path, config) is None
 
 
-@pytest.mark.parametrize("mode", ["acceptEdits", "bypassPermissions", "dontAsk", None])
-def test_a_session_tool_is_asked_about_where_nobody_is_prompted(
+@pytest.mark.parametrize("mode", ["auto", "acceptEdits", "bypassPermissions", "dontAsk", None])
+def test_a_session_tool_is_asked_about_in_every_other_mode(
     tmp_path, hook_runner, make_config, mode
 ):
+    """Left to the permission flow, ``auto``'s classifier would answer and no person."""
     config = make_config({"approval": {"enabled": True, "default_policy": "always"}})
     result = _session_call(hook_runner, tmp_path, config, mode=mode)
     assert result["hookSpecificOutput"]["permissionDecision"] == "ask"

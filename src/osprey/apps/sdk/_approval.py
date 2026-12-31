@@ -142,6 +142,9 @@ class BoundState:
             it is about to act on.
         input_digests: Every bound ``bind.input_digests`` field, by field name.
         approver: Who approved: ``human``, ``dispatch_policy`` or ``write_switch``.
+        ask_state: ``complete`` when the prompt a person answered was shown whole,
+            ``warned`` when a part of it was cut, left out or possibly out of view,
+            and ``None`` when no person is known to have been asked.
     """
 
     bound: bool
@@ -149,6 +152,7 @@ class BoundState:
     state_fields: Mapping[str, str] = field(default_factory=lambda: _EMPTY)
     input_digests: Mapping[str, str] = field(default_factory=lambda: _EMPTY)
     approver: str | None = None
+    ask_state: str | None = None
 
 
 def canonical_json(value: object) -> str:
@@ -305,10 +309,15 @@ def _check_confirmed_call(
     refusal = approval_record.require_confirm_record(full_name, approved)
     if refusal is not None:
         raise ApprovalRefused.from_refusal(refusal, guidance)
+
+    from osprey.audit.call import current_tool_use_id
+
+    stamp = approval_record.approval_ask_stamp(current_tool_use_id()) or {}
     return BoundState(
         bound=True,
         input_digests=MappingProxyType(approved),
         approver=approval_record.APPROVER_HUMAN,
+        ask_state=stamp.get("ask_state"),
     )
 
 
@@ -416,4 +425,5 @@ def check_approved_call(tool_name: str, arguments: Mapping[str, Any]) -> BoundSt
             {name: value for name, _ in digests if (value := approved.get(name)) is not None}
         ),
         approver=stamp.get("approver"),
+        ask_state=stamp.get("ask_state"),
     )

@@ -156,6 +156,14 @@ def test_an_approved_readback_call_returns_the_stamped_state_fields(deployment):
     assert state.input_digests == {"approved_digest": DIGEST}
 
 
+@pytest.mark.parametrize("stamped", ["complete", "warned", None])
+def test_the_bound_state_says_whether_the_prompt_was_shown_whole(deployment, stamped):
+    fields = {} if stamped is None else {"ask_state": stamped}
+    with _stamped(deployment, approved_digest=DIGEST, **fields):
+        state = _call({**VALUE, "approved_target": "va", "approved_digest": DIGEST})
+    assert state.ask_state == stamped
+
+
 def test_dispatch_policy_stamp_accepted(deployment):
     with _stamped(deployment, approver="dispatch_policy", approved_digest=DIGEST):
         state = _call({**VALUE, "approved_target": "va", "approved_digest": DIGEST})
