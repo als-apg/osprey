@@ -70,7 +70,7 @@ from osprey.build.claude_code_telemetry import (
 from osprey.cli.templates.scaffolding import _DEFAULT_CLAUDE_CLI_VERSION
 from tests.e2e._deploy_support import find_osprey_console_script
 from tests.e2e.profile_edits import set_pairs
-from tests.e2e.provider import build_model, build_provider, e2e_provider
+from tests.e2e.provider import CLAUDE_LOGIN_TOKEN_ENV, build_model, build_provider, e2e_provider
 
 pytestmark = [
     pytest.mark.slow,
@@ -244,7 +244,11 @@ def _clean_env() -> dict[str, str]:
         k: v
         for k, v in os.environ.items()
         if k != "CLAUDECODE"
-        and not k.startswith(("OTEL_", "CLAUDE_CODE_", "OSPREY_AGENT_RECORD_"))
+        and (
+            # The login token is a credential, not a session's setting.
+            k == CLAUDE_LOGIN_TOKEN_ENV
+            or not k.startswith(("OTEL_", "CLAUDE_CODE_", "OSPREY_AGENT_RECORD_"))
+        )
         and k not in _LAUNCH_VARS
     }
 
