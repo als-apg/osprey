@@ -317,8 +317,19 @@ Hold to these, and take their exact rule names from the summary:
 - `state_path` is a `GET` route listed in `agent_routes`.
 - An argument that is a list, a mapping or a list of flat mappings is listed in
   full under the prompt, or the call is refused (200 entries, 12,000 characters).
-  Give one that may be `null` a `default("..")`. A list of the state goes
-  through `display_lines_key`.
+  Give one that may be `null` a `default("..")`.
+- A list of the state goes through `display_lines_key`: up to 500 lines of up to
+  200 characters each, never cut. Over either limit the card shows none of them
+  and says `LIST NOT SHOWN`; the person can still approve.
+- `ask_state` on what `check_approved_call` returns says what the person saw:
+  `complete`; `warned` when display lines were left out, a value over 500
+  characters or a name on the card was cut, or the person was asked in a terminal
+  and the prompt was longer than one shows; `None` when no person is known to
+  have been asked. A `warned` call still runs: where the write needs the whole
+  list read, refuse it with
+  `if bound.ask_state == "warned": raise ApprovalRefused(..)`.
+- Keep the app's and the tool's name together within 38 characters. Longer ones
+  can be cut on the card, and then every yes is `warned`.
 - Showing an argument does not bind it: every argument the prompt shows is under
   `bind.input_digests`.
 - Bound fields are named `approved_*`; `approved_target` is recorded by the
