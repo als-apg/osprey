@@ -78,6 +78,25 @@ def test_proxy_provider_propagates_both_auth_vars(
     )
 
 
+def test_the_login_token_is_blanked_for_a_launch_that_must_not_carry_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The SDK lays this env over ``os.environ``, so a gateway launch names the
+    token and empties it; a keyless launch on a login leaves it to be inherited."""
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "login")
+    monkeypatch.setenv("CBORG_API_KEY", "sk-cborg-secret")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+    _write_config(tmp_path, "cborg")
+    assert provider_env_for_project(tmp_path)["CLAUDE_CODE_OAUTH_TOKEN"] == ""
+
+    _write_config(tmp_path, "anthropic")
+    assert "CLAUDE_CODE_OAUTH_TOKEN" not in provider_env_for_project(tmp_path)
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-key")
+    assert provider_env_for_project(tmp_path)["CLAUDE_CODE_OAUTH_TOKEN"] == ""
+
+
 def test_provider_override_propagates_raw_secret(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -538,6 +538,16 @@ def _is_anthropic_direct(spec: ClaudeCodeModelSpec) -> bool:
     return not base_url or urlsplit(base_url).netloc == _ANTHROPIC_API_HOST
 
 
+def login_token_allowed(spec: ClaudeCodeModelSpec, secret: str | None) -> bool:
+    """Whether a launch of *spec* may carry the Claude login token.
+
+    Only a provider that signs in to a Claude subscription, holding no key
+    (*secret*), talking to Anthropic's own host. Every path that composes an
+    agent's environment asks here, so they cannot disagree.
+    """
+    return not secret and _launches_on_a_login(spec.provider) and _is_anthropic_direct(spec)
+
+
 def inject_provider_env(
     environ: MutableMapping[str, str],
     spec: ClaudeCodeModelSpec,
@@ -593,7 +603,7 @@ def inject_provider_env(
     # would bill, or fail on, an account the configured provider never named.
     # And only to Anthropic's own host: a base URL naming any other would be
     # sent the subscription's token.
-    if secret or not _launches_on_a_login(spec.provider) or not _is_anthropic_direct(spec):
+    if not login_token_allowed(spec, secret):
         environ.pop(CLAUDE_LOGIN_TOKEN_ENV, None)
 
     # Inject provider env block

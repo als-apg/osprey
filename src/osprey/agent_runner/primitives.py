@@ -250,17 +250,26 @@ def provider_env_for_project(project_dir: Path, *, provider: str | None = None) 
     # shell exports; strictly a superset of reading os.environ alone. Uses the
     # shared overlay helper (no circular import: resolver never imports primitives),
     # against the repo's secrets zone rather than the render — see _secrets_dir.
-    from osprey.agent_runner.provider_env import _env_lookup, provider_base_url_env
+    from osprey.agent_runner.clean_env import CLAUDE_LOGIN_TOKEN_ENV
+    from osprey.agent_runner.provider_env import (
+        _env_lookup,
+        login_token_allowed,
+        provider_base_url_env,
+    )
 
     lookup: dict[str, str] = _env_lookup(_secrets_dir(project_dir))
 
-    if spec.auth_secret_env:
-        secret = lookup.get(spec.auth_secret_env)
-        if secret:
-            if spec.auth_env_var:
-                env[spec.auth_env_var] = secret
-            # Raw secret for the MCP-subprocess ${SECRET} expansion (see Notes).
-            env[spec.auth_secret_env] = secret
+    secret = lookup.get(spec.auth_secret_env) if spec.auth_secret_env else None
+    if not login_token_allowed(spec, secret):
+        # Blanked, not left out: the SDK lays this mapping over os.environ, so
+        # an absent key would inherit a token this launch must not carry.
+        env[CLAUDE_LOGIN_TOKEN_ENV] = ""
+
+    if spec.auth_secret_env and secret:
+        if spec.auth_env_var:
+            env[spec.auth_env_var] = secret
+        # Raw secret for the MCP-subprocess ${SECRET} expansion (see Notes).
+        env[spec.auth_secret_env] = secret
 
     # Endpoint counterpart of the raw-secret carry-through. A config may spell a
     # gateway endpoint as ``base_url: ${SOME_GATEWAY_URL}``, which the MCP
