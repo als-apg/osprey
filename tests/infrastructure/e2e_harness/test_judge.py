@@ -183,8 +183,10 @@ class _Cli:
         self.stderr = ""
         self.command: list[str] = []
         self.prompt = ""
+        self.calls = 0
 
     def __call__(self, command, *, input, **kwargs):
+        self.calls += 1
         self.command = command
         self.prompt = input
         return self
@@ -212,14 +214,28 @@ def test_a_login_run_asks_the_cli_and_no_provider(monkeypatch):
 
 @pytest.mark.parametrize(
     ("stdout", "returncode"),
-    [("Not logged in", 1), ('{"result": "prose, no structure"}', 0), ("not json", 0)],
+    [("Not logged in", 1), ("not json", 0)],
 )
-def test_a_cli_without_a_structured_reply_is_an_error(monkeypatch, stdout, returncode):
+def test_a_cli_that_fails_is_an_error_at_once(monkeypatch, stdout, returncode):
+    cli = _Cli(stdout, returncode)
     monkeypatch.setattr(judge_module, "runs_on_claude_login", lambda: True)
-    scoped(monkeypatch, judge_module, "subprocess", run=_Cli(stdout, returncode))
+    scoped(monkeypatch, judge_module, "subprocess", run=cli)
 
     with pytest.raises(RuntimeError, match="no structured reply"):
         _judge()._verdict("the prompt")
+
+    assert cli.calls == 1
+
+
+def test_a_cli_reply_in_prose_is_asked_again_like_any_unreadable_verdict(monkeypatch):
+    cli = _Cli('{"result": "prose, no structure"}', 0)
+    monkeypatch.setattr(judge_module, "runs_on_claude_login", lambda: True)
+    scoped(monkeypatch, judge_module, "subprocess", run=cli)
+
+    with pytest.raises(ValueError, match=UNPARSED_VERDICT):
+        _judge()._verdict("the prompt")
+
+    assert cli.calls == JUDGE_ATTEMPTS
 
 
 def test_a_run_with_a_key_never_asks_the_cli(monkeypatch):
