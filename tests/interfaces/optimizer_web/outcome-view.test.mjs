@@ -11,7 +11,7 @@
 
 import { describe, test, expect, vi } from 'vitest';
 
-import { envDetails, runningJob, storedConfig } from './_fixtures.mjs';
+import { envDetails, movedReport, runningJob, storedConfig } from './_fixtures.mjs';
 import { position } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/knob-bar.js';
 import { mountOutcomeView } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/outcome-view.js';
 import { inspectorFrame } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/shell.js';
@@ -30,17 +30,7 @@ import { STOP_WORDS } from '../../../src/osprey/interfaces/optimizer_web/panels/
 const INITIAL = { phase_a: 0, sol_b: 3, charge: 0.8 };
 const RUN_ID = 'injector/2026-11-16_14-12-00';
 
-/** A run of the simulator that stopped on the way of phase_a. */
-const REPORT = {
-  known: true,
-  between_points: true,
-  cause: 'cancelled',
-  knobs: [
-    { name: 'phase_a', last_written: 3.96, uncertain: false },
-    { name: 'sol_b', last_written: null, uncertain: false },
-  ],
-  detail: 'The move stopped with the knobs between the two points: cancelled.',
-};
+const REPORT = movedReport();
 
 function context() {
   const stage = document.createElement('section');

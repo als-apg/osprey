@@ -9,7 +9,7 @@ import { cwd } from 'node:process';
 
 import { describe, test, expect, beforeEach, vi } from 'vitest';
 
-import { envDetails, runningJob, storedConfig } from './_fixtures.mjs';
+import { envDetails, movedReport, runningJob, storedConfig } from './_fixtures.mjs';
 import { approvalEnvKey } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/approval-model.js';
 import {
   chipDetails,
@@ -247,17 +247,7 @@ describe('chipDetails', () => {
     );
   });
 
-  /** A run of the simulator that stopped on the way of phase_a. */
-  const REPORT = {
-    known: true,
-    between_points: true,
-    cause: 'cancelled',
-    knobs: [
-      { name: 'phase_a', last_written: 3.96, uncertain: false },
-      { name: 'sol_b', last_written: null, uncertain: false },
-    ],
-    detail: 'The move stopped with the knobs between the two points: cancelled.',
-  };
+  const REPORT = movedReport();
 
   test('a run stopped inside a move says so, with a row per knob', () => {
     for (const status of ['cancelled', 'error', 'cancelling']) {

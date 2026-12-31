@@ -100,3 +100,23 @@ export function runningJob(overrides = {}) {
     ...overrides,
   };
 }
+
+/**
+ * The service's report of a move a cancel stopped on the way: every knob of the
+ * move got the write before it. A knob left unwritten, or a write that may not
+ * have landed, comes only from a write that failed or was refused.
+ * @param {Record<string, unknown>} [overrides]
+ */
+export function movedReport(overrides = {}) {
+  return {
+    known: true,
+    between_points: true,
+    cause: 'cancelled',
+    knobs: [
+      { name: 'phase_a', last_written: 3.96, uncertain: false },
+      { name: 'sol_b', last_written: 3, uncertain: false },
+    ],
+    detail: 'The move stopped with the knobs between the two points: cancelled.',
+    ...overrides,
+  };
+}

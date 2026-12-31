@@ -651,20 +651,21 @@ describe('a run', () => {
     expect(posts(calls)).toEqual([]);
   });
 
-  test('a cancel that stops a move says so and where each knob was left', async () => {
+  test('a failed write that stops a move says so and where each knob was left', async () => {
     const { world, panel } = await bootRun();
     Object.assign(world.jobs.j1, {
-      status: 'cancelled',
+      status: 'error',
+      error_message: 'gateway down',
       interrupted_move: {
         known: true,
         between_points: true,
-        cause: 'cancelled',
+        cause: 'write_failed',
         knobs: [{ name: 'phase_a', last_written: 3.96, uncertain: true }],
         detail: 'The move stopped.',
       },
     });
     await panel.poller.now();
-    await vi.waitFor(() => expect(screenId()).toBe('cancelled'));
+    await vi.waitFor(() => expect(screenId()).toBe('failed'));
     expect($('[data-part="outcome"]')?.textContent).toMatch(/may have left .* between two points/);
     expect($('[data-part="knobs-left"]')?.textContent).toMatch(/3\.96.*may or may not have landed/);
   });

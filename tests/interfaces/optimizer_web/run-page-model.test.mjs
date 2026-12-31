@@ -10,7 +10,7 @@
 import { afterEach, describe, test, expect } from 'vitest';
 
 import { FACILITY_ZONE, stampFacilityZone } from '../_support/facility-zone.mjs';
-import { envDetails, runningJob, storedConfig } from './_fixtures.mjs';
+import { envDetails, movedReport, runningJob, storedConfig } from './_fixtures.mjs';
 import {
   awaiting,
   granted,
@@ -53,17 +53,7 @@ const labels = (rows) => rows.map(([label]) => label);
 
 const cancelling = () => runAt({ status: 'cancelling', write_authorization: granted() });
 
-/** A run of the simulator that stopped on the way of phase_a. */
-const REPORT = {
-  known: true,
-  between_points: true,
-  cause: 'cancelled',
-  knobs: [
-    { name: 'phase_a', last_written: 3.96, uncertain: false },
-    { name: 'sol_b', last_written: null, uncertain: false },
-  ],
-  detail: 'The move stopped with the knobs between the two points: cancelled.',
-};
+const REPORT = movedReport();
 
 describe('the kind of a run screen', () => {
   test('waiting, running, paused, and cancelling while a cancel is under way', () => {
