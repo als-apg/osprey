@@ -281,10 +281,11 @@ whatever you send.
 To compare a logged view with live data, open it with `show: "recorded"`, read
 the `query` it then has, and send it back with the live channel added. In
 Waveform, and on the first plot of Trace, that is one more `pv=<NAME>` after
-any `pv` already there, for example the channel of a recorded curve. For
-another plot of Trace see the end of "trace" below. The live curve is drawn
-beside the recorded ones, and the view can be read and logged again like any
-other.
+any `pv` already there, for example the channel of a recorded curve. In
+Correlation it is one more `y=<NAME>`, which is plotted against the `x` of the
+query. For another plot of Trace see the end of "trace" below. The live curve
+is drawn beside the recorded ones, and the view can be read and logged again
+like any other.
 
 ### trace
 
@@ -368,6 +369,16 @@ drag=pan             a left-drag pans (default: a zoom box)
 
 Neither `trig` nor `dt` means a 1 s timer. A `lookback` with a leading `-`
 is unusable and falls back to 1h.
+
+On a tab with a `record`, and only there, the query has more to say:
+
+- `dy=recorded:<id>`: the density view shows the recorded curve with this `id`,
+  not a live Y.
+- `dhide=0`: the drawings are hidden; an empty value shows them.
+- `keep=<key>,...`: these keys have the value in the record, because it does
+  not fit the query. Send `keep` back as it is. A key you write as well has
+  the value you write, so a `y` beside `keep=y` replaces all the live Ys, and a
+  `dt` beside `keep=trig` samples on the timer.
 
 Example: `x=XFER:DIAG:BPM:01:POSITION:X&y=XFER:DIAG:BPM:02:POSITION:X`
 
