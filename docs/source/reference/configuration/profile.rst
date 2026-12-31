@@ -2145,12 +2145,12 @@ run and turning it on does not widen the run:
   written outside (``auth_range``, ``auth_channel``) ends with that reason in
   its job's error and ``write_authorization.reason``, its results so far
   saved, and writes nothing more. Nothing asks again. A run also ends when a
-  knob with a largest change per write is found outside the range it searches,
-  for example because someone else set it. A run that stops on the way to a point
-  carries ``interrupted_move`` in its job and its results: the cause, and for
-  each knob the last value written and whether a later write is in doubt.
-  ``known: false`` there means that the run's process was lost and nobody
-  recorded where it left the knobs. A cancelled or failed run
+  knob with a largest change per write is found outside the range it searches by
+  more than its readback tolerance, for example because someone else set it. A
+  run that stops on the way to a point carries ``interrupted_move`` in its job and
+  its results: the cause, and for each knob the last value written and whether a
+  later write is in doubt. ``known: false`` there means that the run's process was
+  lost and nobody recorded where it left the knobs. A cancelled or failed run
   writes nothing either: restoring its starting setpoints is the operator's
   call. A run that issued its own grant marks it revoked when it is done.
   One a person approved stands until its expiry, but once the run stops

@@ -128,13 +128,13 @@ written. A run that only reads is not held to the limits.
 The largest change per write
 ============================
 
-Without a largest change per write, a run sends a knob to each new point in one
-write, across the whole range if the point is there. With one, the optimizer
-goes to the point in as many writes as that takes. Before each write it reads
-the setpoints, and after each write it waits for the readbacks to agree. The
-values on the way lie inside the range the run searches, but not on the grid of
-the step. Nothing is measured on the way. All knobs that have a largest change
-arrive together; a knob without one goes to its new value with the first write.
+A large jump of a setpoint can trip a power supply or disturb the beam. Without
+a largest change per write, a run sends a knob to each new point in one write,
+however far away it is. With one, the optimizer takes as many writes as it needs.
+It reads the setpoints before each write and waits for the readbacks to agree
+after it. The values on the way lie inside the range the run searches, but not on
+the grid of the step, and nothing is measured there. All knobs that have a largest
+change arrive together; a knob without one goes to its new value at once.
 
 This bounds the size of each write, not how fast they follow each other.
 
@@ -166,9 +166,10 @@ range.** Choose a range that the machine can take in one move.
 What to know before you set one:
 
 - **The readback decides when the next write goes out.** It has to come within
-  the knob's ``readback_tolerance``, which is one step unless a file says
-  otherwise. Keep the tolerance well below the largest change. If it is as large,
-  the next write does not wait for the power supply to move.
+  the knob's ``readback_tolerance``, one step unless a file says otherwise. Keep it
+  well below the largest change, or the next write does not wait for the power
+  supply to move. A knob made in the form is read back on its setpoint channel, so
+  it never waits for the supply: `use a file <When to use a file instead_>`_ for that.
 - **The run makes more writes.** The review shows the most it may need. One
   approval can cover only so many, and fewer the more knobs the run has. A draft
   that needs more is refused with both numbers: run fewer evaluations, or narrow

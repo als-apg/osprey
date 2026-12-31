@@ -190,14 +190,13 @@ you want the starting values back, choose **Restore start**.
 
 After any other end, read the starting values in the run's **Knobs** view, or
 ask the agent, which can show what a restore would write. Then set them as you
-would any other setpoint. The largest change per write of an environment does not
-hold there, so go in small steps yourself where the machine needs it.
+would any other setpoint. An environment's largest change per write does not
+apply there, so go in small steps yourself where the machine needs it.
 
 The optimizer service can also write the starting values back, for a program that
 has its token (:ref:`profile-optimizer`). A knob with a largest change per write
-then goes back in several writes. The value used is the smaller of the one in the
-environment the run had and the one in the channel limits as they are now. Do not
-start a run while a program sets knobs this way: the optimizer does not refuse it.
+then goes back in several writes. Do not start a run while a program sets knobs
+this way: the optimizer does not refuse it.
 
 Let the agent prepare a run
 ===========================
