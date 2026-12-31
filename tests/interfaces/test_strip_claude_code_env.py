@@ -65,6 +65,17 @@ def test_preserves_the_nonessential_traffic_switch():
     assert result == {"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
 
 
+def test_preserves_the_claude_login_token():
+    """``CLAUDE_CODE_OAUTH_TOKEN`` is how a host without a browser signs in to a
+    Claude subscription. It is the operator's credential, as a provider key is,
+    and not a session marker: dropped here, the chat and the terminal of a
+    provider that launches on a login would start signed out."""
+    result = strip_claude_code_env(
+        {"CLAUDE_CODE_OAUTH_TOKEN": "token", "CLAUDE_CODE_SESSION_ID": "abc"}
+    )
+    assert result == {"CLAUDE_CODE_OAUTH_TOKEN": "token"}
+
+
 def test_preserves_every_telemetry_switch():
     """Every prefixed telemetry switch survives; session markers do not."""
     switches = {
