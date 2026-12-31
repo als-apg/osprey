@@ -260,7 +260,7 @@ def provider_env_for_project(project_dir: Path, *, provider: str | None = None) 
     lookup: dict[str, str] = _env_lookup(_secrets_dir(project_dir))
 
     secret = lookup.get(spec.auth_secret_env) if spec.auth_secret_env else None
-    if not login_token_allowed(spec, secret):
+    if not login_token_allowed(spec, secret, os.environ):
         # Blanked, not left out: the SDK lays this mapping over os.environ, so
         # an absent key would inherit a token this launch must not carry.
         env[CLAUDE_LOGIN_TOKEN_ENV] = ""

@@ -530,22 +530,36 @@ def _launches_on_a_login(provider: str) -> bool:
     return bool(adapter is not None and adapter.supports_interactive_login)
 
 
-def _is_anthropic_direct(spec: ClaudeCodeModelSpec) -> bool:
-    """Whether a launch of *spec* talks to Anthropic's own host and nothing in between."""
-    base_url = spec.env_block.get("ANTHROPIC_BASE_URL")
+def _is_anthropic_direct(spec: ClaudeCodeModelSpec, inherited: Mapping[str, str]) -> bool:
+    """Whether a launch of *spec* talks to Anthropic's own host and nothing in between.
+
+    *inherited* is the environment the launch's own block is laid over: a base
+    URL the block does not set is the one found there.
+    """
+    base_url = spec.env_block.get("ANTHROPIC_BASE_URL") or inherited.get("ANTHROPIC_BASE_URL")
     if spec.needs_proxy:
         return False
     return not base_url or urlsplit(base_url).netloc == _ANTHROPIC_API_HOST
 
 
-def login_token_allowed(spec: ClaudeCodeModelSpec, secret: str | None) -> bool:
+def login_token_allowed(
+    spec: ClaudeCodeModelSpec, secret: str | None, inherited: Mapping[str, str]
+) -> bool:
     """Whether a launch of *spec* may carry the Claude login token.
 
     Only a provider that signs in to a Claude subscription, holding no key
     (*secret*), talking to Anthropic's own host. Every path that composes an
     agent's environment asks here, so they cannot disagree.
+
+    Args:
+        spec: The launch's provider specification.
+        secret: The provider's key, when the launch holds one.
+        inherited: The environment the launch's own block is laid over, as the
+            agent will see it: a base URL left there decides too.
     """
-    return not secret and _launches_on_a_login(spec.provider) and _is_anthropic_direct(spec)
+    return (
+        not secret and _launches_on_a_login(spec.provider) and _is_anthropic_direct(spec, inherited)
+    )
 
 
 def inject_provider_env(
@@ -603,7 +617,8 @@ def inject_provider_env(
     # would bill, or fail on, an account the configured provider never named.
     # And only to Anthropic's own host: a base URL naming any other would be
     # sent the subscription's token.
-    if not login_token_allowed(spec, secret):
+    # (Asked after the scrub: no base URL but the block's own is left to inherit.)
+    if not login_token_allowed(spec, secret, environ):
         environ.pop(CLAUDE_LOGIN_TOKEN_ENV, None)
 
     # Inject provider env block

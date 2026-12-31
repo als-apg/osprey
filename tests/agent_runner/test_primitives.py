@@ -96,6 +96,11 @@ def test_the_login_token_is_blanked_for_a_launch_that_must_not_carry_it(
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-key")
     assert provider_env_for_project(tmp_path)["CLAUDE_CODE_OAUTH_TOKEN"] == ""
 
+    # A base URL left in the shell is the one the SDK child inherits.
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://gateway.example.org")
+    assert provider_env_for_project(tmp_path)["CLAUDE_CODE_OAUTH_TOKEN"] == ""
+
 
 def test_provider_override_propagates_raw_secret(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
