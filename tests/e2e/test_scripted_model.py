@@ -354,3 +354,11 @@ def test_the_fixture_overrides_a_session_proxy(monkeypatch, scripted_model):
     monkeypatch.setenv("OSPREY_E2E_PROXY_BASE_URL", "http://127.0.0.1:9")
     model = scripted_model([[GLOB]])
     assert os.environ["OSPREY_E2E_PROXY_BASE_URL"] == model.base_url
+
+
+def test_an_agent_under_test_loads_no_account_connectors(monkeypatch):
+    """A launch on a Claude login leaves the account's claude.ai connectors out."""
+    from tests.e2e import sdk_helpers
+
+    monkeypatch.setattr(sdk_helpers, "sdk_env", lambda *args, **kwargs: {"TZ": "UTC"})
+    assert sdk_helpers.agent_env(None) == {"TZ": "UTC", "ENABLE_CLAUDEAI_MCP_SERVERS": "false"}
