@@ -34,11 +34,10 @@ sidebar.
        for the rolling mean to be taken out, and the viewer shows what is left as each new
        pulse arrives. Last they ask for the waveform to be put in the logbook: the agent
        asks before it writes the draft, the operator allows it and submits the draft, and
-       the entry keeps the view to open again, recorded or live. After Submit the logbook
-       notes that the attachments stay local: the demo's facility logbook is read-only.
-       This is one unedited session on the demo's simulated machine: the
-       agent's working time is sped up (marked ⏩&nbsp;with the factor), and the clock in the
-       corner shows the real elapsed time.
+       the entry keeps the view to open again, recorded or live.
+       This is one session on the demo's simulated machine: the
+       agent's working time is sped up (marked ⏩&nbsp;with the factor), a few seconds
+       after Submit are left out, and the clock in the corner shows the real elapsed time.
      </p>
      <div class="osprey-demo-speed" role="group" aria-label="Playback speed" hidden>
        <span>Speed</span>
