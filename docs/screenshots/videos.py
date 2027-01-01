@@ -20,7 +20,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from docs.screenshots import video_forge, video_layout, video_proposal
+from docs.screenshots import video_canopy, video_forge, video_layout, video_proposal
 from docs.screenshots.video_beats import Beat, click, focus, hold, prompt, wait_for, wait_gone
 from docs.screenshots.video_canopy import CANOPY, overview_alone
 from docs.screenshots.video_code_review import CODE_REVIEW, INIT_SETS
@@ -193,6 +193,7 @@ VIDEOS: tuple[DocVideo, ...] = (
         poster_step="logged",
         window_s=(70.0, 100.0),
         target_s=85.0,
+        init_sets=video_canopy.INIT_SETS,
         before_record=overview_alone,
     ),
 )

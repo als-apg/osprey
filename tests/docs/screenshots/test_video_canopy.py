@@ -62,7 +62,7 @@ def test_the_beats_tell_the_story_in_order() -> None:
     beats = [b.name for b in VIDEO.storyboard if isinstance(b, Beat)]
     order = ["overview", "drill", "menu", "menu-close", "prompt-1", "live", "pulse"]
     order += ["prompt-2", "residual", "result"]
-    order += ["prompt-3", "ask", "approve", "draft", "submit", "entry", "logged"]
+    order += ["prompt-3", "ask", "approve", "draft", "submit", "save", "entry", "logged"]
     assert [beats.index(name) for name in order] == sorted(beats.index(name) for name in order)
     assert beats[-1] == VIDEO.poster_step
 
@@ -70,6 +70,21 @@ def test_the_beats_tell_the_story_in_order() -> None:
 def test_only_the_agents_work_is_sped_up() -> None:
     sped_up = [b.name for b in VIDEO.storyboard if b.fast_forward]
     assert sped_up == ["live", "residual", "ask", "draft"]
+
+
+def test_only_the_wait_for_the_saved_entry_is_left_out() -> None:
+    # The click on Submit, the wait for the entry and the logbook's note on it.
+    assert [b.name for b in VIDEO.storyboard if b.cut] == ["save"]
+    save = next(b for b in VIDEO.storyboard if b.name == "save")
+    assert save.run is video_canopy._save
+
+
+def test_the_session_names_a_placeholder_operator() -> None:
+    assert VIDEO.init_sets == (f"config.deployment.host_identity={video_canopy.OPERATOR}",)
+
+
+def test_the_second_prompt_names_the_window() -> None:
+    assert f"{video_canopy.ROLL_S} s" in video_canopy.PROMPT_RESIDUAL
 
 
 def test_the_video_is_cut_to_a_length_inside_its_window() -> None:
@@ -140,6 +155,7 @@ def test_the_viewer_is_known_by_the_channel_it_plots(query, shown) -> None:
     [
         (f"{_PULSE}&roll=30&delta=1", True),
         (f"{_PULSE}&roll=30", False),  # the mean is drawn over the curve, not taken out
+        (f"{_PULSE}&roll=10&delta=1", False),  # another window than the one asked for
         (f"{_PULSE}&ref=A&delta=1", False),  # another curve is taken out
         (_PULSE, False),
     ],
@@ -342,6 +358,9 @@ def logging(monkeypatch, tmp_path):
         video_canopy.video_take, "poll", lambda _page, check, _ms: any(check() for _ in range(3))
     )
 
+    scrolled: list = []
+    monkeypatch.setattr(video_chat, "scroll_to_end", scrolled.append)
+
     def take(records, *, page=None, turn="running", given=None, drafts=()):
         transcript = tmp_path / "session.jsonl"
         block = {"type": "tool_use", "id": "toolu_1", "input": given or {}}
@@ -355,6 +374,7 @@ def logging(monkeypatch, tmp_path):
             turn=lambda: turn,
             tail=lambda: "the last lines",
             watch=lambda _step, _dialogs: lambda: None,
+            scrolled=scrolled,
         )
 
     return take
@@ -420,6 +440,17 @@ def test_a_card_after_the_approval_fails_the_take(logging) -> None:
 
     with pytest.raises(ProbeFailed, match="something more"):
         video_canopy._drafted(logging([_ask("entry_create")], page=Later()))
+
+
+def test_the_chat_is_kept_on_its_newest_line_while_the_draft_is_written(
+    logging, monkeypatch
+) -> None:
+    # The chat's log goes back to its top when the Logbook tile opens.
+    monkeypatch.setattr(video_probes, "open_draft", lambda _page: {})
+    take = logging([_ask("entry_create")], turn="ended")
+    with pytest.raises(ProbeFailed, match="without a draft"):
+        video_canopy._drafted(take)
+    assert take.scrolled == [take.page]
 
 
 def test_a_turn_that_ends_without_a_draft_fails_the_take(logging, monkeypatch) -> None:

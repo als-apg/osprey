@@ -8,12 +8,14 @@ rolling mean to be taken out, which the viewer does live. The screen stays on to
 until then. Last they ask for the waveform to be put in the logbook: the agent
 asks before it writes the draft, the operator allows it, and the Logbook panel
 opens the draft in the tile. The operator submits it, and the video ends on the
-entry's logged view.
+entry's logged view. The seconds between the click on Submit and the entry at
+rest, with the logbook's note on the saved entry, are cut.
 
 The clicks are pointer clicks on the screen itself, found by the widget ids of
 the demo's screen files. Each answer passes when the viewer is open below the
 screen on the septum's channel, its curve is redrawn, and the viewer subtracts a
-rolling mean or not as asked. A plot made in its place fails the take.
+rolling mean or not as asked, over the window the operator names. A plot made in
+its place fails the take.
 
 The logbook part allows one approval, the draft's, and fails on any other. The
 draft passes when it holds one picture and one record, and the record is the
@@ -54,8 +56,15 @@ if TYPE_CHECKING:
 PROMPT_PULSE = (
     "Show me the live current waveform of the storage ring injection septum below this screen"
 )
-PROMPT_RESIDUAL = "Subtract its rolling mean and show me what is left"
+#: The window the operator names, so every take subtracts the same mean.
+ROLL_S = 30
+PROMPT_RESIDUAL = f"Subtract its rolling mean over {ROLL_S} s and show me what is left"
 PROMPT_LOG = "Put this waveform in the logbook"
+
+#: The operator the recorded session names, where a page shows one (the draft's
+#: session context): a placeholder, never the account that happens to record.
+OPERATOR = "alice"
+INIT_SETS = (f"config.deployment.host_identity={OPERATOR}",)
 
 SECTOR = "library/storage-ring/sectors/sector-01"
 #: The overview's clickable area over the injection straight.
@@ -104,6 +113,11 @@ DRAFT_BUDGET_MS = 120_000
 ENTRY_BUDGET_MS = 30_000
 # The logbook's notes leave by themselves after three seconds.
 TOAST_BUDGET_MS = 8_000
+# How long the cursor rests on Submit before the cut, and how long the entry is
+# at rest before the video comes back to it.
+SUBMIT_REST_MS = 800
+ENTRY_REST_MS = 500
+ENTRY_HOLD_MS = 2_500
 ACTIONS_HOLD_MS = 3_500
 LOGBOOK_TIMEOUT_S = 20.0
 
@@ -197,9 +211,9 @@ def shows_pulse(address: str) -> bool:
 
 
 def subtracts_mean(address: str) -> bool:
-    """Whether a viewer page at *address* plots what is left without the rolling mean."""
+    """Whether a viewer page at *address* plots what is left without the mean over the window asked for."""
     query = _query(address)
-    return bool(query.get("roll")) and query.get("delta") == ["1"]
+    return query.get("roll") == [str(ROLL_S)] and query.get("delta") == ["1"]
 
 
 def _query(address: str) -> dict[str, list[str]]:
@@ -438,6 +452,10 @@ def _drafted(take: Take) -> None:
                 "draft", "the agent asked for something more; the story has one approval"
             )
         _asks(take, "draft")
+        # The chat's log goes back to its top when a tile opens in the dock, and
+        # stops following the turn. Put it on the newest line on every tick, so
+        # the request and the agent's answer stay on screen.
+        video_chat.scroll_to_end(take.page)
         state = take.turn()
         if state == "errored":
             raise ProbeFailed("draft", "the agent's turn ended in an API error")
@@ -460,12 +478,22 @@ def _drafted(take: Take) -> None:
     if form.get("files") != sum(VIEW_FILES.values()):
         raise ProbeFailed("draft", f"the draft lists {form.get('files')} files, not two")
     _require_draft(take, "draft")
+    video_chat.scroll_to_end(take.page)
 
 
 def _show_draft(take: Take) -> None:
     """Bring the draft's picture and record into view."""
     if not video_probes.reveal_in_logbook(take.page, DRAFT_FILES):
         raise ProbeFailed("picture", "the draft's files do not come into view")
+
+
+def _reach_submit(take: Take) -> None:
+    """Rest the cursor on Submit."""
+    box = take.page.frame_locator(video_probes.ARIEL_IFRAME).locator(SUBMIT).first.bounding_box()
+    if not box:
+        raise ProbeFailed("submit", "the draft's Submit button is not on screen")
+    video_overlay.move_cursor(take.page, box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    take.page.wait_for_timeout(SUBMIT_REST_MS)
 
 
 def _submit(take: Take) -> None:
@@ -475,16 +503,23 @@ def _submit(take: Take) -> None:
         lambda r: r.url.endswith("/api/entries/upload") and r.request.method == "POST",
         timeout=ENTRY_BUDGET_MS,
     ) as sent:
-        take.click(logbook.locator(SUBMIT).first)
+        logbook.locator(SUBMIT).first.click(timeout=video_take.CLICK_TIMEOUT_MS)
     if not sent.value.ok:
-        raise ProbeFailed("submit", f"the logbook refused the entry: HTTP {sent.value.status}")
+        raise ProbeFailed("save", f"the logbook refused the entry: HTTP {sent.value.status}")
     take.memo["entry"] = sent.value.json()["entry_id"]
+
+
+def _save(take: Take) -> None:
+    """Off camera: press Submit and wait for the entry at rest."""
+    _submit(take)
+    _entry(take)
+    take.page.wait_for_timeout(ENTRY_REST_MS)
 
 
 def _entry(take: Take) -> None:
     """Wait for the entry's card, check the record the entry serves, bring the card into view.
 
-    The logbook's note on the saved entry is left to be read: the beat ends when it is gone.
+    Ends when the logbook's note on the saved entry is gone.
     """
     entry = take.memo["entry"]
     seen: dict = {}
@@ -501,21 +536,21 @@ def _entry(take: Take) -> None:
 
     if not video_take.poll(take.page, carded, ENTRY_BUDGET_MS):
         raise ProbeFailed(
-            "entry",
+            "save",
             f"the Logbook panel does not show entry {entry} with one logged view that "
             f"opens recorded and live: {seen}",
         )
     if seen["cards"][0]["signals"] != [PULSE]:
-        raise ProbeFailed("entry", f"the card lists {seen['cards'][0]['signals']}, not {PULSE}")
-    if _drafts(take, "entry"):
-        raise ProbeFailed("entry", "a draft is left after Submit")
-    _record("entry", _logbook(take, "entry", f"entries/{entry}/screen-records/1"), "the entry")
+        raise ProbeFailed("save", f"the card lists {seen['cards'][0]['signals']}, not {PULSE}")
+    if _drafts(take, "save"):
+        raise ProbeFailed("save", "a draft is left after Submit")
+    _record("save", _logbook(take, "save", f"entries/{entry}/screen-records/1"), "the entry")
     if not video_probes.reveal_in_logbook(take.page, CARD):
-        raise ProbeFailed("entry", "the card of the logged view does not come into view")
+        raise ProbeFailed("save", "the card of the logged view does not come into view")
     if not video_take.poll(
         take.page, lambda: not video_probes.logbook_toast(take.page), TOAST_BUDGET_MS
     ):
-        raise ProbeFailed("entry", "the logbook's note on the saved entry stays on screen")
+        raise ProbeFailed("save", "the logbook's note on the saved entry stays on screen")
 
 
 def _point_at_actions(take: Take) -> None:
@@ -587,9 +622,10 @@ CANOPY = (
     Beat("draft", DRAFT, _drafted, fast_forward=True),
     Beat("picture", DRAFT, _show_draft),
     hold("draft-held", DRAFT, 3_000),
-    Beat("submit", SEND, _submit),
-    # No caption while the logbook's own note is up: the bar would cover it.
-    Beat("entry", None, _entry),
+    Beat("submit", SEND, _reach_submit),
+    # The click, the wait for the entry and the logbook's note on it are left out.
+    Beat("save", SEND, _save, cut=True),
+    hold("entry", SEND, ENTRY_HOLD_MS),
     Beat("actions", LOGGED, _point_at_actions),
     # Long enough to read the card.
     hold("logged", LOGGED, 3_000),
