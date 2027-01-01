@@ -89,8 +89,8 @@ def measurement_groups(
     ``bpm`` is the readbacks the model wires as monitors, in both planes.
     ``hcor``, ``vcor``, ``quad`` and ``sext``, the magnet roles, are the
     setpoints that set a magnet: those the model wires to a lattice element, by
-    ``element`` or by ``slices``; ``hcor`` of them those whose plane the engine
-    describes as ``x``, ``vcor`` those it describes as ``y``. A written input
+    ``element`` or by ``slices``; ``hcor`` of them those whose record's
+    ``plane`` is ``x``, ``vcor`` those whose is ``y``. A written input
     that names no element, such as an input a supply sums into its setpoint, is
     in none of the four, whatever device it is on, unless its channel names the
     member device as an endpoint: a supply that feeds several magnets beside

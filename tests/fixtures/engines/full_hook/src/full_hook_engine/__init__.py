@@ -270,6 +270,12 @@ def served_settings(settings: Any, carry: Callable[[str], str]) -> Any:
     return served
 
 
+def steered_planes(deck: Any, wiring: Iterable[Any]) -> dict[str, str | None]:
+    """The plane of each kick the deck's roll turns, as pyat states it."""
+    turned: dict[str, str | None] = _pyat().steered_planes(deck, list(wiring))
+    return turned
+
+
 def polynomial_kicks(deck: Any, elements: Iterable[str]) -> str:
     """The deck with the named kicks as dipole polynomials, as pyat writes it."""
     kicked: str = _pyat().polynomial_kicks(deck, list(elements))

@@ -226,7 +226,8 @@ slots open, so one overview and one confirmation:
  MODEL WIRING — Quokka · SR                    17 families · 2 open
  ┌ OPEN ── 2 slots need an answer ──────────────────────────────────────┐
  │ ? BDM       engine.index                                             │
- │             name the plane: 0 for x, 1 for y                         │
+ │             name the element's own axis, before any roll: 0 for x,   │
+ │             1 for y                                                  │
  │ ? SEPTUM    engine                                                   │
  │             name the attribute and index, or the axis, the model     │
  │             wires                                                    │

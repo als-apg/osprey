@@ -1156,7 +1156,12 @@ def undecided_slots(mapping: Mapping) -> list[tuple[str, str]]:
                     )
                 )
             elif wiring.engine.index_open:
-                found.append((f"{entry}.engine.index", "name the plane: 0 for x, 1 for y"))
+                found.append(
+                    (
+                        f"{entry}.engine.index",
+                        "name the element's own axis, before any roll: 0 for x, 1 for y",
+                    )
+                )
             if wiring.calibration is None:
                 found.append((f"{entry}.calibration", "write linear or table"))
     known = _vocabulary_classes() | set(mapping.branches)
@@ -1889,7 +1894,7 @@ _CORRECTOR_MEMBERSHIP = "COR"
 #: the whole deck, so it names no element.
 _ENERGY_ENGINE: dict[str, Any] = {"attribute": "energy"}
 
-#: The engine block of a dipole string that corrects: a kick, whose plane the
+#: The engine block of a dipole string that corrects: a kick, whose axis the
 #: export never states, so it is left for the reviewer.
 _TRIM_ENGINE: dict[str, Any] = {"attribute": KICK, "index": None}
 
