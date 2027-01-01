@@ -22,16 +22,16 @@
           "duration_s": 85.0,
           "mp4": {
             "name": "canopy-screens-light.mp4",
-            "sha256": "8d6659392a5827371e7c62b08dce0e8c09b8d5773101423896bbed1cf3ee28e5"
+            "sha256": "4086d9fb4abd77c0f300dbf344380e27028d0cc084a35630138108bba32e10f8"
           },
-          "osprey_version": "2026.11.1.post2778+g2fb9ea3ab",
+          "osprey_version": "2026.11.1.post2781+g53a55386b",
           "poster": {
             "name": "canopy-screens-light-poster.jpg",
-            "sha256": "fb56950d37e5b1c3aee1e4712a35100272f3c3b75ee58891253a1be85215540c"
+            "sha256": "7a5ca2c011626de90ab7b51f020adaf605cf479a432dd8b7034ab7ab7b596dbd"
           },
-          "real_session_s": 129.9,
-          "recorded_at": "2026-12-31T19:00:26.146803+00:00",
-          "speed": 2.42
+          "real_session_s": 129.1,
+          "recorded_at": "2027-01-01T02:24:10.040301+00:00",
+          "speed": 2.3
         }
       }
     },
