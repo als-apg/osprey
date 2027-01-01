@@ -108,6 +108,53 @@ def test_ffconcat_idle_gap_between_steps_plays_in_real_time() -> None:
     assert total == pytest.approx(6.0)
 
 
+def _with_cut() -> Timeline:
+    """Two real-time steps around a cut one."""
+    timeline = _timeline((0.0, 2.0, False), (2.0, 6.0, False), (6.0, 9.0, False))
+    timeline.steps[1].cut = True
+    return timeline
+
+
+def test_ffconcat_leaves_a_cut_step_out() -> None:
+    # The frame on screen when the cut begins ends there, the frames inside it
+    # are dropped, and the last of them shows from where the cut ends.
+    text, total = build_ffconcat(_frames(0.0, 1.0, 3.0, 5.0, 7.0), _with_cut())
+    entries = _entries(text)[:-1]
+    assert [Path(name).name for name, _ in entries] == [
+        "frame_000000.jpg",
+        "frame_000001.jpg",
+        "frame_000003.jpg",
+        "frame_000004.jpg",
+    ]
+    assert [d for _, d in entries] == pytest.approx([1.0, 1.0, 1.0, 2.0])
+    assert total == pytest.approx(5.0)
+
+
+def test_ffconcat_with_a_clock_leaves_a_cut_step_out() -> None:
+    seen: list[int] = []
+
+    def annotate(path: Path, clock: int, _speed: float | None) -> Path:
+        seen.append(clock)
+        return path
+
+    _, total = build_ffconcat(_frames(0.0, 1.0, 3.0, 5.0, 7.0), _with_cut(), annotate)
+    assert total == pytest.approx(5.0)
+    # The clock is the real one: it jumps over the seconds left out.
+    assert seen == [0, 1, 6, 7, 8]
+
+
+def test_a_cut_step_is_not_fitted_into_the_length() -> None:
+    timeline = _timeline((0.0, 10.0, False), (10.0, 110.0, True), (110.0, 114.0, False))
+    timeline.steps.append(Step(name="save", cut=True, start=114.0, end=120.0))
+    timeline.steps.append(Step(name="rotate", start=120.0, end=123.0))
+    speed = video_encode.timeline_speed(timeline)
+    assert speed == pytest.approx(100.0 / (TARGET_S - 17.0))
+    # The poster's beat comes after the cut: it ends that much earlier in the video.
+    end = 10.0 + 100.0 / speed + 4.0 + 3.0
+    expected = math.ceil(end * video_encode.OUTPUT_FPS - 1e-6) - 1
+    assert video_encode.poster_frame(timeline) == expected
+
+
 def test_ffconcat_restamps_last_frame_before_t0() -> None:
     timeline = _timeline((10.0, 14.0, False))
     frames = _frames(2.0, 7.0, 12.0)
