@@ -9,6 +9,7 @@ This directory contains testing and validation scripts for the Osprey Framework 
 | `check.py quick` | The checks a commit needs | Minutes | Before every commit |
 | `check.py full` | Every check, with the serial suites and the builds | The longest run | Before pushing |
 | `check.py quick --changed origin/main` | The quick tier scoped to the branch's diff, plus the checks that judge a range | Scales with the diff | Before creating a PR |
+| `model_lanes.py` | Run the e2e lanes that reach a model on a Claude login, one lane after another: `list`, `run [LANE ...]` | Hours for every lane | Now and then, and after a change CI merged without its model lanes |
 | `check_config_keys.py` | Config-key resurrection guard | 2-5s | After touching a `config.yml.j2`, a preset, or config-reading code |
 | `changelog_fragments.py` | Changelog-fragment gate and release fold | < 1s | After touching a gated directory; when cutting a release |
 | `plugin_version.py` | Show, bump and check the plugin version | < 1s | After touching the plugin tree |
