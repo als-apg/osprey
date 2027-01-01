@@ -22,6 +22,8 @@ from ruamel.yaml import YAML
 from osprey import repo_layout
 from osprey.cli.build_profile import resolve_build_profile
 from osprey.cli.templates.manager import TemplateManager
+from osprey.integrations.canopy import CAPTURES_SUBPATH
+from osprey_connectors.workspace import resolve_shared_data_root
 from tests._builds import BuiltProject
 
 #: Every test here reads a real build — seconds, not milliseconds.
@@ -193,6 +195,36 @@ class TestTierAndAppRenders:
                 assert not [e for e in entries if e.startswith("mcp__canopy__")]
         settings = _json(default_cell, render, ".claude/settings.json")
         assert "mcp__canopy__" not in json.dumps(settings.get("hooks", {}))
+
+    @pytest.mark.parametrize("render", [None, *KEEPING])
+    def test_a_render_with_canopy_reads_its_captures(
+        self, default_cell: Path, render: str | None
+    ) -> None:
+        """The picture of a screen capture is read by the path its record names.
+
+        A screen record names its screenshot by absolute path, in the captures
+        directory under the agent-data root beside the render. The rule names
+        that directory absolutely and nothing else of the CANOPY store: the
+        drafts, the push requests and the collections keep their card, and no
+        rule lets a file tool write there.
+        """
+        config = _config(default_cell, render)
+        allow = _json(default_cell, render, ".claude/settings.json")["permissions"]["allow"]
+        root = resolve_shared_data_root(config)
+        captures = root.joinpath(*CAPTURES_SUBPATH)
+        assert captures.is_absolute()
+        assert captures.parent != root, "the captures sit below the CANOPY store, not the root"
+        assert [e for e in allow if f"/{captures.parent}/" in e] == [f"Read(/{captures}/**)"]
+
+    @pytest.mark.parametrize("render", EXCLUDING)
+    def test_a_render_without_canopy_has_no_capture_rule(
+        self, default_cell: Path, render: str
+    ) -> None:
+        """No CANOPY panel makes no capture, so nothing of its store is opened."""
+        config = _config(default_cell, render)
+        allow = _json(default_cell, render, ".claude/settings.json")["permissions"]["allow"]
+        store = resolve_shared_data_root(config).joinpath(*CAPTURES_SUBPATH).parent
+        assert not [e for e in allow if f"/{store}/" in e]
 
     def test_readonly_settings_ask_for_the_seven_tools(self, default_cell: Path) -> None:
         """A read-only login authors in its own store: asked, like every tier."""

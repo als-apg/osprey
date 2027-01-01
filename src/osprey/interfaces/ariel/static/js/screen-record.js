@@ -313,7 +313,7 @@ function recordedText(recorded) {
  * @returns {string} HTML string
  */
 function renderSignal(curve, digest, mixed) {
-  const { channel, recorded, reference, counts } = curve;
+  const { channel, xChannel, recorded, reference, counts } = curve;
   // A recorded curve's label also holds a time, in UTC.
   const name = (recorded && channel) || curve.label || channel || '';
   const notes = [];
@@ -321,6 +321,8 @@ function renderSignal(curve, digest, mixed) {
   if (curve.role === 'reference') notes.push('Reference');
   if (!channel) notes.push('Formula');
   else if (!name.includes(channel)) notes.push(channel);
+  // An entry of an earlier release does not have the key.
+  if (xChannel) notes.push(`Against ${xChannel}`);
   if (recorded) notes.push(`From ${recordedText(recorded)}`);
   else if (mixed) notes.push(`Taken in this view, ${originText(digest)}`);
   // The state is the channel's at the time of logging, not that of older data.

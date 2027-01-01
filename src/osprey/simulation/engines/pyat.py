@@ -118,6 +118,7 @@ __all__ = [
     "response_matrix",
     "served_settings",
     "start_values",
+    "steered_planes",
     "take_inputs",
     "undefined",
 ]
@@ -199,6 +200,11 @@ OPTICS_AXES: dict[str, int] = {"x": 0, "y": 1}
 
 #: The plane each ``index`` 0 and 1 names, for a kick and for an optics output.
 _INDEX_PLANES: dict[int, str] = {0: "x", 1: "y"}
+
+#: How near, relative to the larger, the two parts of a rolled element's kick
+#: are for it to steer no one plane: 0.3 degrees of roll either side of an even
+#: split, which only a deck that means an even split comes near.
+_EVEN_SPLIT = 0.01
 
 #: The kind of device an element attribute drives, for the attributes that
 #: are not a strength's polynomial coefficient.
@@ -1344,6 +1350,72 @@ def describe(wiring_record: Any) -> Mapping[str, Any]:
     raise ValueError(
         f"{field(wiring_record, 'address')} is no setpoint, monitor, readback or optics output"
     )
+
+
+def steered_planes(deck: Deck, wiring: Iterable[Any]) -> dict[str, str | None]:
+    """The plane each kick acts in where the deck's roll turns it out of its own.
+
+    :func:`describe` states a kick's own axis, ``KickAngle`` index 0 ``x`` and
+    index 1 ``y``. The kick of a rolled element leaves it turned by the
+    element's exit rotation ``R2``: a quarter turn steers the other plane.
+    The plane is the one that takes the larger part of the kick: the element's
+    own axis up to a roll of 45 degrees and the other beyond it. That holds for
+    a corrector and for a bend of any strength rolled with its reference frame,
+    one that bends out of the plane. A bend rolled as an alignment error
+    (``tilt``, the frame level) carries its own angle in ``R2``, so its coils
+    change later and not together: index 0 at 45.6 and index 1 at 45.3 degrees
+    on a bend of 0.3 rad, at 52.6 and 48.7 on one of 1 rad. In between both
+    steer ``x``. A kick whose two parts are equal within :data:`_EVEN_SPLIT` steers no one
+    plane. The parts of a kick over several elements are summed by the size of
+    each element's weight; one whose every weight is zero kicks in neither
+    plane and keeps its own. Only the element's own rotation is read: a kick
+    turned by separate elements around it keeps the plane :func:`describe`
+    states.
+
+    Args:
+        deck: The lattice file.
+        wiring: The model's wiring records, each element once in the deck.
+
+    Returns:
+        ``{record id: plane}`` for each record whose plane is not the one
+        :func:`describe` states, ``None`` for one that steers no one plane.
+
+    Raises:
+        ElementStop: ``engine-invalid`` when a kicked element is absent from
+            the deck or named more than once.
+    """
+    loaded = _load(deck)
+    turned: dict[str, str | None] = {}
+    for record in wiring:
+        block = field(record, "engine")
+        own = _steered_plane(block)
+        if own is None:
+            continue
+        axis = int(field(block, "index"))
+        record_id = str(field(record, "id"))
+        parts = [0.0, 0.0]
+        for element, weight in zip(_target(record)[0], _weights(record), strict=True):
+            index = _element_index(loaded, deck, element, record_id, "wiring")
+            horizontal, vertical = _turned_kick(loaded.lattice[index], axis)
+            parts[0] += abs(weight * horizontal)
+            parts[1] += abs(weight * vertical)
+        if not any(parts):
+            continue
+        if math.isclose(*parts, rel_tol=_EVEN_SPLIT):
+            turned[record_id] = None
+        elif (plane := _INDEX_PLANES[parts.index(max(parts))]) != own:
+            turned[record_id] = plane
+    return turned
+
+
+def _turned_kick(element: Any, axis: int) -> tuple[float, float]:
+    """A unit kick along an element's own ``axis``, as horizontal and vertical parts outside it."""
+    rotation = getattr(element, "R2", None)
+    if rotation is None:
+        return (1.0, 0.0) if axis == 0 else (0.0, 1.0)
+    # R2 turns (x, x', y, y', ...) from the element's axes to the deck's.
+    column = 2 * axis + 1
+    return float(rotation[1][column]), float(rotation[3][column])
 
 
 def served_settings(settings: Any, carry: Callable[[str], str]) -> Any:

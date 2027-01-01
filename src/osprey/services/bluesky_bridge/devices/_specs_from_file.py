@@ -70,7 +70,7 @@ line naming the document and its version::
             value_type: waveform   # optional
             shape: [1024]          # optional
 
-``yaml.safe_load`` parses it, so a ``.json`` file is read by the same code
+A YAML loader parses it, so a ``.json`` file is read by the same code
 path. Nothing here splits a value on any character, which is the point of the
 format: EPICS PV names may contain commas (16 of the bundled demo tree's BTS
 quadrupoles do), and the env-var channel this replaced used commas as its
@@ -99,6 +99,7 @@ from typing import Any
 
 import yaml
 
+from osprey_connectors import yaml_loader
 from osprey_connectors.command import CommandAct
 
 from .specs import DetectorSpec, DeviceSpecs, ReadableSpec, SettableSpec, TriggerableSpec
@@ -438,7 +439,7 @@ def _load_document(path: Path) -> Any:
         logger.warning("device file %s could not be read (%s); no devices built", path, exc)
         return None
     try:
-        return yaml.safe_load(raw)
+        return yaml_loader.safe_load(raw)
     except yaml.YAMLError as exc:
         logger.warning("device file %s is not valid YAML/JSON (%s); no devices built", path, exc)
         return None
@@ -1083,7 +1084,7 @@ def validate_device_document(doc: Any) -> list[str]:
     and refuses to stage a file that reports anything. It reports every problem
     it finds rather than the first, each naming its section and index so a
     13k-entry file can be repaired without bisecting it, and it never raises —
-    the caller may hand it any object ``yaml.safe_load`` could return.
+    the caller may hand it any object a YAML loader could return.
 
     An empty (``None``) or partial document is *valid*: a device file may
     legitimately list only readables, or nothing at all. Unknown keys are not,

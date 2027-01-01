@@ -9,14 +9,17 @@ root ``tests/conftest.py`` needs the same answer to gate the lanes on a
 credential, and one conftest importing another is not a seam worth opening.
 """
 
+import functools
 import json
 import os
+import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+from osprey.agent_runner.clean_env import CLAUDE_LOGIN_TOKEN_ENV as CLAUDE_LOGIN_TOKEN_ENV
 from osprey.profiles.providers import PROVIDERS_FILENAME, load_provider_catalog
 
 #: Environment variable naming the provider the build-and-run e2e lanes drive.
@@ -104,6 +107,52 @@ def e2e_provider() -> str:
     if selected:
         return selected
     raise RuntimeError(provider_refusal())
+
+
+def runs_on_claude_login() -> bool:
+    """Whether this run's agent signs in with a Claude login instead of a key.
+
+    The rule is the product's own: a provider whose adapter declares
+    ``supports_interactive_login`` launches on the login when its key variable
+    is unset. A run that names such a provider and holds no key for it is a
+    login run; nothing else selects one. A run that named no provider is not.
+    """
+    from osprey.models.provider_registry import PROVIDER_API_KEYS, get_provider_registry
+
+    try:
+        provider = e2e_provider()
+    except RuntimeError:
+        return False
+    key_var = PROVIDER_API_KEYS.get(provider)
+    if not key_var or os.environ.get(key_var):
+        return False
+    adapter = get_provider_registry().get_provider(provider)
+    return bool(adapter is not None and adapter.supports_interactive_login)
+
+
+@functools.cache
+def claude_signed_in() -> bool:
+    """Whether Claude Code on this host holds a Claude login.
+
+    True when the login token is in the environment, or when the CLI itself
+    reports a ``claude.ai`` sign-in. Asked once per session. Never raises: a
+    missing CLI or an unreadable answer reads as not signed in.
+    """
+    if os.environ.get(CLAUDE_LOGIN_TOKEN_ENV):
+        return True
+    env = {name: value for name, value in os.environ.items() if name != "CLAUDECODE"}
+    try:
+        status = subprocess.run(
+            ["claude", "auth", "status"], capture_output=True, text=True, timeout=30, env=env
+        )
+        report = json.loads(status.stdout)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return False
+    return (
+        isinstance(report, dict)
+        and report.get("loggedIn") is True
+        and report.get("authMethod") == "claude.ai"
+    )
 
 
 def declared_supports_images(provider: str) -> bool | None:

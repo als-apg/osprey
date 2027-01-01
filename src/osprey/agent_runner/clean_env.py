@@ -130,7 +130,16 @@ _TELEMETRY_SWITCHES: frozenset[str] = frozenset(
 # that carries the stripped prefix, kept on every launch path.
 _NONESSENTIAL_TRAFFIC_SWITCH = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"
 
-_KEPT_PREFIXED: frozenset[str] = _TELEMETRY_SWITCHES | {_NONESSENTIAL_TRAFFIC_SWITCH}
+#: The long-lived token ``claude setup-token`` issues: how a host without a
+#: browser signs in to a Claude subscription. It carries the stripped prefix but
+#: is the operator's credential, as a provider key is, so a provider that
+#: launches on a login keeps it on every launch path.
+CLAUDE_LOGIN_TOKEN_ENV = "CLAUDE_CODE_OAUTH_TOKEN"  # noqa: S105 -- names an environment variable, holds no secret
+
+_KEPT_PREFIXED: frozenset[str] = _TELEMETRY_SWITCHES | {
+    _NONESSENTIAL_TRAFFIC_SWITCH,
+    CLAUDE_LOGIN_TOKEN_ENV,
+}
 
 
 #: Set in the environment of every Claude Code process OSPREY starts. The CLI
@@ -178,8 +187,9 @@ def strip_claude_code_env(env: dict[str, str]) -> dict[str, str]:
     detection, entrypoint tracking, beta flags) so a nested launch does not
     inherit the parent session's markers. The telemetry switches (every
     ``CLAUDE_CODE_*`` member of ``TELEMETRY_ENV_VARS``: the master switch and
-    the tracing switch) and ``CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`` are
-    preserved so both survive on the operator and PTY paths. ``OTEL_*`` keys do not carry the stripped
+    the tracing switch), ``CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`` and the
+    login token (:data:`CLAUDE_LOGIN_TOKEN_ENV`) are preserved so they survive
+    on the operator and PTY paths. ``OTEL_*`` keys do not carry the stripped
     prefix and therefore pass through untouched.
 
     Args:

@@ -337,7 +337,8 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
         "archiver of a deployment that keeps no history: every read is empty'))",
     ),
     # The engine hook that declares a model's errors, renamed with the scenario key,
-    # and the optional value an engine states its deck format with (additive).
+    # the optional value an engine states its deck format with, and the optional
+    # function that states the plane a rolled element's kick acts in (additive).
     "osprey_connectors.simulation.engines.OPTIONAL_NAMES": (
         "Attribute value was changed: (*TIME_CONTRACT, 'deck_length', "
         "'deckless_start_values', 'describe_input', 'element_index', 'error_text', "
@@ -346,7 +347,7 @@ ACCEPTED_CHANGES: dict[str, tuple[str, ...]] = {
         "'REFUSAL_ERRORS', 'SOLVE_ERRORS') -> (*TIME_CONTRACT, 'deck_format', 'deck_length', "
         "'deckless_start_values', 'describe_input', 'element_index', 'error_text', "
         "'error_variables', 'polynomial_kicks', 'readout', 'response_matrix', "
-        "'scenario_stops', 'served_settings', 'take_inputs', 'undefined', "
+        "'scenario_stops', 'served_settings', 'steered_planes', 'take_inputs', 'undefined', "
         "'REFUSAL_ERRORS', 'SOLVE_ERRORS')",
     ),
     # The view's scenarios carry resolved errors in place of faults (schema 4),

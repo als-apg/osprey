@@ -10,7 +10,7 @@
 rows:
   # --- format stamps -------------------------------------------------------
   - name: deployment-format
-    value: 58
+    value: 60
     written_by: deployment stamp (.osprey/format)
     defined: {entries: src/osprey/upgrade/entries, row: deployment}
     readers: osprey upgrade --check compares the stamp with the number the shipped entries reach

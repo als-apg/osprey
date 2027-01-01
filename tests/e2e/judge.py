@@ -4,7 +4,10 @@ The judge receives workflow execution results and plain-text expectations,
 then uses an LLM to evaluate whether the workflow succeeded.
 """
 
+import json
 import os
+import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeVar
@@ -13,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from osprey.models import get_chat_completion
 from tests.e2e import refusals
+from tests.e2e.provider import runs_on_claude_login
 
 #: How many times the judge is asked for a verdict before an unreadable reply
 #: is the answer. Two retries absorb a model that formats one reply in three
@@ -59,6 +63,65 @@ def _default_provider_config(provider: str) -> dict[str, str] | None:
             return None
         return {"api_key": api_key, "base_url": base_url}
     return None
+
+
+#: How long one judge question may take through the Claude Code CLI.
+CLAUDE_CODE_JUDGE_TIMEOUT_S = 300
+
+
+def _ask_claude_code(prompt: str, output_model: type[_Reply], model: str) -> _Reply:
+    """Put one judge question to *model* through the Claude Code CLI.
+
+    A run whose agent signs in with a Claude login holds no API key, and the
+    login reaches a model only through Claude Code. So the judge of such a run
+    asks through the CLI in print mode: no tools, no settings, no saved
+    session, and the reply held to *output_model*'s JSON schema by the CLI.
+
+    Raises:
+        RuntimeError: when the CLI fails or answers without a structured reply.
+    """
+    env = {name: value for name, value in os.environ.items() if name != "CLAUDECODE"}
+    command = [
+        "claude",
+        "-p",
+        "--model",
+        model,
+        "--output-format",
+        "json",
+        "--json-schema",
+        json.dumps(output_model.model_json_schema()),
+        "--tools",
+        "",
+        "--setting-sources",
+        "",
+        "--no-session-persistence",
+        "--system-prompt",
+        "You evaluate test results and reply in the requested structure.",
+    ]
+    with tempfile.TemporaryDirectory() as empty:
+        done = subprocess.run(
+            command,
+            input=prompt,
+            capture_output=True,
+            text=True,
+            timeout=CLAUDE_CODE_JUDGE_TIMEOUT_S,
+            env=env,
+            cwd=empty,
+        )
+    try:
+        reply = json.loads(done.stdout)
+    except ValueError:
+        reply = None
+    if done.returncode != 0 or not isinstance(reply, dict):
+        said = (done.stdout or done.stderr).strip()[-2000:]
+        raise RuntimeError(f"the Claude Code judge ({model}) gave no structured reply: {said}")
+    structured = reply.get("structured_output")
+    if structured is None:
+        # The model answered in prose and filled no schema: an unreadable
+        # verdict, which the caller asks for again like any other.
+        said = str(reply.get("result"))[:2000]
+        raise ValueError(f"{UNPARSED_VERDICT} from the Claude Code judge ({model}): {said}")
+    return output_model.model_validate(structured)
 
 
 class JudgeEvaluation(BaseModel):
@@ -208,8 +271,11 @@ class LLMJudge:
         is raised as it comes: a gateway that refuses or a model that is
         missing is not a sampling accident.
         """
+        on_login = runs_on_claude_login()
         for attempt in range(1, JUDGE_ATTEMPTS + 1):
             try:
+                if on_login:
+                    return _ask_claude_code(full_prompt, output_model, self.model)
                 return get_chat_completion(
                     message=full_prompt,
                     provider=self.provider,

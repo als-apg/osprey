@@ -203,7 +203,8 @@ def _curve_digests(data: dict[str, Any]) -> list[dict[str, Any]]:
     """The curves of a tool record in order; a trail only counts in its parent's ``trails``.
 
     ``connected`` is ``None`` for a formula, and for a channel the record lists with more
-    than one state.
+    than one state. ``xChannel`` is the name of the channel a curve was taken against, or
+    ``None``.
     """
     states: dict[str, set[bool | None]] = {}
     for channel in data["channels"]:
@@ -214,6 +215,9 @@ def _curve_digests(data: dict[str, Any]) -> list[dict[str, Any]]:
         found = states.get(name, set()) if name is not None else set()
         return next(iter(found)) if len(found) == 1 else None
 
+    def x_channel(stated: dict[str, Any] | None) -> str | None:
+        return None if stated is None else stated["name"]
+
     def reference(curve: dict[str, Any]) -> dict[str, Any] | None:
         stated = curve["reference"]
         keys = ("kind", "channel", "seconds", "time", "recorded")
@@ -223,6 +227,7 @@ def _curve_digests(data: dict[str, Any]) -> list[dict[str, Any]]:
         {
             "label": curve["label"],
             "channel": curve["channel"],
+            "xChannel": x_channel(curve["xChannel"]),
             "role": curve["role"],
             "connected": connected(curve["channel"]),
             "time": curve["time"],

@@ -69,11 +69,12 @@ BUILD_HOOKS = frozenset(
         "scenario_stops",
         "served_settings",
         "polynomial_kicks",
+        "steered_planes",
     }
 )
 
 #: The hooks of those the views call, after the build.
-RENDER_HOOKS = frozenset({"served_settings", "polynomial_kicks"})
+RENDER_HOOKS = frozenset({"served_settings", "polynomial_kicks", "describe"})
 
 
 # -- the engine installed, in this Python and in the host ----------------------------
