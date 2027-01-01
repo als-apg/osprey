@@ -38,10 +38,10 @@ directory **outside** the repository:
 | File and directory names that are OSPREY's | Every other name, in paths too | The content of prose (rules, skills, knowledge pages, comments) |
 | Configuration keys and their nesting | Names, user names, e-mail addresses | The content of code, except the lines importing OSPREY |
 | List lengths, booleans, small numbers | Host names, addresses, ports, URLs | Secret files: listed by name, never opened |
-| Values that are OSPREY's own words (`provider: anthropic`) | Paths, channel names, free text, large numbers | Anything git does not track |
+| Values that are OSPREY's own words (`provider: anthropic`), and a release under a key ending in `version`, `release` or `tag` or in a package pin (`name==1.2.3`) | Paths, channel names, free text, large numbers | Anything git does not track |
 
-A value is kept only when it is in `scripts/vocabulary.txt.gz`, the list of words
-OSPREY itself ships. Everything else becomes a placeholder such as `x3fa9c1d2`.
+Apart from releases and small numbers, a value is kept only when it is in
+`scripts/vocabulary.txt.gz`, the list of words OSPREY itself ships. Everything else becomes a placeholder such as `x3fa9c1d2`.
 The same original gives the same placeholder in every file, so a user name in the
 roster still matches its folder, and a channel keeps its separators and a field
 suffix such as `.VAL`. Placeholders are made with a key in
