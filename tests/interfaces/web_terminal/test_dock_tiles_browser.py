@@ -1733,3 +1733,84 @@ def test_a_layout_applied_whole_ends_a_maximize(tmp_path, chromium_browser):
         again = _settle(page)
         _assert_same_rects(after, again, [a, b, c, TERMINAL])
         assert hub.errors == []
+
+
+# ---------------------------------------------------------------------------
+# A dock change keeps what a pane shows
+# ---------------------------------------------------------------------------
+
+#: Fill the chat log with 200 rows and scroll it: to its end, or to a stated
+#: offset. The rows are one fixed-height line each, or with `wrap` a paragraph
+#: as wide as the pane, which takes more lines in a narrower one. Returns false when the page has
+#: no chat log.
+_FILL_CHAT_JS = """
+([top, wrap]) => {
+  const log = document.querySelector('.op-messages');
+  if (!log) return false;
+  log.replaceChildren(...Array.from({ length: 200 }, (_, i) => {
+    const row = document.createElement('div');
+    row.textContent = wrap ? `line ${i} ` + 'word '.repeat(60) : `line ${i}`;
+    row.style.cssText = wrap
+      ? 'flex:none;width:100%'
+      : 'flex:none;height:20px;white-space:nowrap;overflow:hidden';
+    return row;
+  }));
+  log.scrollTop = top === null ? log.scrollHeight : top;
+  return true;
+}
+"""
+
+_CHAT_SCROLL_JS = """
+() => {
+  const log = document.querySelector('.op-messages');
+  return {
+    top: log.scrollTop,
+    below: log.scrollHeight - log.scrollTop - log.clientHeight,
+    height: log.scrollHeight,
+  };
+}
+"""
+
+
+def _chat_scroll(page: Page) -> dict:
+    return page.evaluate(_CHAT_SCROLL_JS)
+
+
+def test_a_dock_change_keeps_the_chat_where_it_was_scrolled(tmp_path, chromium_browser):
+    """Opening and closing a panel leaves the chat log showing what it showed.
+
+    A log scrolled back to read stays on the same lines. A log read at its end
+    is still at its end, so new output is still followed.
+    """
+    with _hub(tmp_path) as hub:
+        page = _open(chromium_browser, hub)
+        a, b = S("a"), S("b")
+
+        # Scrolled back to read: the same lines after a panel opens, after
+        # another replaces it, and after that one closes.
+        assert page.evaluate(_FILL_CHAT_JS, [1200, False]), "the page has no chat log"
+        assert _chat_scroll(page)["top"] == 1200
+        for key in (a, b):
+            rail_entry(page, key, enabled_only=True).click()
+            _settle_until(page, lambda s, key=key: key in _docked(s))
+            expect(_iframe(page, key)).to_be_visible(timeout=5_000)
+            assert _chat_scroll(page)["top"] == 1200
+        bar = _bar(page, b)
+        bar.hover()
+        bar.locator(".tile-tab-close").click()
+        alone = _settle_until(page, lambda s: b not in _docked(s))
+        assert alone["shape"] == TERMINAL, alone["shape"]
+        assert _chat_scroll(page)["top"] == 1200
+
+        # At the end: still at the end after a panel opens beside it. The pane
+        # is narrower then, so its paragraphs are longer and the end further down.
+        assert page.evaluate(_FILL_CHAT_JS, [None, True])
+        before = _chat_scroll(page)
+        assert before["top"] > 1000 and before["below"] < 1, before
+        rail_entry(page, a, enabled_only=True).click()
+        _settle_until(page, lambda s: a in _docked(s))
+        expect(_iframe(page, a)).to_be_visible(timeout=5_000)
+        after = _chat_scroll(page)
+        assert after["height"] > before["height"] + 100, (before, after)
+        assert after["below"] < 1, after
+        assert hub.errors == []
