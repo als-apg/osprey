@@ -943,10 +943,25 @@ the next build with the file’s scenarios.</p>
 <p><code class="docutils literal notranslate"><span class="pre">validate</span></code> runs every check <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> makes. For each model whose
 export carried a response matrix it also compares that matrix with the one the
 imported model computes, and prints one <code class="docutils literal notranslate"><span class="pre">response</span> <span class="pre">check</span> <span class="pre">&lt;model&gt;:</span> <span class="pre">…</span></code> line. A
-failing check exits 1. When the check left rows out of the comparison, a second
-line for that model follows on stderr, giving the number of rows left out and
-the count per reason (unwired, no width, unsolved, table calibration); it does
-not change the verdict or the exit code:</p>
+failing check exits 1. A corrector is judged on the monitors of the plane it
+steers, which on an element the deck rolls is not the element’s own axis; one
+rolled halfway is judged on both. A corrector the export states a sizable
+response of and no block judges fails the check
+(<code class="docutils literal notranslate"><span class="pre">correctors</span> <span class="pre">not</span> <span class="pre">judged</span> <span class="pre">&lt;n&gt;:</span> <span class="pre">&lt;setpoint&gt;,</span> <span class="pre">…</span></code>), and so does an export whose
+blocks are all unjudged (<code class="docutils literal notranslate"><span class="pre">judged</span> <span class="pre">blocks</span> <span class="pre">0</span></code>). An export the exporter refused,
+as for a machine with no stored response, is not checked and fails nothing; its
+line gives the exporter’s reason:</p>
+<p><code class="docutils literal notranslate"><span class="pre">response</span> <span class="pre">check</span> <span class="pre">&lt;model&gt;:</span> <span class="pre">not</span> <span class="pre">checked,</span> <span class="pre">the</span> <span class="pre">export</span> <span class="pre">was</span> <span class="pre">refused:</span> <span class="pre">&lt;reason&gt;</span></code></p>
+<p>A corrector whose exported signs mostly disagree with the model’s is set aside
+as reversed and not counted in its block. One line per model says how many
+there are and names the first three of each block. Look at each one: either the
+wiring and the export state opposite polarities, or the deck wrongly rolls the
+corrector by about half a turn.</p>
+<p><code class="docutils literal notranslate"><span class="pre">response</span> <span class="pre">check</span> <span class="pre">&lt;model&gt;:</span> <span class="pre">reversed</span> <span class="pre">columns</span> <span class="pre">set</span> <span class="pre">aside</span> <span class="pre">&lt;n&gt;</span> <span class="pre">(&lt;monitor</span> <span class="pre">family&gt;/&lt;corrector</span> <span class="pre">family&gt;</span> <span class="pre">&lt;n&gt;:</span> <span class="pre">&lt;setpoint&gt;,</span> <span class="pre">…)</span></code></p>
+<p>When the check left rows out of the comparison, a further line for that model
+gives the number of rows left out and the count per reason (unwired, no width,
+unsolved, table calibration). Neither line changes the verdict or the exit
+code, and both go to stderr:</p>
 <p><code class="docutils literal notranslate"><span class="pre">response</span> <span class="pre">check</span> <span class="pre">&lt;model&gt;:</span> <span class="pre">left</span> <span class="pre">out</span> <span class="pre">&lt;n&gt;</span> <span class="pre">rows</span> <span class="pre">(&lt;k&gt;</span> <span class="pre">unwired,</span> <span class="pre">&lt;j&gt;</span> <span class="pre">no</span> <span class="pre">width,</span> <span class="pre">&lt;u&gt;</span> <span class="pre">unsolved,</span> <span class="pre">&lt;t&gt;</span> <span class="pre">table</span> <span class="pre">calibration)</span></code></p>
 <p>The check converts a monitor reading to position with one slope, taken at the
 centred beam. That is exact for a straight-line (gain and offset) calibration;

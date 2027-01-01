@@ -780,7 +780,13 @@ one input or a weighted one.</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">engine_role</span></code> is <code class="docutils literal notranslate"><span class="pre">setpoint</span></code>, <code class="docutils literal notranslate"><span class="pre">readback</span></code>, <code class="docutils literal notranslate"><span class="pre">monitor</span></code> or <code class="docutils literal notranslate"><span class="pre">output</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">plane</span></code> is <code class="docutils literal notranslate"><span class="pre">x</span></code> or <code class="docutils literal notranslate"><span class="pre">y</span></code> for a record that steers or reads one
-transverse plane, else <code class="docutils literal notranslate"><span class="pre">None</span></code>.</p></li>
+transverse plane, else <code class="docutils literal notranslate"><span class="pre">None</span></code>. <code class="docutils literal notranslate"><span class="pre">describe</span></code> reads no deck, so on an
+element the deck rolls it states the element’s own axis. The optional
+<code class="docutils literal notranslate"><span class="pre">steered_planes(deck,</span> <span class="pre">wiring)</span></code> returns <code class="docutils literal notranslate"><span class="pre">{record</span> <span class="pre">id:</span> <span class="pre">plane}</span></code> for each
+record that steers another plane than that, such as a trim on a bend
+rolled a quarter turn, and the build writes its plane instead. The pyAT
+engine names the plane that takes the larger part of the kick, and
+<code class="docutils literal notranslate"><span class="pre">None</span></code> for a kick whose two parts are equal within 1 percent.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">refresh</span></code> is <code class="docutils literal notranslate"><span class="pre">pass</span></code> for a value each write’s solve updates,
 <code class="docutils literal notranslate"><span class="pre">periodic</span></code> for one only the periodic solve publishes, <code class="docutils literal notranslate"><span class="pre">fast</span></code> for one
 read at the fast period, or <code class="docutils literal notranslate"><span class="pre">event</span></code> for one that changes with each

@@ -568,6 +568,7 @@
     <span class="s2">&quot;response_matrix&quot;</span><span class="p">,</span>
     <span class="s2">&quot;scenario_stops&quot;</span><span class="p">,</span>
     <span class="s2">&quot;served_settings&quot;</span><span class="p">,</span>
+    <span class="s2">&quot;steered_planes&quot;</span><span class="p">,</span>
     <span class="s2">&quot;take_inputs&quot;</span><span class="p">,</span>
     <span class="s2">&quot;undefined&quot;</span><span class="p">,</span>
     <span class="s2">&quot;REFUSAL_ERRORS&quot;</span><span class="p">,</span>
@@ -672,6 +673,11 @@
 <span class="sd">                                            view serves it under, relative to its copy</span>
 <span class="sd">                                            of the deck; called at facility build,</span>
 <span class="sd">                                            without a deck load</span>
+<span class="sd">    ``steered_planes(deck, wiring)``        ``{record id: plane}``: the plane of each     every record&#39;s plane is the one</span>
+<span class="sd">                                            record whose element the deck rolls so that   ``describe`` states</span>
+<span class="sd">                                            it steers another plane than ``describe``,</span>
+<span class="sd">                                            which reads no deck, states; ``None`` for</span>
+<span class="sd">                                            one that steers no one plane</span>
 <span class="sd">    ``take_inputs(model, inputs, t_s,``     stores ``inputs``: one pair                   the build refuses a model that declares</span>
 <span class="sd">    ``*, baseline)``                        ``(input_record, value)`` per declared        inputs</span>
 <span class="sd">                                            input, the record its ``{address, engine}``</span>

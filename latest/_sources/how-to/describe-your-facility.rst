@@ -1447,7 +1447,9 @@ groups is one pyAML array named after the role. A magnet role (``hcor``,
 ``vcor``, ``quad``, ``sext``) holds the setpoints of its devices that set a
 magnet, those the model wires to a lattice element; a written input wired with
 no element, such as an input a supply sums into its setpoint, is no member,
-unless its channel names the magnet in ``endpoint_of``.
+unless its channel names the magnet in ``endpoint_of``. A steerer on an element
+the deck rolls is in the role of the plane that takes the larger part of its
+kick; one that ends in no corrector role prints a ``steerer-left-out`` warning.
 The build stops on a magnet
 role naming a setpoint that supplies a device that is no corrector, quadrupole,
 sextupole or

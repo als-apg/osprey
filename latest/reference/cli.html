@@ -1681,10 +1681,15 @@ rest; <code class="docutils literal notranslate"><span class="pre">--all-limits<
 the exit code included, and a finding with no address is not printed. A clean tree exits 0, and each model with
 a kept <code class="docutils literal notranslate"><span class="pre">imported/mml/&lt;model&gt;.response.json</span></code> prints one
 <code class="docutils literal notranslate"><span class="pre">response</span> <span class="pre">check</span> <span class="pre">&lt;model&gt;:</span> <span class="pre">…</span></code> line on stderr, pass or fail; a failing check
-exits 1 before the render. When the check left rows out of the comparison,
-a second line for that model follows on stderr, giving the number of rows
-left out and the count per reason (unwired, no width, unsolved, table
-calibration); it does not change the verdict or the exit code:
+exits 1 before the render. An export the exporter refused prints
+<code class="docutils literal notranslate"><span class="pre">response</span> <span class="pre">check</span> <span class="pre">&lt;model&gt;:</span> <span class="pre">not</span> <span class="pre">checked,</span> <span class="pre">the</span> <span class="pre">export</span> <span class="pre">was</span> <span class="pre">refused:</span> <span class="pre">&lt;reason&gt;</span></code>
+and fails nothing. When the check set correctors aside as reversed, or left
+rows out of the comparison, a further line for that model follows on stderr;
+neither changes the verdict or the exit code. The first gives the number of
+columns set aside, in all and per block, and names the first three of each:
+<code class="docutils literal notranslate"><span class="pre">response</span> <span class="pre">check</span> <span class="pre">&lt;model&gt;:</span> <span class="pre">reversed</span> <span class="pre">columns</span> <span class="pre">set</span> <span class="pre">aside</span> <span class="pre">&lt;n&gt;</span> <span class="pre">(&lt;monitor</span> <span class="pre">family&gt;/&lt;corrector</span> <span class="pre">family&gt;</span> <span class="pre">&lt;n&gt;:</span> <span class="pre">&lt;setpoint&gt;,</span> <span class="pre">…)</span></code>.
+The other gives the number of rows left out and the count per reason
+(unwired, no width, unsolved, table calibration):
 <code class="docutils literal notranslate"><span class="pre">response</span> <span class="pre">check</span> <span class="pre">&lt;model&gt;:</span> <span class="pre">left</span> <span class="pre">out</span> <span class="pre">&lt;n&gt;</span> <span class="pre">rows</span> <span class="pre">(&lt;k&gt;</span> <span class="pre">unwired,</span> <span class="pre">&lt;j&gt;</span> <span class="pre">no</span> <span class="pre">width,</span> <span class="pre">&lt;u&gt;</span> <span class="pre">unsolved,</span> <span class="pre">&lt;t&gt;</span> <span class="pre">table</span> <span class="pre">calibration)</span></code>.
 Each model with a deck gets <code class="docutils literal notranslate"><span class="pre">length</span></code> (its beam path in metres) and
 <code class="docutils literal notranslate"><span class="pre">periodic</span></code> (<code class="docutils literal notranslate"><span class="pre">true</span></code> for a ring, <code class="docutils literal notranslate"><span class="pre">false</span></code> for a line) in the facility file,
@@ -1704,6 +1709,12 @@ A measurement kind no installed package registers, in a tree that mounts no
 machine root and lists no application and no dependency, prints one
 <code class="docutils literal notranslate"><span class="pre">facility:</span> <span class="pre">kind-deferred:</span> <span class="pre">measurement</span> <span class="pre">&lt;model&gt;</span> <span class="pre">—</span> <span class="pre">…;</span> <span class="pre">fix:</span> <span class="pre">…</span></code> warning, in
 <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and in this command; the exit code is unchanged.
+A steerer on an element the deck rolls that a corrector group holds and
+neither the <code class="docutils literal notranslate"><span class="pre">hcor</span></code> nor the <code class="docutils literal notranslate"><span class="pre">vcor</span></code> role does prints one
+<code class="docutils literal notranslate"><span class="pre">facility:</span> <span class="pre">steerer-left-out:</span> <span class="pre">device</span> <span class="pre">&lt;id&gt;</span> <span class="pre">—</span> <span class="pre">…;</span> <span class="pre">fix:</span> <span class="pre">…</span></code> warning, in
+<code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">build</span></code> and in this command; the exit code is unchanged. A coil
+that steers one plane prints none while the other coil of its element is in
+the role of that group.
 A group whose sources state different members prints one
 <code class="docutils literal notranslate"><span class="pre">members-disagree</span></code> warning naming which source states which member; the
 group carries them all.

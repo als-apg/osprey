@@ -1328,10 +1328,15 @@ The operator screens drawn from the built facility are written by
    the exit code included, and a finding with no address is not printed. A clean tree exits 0, and each model with
    a kept ``imported/mml/<model>.response.json`` prints one
    ``response check <model>: …`` line on stderr, pass or fail; a failing check
-   exits 1 before the render. When the check left rows out of the comparison,
-   a second line for that model follows on stderr, giving the number of rows
-   left out and the count per reason (unwired, no width, unsolved, table
-   calibration); it does not change the verdict or the exit code:
+   exits 1 before the render. An export the exporter refused prints
+   ``response check <model>: not checked, the export was refused: <reason>``
+   and fails nothing. When the check set correctors aside as reversed, or left
+   rows out of the comparison, a further line for that model follows on stderr;
+   neither changes the verdict or the exit code. The first gives the number of
+   columns set aside, in all and per block, and names the first three of each:
+   ``response check <model>: reversed columns set aside <n> (<monitor family>/<corrector family> <n>: <setpoint>, …)``.
+   The other gives the number of rows left out and the count per reason
+   (unwired, no width, unsolved, table calibration):
    ``response check <model>: left out <n> rows (<k> unwired, <j> no width, <u> unsolved, <t> table calibration)``.
    Each model with a deck gets ``length`` (its beam path in metres) and
    ``periodic`` (``true`` for a ring, ``false`` for a line) in the facility file,
@@ -1351,6 +1356,12 @@ The operator screens drawn from the built facility are written by
    machine root and lists no application and no dependency, prints one
    ``facility: kind-deferred: measurement <model> — …; fix: …`` warning, in
    ``osprey build`` and in this command; the exit code is unchanged.
+   A steerer on an element the deck rolls that a corrector group holds and
+   neither the ``hcor`` nor the ``vcor`` role does prints one
+   ``facility: steerer-left-out: device <id> — …; fix: …`` warning, in
+   ``osprey build`` and in this command; the exit code is unchanged. A coil
+   that steers one plane prints none while the other coil of its element is in
+   the role of that group.
    A group whose sources state different members prints one
    ``members-disagree`` warning naming which source states which member; the
    group carries them all.
