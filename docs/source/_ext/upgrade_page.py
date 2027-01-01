@@ -37,7 +37,7 @@ from check_upgrade_release import next_framework  # noqa: E402
 from release_history import ENTRIES, TAG_PREFIXES, HistoryUnavailable, entry_trees  # noqa: E402
 
 from osprey.version import is_release  # noqa: E402
-from osprey_facility.ledger import LedgerEntry, load_ledger  # noqa: E402
+from osprey_facility.ledger import LedgerEntry, check_ledger  # noqa: E402
 
 if TYPE_CHECKING:
     from sphinx.application import Sphinx
@@ -182,7 +182,7 @@ def _new_entries(repo: Path, baseline: str) -> list[LedgerEntry]:
     """The entries of both rows that *baseline* does not hold, each row in format order."""
     found: list[LedgerEntry] = []
     for row, directory in ENTRIES.items():
-        entries, errors = load_ledger(repo / directory, row)
+        entries, errors = check_ledger(repo / directory, row)
         if errors:
             raise PageError("\n".join(errors))
         held = entry_trees(repo, baseline, row)

@@ -144,9 +144,9 @@ def load_ledger(directory: Path, row: str) -> tuple[list[LedgerEntry], list[str]
     missing directory holds no entry. Hidden names are skipped; any other file
     beside the entry folders is an error.
 
-    An entry's examples and code are not looked at: :func:`check_ledger` does
-    that where entries are written, and code that is missing or does not run
-    stops the entry when it is asked.
+    An entry that lacks a file of its kind is an error. What its examples hold
+    and what its code imports are not looked at: :func:`check_ledger` does that
+    where entries are written.
     """
     return _load_ledger(directory, row, written=False)
 
@@ -305,9 +305,11 @@ def _check_folder(
 
     title = _title(folder, document, kind, problems)
 
-    if written and kind in _KINDS:
+    if kind in _KINDS:
         problems.extend(_check_slots(folder, kind))
-        problems.extend(_check_code(folder, kind, row))
+        if written:
+            problems.extend(_check_examples_of(folder, kind))
+            problems.extend(_check_code(folder, kind, row))
 
     if problems or not isinstance(kind, str) or not isinstance(note, str) or title is None:
         return None, problems
@@ -417,12 +419,15 @@ def _check_slots(folder: Path, kind: str) -> list[str]:
             problems.append(f"the entry is {kind}, so it holds `{slot}`; add it")
         elif kind != owner and present:
             problems.append(f"`{slot}` belongs only to {article} {owner} entry; remove it")
+    return problems
+
+
+def _check_examples_of(folder: Path, kind: str) -> list[str]:
     if kind == "notice":
         if (folder / "example").exists():
-            problems.append("a notice holds no `example/`; remove it")
-        return problems
-    problems.extend(_check_examples(folder / "example", kind))
-    return problems
+            return ["a notice holds no `example/`; remove it"]
+        return []
+    return _check_examples(folder / "example", kind)
 
 
 def _check_examples(example: Path, kind: str) -> list[str]:
