@@ -45,6 +45,7 @@ from tests.facility.test_response_check import (
     _with_rolled_correctors,
 )
 from tests.facility.test_rolled_steerer import _tree, _with_a_rolled_combined_corrector
+from tests.hooks.conftest import import_hook
 from tests.upgrade.entry_steps import write_files
 from tests.upgrade.test_upgrade_from_2026_11 import UNEDITED, _unpack, _upgrade_to_current
 
@@ -62,6 +63,7 @@ TERMINAL, ADMIN = "web.terminal", "web.config_panel.enabled"
         "058-line-tracks-one-turn",
         "059-steerer-role-follows-roll",
         "060-response-check-unjudged",
+        "061-display-lines-whole",
     ],
 )
 def test_the_entry_is_a_notice(folder: str) -> None:
@@ -362,3 +364,25 @@ def test_the_response_check_fails_on_a_rolled_corrector_of_reversed_polarity(
     verdict = judge(_compared(repo))
 
     assert (verdict.figure, verdict.passed) == ("columns not reversed 0 of 1", False)
+
+
+# --- 061-display-lines-whole --------------------------------------------------
+
+
+@pytest.mark.parametrize("item", [["SR:QF1", 2.0], {"SR:QF1": 2.0}], ids=["list", "mapping"])
+def test_an_item_past_the_twentieth_line_is_checked(item: object) -> None:
+    """2026.11.1 ignored the items after the twentieth."""
+    prompt_render = import_hook("osprey_prompt_render")
+    with pytest.raises(prompt_render.PromptTemplateError, match="display line 21 is a") as refused:
+        prompt_render.render_display_lines(["a line"] * 20 + [item])
+    assert not isinstance(refused.value, prompt_render.DisplayLinesNotShown)
+
+
+def test_the_limits_the_notice_states_are_the_cards() -> None:
+    """A line is counted escaped; over a limit the card says that it shows none."""
+    prompt_render = import_hook("osprey_prompt_render")
+    shown = prompt_render.render_display_lines(["x" * 200] * 500)
+    assert shown == ["x" * 200] * 500
+    for lines in (["x"] * 501, ["x" * 201], ["x" * 199 + "&"]):
+        with pytest.raises(prompt_render.DisplayLinesNotShown):
+            prompt_render.render_display_lines(lines)

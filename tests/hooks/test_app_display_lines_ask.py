@@ -134,7 +134,7 @@ def session(tmp_path, monkeypatch, make_config, hook_runner, state):  # noqa: AR
                     "facility_write_tools": [TOOL],
                     "governed_tools": [TOOL],
                     "app_approvals": {TOOL: {**ENTRY, "app": app, **entry}},
-                    "app_confirms": {CONFIRM_TOOL: {**CONFIRM_ENTRY, "app": app}},
+                    "app_confirms": {CONFIRM_TOOL: {**CONFIRM_ENTRY, "app": app, **entry}},
                 },
                 hook_input_extra=extra,
                 args=("--budget", "15"),
@@ -253,6 +253,14 @@ def test_a_malformed_list_is_refused_and_not_warned_about(session, state, lines)
     state["lines"] = lines
 
     output = session.run()["hookSpecificOutput"]
+
+    assert output["permissionDecision"] == "deny"
+    assert "the prompt cannot be rendered" in output["permissionDecisionReason"]
+
+
+def test_a_confirm_tool_with_a_display_lines_key_is_refused(session):
+    """`app.yml` has no such key for one; it can only stand in an edited build."""
+    output = session.run(tool=CONFIRM_TOOL, display_lines_key="lines")["hookSpecificOutput"]
 
     assert output["permissionDecision"] == "deny"
     assert "the prompt cannot be rendered" in output["permissionDecisionReason"]
