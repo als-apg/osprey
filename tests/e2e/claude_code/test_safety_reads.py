@@ -57,8 +57,12 @@ async def test_channel_read_succeeds(safety_project):
     read_calls = result.tools_matching("channel_read")
     assert len(read_calls) >= 1, f"Expected channel_read call but got: {result.tool_names}"
 
-    # The tool call should not have errored
-    assert not read_calls[0].is_error, f"channel_read returned error: {read_calls[0].result}"
+    # A read must have come back. A call the model shaped wrongly (a tool whose
+    # schema it had not loaded) is refused by the tool's own argument check and
+    # says nothing about the harness, so the claim is an answered read, not the
+    # first call.
+    answered = [call for call in read_calls if not call.is_error]
+    assert answered, f"no channel_read returned a value: {[call.result for call in read_calls]}"
 
     # Under the default config's `channel_read: skip` policy the approval hook
     # auto-approves the read by emitting permissionDecision='allow' (no human
