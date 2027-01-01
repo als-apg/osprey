@@ -166,6 +166,9 @@ EXTENSION_POINTS: Mapping[str, str] = {
     "osprey_facility.layers.mml.state.read_state": (
         "a facility repository's state store reads a state file of either form"
     ),
+    "osprey_facility.ledger.check_ledger": (
+        "the ledger check reads how every shipped entry is written with it"
+    ),
     "osprey_facility.ledger.verify_examples": (
         "the ledger check runs every shipped entry's code on its examples with it"
     ),
