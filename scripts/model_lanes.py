@@ -15,9 +15,9 @@ Subcommands:
     list        prints each model lane and the test modules it runs.
     run [LANE ...]
                 runs the named lanes, or all of them, and prints one line per
-                lane and every failed test with its reason. Each lane's pytest
-                log and JUnit report land in ``--out``. Exits 1 when a test
-                failed or errored, 0 otherwise.
+                lane, every failed test with its reason and every reason tests
+                were skipped for. Each lane's pytest log and JUnit report land
+                in ``--out``. Exits 1 when a test failed or errored, 0 otherwise.
 
 A lane needs what its CI job is given: images, a payload, a key of a service
 other than the model's. This command passes the environment through and sets
@@ -125,6 +125,8 @@ class Outcome(NamedTuple):
     skipped: int
     #: Each failed or errored test with the first line of its reason.
     failures: tuple[tuple[str, str], ...]
+    #: Each reason a test was skipped for, with how many tests gave it.
+    skips: tuple[tuple[str, int], ...]
 
 
 def read_report(report: Path) -> Outcome | None:
@@ -135,6 +137,7 @@ def read_report(report: Path) -> Outcome | None:
         return None
     passed = failed = skipped = 0
     failures: list[tuple[str, str]] = []
+    reasons: dict[str, int] = {}
     for case in root.iter("testcase"):
         bad = [child for child in case if child.tag in ("failure", "error")]
         if bad:
@@ -142,11 +145,13 @@ def read_report(report: Path) -> Outcome | None:
             reason = (bad[0].get("message") or bad[0].text or "").strip().splitlines()
             name = f"{case.get('classname')}::{case.get('name')}"
             failures.append((name, reason[0] if reason else ""))
-        elif any(child.tag == "skipped" for child in case):
+        elif skip := [child for child in case if child.tag == "skipped"]:
             skipped += 1
+            why = (skip[0].get("message") or "").strip().splitlines()
+            reasons[why[0] if why else ""] = reasons.get(why[0] if why else "", 0) + 1
         else:
             passed += 1
-    return Outcome(passed, failed, skipped, tuple(failures))
+    return Outcome(passed, failed, skipped, tuple(failures), tuple(reasons.items()))
 
 
 def read_token(path: str | None, environ: Mapping[str, str]) -> str | None:
@@ -221,6 +226,8 @@ def _run(options: argparse.Namespace, files: Sequence[str]) -> int:
         if outcome is None:
             clean = False
             continue
+        for why, count in outcome.skips:
+            print(f"model-lanes: SKIPPED {lane_id}: {count} tests: {why[:300]}")
         for name, reason in outcome.failures:
             clean = False
             print(f"model-lanes: FAILED {lane_id}: {name}: {reason[:300]}")

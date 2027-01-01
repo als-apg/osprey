@@ -95,6 +95,7 @@ def test_a_report_gives_the_counts_and_each_failure_with_its_reason(tmp_path: Pa
         ("tests.e2e.test_a::test_bad", "AssertionError: first line"),
         ("tests.e2e.test_a::test_broken", "up failed"),
     )
+    assert outcome.skips == (("no key", 1),)
 
 
 def test_a_lane_that_wrote_no_report_has_no_outcome(tmp_path: Path) -> None:
