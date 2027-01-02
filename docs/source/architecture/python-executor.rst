@@ -651,10 +651,15 @@ Two layers enforce the set:
 .. note::
 
    The workspace server's visualization sandbox is built from the same guard
-   with the verdict inverted --- nothing is reachable unless a directory says
-   so. It intercepts only ``open`` and ``io.open``, and ``io.open`` for write
-   modes alone. CPython routes ``pathlib`` through ``io.open``, so guarding
-   reads there would change what plotting code is allowed to *read* today.
+   with the verdict inverted: a path is refused unless it lies in a directory
+   the sandbox names. It intercepts the same entry points as the executor's
+   guard. Reads through ``io.open`` are the exception: they are checked for
+   secret files only. CPython routes ``pathlib`` through ``io.open``, so a
+   ``pathlib`` read of any other file passes. Plotting code can write to the
+   agent data directory, the run's execution folder, the temporary directory,
+   and ``.cache``, ``.config``, ``.local`` and ``.matplotlib`` in the home
+   directory. The project and the Python environment it runs on are read-only
+   to it, also when they lie in one of the last five.
 
 .. _python-executor-secrets-zone:
 
