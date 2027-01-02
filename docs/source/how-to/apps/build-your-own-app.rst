@@ -433,8 +433,11 @@ tool server's ``writes:``, so every call is judged as a write, in this order:
    ``display_lines_key``
       A key of that state holding lines to show under the prompt — one per
       channel for a write of several setpoints — so the operator sees every
-      setpoint the write will make. The card shows the first 20 and counts the
-      rest. This is the one way to show a list of the state: a
+      setpoint the write will make. The list is never cut: the card shows up to
+      500 lines of up to 200 characters each, counted once ``&``, ``<`` and
+      quotes are escaped. Over either limit it shows none of them, and a
+      ``LIST NOT SHOWN`` row ahead of your text says why; the person can still
+      approve. This is the one way to show a list of the state: a
       ``{{ state.<key> }}`` placeholder takes a single value.
    ``bind.state_fields``
       Values of the state copied into the call as ``approved_*`` fields: the
@@ -464,6 +467,36 @@ way. The approver on the record is ``human``, ``write_switch`` or
 The approval hook reads the entry from the render and never runs app code;
 the tool server re-checks with ``check_approved_call``; the backend checks the
 bound values against its state. Three checks, one declaration.
+
+**A yes to a prompt not shown whole.** A person can approve without having seen
+everything. What ``check_approved_call`` returns says so in ``ask_state``:
+
+- ``complete``: the prompt was shown whole.
+- ``warned``: the display lines were left out; a value over 500 characters, the
+  app's or the tool's name or the gateway address was cut; or the person was
+  asked in a terminal and the prompt was longer than a terminal 140 columns wide
+  shows. Such a prompt says that it is long and sends the person to the web chat,
+  which shows all of it.
+- ``None``: OSPREY cannot say that a person was asked, as at *allowed* or in a
+  dispatch job.
+
+OSPREY does not know how wide the person's terminal is. In one narrower than 140
+columns the end of a prompt can be out of view although the state is ``complete``.
+
+A ``warned`` call still runs. Refuse it in the tool when the write needs a
+person who read the whole list:
+
+.. code-block:: python
+
+   if bound.ask_state == "warned":
+       raise ApprovalRefused(
+           "prompt_not_whole",
+           "Not written: the prompt did not show every setpoint. Ask again in "
+           "the web chat, or write fewer at once.",
+       )
+
+Give the app and its tools short names that together take at most 38 characters.
+Longer ones can be cut on the card, and then every yes is ``warned``.
 
 **Dispatch jobs.** An agent run the event dispatcher starts has nobody to show
 a card to. A write tool that binds the backend's state never runs in such a
@@ -579,7 +612,7 @@ Every call of a confirm tool is put to the person at the terminal:
 The tool starts with ``check_approved_call``, as a write tool does. For a
 confirm tool it checks that the login offers the tool and that a person
 confirmed this call with these arguments, and refuses otherwise; the returned
-state has no ``approved_target``.
+state has no ``approved_target``, and its ``ask_state`` reads as for a write tool.
 
 .. code-block:: python
 

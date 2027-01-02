@@ -8,7 +8,8 @@ comment, another filter, a call, an index, arithmetic, a root other than
 ``input`` or ``state``, or a dotted walk into something that is not a mapping —
 refuses the whole template with :class:`PromptTemplateError`. No loops and no
 conditionals: per-item detail of the state arrives as display lines the
-application computed, which :func:`render_display_lines` escapes and caps.
+application computed, which :func:`render_display_lines` escapes and returns
+whole.
 
 A list or a mapping of the call's own ``input`` is listed under the prompt's
 text, one entry per line: a list of single values, a flat mapping, or a list of
@@ -23,10 +24,11 @@ such as a bidi override or a zero-width space, a line or paragraph separator, a
 private-use code point or one that is never drawn) becomes a visible ``\\x``
 token carrying its codepoint (:func:`escape_control`), so a value can never forge
 a line or reorder what the approver reads, and HTML specials but ``>`` become
-entities (:func:`escape_html`). Each value and each display line is capped on its own,
-never mid-escape, so the template's own text always shows; a prompt still over
-:data:`MAX_OUTPUT_CHARS` is refused rather than cut. The number of display lines
-is capped too.
+entities (:func:`escape_html`). Each value is capped on its own, never
+mid-escape, so the template's own text always shows; a prompt still over
+:data:`MAX_OUTPUT_CHARS` is refused rather than cut. Display lines are never cut:
+a list of more than :data:`MAX_DISPLAY_LINES`, or with a line of more than
+:data:`MAX_DISPLAY_LINE_CHARS` characters, raises :class:`DisplayLinesNotShown`.
 
 :func:`input_digest` is the one fixed recipe that binds an approval to the
 input it was shown: ``sha256(canonical_json({k: input[k] for k in over}))``.
@@ -45,6 +47,7 @@ import re
 from collections.abc import Iterable, Mapping
 
 __all__ = [
+    "DisplayLinesNotShown",
     "MAX_DISPLAY_LINES",
     "MAX_DISPLAY_LINE_CHARS",
     "MAX_LISTED_CHARS",
@@ -65,10 +68,10 @@ __all__ = [
 MAX_OUTPUT_CHARS = 4000
 #: Longest single substituted value once escaped, marker included.
 MAX_VALUE_CHARS = 500
-#: Longest single display line, marker included.
+#: Longest single display line once escaped; a list with a longer one is not shown.
 MAX_DISPLAY_LINE_CHARS = 200
-#: Most display lines shown; the rest are counted on one closing line.
-MAX_DISPLAY_LINES = 20
+#: Most display lines; a longer list is not shown.
+MAX_DISPLAY_LINES = 500
 #: Most entries of the input's lists and mappings one prompt lists; more are refused.
 MAX_LISTED_ENTRIES = 200
 #: Most characters those entries take once escaped; more are refused.
@@ -115,6 +118,13 @@ class PromptTemplateError(ValueError):
     """The template uses a construct the renderer refuses, or a value it cannot show."""
 
 
+class DisplayLinesNotShown(PromptTemplateError):
+    """The display lines are over a limit, so none of them is shown.
+
+    The message names the limit and quotes nothing of the lines.
+    """
+
+
 #: A backslash that would read as the start of a spelled-out character, on its own
 #: or with the text put after the value.
 _SPELLING_BACKSLASH = re.compile(r"\\(?=x|\Z)")
@@ -154,19 +164,22 @@ def escape_html(text: object) -> str:
     return html.escape(str(text), quote=True).replace("&gt;", ">")
 
 
-def _escaped_capped(text: str, limit: int) -> str:
-    """Escape *text* and cap it at *limit* characters, never splitting an escape."""
+def _escaped_capped(text: str) -> tuple[str, bool]:
+    """Escape *text* and cap it at :data:`MAX_VALUE_CHARS`, never splitting an escape.
+
+    Returns the text and whether it was cut.
+    """
     tokens = [escape_html(token) for token in _control_tokens(text)]
-    if sum(len(token) for token in tokens) <= limit:
-        return "".join(tokens)
-    budget = limit - len(TRUNCATION_MARK)
+    if sum(len(token) for token in tokens) <= MAX_VALUE_CHARS:
+        return "".join(tokens), False
+    budget = MAX_VALUE_CHARS - len(TRUNCATION_MARK)
     kept: list[str] = []
     for token in tokens:
         budget -= len(token)
         if budget < 0:
             break
         kept.append(token)
-    return "".join(kept) + TRUNCATION_MARK
+    return "".join(kept) + TRUNCATION_MARK, True
 
 
 def _scalar_text(value: object, where: str) -> str:
@@ -268,11 +281,14 @@ def render_prompt(
     *,
     input: Mapping[str, object],
     state: Mapping[str, object],
+    cut: list[str] | None = None,
 ) -> str:
     """Render *template* over *input* and *state*.
 
     A value that is missing or null, or sits under a null, takes the
-    placeholder's ``default``; without one, it refuses. Each value is escaped and capped at :data:`MAX_VALUE_CHARS`.
+    placeholder's ``default``; without one, it refuses. Each value is escaped
+    and capped at :data:`MAX_VALUE_CHARS`; the path of each one that was cut is
+    appended to *cut*, when given.
     A list or a mapping of *input* is listed in full under the text, and the
     text says so where the placeholder stands.
     Raises :class:`PromptTemplateError` for any refused construct, for a
@@ -285,6 +301,13 @@ def render_prompt(
     parts: list[str] = []
     listed: dict[str, list[str]] = {}
     pos = 0
+
+    def shown(text: str, path: str) -> str:
+        capped, was_cut = _escaped_capped(text)
+        if was_cut and cut is not None:
+            cut.append(path)
+        return capped
+
     for match in _PLACEHOLDER.finditer(template):
         parts.append(_literal(template[pos : match.start()]))
         pos = match.end()
@@ -297,12 +320,12 @@ def render_prompt(
         if not found or value is None:
             if default is None:
                 raise PromptTemplateError(f"{path!r} has no value and no default")
-            parts.append(_escaped_capped(default, MAX_VALUE_CHARS))
+            parts.append(shown(default, path))
             continue
         if path.startswith("input.") and isinstance(value, (Mapping, list)):
             parts.append(_list_input(value, path, listed))
             continue
-        parts.append(_escaped_capped(_scalar_text(value, path), MAX_VALUE_CHARS))
+        parts.append(shown(_scalar_text(value, path), path))
     parts.append(_literal(template[pos:]))
     rendered = "".join(parts)
     if len(rendered) > MAX_OUTPUT_CHARS:
@@ -316,21 +339,27 @@ def render_prompt(
 
 
 def render_display_lines(lines: object) -> list[str]:
-    """Escape and cap application-supplied display lines.
+    """Return every application-supplied display line, escaped, in order.
 
-    *lines* must be a list. The first :data:`MAX_DISPLAY_LINES` must be scalars;
-    each is escaped and capped to :data:`MAX_DISPLAY_LINE_CHARS`. The rest are
-    never rendered: one closing line counts them.
+    Raises :class:`PromptTemplateError` when *lines* is not a list or an item of
+    it is not a single value, and then :class:`DisplayLinesNotShown` for more
+    than :data:`MAX_DISPLAY_LINES` lines or an escaped line longer than
+    :data:`MAX_DISPLAY_LINE_CHARS`. The messages count lines from 1.
     """
     if not isinstance(lines, list):
         raise PromptTemplateError(f"display lines must be a list, not {type(lines).__name__}")
-    shown = [
-        _escaped_capped(_scalar_text(line, f"display line {i}"), MAX_DISPLAY_LINE_CHARS)
-        for i, line in enumerate(lines[:MAX_DISPLAY_LINES])
-    ]
-    hidden = len(lines) - MAX_DISPLAY_LINES
-    if hidden > 0:
-        shown.append(f"… {hidden} more line(s) not shown")
+    texts = [_scalar_text(line, f"display line {i}") for i, line in enumerate(lines, 1)]
+    if len(texts) > MAX_DISPLAY_LINES:
+        raise DisplayLinesNotShown(
+            f"there are {len(texts)} display lines, over {MAX_DISPLAY_LINES}"
+        )
+    shown = [escape_html(escape_control(text)) for text in texts]
+    for i, line in enumerate(shown, 1):
+        if len(line) > MAX_DISPLAY_LINE_CHARS:
+            raise DisplayLinesNotShown(
+                f"display line {i} is {len(line)} characters once escaped, "
+                f"over {MAX_DISPLAY_LINE_CHARS}"
+            )
     return shown
 
 

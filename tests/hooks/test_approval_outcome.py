@@ -155,12 +155,13 @@ def test_an_ask_leaves_a_stamp_keyed_by_the_tool_use_id(hook_runner, deployment)
     assert ask["tool_use_id"] == "toolu_ask1"
 
 
+@pytest.mark.parametrize("mode", ["default", "auto"])
 @pytest.mark.parametrize("event", ["PostToolUse", "PostToolUseFailure"])
 def test_an_outcome_files_approved_tells_the_model_and_consumes_the_stamp(
-    hook_runner, hook_module, deployment, event
+    hook_runner, hook_module, deployment, event, mode
 ):
     """A call that ran, or ran and failed, was approved: filed once, and the model is told."""
-    _ask(hook_runner, deployment, "toolu_ok")
+    _ask(hook_runner, deployment, "toolu_ok", permission_mode=mode)
     result = _after(hook_runner, deployment, event, "toolu_ok")
     assert result == _approved_note(hook_module, event)
 
@@ -169,7 +170,7 @@ def test_an_outcome_files_approved_tells_the_model_and_consumes_the_stamp(
     assert approved["reason"] == "executed"
     assert approved["subject"] == CHANNEL_WRITE
     assert approved["tool_use_id"] == ask["tool_use_id"] == "toolu_ok"
-    assert approved["detail"] == "approver=human mode=default"
+    assert approved["detail"] == f"approver=human mode={mode}"
     assert deployment.ask_stamps() == []
 
 
@@ -289,8 +290,8 @@ def test_ask_stamps_keep_their_own_ttl(hook_module, tmp_path):
 def test_the_note_is_withheld_where_the_prompt_was_not_put_to_a_person(hook_runner, deployment):
     """The note names an operator, so it is withheld unless the mode shows the prompt.
 
-    Only ``default`` puts the ask in front of a person, and every other mode takes one
-    branch (not in ``_PROMPTED_PERMISSION_MODES``). An unreported mode stands for them
+    ``default`` and ``auto`` put the ask in front of a person, and every other mode takes
+    one branch (not in ``_PROMPTED_PERMISSION_MODES``). An unreported mode stands for them
     all; the told side is pinned by the outcome test above. The call is still filed.
     """
     _ask(hook_runner, deployment, "toolu_mode", permission_mode=None)

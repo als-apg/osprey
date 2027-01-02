@@ -75,7 +75,7 @@ and a note is never saved without the person's approval, so the hook answers
 one note definition in ``osprey_notes_entries.py``. When the write removes or
 changes a note someone added on the settings page, the ask says so in one line,
 and the person decides. It asks in the modes a person answers prompts in: the
-default mode, the mode that accepts edits, and ``plan``. In the mode that skips
+default mode, ``auto``, the mode that accepts edits, and ``plan``. In the mode that skips
 permissions, ``dontAsk``, any mode outside that explicit set, and a dispatch run (``OSPREY_DISPATCH_RUN == "1"`` or
 ``OSPREY_DISPATCH_RUN_ID`` set, checked before the mode, because the worker
 reports ``default``) nobody can answer, so it denies with "No one is here to
@@ -191,7 +191,7 @@ _ACCEPT_EDITS_MODE = "accept" + "Edits"
 #: explicit set, like ``osprey_approval``'s ``_PROMPTED_PERMISSION_MODES``: a mode
 #: outside it (the mode that skips permissions, ``dontAsk``, one a newer CLI adds)
 #: has nobody to ask, and the note is refused.
-_ASK_PERMISSION_MODES = frozenset({"default", _ACCEPT_EDITS_MODE, _PLAN_MODE})
+_ASK_PERMISSION_MODES = frozenset({"default", "auto", _ACCEPT_EDITS_MODE, _PLAN_MODE})
 
 #: The refusal when a note would need an approval nobody can give.
 NO_ONE_TO_APPROVE = "No one is here to approve a note."
