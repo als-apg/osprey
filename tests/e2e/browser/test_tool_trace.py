@@ -47,10 +47,9 @@ from tests.e2e.browser.test_screen_log import (
 from tests.e2e.browser.test_screen_restore import SIMULATED_NAME, _open_writable
 from tests.e2e.browser.test_tool_agent import (
     _call,
-    _captured,
     _command,
-    _draft_by_agent,
-    _files,
+    _logged_by_agent,
+    _open_record,
     _tab,
 )
 from tests.e2e.browser.test_tool_log import SEPTUM as SEPTUM_TRACE
@@ -61,6 +60,7 @@ from tests.e2e.browser.test_tool_log import (
     _log_view,
     _show_panel,
     _show_tool,
+    _shows_a_picture,
     _stated,
     _text_of,
     _tool_page,
@@ -68,7 +68,6 @@ from tests.e2e.browser.test_tool_log import (
     _wait,
 )
 from tests.e2e.browser.test_tool_reopen import (
-    ACTIONS,
     LANDING_A,
     LOW,
     OTHER,
@@ -85,12 +84,13 @@ from tests.e2e.browser.test_tool_reopen import (
     _find_canopy,
     _landing_a,
     _live_drawn,
+    _names_origins,
+    _open_tab,
     _open_view,
     _points,
     _same,
     _set_septum,
     _shown_name,
-    _tabs,
     _turn_to,
     septum_screen,  # noqa: F401
     simulated_again,  # noqa: F401
@@ -249,14 +249,8 @@ def _log(operator: Operator, key: str) -> str:
 
 
 def _open(operator: Operator, entry: str, show: str) -> str:
-    """Open the logged view of *entry* with the card's button; return the key of its new tab."""
-    before = _tabs(operator)
-    button = f'[data-record-action="{ACTIONS[show]}"]'
-    _entry_card(operator, entry).locator(button).click(timeout=60_000)
-    # The reader navigates the panel, which may give it a new document.
-    _find_canopy(operator)
-    _wait(lambda: len(_tabs(operator) - before) == 1, f"{show} opened no tab of its own")
-    (key,) = _tabs(operator) - before
+    """Open the logged view of *entry* as :func:`_open_tab` does, and wait for its data."""
+    key = _open_tab(operator, entry, show)
     _shows(operator, key, _complete)
     return key
 
@@ -544,8 +538,7 @@ def test_a_view_of_two_plots_is_logged(operator: Operator) -> None:
     key = _two_plots(operator, *ranges)
     draft = _log_view(operator)
     ariel = _draft_holds(operator, draft, 1)
-    picture = ariel.locator("#file-preview .card img")
-    assert picture.evaluate("(img) => img.decode().then(() => img.naturalWidth)") > 0
+    _shows_a_picture(ariel)
     subject, details = _text_of(ariel)
     entry = _send(operator, ariel)
     record = _tool_record(operator, entry)
@@ -667,8 +660,6 @@ def test_a_screens_channel_menu_adds_a_live_curve_to_the_plot_in_front(
 
 
 def test_a_comparison_is_logged_with_the_origin_of_its_curves(operator: Operator) -> None:
-    from playwright.sync_api import expect
-
     _open_wide(operator)
     ranges = _fixed()
     entry = _log(operator, _two_plots(operator, *ranges))
@@ -700,14 +691,8 @@ def test_a_comparison_is_logged_with_the_origin_of_its_curves(operator: Operator
     _laid_over(live, ranges[1]["to"])
     assert _facts(second) == _facts(record)
     assert _origins(second) == [_origin_in(record, entry)] * 3
-    rows = _entry_card(operator, again).locator("[data-record-signals] tbody tr")
-    expect(rows).to_have_count(4)
-    origin = f"From record 1 of entry {entry}, control target {SIMULATED_NAME}, live values"
-    for row, curve in zip(rows.all(), second["curves"], strict=True):
-        named = row.get_by_text(origin, exact=True)
-        expect(named).to_have_count(0 if curve["recorded"] is None else 1)
-        at = _card_time(operator, curve["time"]["from"])
-        expect(row.locator("td").nth(1)).to_have_text(re.compile(f"^{re.escape(at)} to "))
+    assert len(second["curves"]) == 4
+    _names_origins(operator, again, second, entry)
 
     # Opened once more, the curves of both entries are recorded, each from its own.
     twice = _shows(operator, _open(operator, again, "recorded"), _complete)
@@ -784,31 +769,14 @@ def test_the_agent_compares_a_logged_view(operator: Operator) -> None:
     _open_wide(operator)
     ranges = _fixed()
     _two_plots(operator, *ranges)
-    read = _call(operator, RECORD_TOOL)
-    assert read["available"] is True, read
-    assert read["header"]["tool"]["id"] == TRACE
-    text, picture = _captured(operator, read)
-    paths = [read["capture"][name] for name in ("record_path", "image_path")]
-    draft = _draft_by_agent(
-        operator, subject="Beam and septum", details="An hour of both", file_paths=paths
-    )
-    ariel = _draft_holds(operator, draft, 1)
-    assert _files(operator, draft, ".json") == [text]
-    assert _files(operator, draft, ".png") == [picture]
-    entry = _send(operator, ariel)
-    record = _tool_record(operator, entry)
-    assert record == json.loads(text)
+    entry, record = _logged_by_agent(operator, TRACE, "Beam and septum", "An hour of both")
     axes = [plot["xAxis"] for plot in record["tool"]["settings"]["workspace"]["plots"]]
     assert [axis["timeRange"] for axis in axes] == ["custom", "custom"]
     fixed = [_ends({"from": axis["timeFrom"], "to": axis["timeTo"]}) for axis in axes]
     assert fixed == [_ends(plot) for plot in ranges]
 
     _show_panel(operator)
-    opening = {"tool": TRACE, "record": f"1-{entry}", "show": "recorded"}
-    opened, state = _command(operator, "open_tool", **opening)
-    assert opened["status"] == "applied", opened
-    key = opened["key"]
-    assert state["instances"][key]["record"] == {"source": f"1-{entry}", "show": "recorded"}
+    key = _open_record(operator, TRACE, f"1-{entry}", "recorded")
     view = _shows(operator, key, _complete)
     assert (view["mode"], _live(view)) == ("recorded", [])
     assert _facts(view) == _facts(record)

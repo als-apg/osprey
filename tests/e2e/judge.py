@@ -112,10 +112,15 @@ def _ask_claude_code(prompt: str, output_model: type[_Reply], model: str) -> _Re
         reply = json.loads(done.stdout)
     except ValueError:
         reply = None
-    structured = reply.get("structured_output") if isinstance(reply, dict) else None
-    if done.returncode != 0 or structured is None:
+    if done.returncode != 0 or not isinstance(reply, dict):
         said = (done.stdout or done.stderr).strip()[-2000:]
         raise RuntimeError(f"the Claude Code judge ({model}) gave no structured reply: {said}")
+    structured = reply.get("structured_output")
+    if structured is None:
+        # The model answered in prose and filled no schema: an unreadable
+        # verdict, which the caller asks for again like any other.
+        said = str(reply.get("result"))[:2000]
+        raise ValueError(f"{UNPARSED_VERDICT} from the Claude Code judge ({model}): {said}")
     return output_model.model_validate(structured)
 
 
@@ -266,10 +271,11 @@ class LLMJudge:
         is raised as it comes: a gateway that refuses or a model that is
         missing is not a sampling accident.
         """
-        if runs_on_claude_login():
-            return _ask_claude_code(full_prompt, output_model, self.model)
+        on_login = runs_on_claude_login()
         for attempt in range(1, JUDGE_ATTEMPTS + 1):
             try:
+                if on_login:
+                    return _ask_claude_code(full_prompt, output_model, self.model)
                 return get_chat_completion(
                     message=full_prompt,
                     provider=self.provider,

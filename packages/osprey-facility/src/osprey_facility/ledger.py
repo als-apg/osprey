@@ -79,6 +79,7 @@ __all__ = [
     "PlanRefused",
     "PlanUndo",
     "apply_plan",
+    "check_ledger",
     "check_plan",
     "entries_between",
     "format_reached",
@@ -138,11 +139,31 @@ class LedgerEntry:
 def load_ledger(directory: Path, row: str) -> tuple[list[LedgerEntry], list[str]]:
     """Load every entry folder in ``directory``, the ledger of ``row``.
 
-    Returns the entries that meet the entry format, in format order, and every
-    error found, each starting with the folder it concerns. A missing directory
-    holds no entry. Hidden names are skipped; any other file beside the entry
-    folders is an error.
+    Returns the entries whose ``entry.yml`` meets the entry format, in format
+    order, and every error found, each starting with the folder it concerns. A
+    missing directory holds no entry. Hidden names are skipped; any other file
+    beside the entry folders is an error.
+
+    An entry that lacks a file of its kind is an error. What its examples hold
+    and what its code imports are not looked at: :func:`check_ledger` does that
+    where entries are written.
     """
+    return _load_ledger(directory, row, written=False)
+
+
+def check_ledger(directory: Path, row: str) -> tuple[list[LedgerEntry], list[str]]:
+    """Load the ledger of ``row`` as :func:`load_ledger` does, and check how each entry is written.
+
+    Beside what :func:`load_ledger` reports, the errors name an entry whose
+    example folders are incomplete or whose code imports what entry code may
+    not; such an entry is not among the entries returned.
+    """
+    return _load_ledger(directory, row, written=True)
+
+
+def _load_ledger(
+    directory: Path, row: str, *, written: bool
+) -> tuple[list[LedgerEntry], list[str]]:
     if row not in _ROWS:
         raise ValueError(f"row must be one of {', '.join(_ROWS)}, not {row!r}")
     if not directory.is_dir():
@@ -164,7 +185,7 @@ def load_ledger(directory: Path, row: str) -> tuple[list[LedgerEntry], list[str]
             continue
         number = int(match.group(1))
         numbered.setdefault(number, []).append(child)
-        entry, problems = _check_folder(child, row, number, match.group(2))
+        entry, problems = _check_folder(child, row, number, match.group(2), written=written)
         errors.extend(f"{child}: {problem}" for problem in problems)
         if entry is not None and not problems:
             entries.append(entry)
@@ -227,7 +248,7 @@ def _check_sequence(directory: Path, numbered: dict[int, list[Path]]) -> list[st
 
 
 def _check_folder(
-    folder: Path, row: str, number: int, slug: str
+    folder: Path, row: str, number: int, slug: str, *, written: bool
 ) -> tuple[LedgerEntry | None, list[str]]:
     document, problems = _read_entry_file(folder / _ENTRY_FILE)
     if document is None:
@@ -286,7 +307,9 @@ def _check_folder(
 
     if kind in _KINDS:
         problems.extend(_check_slots(folder, kind))
-        problems.extend(_check_code(folder, kind, row))
+        if written:
+            problems.extend(_check_examples_of(folder, kind))
+            problems.extend(_check_code(folder, kind, row))
 
     if problems or not isinstance(kind, str) or not isinstance(note, str) or title is None:
         return None, problems
@@ -396,12 +419,15 @@ def _check_slots(folder: Path, kind: str) -> list[str]:
             problems.append(f"the entry is {kind}, so it holds `{slot}`; add it")
         elif kind != owner and present:
             problems.append(f"`{slot}` belongs only to {article} {owner} entry; remove it")
+    return problems
+
+
+def _check_examples_of(folder: Path, kind: str) -> list[str]:
     if kind == "notice":
         if (folder / "example").exists():
-            problems.append("a notice holds no `example/`; remove it")
-        return problems
-    problems.extend(_check_examples(folder / "example", kind))
-    return problems
+            return ["a notice holds no `example/`; remove it"]
+        return []
+    return _check_examples(folder / "example", kind)
 
 
 def _check_examples(example: Path, kind: str) -> list[str]:

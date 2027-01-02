@@ -12,7 +12,7 @@
      - ``On mismatch``
      - ``Mirrors``
    * - ``deployment-format``
-     - ``58``
+     - ``60``
      - ``deployment stamp (.osprey/format)``
      - ``src/osprey/upgrade/entries/ (the deployment ledger)``
      - ``osprey upgrade --check compares the stamp with the number the shipped entries reach``

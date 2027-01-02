@@ -4,7 +4,7 @@
 Two ledgers ship: the facility row's, located by
 ``osprey_facility.format_stamp.FACILITY_ENTRIES``, and the deployment row's,
 located by ``osprey.upgrade.stamp.DEPLOYMENT_ENTRIES``. Each is checked with
-``osprey_facility.ledger.load_ledger`` as the ledger of its own row, and every
+``osprey_facility.ledger.check_ledger`` as the ledger of its own row, and every
 entry that loads is run on its examples with
 ``osprey_facility.ledger.verify_examples``, the one place entry code runs. Every
 error in both is reported, one per line, each naming the entry folder and the
@@ -20,7 +20,7 @@ from pathlib import Path
 
 from osprey.upgrade.stamp import DEPLOYMENT_ENTRIES
 from osprey_facility.format_stamp import FACILITY_ENTRIES
-from osprey_facility.ledger import load_ledger, verify_examples
+from osprey_facility.ledger import check_ledger, verify_examples
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,7 +29,7 @@ def check() -> list[str]:
     """Every error in both ledgers and their examples, paths relative to the repository."""
     errors: list[str] = []
     for row, directory in (("facility", FACILITY_ENTRIES), ("deployment", DEPLOYMENT_ENTRIES)):
-        entries, found = load_ledger(directory, row)
+        entries, found = check_ledger(directory, row)
         errors.extend(found)
         for entry in entries:
             errors.extend(verify_examples(entry))

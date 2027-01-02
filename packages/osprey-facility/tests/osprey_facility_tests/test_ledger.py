@@ -1,4 +1,4 @@
-"""The ledger entry format: every rule :func:`load_ledger` enforces.
+"""The ledger entry format: every rule :func:`check_ledger` enforces, and what loading leaves out.
 
 The fixture directories under ``fixtures/ledger/`` are whole ledgers: ``good``
 loads clean, and each other one breaks a rule. Single-rule cases start from a
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import shutil
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,13 @@ import pytest
 import osprey_facility.ledger as ledger
 from osprey_connectors.safety_file import atomic_replace
 from osprey_facility.format_stamp import FACILITY_ENTRIES
-from osprey_facility.ledger import LedgerEntry, entries_between, load_ledger, verify_examples
+from osprey_facility.ledger import (
+    LedgerEntry,
+    check_ledger,
+    entries_between,
+    load_ledger,
+    verify_examples,
+)
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "ledger"
 GOOD = FIXTURES / "good"
@@ -40,16 +47,52 @@ def _edit(directory: Path, folder: str, old: str, new: str) -> None:
 
 
 def _only_error(directory: Path, row: str = "facility") -> str:
-    entries, errors = load_ledger(directory, row)
+    entries, errors = check_ledger(directory, row)
     assert len(errors) == 1, errors
     return errors[0]
+
+
+# --- loading a ledger to judge a repository ----------------------------------
+
+
+def _without_an_example(directory: Path) -> None:
+    shutil.rmtree(directory / AUTOMATIC / "example" / "after")
+
+
+def _with_an_import_no_entry_may_make(directory: Path) -> None:
+    path = directory / AUTOMATIC / "step.py"
+    path.write_text(
+        "import osprey_facility.ledger\n" + path.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+
+
+@pytest.mark.parametrize("fault", [_without_an_example, _with_an_import_no_entry_may_make])
+def test_loading_reads_the_entry_file_and_leaves_examples_and_code_to_the_check(
+    tmp_path: Path, fault: Callable[[Path], None]
+) -> None:
+    directory = _copy(tmp_path)
+    sound, _ = check_ledger(directory, "facility")
+    fault(directory)
+
+    assert load_ledger(directory, "facility") == (sound, [])
+    entries, errors = check_ledger(directory, "facility")
+    assert [error.split(": ")[0] for error in errors] == [str(directory / AUTOMATIC)]
+    assert AUTOMATIC not in [entry.path.name for entry in entries]
+
+
+def test_loading_reports_an_entry_file_the_check_reports(tmp_path: Path) -> None:
+    directory = _copy(tmp_path)
+    _edit(directory, AUTOMATIC, "row: facility", "row: deployment")
+
+    assert load_ledger(directory, "facility") == check_ledger(directory, "facility")
+    assert load_ledger(directory, "facility")[1]
 
 
 # --- the good ledger --------------------------------------------------------
 
 
 def test_the_good_ledger_loads_clean_in_format_order() -> None:
-    entries, errors = load_ledger(GOOD, "facility")
+    entries, errors = check_ledger(GOOD, "facility")
 
     assert errors == []
     assert entries == [
@@ -94,25 +137,25 @@ def test_the_good_ledger_loads_clean_in_format_order() -> None:
 
 
 def test_a_missing_directory_holds_no_entry(tmp_path: Path) -> None:
-    assert load_ledger(tmp_path / "absent", "facility") == ([], [])
+    assert check_ledger(tmp_path / "absent", "facility") == ([], [])
 
 
 def test_an_empty_directory_holds_no_entry(tmp_path: Path) -> None:
-    assert load_ledger(tmp_path, "deployment") == ([], [])
+    assert check_ledger(tmp_path, "deployment") == ([], [])
 
 
 def test_hidden_names_beside_the_entries_are_skipped(tmp_path: Path) -> None:
     directory = _copy(tmp_path)
     (directory / ".DS_Store").write_text("", encoding="utf-8")
     (directory / ".cache").mkdir()
-    entries, errors = load_ledger(directory, "facility")
+    entries, errors = check_ledger(directory, "facility")
     assert errors == []
     assert [entry.format for entry in entries] == [2, 3, 4]
 
 
 def test_an_unknown_row_is_a_caller_error(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="row must be one of"):
-        load_ledger(tmp_path, "tool_names")
+        check_ledger(tmp_path, "tool_names")
 
 
 # --- the fixture ledgers that break a rule ---------------------------------
@@ -120,7 +163,7 @@ def test_an_unknown_row_is_a_caller_error(tmp_path: Path) -> None:
 
 def test_an_unquoted_date_is_refused_with_quote_the_date() -> None:
     directory = FIXTURES / "unquoted-date"
-    entries, errors = load_ledger(directory, "facility")
+    entries, errors = check_ledger(directory, "facility")
     assert entries == []
     assert len(errors) == 1, errors
     assert errors[0].startswith(f"{directory / AUTOMATIC}: ")
@@ -130,7 +173,7 @@ def test_an_unquoted_date_is_refused_with_quote_the_date() -> None:
 
 def test_an_example_slot_holding_only_a_hidden_file_is_empty() -> None:
     directory = FIXTURES / "empty-example"
-    entries, errors = load_ledger(directory, "facility")
+    entries, errors = check_ledger(directory, "facility")
     assert entries == []
     assert len(errors) == 1, errors
     assert errors[0].startswith(f"{directory / '002-move-agent-prompts'}: ")
@@ -139,7 +182,7 @@ def test_an_example_slot_holding_only_a_hidden_file_is_empty() -> None:
 
 def test_a_directory_with_three_faults_reports_all_three() -> None:
     directory = FIXTURES / "three-faults"
-    entries, errors = load_ledger(directory, "facility")
+    entries, errors = check_ledger(directory, "facility")
 
     assert [entry.format for entry in entries] == [5]
     assert len(errors) == 3, errors
@@ -305,7 +348,7 @@ def test_a_folder_without_an_entry_file_is_refused(tmp_path: Path) -> None:
 def test_a_notice_may_list_files(tmp_path: Path) -> None:
     directory = _copy(tmp_path)
     _edit(directory, NOTICE, "kind: notice", 'kind: notice\nfiles: ["flags.yml"]')
-    entries, errors = load_ledger(directory, "facility")
+    entries, errors = check_ledger(directory, "facility")
     assert errors == []
     assert entries[2].files == ("flags.yml",)
 
@@ -403,7 +446,7 @@ def test_entry_code_may_import_the_standard_library_and_yaml(
 ) -> None:
     directory = _copy(tmp_path)
     _write_code(directory, folder, source)
-    assert load_ledger(directory, "facility")[1] == []
+    assert check_ledger(directory, "facility")[1] == []
 
 
 @pytest.mark.parametrize(
@@ -471,7 +514,7 @@ def test_entry_code_breaking_the_static_rules_is_refused(
 def test_a_deployment_entry_may_also_import_ruamel_yaml(tmp_path: Path, source: str) -> None:
     directory = _deployment_copy(tmp_path)
     _write_code(directory, AUTOMATIC, source)
-    assert load_ledger(directory, "deployment")[1] == []
+    assert check_ledger(directory, "deployment")[1] == []
 
 
 def test_a_deployment_entry_imports_no_other_ruamel_module(tmp_path: Path) -> None:
@@ -485,7 +528,7 @@ def test_a_deployment_entry_imports_no_other_ruamel_module(tmp_path: Path) -> No
 def test_every_bad_import_of_one_file_is_reported(tmp_path: Path) -> None:
     directory = _copy(tmp_path)
     _write_code(directory, AUTOMATIC, f"import osprey\nimport requests\n{PLAN}")
-    entries, errors = load_ledger(directory, "facility")
+    entries, errors = check_ledger(directory, "facility")
     assert len(errors) == 2, errors
 
 
@@ -496,7 +539,7 @@ def test_loading_never_executes_entry_code(tmp_path: Path) -> None:
         path = _write_code(directory, folder, "")
         slot_function = PLAN if folder == AUTOMATIC else REMAINING
         path.write_text(f"open({str(marker)!r}, 'w').close()\n{slot_function}", encoding="utf-8")
-    entries, errors = load_ledger(directory, "facility")
+    entries, errors = check_ledger(directory, "facility")
     assert errors == []
     assert len(entries) == 3
     assert not marker.exists()
@@ -506,13 +549,13 @@ def test_loading_never_executes_entry_code(tmp_path: Path) -> None:
 
 
 def _entry(directory: Path, folder: str) -> LedgerEntry:
-    entries, errors = load_ledger(directory, "facility")
+    entries, errors = check_ledger(directory, "facility")
     assert errors == [], errors
     return next(entry for entry in entries if entry.path == directory / folder)
 
 
 def test_the_good_entries_meet_their_examples() -> None:
-    entries, _ = load_ledger(GOOD, "facility")
+    entries, _ = check_ledger(GOOD, "facility")
     assert [verify_examples(entry) for entry in entries] == [[], [], []]
 
 
@@ -692,7 +735,7 @@ def test_two_entries_with_one_function_name_never_collide(tmp_path: Path) -> Non
     directory = _copy(tmp_path)
     shutil.copytree(directory / AUTOMATIC, directory / "005-rename-machine-key-again")
     _edit(directory, "005-rename-machine-key-again", "format: 2", "format: 5")
-    entries, errors = load_ledger(directory, "facility")
+    entries, errors = check_ledger(directory, "facility")
     assert errors == []
     assert [verify_examples(entry) for entry in entries] == [[], [], [], []]
 
@@ -712,7 +755,7 @@ def test_a_two_digit_prefix_is_not_a_format_folder(tmp_path: Path) -> None:
     directory = _copy(tmp_path)
     shutil.copytree(directory / NOTICE, directory / "04-retired-flags-ignored")
     shutil.rmtree(directory / NOTICE)
-    entries, errors = load_ledger(directory, "facility")
+    entries, errors = check_ledger(directory, "facility")
     assert len(errors) == 1, errors
     assert "`<format:03d>-<slug>`" in errors[0]
 
@@ -727,7 +770,7 @@ def test_a_loose_file_beside_the_entries_is_refused(tmp_path: Path) -> None:
 def test_two_folders_with_one_format_each_name_the_clash(tmp_path: Path) -> None:
     directory = _copy(tmp_path)
     shutil.copytree(directory / NOTICE, directory / "004-other-notice")
-    entries, errors = load_ledger(directory, "facility")
+    entries, errors = check_ledger(directory, "facility")
     assert len(errors) == 2, errors
     for error, folder in zip(errors, ("004-other-notice", NOTICE), strict=True):
         assert error.startswith(f"{directory / folder}: ")
@@ -738,7 +781,7 @@ def test_formats_start_at_2(tmp_path: Path) -> None:
     directory = _copy(tmp_path)
     shutil.copytree(directory / NOTICE, directory / "001-first")
     _edit(directory, "001-first", "format: 4", "format: 1")
-    entries, errors = load_ledger(directory, "facility")
+    entries, errors = check_ledger(directory, "facility")
     assert len(errors) == 1, errors
     assert errors[0].startswith(f"{directory / '001-first'}: ")
     assert "formats start at 2" in errors[0]
@@ -758,7 +801,7 @@ def test_a_broken_entry_still_holds_its_place_in_the_sequence(tmp_path: Path) ->
     # A broken entry 3 is one error, not also a gap between 2 and 4.
     directory = _copy(tmp_path)
     _edit(directory, GUIDED, "kind: guided", "kind: manual")
-    entries, errors = load_ledger(directory, "facility")
+    entries, errors = check_ledger(directory, "facility")
     assert [entry.format for entry in entries] == [2, 4]
     assert len(errors) == 1, errors
 
@@ -768,7 +811,7 @@ def test_every_fault_of_one_entry_is_reported(tmp_path: Path) -> None:
     _edit(directory, AUTOMATIC, "row: facility", "row: deployment")
     _edit(directory, AUTOMATIC, 'refuse_from: "2026.10"', "refuse_from: 2026.10")
     (directory / AUTOMATIC / "step.py").unlink()
-    entries, errors = load_ledger(directory, "facility")
+    entries, errors = check_ledger(directory, "facility")
     assert len(errors) == 3, errors
     assert all(error.startswith(f"{directory / AUTOMATIC}: ") for error in errors)
 
@@ -789,7 +832,7 @@ def test_every_fault_of_one_entry_is_reported(tmp_path: Path) -> None:
 def test_entries_between_takes_after_exclusive_and_upto_inclusive(
     after: int, upto: int, formats: list[int]
 ) -> None:
-    entries, _ = load_ledger(GOOD, "facility")
+    entries, _ = check_ledger(GOOD, "facility")
     assert [entry.format for entry in entries_between(reversed(entries), after, upto)] == formats
 
 
@@ -797,7 +840,7 @@ def test_entries_between_takes_after_exclusive_and_upto_inclusive(
 
 
 def test_the_facility_entries_this_package_ships_meet_the_format() -> None:
-    entries, errors = load_ledger(FACILITY_ENTRIES, "facility")
+    entries, errors = check_ledger(FACILITY_ENTRIES, "facility")
     assert errors == []
     assert entries, f"{FACILITY_ENTRIES} holds no entry folder"
     assert [error for entry in entries for error in verify_examples(entry)] == []
@@ -1260,6 +1303,6 @@ def test_a_guide_starts_with_the_title_of_its_entry(tmp_path: Path, first: str) 
     shutil.copytree(GOOD, directory)
     guide = directory / GUIDED / "guide.md"
     guide.write_text(f"{first}\n\nThe rest.\n", encoding="utf-8")
-    entries, errors = load_ledger(directory, "facility")
+    entries, errors = check_ledger(directory, "facility")
     assert GUIDED not in {entry.path.name for entry in entries}
     assert any("starts with its title" in error for error in errors), errors

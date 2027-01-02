@@ -51,7 +51,7 @@ from __future__ import annotations
 import copy
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -1239,6 +1239,33 @@ def _tuning_matrix(
     return _response_matrix(columns, monitor)
 
 
+def _on_own_axes(elements: _Elements, record: Mapping[str, Any]) -> _Elements:
+    """``elements`` with each corrector of the class of its element's own axis.
+
+    The view's lattice keeps the deck's rolls, so a corrector on a rolled
+    element steps the dipole term of the element's own axis whatever plane that
+    steers. The engine's ``describe`` states that axis: it reads no deck.
+    """
+    from osprey_connectors.simulation.engine_runtime import lookup_engine
+
+    engine = lookup_engine(str(record["engine"]))
+    if engine is None:
+        return elements
+    wired = {str(stated["id"]): stated for stated in record.get("wiring", ())}
+
+    def own(magnet: _Magnet) -> _Magnet:
+        if not magnet.steers:
+            return magnet
+        axis = engine.describe(wired[str(magnet.entry["id"])])["plane"]
+        return replace(magnet, kind=_STEERING.get(str(axis), magnet.kind))
+
+    return replace(
+        elements,
+        magnets=tuple(own(magnet) for magnet in elements.magnets),
+        bodies={body: tuple(map(own, held)) for body, held in elements.bodies.items()},
+    )
+
+
 def _names(elements: _Elements, groups_named: Mapping[str, Any], rf: Any) -> ViewNames:
     from pyaml_cs_osprey.names import ViewNames
 
@@ -1322,6 +1349,8 @@ def _configuration(
     bpms = elements.bpms
     rf = instruments.get("rf")
     names = _names(elements, groups_named, rf)
+    # Named and grouped by the plane each steers, rendered by the axis each kicks along.
+    elements = _on_own_axes(elements, record)
     models = {magnet.key: _magnet_model(magnet, deck, limits) for magnet in elements.magnets}
     mixed = list(
         dict.fromkeys(

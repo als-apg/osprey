@@ -377,10 +377,29 @@ Check the result
 ``validate`` runs every check ``osprey build`` makes. For each model whose
 export carried a response matrix it also compares that matrix with the one the
 imported model computes, and prints one ``response check <model>: …`` line. A
-failing check exits 1. When the check left rows out of the comparison, a second
-line for that model follows on stderr, giving the number of rows left out and
-the count per reason (unwired, no width, unsolved, table calibration); it does
-not change the verdict or the exit code:
+failing check exits 1. A corrector is judged on the monitors of the plane it
+steers, which on an element the deck rolls is not the element's own axis; one
+rolled halfway is judged on both. A corrector the export states a sizable
+response of and no block judges fails the check
+(``correctors not judged <n>: <setpoint>, …``), and so does an export whose
+blocks are all unjudged (``judged blocks 0``). An export the exporter refused,
+as for a machine with no stored response, is not checked and fails nothing; its
+line gives the exporter's reason:
+
+``response check <model>: not checked, the export was refused: <reason>``
+
+A corrector whose exported signs mostly disagree with the model's is set aside
+as reversed and not counted in its block. One line per model says how many
+there are and names the first three of each block. Look at each one: either the
+wiring and the export state opposite polarities, or the deck wrongly rolls the
+corrector by about half a turn.
+
+``response check <model>: reversed columns set aside <n> (<monitor family>/<corrector family> <n>: <setpoint>, …)``
+
+When the check left rows out of the comparison, a further line for that model
+gives the number of rows left out and the count per reason (unwired, no width,
+unsolved, table calibration). Neither line changes the verdict or the exit
+code, and both go to stderr:
 
 ``response check <model>: left out <n> rows (<k> unwired, <j> no width, <u> unsolved, <t> table calibration)``
 

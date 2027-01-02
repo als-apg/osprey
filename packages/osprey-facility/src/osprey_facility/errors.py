@@ -85,6 +85,7 @@ WARNING_KINDS: tuple[str, ...] = (
     "place-unplaced",
     "members-disagree",
     "kind-deferred",
+    "steerer-left-out",
 )
 
 

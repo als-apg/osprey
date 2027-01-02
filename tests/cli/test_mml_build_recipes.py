@@ -260,13 +260,14 @@ def expected_response_lines(tree: str) -> tuple[str, ...]:
     from tests.facility.test_response_check import (
         NSLS2_LINES,
         SPEAR3_LINE,
+        SPEAR3_REVERSED_LINE,
         SPEAR3_WRAPPED_LINES,
         SYNTHETIC_LINE,
     )
 
     checks = {
         "nsls2": (NSLS2_LINES[0], NSLS2_LINES[1]),
-        "spear3": (*SPEAR3_WRAPPED_LINES, SPEAR3_LINE),
+        "spear3": (*SPEAR3_WRAPPED_LINES, SPEAR3_LINE, SPEAR3_REVERSED_LINE),
         "synthetic": (SYNTHETIC_LINE,),
     }[tree]
     return (*checks, *unnameable_lines(tree))

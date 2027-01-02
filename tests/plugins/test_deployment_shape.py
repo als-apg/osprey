@@ -46,6 +46,11 @@ PRIVATE = [
     "10.42.7.21",
     "10.42.7.22",
     "10.42.7.23",
+    "198.51.100",
+    "203.0.*",
+    "48151623",
+    "4b12345678901234",
+    "1234567.891",
     "/home/jdoe/machine/lattice",
     "SR01C:BPM7:XPOS",
     "SuperSecretToken123",
@@ -73,6 +78,18 @@ gateway:
   version: 2026.11.1
   url: https://ctrl-gw01.facility.example:8443/api/v2/channels
   token: ${FACILITY_TOKEN}
+  subnet: 198.51.100
+  subnets: [198.51.100.*, 198.51.100/24, "198.51.100:5064", 203.0.*]
+  198.51.100: by-subnet
+  passcode: "48151623"
+  old_passcode: v48151623
+  passcode_pin: gatewaylib==48151623
+  version_of_passcode: "1234567.891"
+  session: 4b12345678901234
+  passcode_version: "48151623"
+  python_version: "3.11"
+  schemaVersion: 1.2.3
+  images.tag: v2026.11.1rc2
 paths:
   lattice: /home/jdoe/machine/lattice
   notes: docs/notes.md
@@ -148,6 +165,9 @@ def test_structure_and_osprey_words_are_kept(repository: Path) -> None:
     assert list(profile["gateway"])[:3] == ["host", "address", "bare"]
     assert profile["gateway"]["release"] == "osprey-framework==2026.11.1"
     assert profile["gateway"]["version"] == "2026.11.1"
+    assert profile["gateway"]["python_version"] == "3.11"
+    assert profile["gateway"]["schemaVersion"] == "1.2.3"
+    assert profile["gateway"]["images.tag"] == "v2026.11.1rc2"
     assert profile["gateway"]["bare"].startswith("<ipv4 ")
     assert profile["gateway"]["address"].endswith(":<port>")
     assert profile["gateway"]["token"].startswith("${")
@@ -156,6 +176,68 @@ def test_structure_and_osprey_words_are_kept(repository: Path) -> None:
     assert len(profile["channels"]) == 2
     assert profile["channels"][0] == profile["channels"][1] + ".VAL"
     assert profile["note"].startswith("<text")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "192.0.2",
+        "192.0.*",
+        "192.0.2.*",
+        "192.0/16",
+        "192.0.2/24",
+        "192.0.2:5064",
+        "192.0.2.19.",
+        "192.0.2.19.5064",
+        "net-192.0.2",
+        "${GATEWAY}192.0.2",
+    ],
+)
+def test_part_of_an_address_is_replaced_as_a_value_and_as_a_key(value: str) -> None:
+    anon = shape.Anonymiser(b"key", set())
+
+    assert ".0" not in anon.string(value)
+    assert ".0" not in anon.key(value)
+
+
+@pytest.mark.parametrize(
+    ("value", "written"),
+    [
+        ("4711", "<int>"),
+        ("48151623", "<int>"),
+        ("1234567890123456", "<int>"),
+        ("51.5074", "<float>"),
+        ("1234567.891", "<float>"),
+        ("12345678901234567e10", "<float>"),
+        ("12", "12"),
+    ],
+)
+def test_a_quoted_number_is_treated_like_a_bare_one(value: str, written: str) -> None:
+    anon = shape.Anonymiser(b"key", set())
+
+    assert anon.string(value) == written
+
+
+def test_a_release_is_kept_only_where_a_release_is_expected() -> None:
+    anon = shape.Anonymiser(b"key", {"version", "subnet", "lib"})
+    node = {"version": "1.2.3", "subnet": "1.2.3", "lib": "lib>=1.2.3"}
+
+    written = shape.anonymise(node, anon, full=False)
+
+    assert written["version"] == "1.2.3"
+    assert written["subnet"].startswith("<ipv4 ")
+    assert written["lib"] == "lib>=1.2.3"
+    assert shape.anonymise({"version": "48151623"}, anon, full=False) == {"version": "<int>"}
+
+
+def test_a_kept_release_equal_to_a_replaced_subnet_does_not_stop_the_run(
+    repository: Path,
+) -> None:
+    (repository / "tiers/admin.yml").write_text("version: 1.2.3\nsubnet: 1.2.3\n")
+
+    code, _ = _run(repository)
+
+    assert code == 0
 
 
 def test_the_same_name_gets_the_same_placeholder_everywhere(repository: Path) -> None:

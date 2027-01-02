@@ -116,6 +116,7 @@ OPTIONAL_NAMES = (
     "response_matrix",
     "scenario_stops",
     "served_settings",
+    "steered_planes",
     "take_inputs",
     "undefined",
     "REFUSAL_ERRORS",
@@ -215,6 +216,11 @@ class EnginePlugin(Protocol):
                                             view serves it under, relative to its copy
                                             of the deck; called at facility build,
                                             without a deck load
+    ``steered_planes(deck, wiring)``        ``{record id: plane}``: the plane of each     every record's plane is the one
+                                            record whose element the deck rolls so that   ``describe`` states
+                                            it steers another plane than ``describe``,
+                                            which reads no deck, states; ``None`` for
+                                            one that steers no one plane
     ``take_inputs(model, inputs, t_s,``     stores ``inputs``: one pair                   the build refuses a model that declares
     ``*, baseline)``                        ``(input_record, value)`` per declared        inputs
                                             input, the record its ``{address, engine}``

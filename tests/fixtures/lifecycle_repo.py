@@ -149,6 +149,13 @@ IGNORED_ZONE_PATTERNS: tuple[str, ...] = ("/build/", "/var/", "/.env*")
 #: Source files that must be executable once written.
 EXECUTABLE_FILES: frozenset[str] = frozenset({"ops/scripts/verify.sh"})
 
+#: The exemplar's facility tree, relative to the repo root.
+EXEMPLAR_FACILITY_ROOT = "facility"
+
+#: The two format stamps :func:`build_exemplar_repo` writes beside the declared
+#: source files. Their bytes hold the format numbers the checkout reaches.
+EXEMPLAR_STAMP_FILES: frozenset[str] = frozenset({".osprey/format", "facility/.osprey-format"})
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # SOURCE zone — profile.yml
@@ -3468,6 +3475,15 @@ def build_exemplar_repo(
         env_path = root / ".env"
         env_path.write_text(ENV_SEEDED, encoding="utf-8")
         env_path.chmod(0o600)
+
+    # Stamped at the formats this checkout reaches, as `osprey init` stamps what
+    # it writes: the files above are in those formats, and a repository without
+    # its stamps is one every command first runs each upgrade entry on.
+    from osprey.upgrade import stamp
+    from osprey_facility.format_stamp import current_facility_format, write_facility_stamp
+
+    stamp.write_deployment_stamp(root, stamp.current_deployment_format(), release=None)
+    write_facility_stamp(root / EXEMPLAR_FACILITY_ROOT, current_facility_format())
 
     if git:
         _git_init(root)

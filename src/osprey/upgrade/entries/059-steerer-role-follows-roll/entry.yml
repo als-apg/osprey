@@ -1,0 +1,16 @@
+row: deployment
+format: 59
+kind: notice
+title: A steerer on a rolled magnet is in the role of the plane it steers
+refuse_from: "2026.12"
+note: >-
+  This is for a pyAT model whose deck rolls a corrector, or a magnet with a trim
+  coil, by between about 45 and 135 degrees, either way. The setpoint was in `hcor` or `vcor` by the
+  magnet's own axis. It is now in the role of the plane it steers, and in
+  neither when it steers both planes evenly, so the correctors of an orbit
+  response measurement and the pyAML arrays of that model change. The build
+  stops when this empties a role that a listed measurement kind needs. Run
+  `osprey facility validate`: a `steerer-left-out` warning names each such
+  setpoint that is in no role. Name a group that holds its device under the role
+  of the plane it steers, or correct the roll in the deck. Without a corrector
+  or trim coil rolled by such an angle there is nothing to do.

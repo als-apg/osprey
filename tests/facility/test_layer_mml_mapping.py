@@ -957,9 +957,10 @@ class TestDraft:
         assert mapping.models["SR"].wiring["BDM"].engine == EngineBlock(
             attribute="KickAngle", index_open=True
         )
-        assert ("models.SR.wiring.BDM.engine.index", "name the plane: 0 for x, 1 for y") in (
-            undecided_slots(mapping)
-        )
+        assert (
+            "models.SR.wiring.BDM.engine.index",
+            "name the element's own axis, before any roll: 0 for x, 1 for y",
+        ) in undecided_slots(mapping)
 
     def test_a_cavity_drives_the_frequency_whatever_element_it_binds(self) -> None:
         ao, va = self._bends(RF={})

@@ -27,6 +27,7 @@ from tests.fixtures.lifecycle_repo import (
     CANOPY_LIBRARY_RELPATH,
     EXEMPLAR_DIRNAME,
     EXEMPLAR_PRESET,
+    EXEMPLAR_STAMP_FILES,
     IGNORED_ZONE_PATTERNS,
     SHARED_LOGIN_PRESETS,
     SHARED_LOGINS,
@@ -441,7 +442,7 @@ def test_disk_matches_the_declared_manifest(
     declared = exemplar_source_files(with_ci=with_ci)
     on_disk = _all_text_files(repo)
 
-    assert set(declared) == set(on_disk)
+    assert set(declared) | EXEMPLAR_STAMP_FILES == set(on_disk)
     for rel, text in declared.items():
         assert on_disk[rel] == text, f"{rel} differs from the declared manifest"
 

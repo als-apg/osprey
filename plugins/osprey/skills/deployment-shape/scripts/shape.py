@@ -41,7 +41,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-SCRIPT_REVISION = 1
+SCRIPT_REVISION = 2
 VOCABULARY_FILE = Path(__file__).with_name("vocabulary.txt.gz")
 KEY_FILE = Path.home() / ".config" / "osprey" / "shape-key"
 
@@ -146,10 +146,13 @@ _EMAIL = re.compile(r"^[\w.+-]+@[\w-]+(\.[\w-]+)+$")
 _URL = re.compile(r"^([a-zA-Z][a-zA-Z0-9+.-]*)://([^/:?#]*)(:\d+)?([/?#].*)?$")
 _IPV4 = re.compile(r"^\d{1,3}(\.\d{1,3}){3}(:\d+)?(/\d+)?$")
 _HOST_PORT = re.compile(r"^([\w.-]+):(\d{2,5})$")
-#: An address wherever it stands: in a URL, a key, a path. Four numbers are never a version.
-_QUAD = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d.])")
-_RELEASE = r"[vV]?\d+(?:\.(?:\d+|\*)){0,2}(?:(?:a|b|rc|\.dev|\.post)\d+)?"
+#: An address or the start of one, wherever it stands: in a URL, a key, a path. Three dotted
+#: numbers are enough, and two when ``.*`` or a prefix length follows.
+_ADDRESS = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d+)+(?=\.\*|/\d)|\d{1,3}(?:\.\d+){2,})")
+_RELEASE = r"[vV]?\d{1,4}(?:\.(?:\d{1,4}|\*)){1,2}(?:(?:a|b|rc|\.dev|\.post)\d{1,4})?"
 _RELEASE_ONLY = re.compile(rf"^{_RELEASE}$")
+#: A release and the start of an address look the same, so the key decides.
+_RELEASE_KEY = re.compile(r"(version|release|tag)$", re.IGNORECASE)
 _PIN = re.compile(rf"^([A-Za-z0-9_.\-\[\]]+)\s*(==|>=|<=|~=|!=|>|<)\s*({_RELEASE})$")
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$")
 _HEX = re.compile(r"^[0-9a-fA-F]{16,}$")
@@ -189,7 +192,7 @@ class Anonymiser:
             return text
         return "".join(
             self.address(part) if index % 2 else self._segments(part)
-            for index, part in enumerate(_QUAD.split(text))
+            for index, part in enumerate(_ADDRESS.split(text))
         )
 
     def _segments(self, text: str) -> str:
@@ -198,17 +201,19 @@ class Anonymiser:
             for index, part in enumerate(_SEGMENT.split(text))
         )
 
-    def address(self, quad: str) -> str:
-        """An IPv4 address, unless it is one OSPREY ships such as ``127.0.0.1``."""
-        if quad in self.vocabulary:
-            return quad
-        self.addresses.add(quad)
-        return f"<ipv4 {self._token(quad)}>"
+    def address(self, text: str) -> str:
+        """An IPv4 address or the start of one, unless OSPREY ships it, such as ``127.0.0.1``."""
+        if text in self.vocabulary:
+            return text
+        if text.count(".") == 3:  # a shorter one may also be a release that is kept elsewhere
+            self.addresses.add(text)
+        return f"<ipv4 {self._token(text)}>"
 
     def path(self, text: str) -> str:
         return "/".join(self.token(part) for part in text.split("/"))
 
-    def scalar(self, value: Any) -> Any:
+    def scalar(self, value: Any, key: Any = None) -> Any:
+        """A single value; ``key`` is the one it stands under, if any."""
         if value is None or isinstance(value, bool):
             return value
         if isinstance(value, int):
@@ -217,6 +222,8 @@ class Anonymiser:
             return "<float>"
         if not isinstance(value, str):
             return f"<{type(value).__name__}>"
+        if _RELEASE_KEY.search(str(key)) and _RELEASE_ONLY.match(value.strip()):
+            return value.strip()
         return self.string(value)
 
     def string(self, text: str) -> str:
@@ -235,13 +242,13 @@ class Anonymiser:
             address = re.split(r"[:/]", stripped)[0]
             port = ":<port>" if ":" in stripped else ""
             return f"{self.address(address)}{port}"
-        if _RELEASE_ONLY.match(stripped) and len(stripped) > 1:
-            return stripped
         pin = _PIN.match(stripped)
         if pin:
             return f"{self.token(pin.group(1))}{pin.group(2)}{pin.group(3)}"
         if _NUMBER.match(stripped):
-            return "<int>" if stripped.lstrip("-").isdigit() and len(stripped) > 2 else stripped
+            if not stripped.lstrip("-").isdigit():
+                return "<float>"
+            return "<int>" if len(stripped) > 2 else stripped
         if _DATE.match(stripped):
             return "<date>"
         if _HEX.match(stripped):
@@ -285,10 +292,10 @@ def _top(counter: Counter[str], limit: int = 25) -> list[dict[str, Any]]:
     return rows
 
 
-def anonymise(node: Any, anon: Anonymiser, full: bool) -> Any:
+def anonymise(node: Any, anon: Anonymiser, full: bool, under: Any = None) -> Any:
     """The same structure with every key and value passed through ``anon``."""
     if isinstance(node, dict):
-        items = [(anon.key(k), anonymise(v, anon, full)) for k, v in node.items()]
+        items = [(anon.key(k), anonymise(v, anon, full, under=k)) for k, v in node.items()]
         if len(items) > LONG and not full:
             return {
                 "<map>": {
@@ -310,7 +317,7 @@ def anonymise(node: Any, anon: Anonymiser, full: bool) -> Any:
                 }
             }
         return values
-    return anon.scalar(node)
+    return anon.scalar(node, under)
 
 
 def _yaml():
@@ -517,7 +524,7 @@ def leaks(out: Path, anon: Anonymiser) -> list[str]:
         if file.is_file():
             text = file.read_text(encoding="utf-8") + "\n" + str(file.relative_to(out))
             written.update(_SEGMENT.split(text))
-            addresses.update(_QUAD.findall(text))
+            addresses.update(_ADDRESS.findall(text))
     return sorted((originals & written) | (anon.addresses & addresses))
 
 
