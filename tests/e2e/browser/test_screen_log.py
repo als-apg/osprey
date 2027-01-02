@@ -37,12 +37,10 @@ import pytest
 from tests.e2e._deploy_support import RUNTIME
 from tests.e2e.browser.conftest import (
     CANOPY,
-    OPERATOR,
-    OPERATOR_PASSWORD,
     Operator,
     scripted_agent,
+    sign_in,
 )
-from tests.interfaces.conftest import _DISMISS_TOUR
 
 pytestmark = [
     pytest.mark.browser,
@@ -76,8 +74,7 @@ LOG_TIMEOUT_MS = 90_000
 
 
 def _open_window(operator: Operator) -> None:
-    """Open the operator's window without the first-visit tour, which covers the page."""
-    operator.context.add_init_script(_DISMISS_TOUR)
+    """Open the operator's window with no draft left from an earlier test."""
     operator.open_screens()
     _discard_screen_drafts(operator)
 
@@ -382,16 +379,7 @@ def test_a_login_without_the_logbook_has_no_log_action(
 ) -> None:
     from playwright.sync_api import expect
 
-    page = operator.context.new_page()
-    page.goto(  # page-ready: signs in only; the panel is opened below
-        f"{no_logbook_terminal}/", wait_until="load"
-    )
-    if page.locator("#password").count():
-        if page.locator("#username").count():
-            page.fill("#username", OPERATOR)
-        page.fill("#password", OPERATOR_PASSWORD)
-        with page.expect_navigation():
-            page.click("button.login-submit")
+    sign_in(operator.context.new_page(), no_logbook_terminal)
     deadline = time.monotonic() + 120
     config_url = f"{no_logbook_terminal}/panel/canopy/config.json"
     while not (answer := operator.context.request.get(config_url)).ok:

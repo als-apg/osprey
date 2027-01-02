@@ -210,6 +210,12 @@ def _text_of(ariel: Any) -> tuple[str, list[str]]:
     return ariel.locator("#entry-subject").input_value(), details.splitlines()
 
 
+def _shows_a_picture(ariel: Any) -> None:
+    """Assert that the open draft has one picture, which the browser can draw."""
+    picture = ariel.locator("#file-preview .card img")
+    assert picture.evaluate("(img) => img.decode().then(() => img.naturalWidth)") > 0
+
+
 def _line(lines: list[str], name: str) -> str:
     """The text of the one line *name* in a draft's details."""
     found = [line.partition(": ")[2] for line in lines if line.startswith(f"{name}: ")]
@@ -268,8 +274,7 @@ def test_a_tool_view_and_a_screen_go_into_one_entry(operator: Operator) -> None:
     expect(_control(operator, ADD), "no draft is open").to_have_count(0)
     draft = _log_view(operator)
     ariel = _draft_holds(operator, draft, 1)
-    picture = ariel.locator("#file-preview .card img")
-    assert picture.evaluate("(img) => img.decode().then(() => img.naturalWidth)") > 0
+    _shows_a_picture(ariel)
     subject, details = _text_of(ariel)
 
     mounted = _show(operator, SECOND)

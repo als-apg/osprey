@@ -546,6 +546,36 @@ def _draft_reply(draft_id: str, url: str, done: str) -> str:
     )
 
 
+def _check_only_adds_files(*, draft: bool, files: bool, values: dict[str, Any]) -> None:
+    """Refuse a call with ``add_to_open_draft`` unless it adds files and does nothing else.
+
+    Args:
+        draft: The call's ``draft``.
+        files: Whether the call names a file or an artifact.
+        values: The arguments that set a value of an entry, by name.
+    """
+    if not draft:
+        make_error(
+            "validation_error",
+            "add_to_open_draft adds to a draft; it cannot be combined with draft=False.",
+            ["Omit draft, or omit add_to_open_draft to write a new entry directly."],
+        )
+    if unused := [name for name, value in values.items() if value]:
+        make_error(
+            "validation_error",
+            f"add_to_open_draft leaves the draft's own values as they are; "
+            f"it does not take {', '.join(unused)}.",
+            ["Pass only file_paths and artifact_ids, or create a new draft."],
+            details={"arguments": unused},
+        )
+    if not files:
+        make_error(
+            "validation_error",
+            "add_to_open_draft needs file_paths or artifact_ids.",
+            ["Pass the record_path and the image_path of the capture as file_paths."],
+        )
+
+
 async def _add_to_open_draft(files: list["EntryAttachment"]) -> str:
     """Add files to the operator's open draft and show it; the reply of ``entry_create``."""
     from osprey.interfaces.ariel.api.drafts import DraftRefusal, add_files_to_draft, open_draft
@@ -661,34 +691,18 @@ async def entry_create(
         JSON with draft_id and URL (draft mode), or entry_id and confirmation (direct mode).
     """
     if add_to_open_draft:
-        if not draft:
-            return make_error(
-                "validation_error",
-                "add_to_open_draft adds to a draft; it cannot be combined with draft=False.",
-                ["Omit draft, or omit add_to_open_draft to write a new entry directly."],
-            )
-        values = {
-            "author": author,
-            "logbook": logbook,
-            "shift": shift,
-            "tags": tags,
-            "fields": fields,
-            "follows_up": follows_up,
-        }
-        if unused := [name for name, value in values.items() if value]:
-            return make_error(
-                "validation_error",
-                f"add_to_open_draft leaves the draft's own values as they are; "
-                f"it does not take {', '.join(unused)}.",
-                ["Pass only file_paths and artifact_ids, or create a new draft."],
-                details={"arguments": unused},
-            )
-        if not file_paths and not artifact_ids:
-            return make_error(
-                "validation_error",
-                "add_to_open_draft needs file_paths or artifact_ids.",
-                ["Pass the record_path and the image_path of the capture as file_paths."],
-            )
+        _check_only_adds_files(
+            draft=draft,
+            files=bool(file_paths or artifact_ids),
+            values={
+                "author": author,
+                "logbook": logbook,
+                "shift": shift,
+                "tags": tags,
+                "fields": fields,
+                "follows_up": follows_up,
+            },
+        )
     elif not subject or not subject.strip():
         return make_error(
             "validation_error",

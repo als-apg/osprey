@@ -251,10 +251,8 @@ def _entry_card(operator: Operator, entry: str, n: int = 1) -> Any:
     return ariel.locator(f'[data-screen-record="{n}"]')
 
 
-def _open_view(operator: Operator, entry: str, show: str, n: int = 1) -> str:
+def _open_tab(operator: Operator, entry: str, show: str, n: int = 1) -> str:
     """Open record *n* of *entry* with the card's button; return the key of its new tab."""
-    from playwright.sync_api import expect
-
     before = _tabs(operator)
     _entry_card(operator, entry, n).locator(f'[data-record-action="{ACTIONS[show]}"]').click(
         timeout=60_000
@@ -263,6 +261,14 @@ def _open_view(operator: Operator, entry: str, show: str, n: int = 1) -> str:
     _find_canopy(operator)
     _wait(lambda: len(_tabs(operator) - before) == 1, f"{show} opened no tab of its own")
     (key,) = _tabs(operator) - before
+    return key
+
+
+def _open_view(operator: Operator, entry: str, show: str, n: int = 1) -> str:
+    """Open a Waveform record as :func:`_open_tab` does, and wait until its tab draws it."""
+    from playwright.sync_api import expect
+
+    key = _open_tab(operator, entry, show, n)
     expect(operator.canopy.locator(f'iframe[data-tab-key="{key}"]')).to_be_visible()
     _drawn(operator, key)
     return key
@@ -362,6 +368,25 @@ def _card_time(operator: Operator, at: str) -> str:
         " second: '2-digit'}).format(new Date(at))",
         [at, config["system"]["timezone"]],
     )
+
+
+def _names_origins(operator: Operator, entry: str, record: dict[str, Any], first: str) -> None:
+    """Assert that the card of *entry* states time and origin of each curve of its *record*.
+
+    A recorded curve was logged in the entry *first*, with live values of the simulated target.
+    """
+    from playwright.sync_api import expect
+
+    rows = _entry_card(operator, entry).locator("[data-record-signals] tbody tr")
+    expect(rows).to_have_count(len(record["curves"]))
+    origin = f"From record 1 of entry {first}, control target {SIMULATED_NAME}, live values"
+    for row, curve in zip(rows.all(), record["curves"], strict=True):
+        named = row.get_by_text(origin, exact=True)
+        expect(named).to_have_count(0 if curve["recorded"] is None else 1)
+        time = curve["time"]
+        start, end = (_card_time(operator, time.get("at") or time[at]) for at in ("from", "to"))
+        stated = f"^{re.escape(start)}" + ("$" if start == end else " to ")
+        expect(row.locator("td").nth(1)).to_have_text(re.compile(stated))
 
 
 def _landing_a() -> dict[str, Any]:
@@ -491,8 +516,6 @@ def _set_septum(operator: Operator, screen: str, value: float) -> None:
 
 @pytest.mark.parametrize("reference", [ROLLING, SNAPSHOT])
 def test_show_recorded_draws_the_captured_curve(operator: Operator, reference: str) -> None:
-    from playwright.sync_api import expect
-
     _open_window(operator)
     entry = _logged(operator, [_subtracting_view(operator, reference)])
     record = _tool_record(operator, entry)
@@ -535,15 +558,7 @@ def test_show_recorded_draws_the_captured_curve(operator: Operator, reference: s
     assert (old["time"], old["counts"]) == (captured["time"], captured["counts"])
     assert new["recorded"] is None
     assert new["time"]["at"] > record["capturedAt"]
-    rows = _entry_card(operator, again).locator("[data-record-signals] tbody tr")
-    expect(rows).to_have_count(len(view["curves"]))
-    origin = f"From record 1 of entry {entry}, control target {SIMULATED_NAME}, live values"
-    for row, curve in zip(rows.all(), view["curves"], strict=True):
-        named = row.get_by_text(origin, exact=True)
-        expect(named).to_have_count(0 if curve["recorded"] is None else 1)
-        # A rolling mean that is drawn as a line of its own covers a period.
-        at = _card_time(operator, curve["time"].get("at") or curve["time"]["from"])
-        expect(row.locator("td").nth(1)).to_have_text(re.compile(f"^{re.escape(at)}( to |$)"))
+    _names_origins(operator, again, view, entry)
 
 
 @pytest.mark.parametrize("reference", [ROLLING, SNAPSHOT])

@@ -102,6 +102,34 @@ function renderNotice(text) {
 }
 
 /**
+ * The frame every record's card has.
+ * @param {any} digest
+ * @param {number} total - The entry's number of records
+ * @param {object} parts
+ * @param {string} parts.kind - What the heading calls the record
+ * @param {string} parts.title
+ * @param {string} parts.target - The control target, or several
+ * @param {string} parts.facts - HTML of the facts below the control target
+ * @param {string[]} parts.notices
+ * @param {string} parts.content - HTML of the writes or signals, with their heading
+ * @returns {string} HTML string
+ */
+function renderCard(digest, total, { kind, title, target, facts, notices, content }) {
+  const heading = total > 1 ? `${kind} ${digest.n} of ${total}` : kind;
+  return `
+    <div class="entry-detail-content entry-thread screen-record" data-screen-record="${escapeHtml(digest.n)}">
+      <h4>${escapeHtml(heading)}</h4>
+      <div class="screen-record-title" data-record-title>${escapeHtml(title)}</div>
+      <dl class="screen-record-facts">
+        <dt>Control target</dt><dd data-record-target>${escapeHtml(target)}</dd>
+        ${facts}
+      </dl>
+      ${notices.map(renderNotice).join('')}
+      ${content}
+    </div>`;
+}
+
+/**
  * One record's card; a screen's writes are still loading.
  * @param {any} digest - One item of the entry's `screen_records`
  * @param {number} total - The entry's number of records
@@ -109,22 +137,19 @@ function renderNotice(text) {
  */
 export function renderScreenRecord(digest, total) {
   if (isTool(digest)) return renderToolRecord(digest, total);
-  const heading = total > 1 ? `Screen record ${digest.n} of ${total}` : 'Screen record';
   const origin = digest.origin === 'headless' ? 'Headless render' : 'Operator window';
-  const banners = screenNotices(digest).map(renderNotice).join('');
-  return `
-    <div class="entry-detail-content entry-thread screen-record" data-screen-record="${escapeHtml(digest.n)}">
-      <h4>${escapeHtml(heading)}</h4>
-      <div class="screen-record-title" data-record-title>${escapeHtml(digest.screen?.title || digest.screen?.id || '')}</div>
-      <dl class="screen-record-facts">
-        <dt>Control target</dt><dd data-record-target>${escapeHtml(targetName(digest.target))}</dd>
+  return renderCard(digest, total, {
+    kind: 'Screen record',
+    title: digest.screen?.title || digest.screen?.id || '',
+    target: targetName(digest.target),
+    facts: `
         <dt>Captured</dt><dd data-record-captured>${escapeHtml(formatTimestamp(digest.capturedAt))}</dd>
-        <dt>Source</dt><dd data-record-origin>${origin}</dd>
-      </dl>
-      ${banners}
+        <dt>Source</dt><dd data-record-origin>${origin}</dd>`,
+    notices: screenNotices(digest),
+    content: `
       <h4 data-record-writes-heading>Writes</h4>
-      <div data-record-writes><div class="screen-record-note">Loading writes</div></div>
-    </div>`;
+      <div data-record-writes><div class="screen-record-note">Loading writes</div></div>`,
+  });
 }
 
 /**
@@ -367,7 +392,6 @@ function renderSignals(digest) {
  * @returns {string} HTML string
  */
 function renderToolRecord(digest, total) {
-  const heading = total > 1 ? `Tool record ${digest.n} of ${total}` : 'Tool record';
   const label = TOOL_LABELS[digest.tool.id] ?? digest.tool.id;
   // A tab without a title of its own is called "Waveform" or "Waveform 2".
   const own = digest.tool.title || label;
@@ -380,20 +404,19 @@ function renderToolRecord(digest, total) {
     digest.summary.length > 0
       ? `<dt>Settings</dt><dd data-record-settings>${lines(digest.summary)}</dd>`
       : '';
-  return `
-    <div class="entry-detail-content entry-thread screen-record" data-screen-record="${escapeHtml(digest.n)}">
-      <h4>${escapeHtml(heading)}</h4>
-      <div class="screen-record-title" data-record-title>${escapeHtml(title)}</div>
-      <dl class="screen-record-facts">
-        <dt>Control target</dt><dd data-record-target>${escapeHtml(targets.join(', '))}</dd>
+  return renderCard(digest, total, {
+    kind: 'Tool record',
+    title,
+    target: targets.join(', '),
+    facts: `
         <dt>Data</dt><dd data-record-data>${lines(times.length > 0 ? times : ['none drawn'])}</dd>
         <dt>Logged</dt><dd data-record-captured>${escapeHtml(exactTime(digest.capturedAt))}</dd>
-        ${settings}
-      </dl>
-      ${toolNotices(digest).map(renderNotice).join('')}
+        ${settings}`,
+    notices: toolNotices(digest),
+    content: `
       <h4 data-record-signals-heading>Signals</h4>
-      <div class="screen-record-signals" data-record-signals>${renderSignals(digest)}</div>
-    </div>`;
+      <div class="screen-record-signals" data-record-signals>${renderSignals(digest)}</div>`,
+  });
 }
 
 /**
