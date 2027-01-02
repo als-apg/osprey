@@ -144,7 +144,10 @@ def test_the_provider_ci_names_serves_the_lane_model() -> None:
         (_REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     )
     provider = workflow["env"]["OSPREY_E2E_PROVIDER"]
-    assert E2E_MODEL in load_provider_catalog(None).entries[provider]["models"]
+    # The workflow may name the one model every lane runs; without it a lane
+    # runs the model the suite builds with by default.
+    lane_model = workflow["env"].get(FORCE_MODEL_ENV) or E2E_MODEL
+    assert lane_model in load_provider_catalog(None).entries[provider]["models"]
 
 
 class _InitReached(Exception):

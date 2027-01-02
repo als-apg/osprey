@@ -32,7 +32,7 @@ on:
           the build+deploy pipeline, Nextcloud/Google Chat bridges) against
           this ref. Dependabot's own
           runs are treated as fork runs and receive only the Dependabot
-          secret store, so ALS_APG_API_KEY is empty and those lanes skip on
+          secret store, so the provider key is empty and those lanes skip on
           its pull requests. After reading the dependency diff, a maintainer
           revalidates the branch with:
           gh workflow run ci.yml --ref <branch> -f revalidate_secret_lanes=true
@@ -60,12 +60,13 @@ permissions:
 # test_ci_workflow_wiring.py holds both.
 
 env:
-  # No literal default: a fork points at its own gateway through the repository variable.
-  ALS_APG_BASE_URL: ${{ vars.ALS_APG_BASE_URL }}
   # A literal, not a vars. lookup: an unset variable would refuse every e2e lane.
-  OSPREY_E2E_PROVIDER: als-apg
-  OSPREY_E2E_FORCE_MODEL: claude-haiku-5-5
-  OSPREY_E2E_JUDGE_MODEL: claude-haiku-5-5
+  OSPREY_E2E_PROVIDER: bedrock
+  # The modules that pin a provider of their own build with this one too: the lanes hold one key.
+  OSPREY_E2E_FORCE_PROVIDER: bedrock
+  OSPREY_E2E_FORCE_MODEL: us.anthropic.claude-haiku-5-5
+  OSPREY_E2E_JUDGE_PROVIDER: bedrock
+  OSPREY_E2E_JUDGE_MODEL: us.anthropic.claude-haiku-5-5
   OSPREY_CI_DIAG_DIR: ci-diag
 
 # Repeated steps are YAML anchors (`- &name`) reused as aliases (`- *name`): editing one edits every lane.
@@ -1491,15 +1492,15 @@ jobs:
     - &llm-preflight-probe
       name: Pre-flight LLM endpoint reachability check
       env:
-        ALS_APG_API_KEY: ${{ secrets.ALS_APG_API_KEY }}
-      run: scripts/ci/llm_preflight_probe.sh
+        AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
+      run: uv run python scripts/ci/llm_preflight_probe.py
 
     - *install-pinned-cli
 
     - name: Run the agentic flow test for the preset
       timeout-minutes: 20
       env:
-        ALS_APG_API_KEY: ${{ secrets.ALS_APG_API_KEY }}
+        AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
         PRESET: ${{ matrix.preset }}
         PYTHONPATH: ${{ github.workspace }}/scripts/ci/pytest_plugins  # for -p no_skips
       run: |
@@ -1550,7 +1551,7 @@ jobs:
     - name: Run E2E tests
       timeout-minutes: 45
       env:
-        ALS_APG_API_KEY: ${{ secrets.ALS_APG_API_KEY }}
+        AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
         E2E_FILTER: ${{ inputs.e2e_filter }}
         PYTHONPATH: ${{ github.workspace }}/scripts/ci/pytest_plugins  # for -p no_skips
       run: |
@@ -1702,14 +1703,14 @@ jobs:
     - name: Run channel-finder MCP benchmarks
       timeout-minutes: 30
       env:
-        ALS_APG_API_KEY: ${{ secrets.ALS_APG_API_KEY }}
+        AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
       run: uv run pytest tests/e2e/claude_code/test_channel_finder_mcp_benchmarks.py -v --tb=short
 
     - name: Run Tier 2 model benchmarks
       if: ${{ !cancelled() }}
       timeout-minutes: 30
       env:
-        ALS_APG_API_KEY: ${{ secrets.ALS_APG_API_KEY }}
+        AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
       run: |
         # The chart-value-reading and channel directory benchmarks deploy a stack and
         # run on the benchmark board only; this job carries the stack-free tier-2 tests.
@@ -1749,7 +1750,7 @@ jobs:
     env:
       # Not a secret: `osprey up`'s .env preflight refuses an empty provider key, and nothing here calls a
       # model, so any non-empty value passes. Holding no secret, the lane also runs on Dependabot PRs.
-      ALS_APG_API_KEY: placeholder-deploy-e2e-calls-no-model
+      AWS_BEARER_TOKEN_BEDROCK: placeholder-deploy-e2e-calls-no-model
 
     steps:
     - *checkout-full-history
@@ -1763,9 +1764,9 @@ jobs:
     - name: Create hello_world deployment repo
       if: matrix.part == 'hello-world'
       run: |
-        # The model is the gateway's id: the build refuses an alias such as haiku.
+        # The model is the provider's id: the build refuses an alias such as haiku.
         uv run osprey init hello-world-test --preset hello-world \
-          --set provider=als-apg --set model="$OSPREY_E2E_FORCE_MODEL"
+          --set provider="$OSPREY_E2E_PROVIDER" --set model="$OSPREY_E2E_FORCE_MODEL"
         cd hello-world-test
         uv run osprey build --skip-deps --skip-lifecycle
         ls -la
@@ -1920,7 +1921,7 @@ jobs:
       env:
         # Empty in a cell that builds no image: the stack then falls back to its own default.
         OSPREY_QMD_IMAGE: ${{ matrix.qmd_image }}
-        ALS_APG_API_KEY: ${{ secrets.ALS_APG_API_KEY }}
+        AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
         DISPATCH_TOKENS: ${{ matrix.dispatch_tokens }}
         MODULE: ${{ matrix.module }}
         PYTEST_ARGS: ${{ matrix.pytest_args }}
@@ -2193,7 +2194,7 @@ jobs:
     - name: Run Nextcloud Talk bridge E2E
       timeout-minutes: 40
       env:
-        ALS_APG_API_KEY: ${{ secrets.ALS_APG_API_KEY }}
+        AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
         PYTHONPATH: ${{ github.workspace }}/scripts/ci/pytest_plugins  # for -p no_skips
       run: |
         uv run pytest tests/e2e/test_nextcloud_talk_bridge_e2e.py -v --tb=short \
@@ -2240,7 +2241,7 @@ jobs:
 
     - name: Run Google Chat bridge E2E
       env:
-        ALS_APG_API_KEY: ${{ secrets.ALS_APG_API_KEY }}
+        AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
         PYTHONPATH: ${{ github.workspace }}/scripts/ci/pytest_plugins  # for -p no_skips
       run: |
         uv run pytest tests/e2e/test_gchat_bridge_e2e.py -v --tb=short \
@@ -2349,7 +2350,7 @@ jobs:
     - name: Run Dockerfile agent E2E
       timeout-minutes: 25
       env:
-        ALS_APG_API_KEY: ${{ secrets.ALS_APG_API_KEY }}
+        AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
         PYTHONPATH: ${{ github.workspace }}/scripts/ci/pytest_plugins  # for -p no_skips
       run: |
         # As in dockerfile-e2e: the image installs the commit this job checked out.
@@ -2684,7 +2685,7 @@ jobs:
     env:
       # Not a secret: `osprey up`'s .env preflight refuses an empty provider key, and nothing here
       # calls a model.
-      ALS_APG_API_KEY: placeholder-deploy-cache-warmup-calls-no-model
+      AWS_BEARER_TOKEN_BEDROCK: placeholder-deploy-cache-warmup-calls-no-model
 
     steps:
     - *checkout-full-history
@@ -2715,7 +2716,7 @@ jobs:
       run: |
         set -euo pipefail
         uv run osprey init deploy-cache-warmup --preset demo \
-          --set provider=als-apg --set model="$OSPREY_E2E_FORCE_MODEL"
+          --set provider="$OSPREY_E2E_PROVIDER" --set model="$OSPREY_E2E_FORCE_MODEL"
         cd deploy-cache-warmup
         # As deploy-e2e renders: the host venv and lifecycle hooks are not in any image. The render is
         # `--dev` too: `up --dev` refuses a build/ whose service images would install the release.
@@ -2782,7 +2783,7 @@ jobs:
     - name: Run the control-target switch agentic E2E
       timeout-minutes: 35
       env:
-        ALS_APG_API_KEY: ${{ secrets.ALS_APG_API_KEY }}
+        AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
         PYTHONPATH: ${{ github.workspace }}/scripts/ci/pytest_plugins  # for -p no_skips
       run: |
         uv run pytest tests/e2e/test_target_switch_agentic.py -v --tb=short \

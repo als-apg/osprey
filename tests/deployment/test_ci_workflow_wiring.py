@@ -122,7 +122,9 @@ SERIAL_SUITES_JOB = "serial-suites"
 LIVE_CA_STEP = "Run live Channel Access suites in isolation"
 E2E_TESTS_JOB = "e2e-tests"
 GATE_JOB = "all-checks-passed"
-SECRET_TOKEN = "secrets.ALS_APG_API_KEY"
+#: The provider key the model-spending lanes hold, as the registry names it for ``bedrock``.
+PROVIDER_KEY_ENV = "AWS_BEARER_TOKEN_BEDROCK"
+SECRET_TOKEN = f"secrets.{PROVIDER_KEY_ENV}"
 LIFECYCLE_TEST_FILE = "tests/e2e/test_deploy_lifecycle.py"
 ORM_JOB = "orm-roundtrip-e2e"
 GRID_TEST_FILE = "tests/e2e/test_grid_scan_roundtrip.py"
@@ -207,16 +209,13 @@ RECORD_E2E_FILE = "tests/e2e/test_agent_record_e2e.py"
 RECORD_E2E_MIN_STEP_MINUTES = 40
 SAME_REPO_CLAUSE = "github.event.pull_request.head.repo.full_name == github.repository"
 
-ALS_APG_BASE_URL_ENV = "ALS_APG_BASE_URL"
 E2E_PROVIDER_ENV = "OSPREY_E2E_PROVIDER"
-PROBE_KEY_ENV = "ALS_APG_API_KEY"
-PROBE_TARGET_PATH = "/v1/messages"
-#: The one gateway probe; its base-URL handling is tested in tests/scripts/test_llm_preflight_probe.py.
-PROBE_SCRIPT = "scripts/ci/llm_preflight_probe.sh"
+#: The one provider probe, as a step runs it; tested in tests/scripts/test_llm_preflight_probe.py.
+PROBE_SCRIPT = "uv run python scripts/ci/llm_preflight_probe.py"
 # Guards against silent under-discovery: if probe steps stop calling the script
 # the count check fails loudly instead of passing over an empty list. Raise this
 # when probe lanes are added.
-EXPECTED_MIN_ALS_APG_PROBES = 8
+EXPECTED_MIN_PROBES = 8
 
 #: Where the scheduler override is defined. Both conftests import it by name
 #: from here (see ``test_both_conftests_import_the_scheduler_override``).
@@ -555,7 +554,7 @@ def _job_declares_secret(wf: dict[str, Any], job_name: str, token: str) -> bool:
 
     Serializing the whole job (not just top-level keys) so the search also
     covers step-level ``env:``/``run:`` blocks, matching how
-    ``ALS_APG_API_KEY`` actually appears in the secret-gated jobs (e.g.
+    The provider key actually appears in the secret-gated jobs (e.g.
     ``e2e-tests``'s pre-flight probe step).
     """
     return token in json.dumps(_lane_job(wf, job_name))
@@ -3573,7 +3572,7 @@ def test_orm_roundtrip_job_runs_the_grid_scan_module__mutation_drops_the_step() 
 
 def test_dispatch_overlay_job_declares_llm_secret(workflow: dict[str, Any]) -> None:
     """Inverse of the secret-free checks: the overlay test runs a REAL agent
-    turn, and its fixture skips outright without ALS_APG_API_KEY — a job
+    turn, and its fixture skips outright without the provider key — a job
     missing the secret would green-wash the lane by skipping its only test."""
     assert _job_declares_secret(workflow, OVERLAY_JOB, SECRET_TOKEN)
 
@@ -3581,7 +3580,7 @@ def test_dispatch_overlay_job_declares_llm_secret(workflow: dict[str, Any]) -> N
 def test_dispatch_overlay_job_declares_llm_secret__mutation_strips_secret() -> None:
     mutated = copy.deepcopy(_load_workflow())
     mutated["jobs"][DISPATCH_STACK_JOB] = json.loads(
-        json.dumps(mutated["jobs"][DISPATCH_STACK_JOB]).replace("secrets.ALS_APG_API_KEY", "")
+        json.dumps(mutated["jobs"][DISPATCH_STACK_JOB]).replace(SECRET_TOKEN, "")
     )
     with pytest.raises(AssertionError):
         assert _job_declares_secret(mutated, OVERLAY_JOB, SECRET_TOKEN)
@@ -4247,7 +4246,7 @@ def test_gchat_bridge_job_declares_llm_secret(workflow: dict[str, Any]) -> None:
 def test_gchat_bridge_job_declares_llm_secret__mutation_strips_secret() -> None:
     mutated = copy.deepcopy(_load_workflow())
     mutated["jobs"][GCHAT_JOB] = json.loads(
-        json.dumps(mutated["jobs"][GCHAT_JOB]).replace("secrets.ALS_APG_API_KEY", "")
+        json.dumps(mutated["jobs"][GCHAT_JOB]).replace(SECRET_TOKEN, "")
     )
     with pytest.raises(AssertionError):
         assert _job_declares_secret(mutated, GCHAT_JOB, SECRET_TOKEN)
@@ -4643,7 +4642,7 @@ def test_record_lane_shares_the_model_free_gate__mutation_same_repo_only() -> No
 
 def test_model_free_lane_carries_no_dependabot_guard(workflow: dict[str, Any]) -> None:
     """The actor guard is a secret guard: the lanes that carry it resolve
-    ``ALS_APG_API_KEY``, and a Dependabot run resolves secrets against the
+    the provider key, and a Dependabot run resolves secrets against the
     Dependabot store rather than the Actions one. This lane resolves none,
     and every image it pulls is public. A neighbouring lane's condition copied here
     would drop the model-free proof from the pull requests that move the
@@ -4679,7 +4678,7 @@ def test_model_free_lane_carries_no_dependabot_guard__mutation_adds_the_gateway_
     escape."""
     mutated = copy.deepcopy(_load_workflow())
     mutated["jobs"][NO_MODEL_JOB]["steps"].append(
-        {"name": "inject", "env": {"ALS_APG_API_KEY": "${{ secrets.ALS_APG_API_KEY }}"}}
+        {"name": "inject", "env": {PROVIDER_KEY_ENV: "${{ " + SECRET_TOKEN + " }}"}}
     )
     assert _DEPENDABOT_GUARD not in _jobs(mutated)[NO_MODEL_JOB]["if"]  # guard half untouched
     with pytest.raises(AssertionError, match="now declares an Actions secret"):
@@ -4838,60 +4837,22 @@ def test_record_lane_runs_on_every_pull_request_without_a_key__mutation_adds_a_l
 
 
 # ---------------------------------------------------------------------------
-# als-apg endpoint-override drift guard
+# provider probe and provider name drift guards
 # ---------------------------------------------------------------------------
 
 
-def _als_apg_probe_steps(wf: dict[str, Any]) -> list[tuple[str, str, str]]:
-    """Every step that probes the als-apg gateway inline, as ``(job, step name,
-    run text)``: keyed on what a probe *does*, POST an authenticated request to
-    ``/v1/messages``, so a hand-rolled probe is found whatever it is named.
+def _inline_probe_steps(wf: dict[str, Any]) -> list[tuple[str, str, str]]:
+    """Every step that probes the provider inline, as ``(job, step name, run
+    text)``: keyed on what a probe *does*, ``curl`` with the provider key, so a
+    hand-rolled probe is found whatever it is named.
     """
     found: list[tuple[str, str, str]] = []
     for job_name, job in _jobs(wf).items():
         for step in job.get("steps") or []:
             run = step.get("run")
-            if isinstance(run, str) and PROBE_TARGET_PATH in run and PROBE_KEY_ENV in run:
+            if isinstance(run, str) and "curl" in run and PROVIDER_KEY_ENV in run:
                 found.append((job_name, step.get("name", "<unnamed>"), run))
     return found
-
-
-def test_workflow_exports_the_als_apg_base_url_override(workflow: dict[str, Any]) -> None:
-    """The workflow-level ``env:`` block is what lets a single repository
-    variable retarget every LLM-touching job at once. Without it the probes
-    below would each need their own endpoint and the override would silently
-    do nothing — green locally, wrong in CI.
-
-    The exported value is pinned exactly, not merely searched for the
-    variable: the endpoint is repository data, and a ``|| 'https://…'`` tail
-    added beside the variable would point every fork that has not set it at
-    somebody else's gateway while still reading ``vars.``. ci.yml is outside
-    the roots the shipped-literal guard walks, so this assertion is the only
-    thing standing between that tail and a merge."""
-    env = workflow.get("env") or {}
-    exported = env.get(ALS_APG_BASE_URL_ENV)
-    assert exported == "${{ vars." + ALS_APG_BASE_URL_ENV + " }}", (
-        f"ci.yml must export {ALS_APG_BASE_URL_ENV} from the repository variable "
-        f"at workflow level, with no fallback behind it; found {exported!r}"
-    )
-
-
-def test_workflow_exports_the_als_apg_base_url_override__mutation_drops_export() -> None:
-    mutated = copy.deepcopy(_load_workflow())
-    (mutated.get("env") or {}).pop(ALS_APG_BASE_URL_ENV, None)
-    with pytest.raises(AssertionError, match="must export"):
-        test_workflow_exports_the_als_apg_base_url_override(mutated)
-
-
-def test_workflow_exports_the_als_apg_base_url_override__mutation_adds_a_fallback() -> None:
-    """A fallback behind the variable is the regression that matters: it reads
-    ``vars.`` and still bakes an endpoint into every fork of the workflow."""
-    mutated = copy.deepcopy(_load_workflow())
-    (mutated.get("env") or {})[ALS_APG_BASE_URL_ENV] = (
-        "${{ vars." + ALS_APG_BASE_URL_ENV + " || 'https://gateway.example.org' }}"
-    )
-    with pytest.raises(AssertionError, match="no fallback"):
-        test_workflow_exports_the_als_apg_base_url_override(mutated)
 
 
 def _e2e_provider_overrides(wf: dict[str, Any]) -> list[str]:
@@ -4952,37 +4913,37 @@ def test_the_workflow_names_the_end_to_end_provider__mutation_overrides_it_in_a_
         test_the_workflow_names_the_end_to_end_provider(mutated)
 
 
-def test_every_als_apg_probe_runs_the_shared_script(workflow: dict[str, Any]) -> None:
-    """Every gateway probe is the one script, which derives its base from
-    ``$ALS_APG_BASE_URL`` (tests/scripts/test_llm_preflight_probe.py). An inline
-    probe could curl a literal URL, which is how a hardcoded endpoint survived
-    review once already: such a lane fails against a healthy gateway and reads
-    as an outage."""
-    inline = [f"{job} / {step}" for job, step, _ in _als_apg_probe_steps(workflow)]
-    assert inline == [], f"inline als-apg probes; call {PROBE_SCRIPT} instead: {inline}"
+def test_every_provider_probe_runs_the_shared_script(workflow: dict[str, Any]) -> None:
+    """Every provider probe is the one script, which asks the adapter of the
+    provider the workflow names (tests/scripts/test_llm_preflight_probe.py). An
+    inline probe could curl a literal URL, which is how a hardcoded endpoint
+    survived review once already: such a lane fails against a healthy provider
+    and reads as an outage."""
+    inline = [f"{job} / {step}" for job, step, _ in _inline_probe_steps(workflow)]
+    assert inline == [], f"inline provider probes; run {PROBE_SCRIPT} instead: {inline}"
     probes = [
         job
         for job, spec in _jobs(workflow).items()
         for step in spec.get("steps") or []
         if str(step.get("run", "")).strip() == PROBE_SCRIPT
     ]
-    assert len(probes) >= EXPECTED_MIN_ALS_APG_PROBES, (
-        f"expected at least {EXPECTED_MIN_ALS_APG_PROBES} steps running {PROBE_SCRIPT}, "
+    assert len(probes) >= EXPECTED_MIN_PROBES, (
+        f"expected at least {EXPECTED_MIN_PROBES} steps running {PROBE_SCRIPT}, "
         f"found {len(probes)} — discovery has drifted and this guard is now vacuous"
     )
 
 
-def test_every_als_apg_probe_runs_the_shared_script__mutation_inlines_a_probe() -> None:
+def test_every_provider_probe_runs_the_shared_script__mutation_inlines_a_probe() -> None:
     mutated = copy.deepcopy(_load_workflow())
     _jobs(mutated)[E2E_TESTS_JOB]["steps"].append(
         {
             "name": "hand-rolled probe",
-            "run": f'curl -X POST "https://hardcoded.example{PROBE_TARGET_PATH}" '
-            f'-H "Authorization: Bearer ${PROBE_KEY_ENV}"',
+            "run": 'curl -X POST "https://hardcoded.example/model/some-model/converse" '
+            f'-H "Authorization: Bearer ${PROVIDER_KEY_ENV}"',
         }
     )
-    with pytest.raises(AssertionError, match="inline als-apg probes"):
-        test_every_als_apg_probe_runs_the_shared_script(mutated)
+    with pytest.raises(AssertionError, match="inline provider probes"):
+        test_every_provider_probe_runs_the_shared_script(mutated)
 
 
 # ---------------------------------------------------------------------------
@@ -5798,7 +5759,7 @@ def test_scan_agentic_job_declares_llm_secret(workflow: dict[str, Any]) -> None:
 def test_scan_agentic_job_declares_llm_secret__mutation_strips_secret() -> None:
     mutated = copy.deepcopy(_load_workflow())
     mutated["jobs"][DISPATCH_STACK_JOB] = json.loads(
-        json.dumps(mutated["jobs"][DISPATCH_STACK_JOB]).replace("secrets.ALS_APG_API_KEY", "")
+        json.dumps(mutated["jobs"][DISPATCH_STACK_JOB]).replace(SECRET_TOKEN, "")
     )
     with pytest.raises(AssertionError):
         assert _job_declares_secret(mutated, SCAN_AGENTIC_JOB, SECRET_TOKEN)
@@ -8930,7 +8891,7 @@ def test_deploy_e2e_boots_on_a_placeholder_key_and_runs_on_dependabot(
     preflight reds every run."""
     job = _jobs(workflow)[DEPLOY_JOB]
     assert SECRET_TOKEN not in json.dumps(job), "deploy-e2e holds the gateway secret"
-    key = str((job.get("env") or {}).get("ALS_APG_API_KEY", "")).strip()
+    key = str((job.get("env") or {}).get(PROVIDER_KEY_ENV, "")).strip()
     assert key and "${{" not in key, f"deploy-e2e's key is not a non-empty literal: {key!r}"
     assert _DEPENDABOT_GUARD not in job["if"], "deploy-e2e skips Dependabot with no secret"
     assert "inputs.revalidate_secret_lanes" in job["if"]
@@ -8938,14 +8899,14 @@ def test_deploy_e2e_boots_on_a_placeholder_key_and_runs_on_dependabot(
 
 def test_deploy_e2e_placeholder__mutation_restores_the_secret() -> None:
     mutated = copy.deepcopy(_load_workflow())
-    _jobs(mutated)[DEPLOY_JOB]["env"]["ALS_APG_API_KEY"] = "${{ secrets.ALS_APG_API_KEY }}"
+    _jobs(mutated)[DEPLOY_JOB]["env"][PROVIDER_KEY_ENV] = "${{ " + SECRET_TOKEN + " }}"
     with pytest.raises(AssertionError, match="holds the gateway secret"):
         test_deploy_e2e_boots_on_a_placeholder_key_and_runs_on_dependabot(mutated)
 
 
 def test_deploy_e2e_placeholder__mutation_drops_the_key() -> None:
     mutated = copy.deepcopy(_load_workflow())
-    del _jobs(mutated)[DEPLOY_JOB]["env"]["ALS_APG_API_KEY"]
+    del _jobs(mutated)[DEPLOY_JOB]["env"][PROVIDER_KEY_ENV]
     with pytest.raises(AssertionError, match="non-empty literal"):
         test_deploy_e2e_boots_on_a_placeholder_key_and_runs_on_dependabot(mutated)
 
@@ -10145,7 +10106,7 @@ def test_the_dockerfile_agent_turn_runs_only_in_its_spending_lane(
 def test_the_dockerfile_agent_turn__mutation_hands_the_model_free_lane_the_key() -> None:
     mutated = _load_workflow()
     step = _find_named_step(mutated, DOCKERFILE_E2E_JOB, "Run Dockerfile E2E")
-    step.setdefault("env", {})["ALS_APG_API_KEY"] = "${{ secrets.ALS_APG_API_KEY }}"
+    step.setdefault("env", {})[PROVIDER_KEY_ENV] = "${{ " + SECRET_TOKEN + " }}"
     with pytest.raises(AssertionError, match="holds a secret"):
         test_the_dockerfile_agent_turn_runs_only_in_its_spending_lane(mutated)
 
@@ -17855,7 +17816,7 @@ def test_secret_free_lane_has_no_llm_secret__mutation_adds_secret(job: str) -> N
     """Injecting the secret into a step env must flip the check to failing."""
     mutated = copy.deepcopy(_load_workflow())
     mutated["jobs"][_host(mutated, job)]["steps"].append(
-        {"name": "inject", "env": {"ALS_APG_API_KEY": "${{ secrets.ALS_APG_API_KEY }}"}}
+        {"name": "inject", "env": {PROVIDER_KEY_ENV: "${{ " + SECRET_TOKEN + " }}"}}
     )
     with pytest.raises(AssertionError):
         test_secret_free_lane_has_no_llm_secret(mutated, job)

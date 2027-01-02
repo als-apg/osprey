@@ -62,8 +62,29 @@ def _default_provider_config(provider: str) -> dict[str, str] | None:
         if not api_key or not base_url:
             return None
         return {"api_key": api_key, "base_url": base_url}
-    return None
+    return _adapter_provider_config(provider)
 
+
+def _adapter_provider_config(provider: str) -> dict[str, str] | None:
+    """The config of a provider whose adapter names its own endpoint, or ``None``.
+
+    The key is read from the variable the registry names for the provider and
+    the endpoint is the adapter's default. A provider with no key variable, no
+    key in the environment or no default endpoint has no self-contained config.
+    """
+    from osprey.models.provider_registry import PROVIDER_API_KEYS, get_provider_registry
+
+    key_variable = PROVIDER_API_KEYS.get(provider)
+    api_key = os.environ.get(key_variable) if key_variable else None
+    adapter = get_provider_registry().get_provider(provider)
+    base_url = getattr(adapter, "default_base_url", None)
+    if not api_key or not base_url:
+        return None
+    return {"api_key": api_key, "base_url": base_url}
+
+
+#: Names the provider every judge of a run asks, whatever its call site named.
+JUDGE_PROVIDER_ENV = "OSPREY_E2E_JUDGE_PROVIDER"
 
 #: How long one judge question may take through the Claude Code CLI.
 CLAUDE_CODE_JUDGE_TIMEOUT_S = 300
@@ -241,15 +262,21 @@ class LLMJudge:
             model: Model name for the judge
             verbose: If True, prints detailed evaluation information
             provider_config: Explicit ``{api_key, base_url}`` to skip the
-                config.yml lookup. Defaults to env-var-derived config for the
-                known ``als-apg`` provider.
+                config.yml lookup. Defaults to env-var-derived config for
+                ``als-apg`` and for a provider whose adapter names its endpoint.
         """
-        self.provider = provider
+        # Provider overridable via env: a call site names the route its author
+        # had, and a run that holds another provider's key judges through that
+        # one. The model override below names an id that provider serves.
+        self.provider = os.environ.get(JUDGE_PROVIDER_ENV, "").strip() or provider
         # Model overridable via env so a redirected provider (e.g. cborg) can use
         # a valid model id. Explicit arg wins; unset env -> unchanged default.
         self.model = model or os.environ.get("OSPREY_E2E_JUDGE_MODEL", "claude-haiku-5-5")
         self.verbose = verbose
-        self.provider_config = provider_config or _default_provider_config(provider)
+        # A config the call site wrote belongs to the provider it named.
+        if self.provider != provider:
+            provider_config = None
+        self.provider_config = provider_config or _default_provider_config(self.provider)
 
     def _verdict(self, full_prompt: str) -> JudgeEvaluation:
         """Ask the judge for its structured verdict, again if it cannot be read."""

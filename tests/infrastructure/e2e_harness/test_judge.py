@@ -247,3 +247,22 @@ def test_a_run_with_a_key_never_asks_the_cli(monkeypatch):
     monkeypatch.setattr(judge_module, "get_chat_completion", _Scripted(_verdict()))
 
     assert _judge()._verdict("prompt").passed is True
+
+
+def test_the_run_names_the_provider_every_judge_asks(monkeypatch):
+    monkeypatch.setenv(judge_module.JUDGE_PROVIDER_ENV, "bedrock")
+    monkeypatch.setenv("AWS_BEARER_TOKEN_BEDROCK", "k")
+    judge = _judge()
+    assert judge.provider == "bedrock"
+    # The call site's config was the other provider's, so it is not carried over.
+    assert judge.provider_config == {
+        "api_key": "k",
+        "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com",
+    }
+
+
+def test_a_judge_keeps_its_call_sites_provider_when_the_run_names_none(monkeypatch):
+    monkeypatch.delenv(judge_module.JUDGE_PROVIDER_ENV, raising=False)
+    judge = _judge()
+    assert judge.provider == "als-apg"
+    assert judge.provider_config == {"api_key": "unused", "base_url": "http://gateway.invalid"}
