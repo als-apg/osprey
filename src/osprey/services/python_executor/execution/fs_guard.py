@@ -24,7 +24,11 @@ Two postures, spelled precisely:
     Reads are allowed under ``bypass_prefixes`` (the Python environment) and
     under ``read_roots`` (the project tree — readable data, refused writes).
     Reads *and* writes are allowed under ``permitted_roots``. Everything else
-    raises ``PermissionError``.
+    raises ``PermissionError``. Where a read root and a permitted root both
+    hold a path, the nearest one decides a write: a project below a writable
+    cache directory stays read-only, and the workspace inside that project
+    stays writable. A delete, rename or move of a path holding a read root
+    raises too.
 
 ``default_deny=False`` (executor)
     Everything is allowed except a write landing inside ``protected_roots``,
@@ -300,13 +304,16 @@ def render_fs_guard(
 
     :param default_deny: ``True`` for the sandbox's allowlist posture,
         ``False`` for the executor's denylist posture.
-    :param permitted_roots: Read *and* write allowed. Checked first in both
-        postures, so it also carves exceptions out of ``protected_roots``.
+    :param permitted_roots: Read *and* write allowed. Checked ahead of
+        ``protected_roots``, so it carves exceptions out of them.
     :param protected_roots: Denylist posture only — writes landing here are
         refused.
-    :param read_roots: Allowlist posture only — readable, writes refused.
+    :param read_roots: Allowlist posture only — readable, writes refused
+        unless a permitted root lies nearer to the path. Checked ahead of the
+        bypass markers.
     :param bypass_prefixes: Markers matched by *containment* against the
-        resolved path; a hit allows the call in any mode. The sandbox passes
+        resolved path; a hit allows the call in any mode, except a write a
+        read root refuses. The sandbox passes
         ``('site-packages', 'lib/python', sys.prefix)``, which mixes substring
         markers with a true prefix — containment subsumes both, and the only
         paths it additionally admits embed the venv prefix mid-path.
@@ -600,6 +607,40 @@ def render_fs_guard(
                 )
 
 
+        def _osprey_fs_depth(path, roots):
+            """How many parts the nearest of *roots* above *path* has; 0 for none."""
+            return max(
+                (
+                    len(_OspreyGuardPath(_root).parts)
+                    for _root in roots
+                    if _osprey_fs_under(path, (_root,))
+                ),
+                default=0,
+            )
+
+
+        def _osprey_fs_read_root_check(path, contains):
+            """Refuse a write whose nearest root is a read root, or a removal holding one.
+
+            The read roots are compared casefolded, like the protected paths;
+            the permitted roots are not, so an unusual spelling only refuses more.
+            """
+            _folded = _OspreyGuardPath(str(path).casefold())
+            _roots = {{str(_root).casefold(): _root for _root in _OSPREY_FS_READ_ROOTS}}
+            _depth = _osprey_fs_depth(_folded, tuple(_roots))
+            if _depth and _depth >= _osprey_fs_depth(path, _OSPREY_FS_PERMITTED):
+                raise PermissionError(
+                    f"{{_OSPREY_FS_PREFIX}} write denied for '{{path}}'. "
+                    f"{{_OSPREY_FS_WRITE_DETAIL}}"
+                )
+            _held = _osprey_fs_contains(_folded, tuple(_roots)) if contains else None
+            if _held is not None:
+                raise PermissionError(
+                    f"{{_OSPREY_FS_PREFIX}} write denied for '{{path}}': it contains the "
+                    f"read-only location '{{_roots[_held]}}'. {{_OSPREY_FS_WRITE_DETAIL}}"
+                )
+
+
         def _osprey_fs_check(candidate, is_write, contains=False, dir_fd=None):
             """Refuse *candidate* or return quietly. The whole policy is here.
 
@@ -635,6 +676,8 @@ def render_fs_guard(
                 # Ahead of the bypass markers and the permitted roots, so
                 # neither carves a protected path back out.
                 _osprey_fs_protected_check(path, contains)
+                if _OSPREY_FS_DEFAULT_DENY:
+                    _osprey_fs_read_root_check(path, contains)
             path_str = str(path)
             for _marker in _OSPREY_FS_BYPASS:
                 if _marker and _marker in path_str:
@@ -642,12 +685,7 @@ def render_fs_guard(
             if _osprey_fs_under(path, _OSPREY_FS_PERMITTED):
                 return
             if _OSPREY_FS_DEFAULT_DENY:
-                if _osprey_fs_under(path, _OSPREY_FS_READ_ROOTS):
-                    if is_write:
-                        raise PermissionError(
-                            f"{{_OSPREY_FS_PREFIX}} write denied for '{{path}}'. "
-                            f"{{_OSPREY_FS_WRITE_DETAIL}}"
-                        )
+                if not is_write and _osprey_fs_under(path, _OSPREY_FS_READ_ROOTS):
                     return
                 raise PermissionError(
                     f"{{_OSPREY_FS_PREFIX}} access denied for '{{path}}'. "

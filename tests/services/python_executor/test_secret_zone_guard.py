@@ -484,12 +484,9 @@ async def test_visualization_sandbox_refuses_env(mock_project, code):
     assert "from-dotenv" not in result.stdout
 
 
-async def test_visualization_sandbox_removes_nothing_from_the_project(mock_project, monkeypatch):
+async def test_visualization_sandbox_removes_nothing_from_the_project(mock_project):
     from osprey.mcp_server.workspace.execution.sandbox_executor import execute_sandbox_code
 
-    # The project of a test lies in the temporary directory, where a delete is allowed.
-    (mock_project / "tmp").mkdir()
-    monkeypatch.setenv("TMPDIR", str(mock_project / "tmp"))
     data = mock_project / "data.csv"
     data.write_text("a,b\n1,2\n")
     execution_folder = mock_project / "viz_run"

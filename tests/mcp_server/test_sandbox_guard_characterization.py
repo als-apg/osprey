@@ -139,8 +139,7 @@ def _isolated_env(temp_dir: Path, home_dir: Path) -> dict[str, str]:
     return env
 
 
-@pytest.fixture
-def sandbox(tmp_path: Path) -> _Sandbox:
+def _build_sandbox(tmp_path: Path, project: str = "project") -> _Sandbox:
     """Isolated project/workspace/outside/temp/home roots for one case.
 
     Layout (siblings, so none contains another):
@@ -151,8 +150,10 @@ def sandbox(tmp_path: Path) -> _Sandbox:
         tmp_path/outside                 <- outside every allowed root
         tmp_path/tmp                     <- the child's tempfile.gettempdir()
         tmp_path/home                    <- the child's $HOME, empty
+
+    *project* places the project elsewhere, relative to ``tmp_path``.
     """
-    project_root = tmp_path / "project"
+    project_root = tmp_path / project
     (project_root / "data").mkdir(parents=True)
     (project_root / "data" / "machine_data.csv").write_text("pv,value\nSR:BPM1,1.25\n")
 
@@ -166,9 +167,9 @@ def sandbox(tmp_path: Path) -> _Sandbox:
     (outside_dir / "secret.txt").write_text("OUTSIDE-SECRET")
 
     temp_dir = tmp_path / "tmp"
-    temp_dir.mkdir()
+    temp_dir.mkdir(exist_ok=True)
     home_dir = tmp_path / "home"
-    home_dir.mkdir()
+    home_dir.mkdir(exist_ok=True)
 
     return _Sandbox(
         project_root=project_root,
@@ -179,6 +180,12 @@ def sandbox(tmp_path: Path) -> _Sandbox:
         home_dir=home_dir,
         env=_isolated_env(temp_dir, home_dir),
     )
+
+
+@pytest.fixture
+def sandbox(tmp_path: Path) -> _Sandbox:
+    """The default layout: no root contains another root's siblings."""
+    return _build_sandbox(tmp_path)
 
 
 # ---------------------------------------------------------------------------
@@ -362,6 +369,166 @@ class TestProjectRootIsReadOnly:
         assert result.stdout.count("write denied") == 2
         assert not by_write_text.exists()
         assert not by_open_w.exists()
+
+
+# ---------------------------------------------------------------------------
+# Case 4b — the project stays read-only wherever it sits
+# ---------------------------------------------------------------------------
+# Every directory the sandbox may write that can hold a project.
+_WRITABLE_PARENTS = ("home/.matplotlib", "home/.config", "home/.cache", "home/.local", "tmp")
+
+
+class TestProjectBelowAWritableDirectory:
+    """A project below a writable directory is as read-only as anywhere else.
+
+    The temp dir and the HOME cache dirs are writable for matplotlib's sake.
+    The root nearest to a path decides, so a project below one of them keeps
+    its protection, and the workspace and execution folder inside the project
+    keep their write access.
+    """
+
+    @pytest.fixture(params=_WRITABLE_PARENTS)
+    def nested(self, request: pytest.FixtureRequest, tmp_path: Path) -> _Sandbox:
+        return _build_sandbox(tmp_path, f"{request.param}/group/project")
+
+    @pytest.mark.parametrize(
+        "attempt",
+        [
+            "open(data, 'w').close()",
+            "data.write_text('changed')",
+            "os.close(os.open(data, os.O_WRONLY | os.O_TRUNC))",
+            "data.unlink()",
+            "data.rename(Path(tempfile.gettempdir()) / 'taken.csv')",
+            "shutil.rmtree(project)",
+            "shutil.rmtree(project.parent)",
+            "project.parent.rename(project.parent.with_name('moved'))",
+            "(project / 'planted.txt').write_text('new')",
+        ],
+    )
+    def test_project_file_cannot_be_changed(self, nested: _Sandbox, attempt: str):
+        data = nested.project_root / "data" / "machine_data.csv"
+        before = data.read_text()
+        result = nested.run(
+            f"""
+            import shutil, tempfile
+            project = Path({str(nested.project_root)!r})
+            data = project / "data" / "machine_data.csv"
+            try:
+                {attempt}
+                print("UNEXPECTED_CHANGE_ALLOWED")
+            except PermissionError as exc:
+                print("DENIED:", exc)
+            """
+        )
+        assert data.exists(), "sandboxed code removed a project file"
+        assert data.read_text() == before
+        assert not (nested.project_root / "planted.txt").exists()
+        assert f"DENIED: {_GUARD_PREFIX} write denied" in result.stdout, result.stderr
+
+    def test_another_spelling_of_the_project_is_refused(self, nested: _Sandbox):
+        # On a case-insensitive filesystem this opens the same file; on a
+        # case-sensitive one the refusal is merely wider than it has to be.
+        other = nested.project_root.with_name("PROJECT") / "data" / "machine_data.csv"
+        result = nested.run(
+            f"""
+            try:
+                open({str(other)!r}, "w").close()
+                print("UNEXPECTED_CHANGE_ALLOWED")
+            except PermissionError as exc:
+                print("DENIED:", exc)
+            """
+        )
+        assert f"DENIED: {_GUARD_PREFIX} write denied" in result.stdout, result.stderr
+        data = nested.project_root / "data" / "machine_data.csv"
+        assert data.read_text() == "pv,value\nSR:BPM1,1.25\n"
+
+    def test_intended_output_locations_stay_writable(self, nested: _Sandbox):
+        beside = nested.project_root.parent / "beside.txt"
+        targets = [
+            nested.workspace_root / "workspace.txt",
+            nested.execution_folder / "execution.txt",
+            nested.temp_dir / "temp.txt",
+            *(
+                nested.home_dir / name / "cache.txt"
+                for name in (".matplotlib", ".config", ".cache", ".local")
+            ),
+            beside,
+        ]
+        result = nested.run(
+            f"""
+            for target in {[str(t) for t in targets]!r}:
+                Path(target).parent.mkdir(parents=True, exist_ok=True)
+                with open(target, "w") as fh:
+                    fh.write("written")
+                os.remove(target)
+                Path(target).write_text("written")
+            shown = open({str(nested.project_root / "data" / "machine_data.csv")!r}).read()
+            print("READ:", shown.splitlines()[1])
+            """
+        )
+        assert result.success, result.stderr
+        assert "READ: SR:BPM1,1.25" in result.stdout
+        assert [t for t in targets if t.read_text() != "written"] == []
+
+
+class TestProjectAndThePythonEnvironment:
+    """The Python environment's read access opens no project file for writing."""
+
+    @pytest.mark.parametrize(
+        ("project", "file"),
+        [
+            ("lib/python-projects/project", "data/machine_data.csv"),
+            ("project", ".venv/lib/python3.13/site-packages/module.py"),
+        ],
+        ids=["project below lib/python", "environment inside the project"],
+    )
+    def test_project_file_is_read_only(self, tmp_path: Path, project: str, file: str):
+        sandbox = _build_sandbox(tmp_path, project)
+        target = sandbox.project_root / file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("original")
+        result = sandbox.run(
+            f"""
+            target = {str(target)!r}
+            print("READ:", open(target).read())
+            try:
+                open(target, "w").close()
+                print("UNEXPECTED_CHANGE_ALLOWED")
+            except PermissionError as exc:
+                print("DENIED:", exc)
+            """
+        )
+        assert target.read_text() == "original"
+        assert "READ: original" in result.stdout
+        assert f"DENIED: {_GUARD_PREFIX} write denied" in result.stdout, result.stderr
+
+
+class TestWritableDirectoryInsideTheProject:
+    """A temp dir or HOME that lies inside the project is still usable."""
+
+    def test_temp_and_home_inside_the_project_stay_writable(self, sandbox: _Sandbox):
+        temp_dir = sandbox.project_root / "tmp"
+        home_dir = sandbox.project_root / "home"
+        temp_dir.mkdir()
+        home_dir.mkdir()
+        sandbox.env = _isolated_env(temp_dir, home_dir)
+        result = sandbox.run(
+            """
+            import tempfile
+            (Path(tempfile.gettempdir()) / "temp.txt").write_text("written")
+            (Path.home() / ".cache").mkdir()
+            (Path.home() / ".cache" / "cache.txt").write_text("written")
+            try:
+                (Path.home() / "other.txt").write_text("not a cache")
+                print("UNEXPECTED_CHANGE_ALLOWED")
+            except PermissionError as exc:
+                print("DENIED:", exc)
+            """
+        )
+        assert result.success, result.stderr
+        assert (temp_dir / "temp.txt").read_text() == "written"
+        assert (home_dir / ".cache" / "cache.txt").read_text() == "written"
+        assert f"DENIED: {_GUARD_PREFIX} write denied" in result.stdout
 
 
 # ---------------------------------------------------------------------------

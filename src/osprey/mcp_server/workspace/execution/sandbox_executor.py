@@ -268,7 +268,8 @@ def _create_sandbox_wrapper(
         with ``default_deny=True``): reads of the Python environment and the
         project tree are allowed, reads and writes under the execution folder,
         workspace, tempdir and the HOME cache dirs are allowed, everything else
-        raises ``PermissionError``; opening a ``.env`` file under
+        raises ``PermissionError``; a project below the tempdir or a HOME cache
+        dir stays read-only; opening a ``.env`` file under
         ``secret_roots`` or a ``/proc/<...>/environ`` or ``cmdline`` raises
         ``PermissionError`` for reads too, including a ``Path.read_text``
       - Binds ``_data_path`` to ``data_path`` when given, before the user code runs
@@ -300,7 +301,9 @@ def _create_sandbox_wrapper(
 
     # Allowlist posture: only what a root names is reachable. ``read_roots``
     # carries the project tree (readable data files, refused writes);
-    # ``permitted_roots`` carries the two zones sandboxed code may write.
+    # ``permitted_roots`` carries the two zones sandboxed code may write. The
+    # nearest root decides, so the project stays read-only when it lies below
+    # one of the writable directories the child adds.
     # ``io.open`` is patched for write modes only, which closes
     # ``Path.write_text`` while leaving every pathlib *read* exactly as it is.
     fs_guard = render_fs_guard(
