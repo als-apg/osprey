@@ -221,14 +221,16 @@ def _resolve_token_or_none(lane: str | None = None) -> str | None:
 #     sleep budget      20 + 20 polls x 0.5s                         = 20s
 #     manager calls     1 initial status + 1 initial re_pause
 #                       + 20 poll statuses + 19 re_pause re-issues
-#                       + 1 re_abort + 20 settle statuses = 62 round trips
-#                       62 x 2.0s                                    = 124s
+#                       + 1 queue_get + 1 queue_autostart
+#                       + 1 re_abort + 20 settle statuses
+#                       + 1 queue_autostart by the route  = 65 round trips
+#                       65 x 2.0s                                    = 130s
 #     ------------------------------------------------------------------
-#     true bound                                                     ~144s
+#     true bound                                                     ~150s
 #
 # That is the pathological "manager answers, but only just inside its own
 # timeout, every time" case; a manager that actually stops answering raises on
-# the first call and the abort fails fast. 180s sits ~25% above the bound, so a
+# the first call and the abort fails fast. 180s sits ~20% above the bound, so a
 # slow-but-answering manager can never make this relay report the bridge as
 # unreachable (502) while the bridge is mid-abort -- a false "bridge is down"
 # on the emergency path, which invites exactly the retry race an abort must not

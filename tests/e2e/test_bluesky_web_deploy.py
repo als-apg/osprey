@@ -439,12 +439,15 @@ def deployed_stack(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Deploye
         # `_queue_drive.wait_for_worker_environment`.
         # The plan tests read the queue's posture to decide whether to start it,
         # and the bridge arms an autostart deployment only after the environment
-        # opens, so they also wait for the flag the config asks for.
+        # opens, so they also wait for the flag the config asks for. It never
+        # arms a queue that has plans in it: what a killed run left queued goes
+        # first, and a Start then arms the queue it kept stopped.
         try:
             _queue_drive.wait_for_worker_environment(BRIDGE_URL)
-            _queue_drive.wait_for_queue_posture(
-                BRIDGE_URL, armed=_queue_drive.configured_autostart(repo)
-            )
+            armed = _queue_drive.configured_autostart(repo)
+            if _queue_drive.drain_pending_queue(BRIDGE_URL) and armed:
+                _queue_drive.start_queue(BRIDGE_URL, env_value(repo, "BLUESKY_LAUNCH_TOKEN"))
+            _queue_drive.wait_for_queue_posture(BRIDGE_URL, armed=armed)
         except AssertionError as exc:
             pytest.fail(f"{exc}\n{queue_stack_logs(_orm_stack.project_prefix(PROJECT_NAME))}")
 

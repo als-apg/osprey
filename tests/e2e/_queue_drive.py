@@ -232,15 +232,18 @@ def wait_for_queue_posture(
     )
 
 
-def drain_pending_queue(base_url: str) -> None:
+def drain_pending_queue(base_url: str) -> bool:
     """Remove every PENDING item, so this run's start drains only its own work.
+
+    Returns whether the queue held any.
 
     History is deliberately left alone: it is append-only and every caller
     looks up its own run ids in it.
     """
     status, queue = request(base_url, "/queue", "GET")
     assert status == 200, f"GET /queue failed: {status} {queue}"
-    for item in queue.get("items") or []:
+    items = queue.get("items") or []
+    for item in items:
         uid = item.get("item_uid")
         if not isinstance(uid, str):
             continue
@@ -248,6 +251,7 @@ def drain_pending_queue(base_url: str) -> None:
         assert removed_status == 200, (
             f"could not drain queue item {uid}: {removed_status} {removed}"
         )
+    return bool(items)
 
 
 #: One ``GET /runs`` page in :func:`clear_finished_runs`; a longer history is

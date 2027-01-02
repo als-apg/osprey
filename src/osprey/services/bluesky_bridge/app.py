@@ -73,6 +73,7 @@ from .plan_metadata import extract_plan_name_from_source
 from .plan_types import PlanSpec, Provenance
 from .plan_validation import described_devices, hash_plan_body, validate_plan
 from .queue_backend import (
+    IDLE_MANAGER_STATE,
     PLAN_META_KEY,
     REASON_AMBIGUOUS_TABLE,
     REASON_EXPORT_FAILED,
@@ -181,27 +182,52 @@ async def _open_environment_at_startup() -> None:
     and a no-op when the environment stayed closed or nothing is validated
     (the normal shape of a fresh start, where the in-memory validation
     records are empty anyway).
+
+    Whether the environment was closed is read before the open: that is how a
+    manager that has just started is told from one that kept running, which
+    `_apply_queue_autostart_posture` needs to know.
     """
     from .queue_backend import QueueBackendError
 
     try:
-        opened = await get_queue_backend().ensure_environment()
+        backend = get_queue_backend()
+        found_closed = await _finds_environment_closed(backend)
+        opened = await backend.ensure_environment()
         await get_session_uploader().sync_namespace()
-        await _apply_queue_autostart_posture(environment_open=opened)
+        await _apply_queue_autostart_posture(
+            environment_open=opened, opened_here=opened and found_closed
+        )
     except QueueBackendError as exc:
         logger.warning("worker environment did not open at startup: %s", exc)
     except Exception:
         logger.exception("startup environment open failed unexpectedly")
 
 
+async def _finds_environment_closed(backend: QueueBackend) -> bool:
+    """Whether the manager says it has no worker environment for this bridge to open.
+
+    False when it does not say or does not answer, and for an external worker,
+    whose environment this bridge never opens.
+    """
+    if backend.external_worker:
+        return False
+    try:
+        status = await backend.status(reload=True)
+    except QueueBackendError:
+        return False
+    return status.get("worker_environment_exists") is False
+
+
 def queue_autostart_configured() -> bool:
     """Whether config.yml says this deployment's queue runs by default.
 
-    ``bluesky.queue_autostart`` (default off). On, the bridge arms the manager
-    at startup so a plan added to the queue runs without a separate Start;
-    a halt (Stop, Abort) disarms it until the next Start. Off, the queue comes
-    up stopped and every drain begins with a Start. Only a literal ``True``
-    counts — an unreadable config is "off", the direction that starts nothing.
+    ``bluesky.queue_autostart`` (default off). On, the bridge arms an empty
+    queue when it opens the worker environment at startup, so a plan added to
+    it runs without a separate Start; a halt (Stop, Abort) disarms it until the
+    next Start, and a restart never starts a queue that has plans in it. Off,
+    the queue comes up stopped and every drain begins with a Start. Only a
+    literal ``True`` counts — an unreadable config is "off", the direction that
+    starts nothing.
     """
     # The same resolution as every other config read in this process
     # (`qserver_startup.worker_writes_enabled`): the deployed ``CONFIG_FILE``
@@ -215,26 +241,55 @@ def queue_autostart_configured() -> bool:
     return isinstance(section, dict) and section.get("queue_autostart") is True
 
 
-async def _apply_queue_autostart_posture(*, environment_open: bool) -> None:
-    """Make the manager's autostart flag agree with the configured posture.
+async def _apply_queue_autostart_posture(*, environment_open: bool, opened_here: bool) -> None:
+    """Apply the configured autostart posture without starting a queued plan.
 
-    Applied in both directions, because the manager persists the flag in
-    Redis across its own restarts: a deployment reconfigured from "runs by
-    default" to "starts on request" must come up disarmed, not carry the old
-    posture forward. Arming is skipped when the environment did not open —
-    autostart drains only with an open environment anyway, and an armed flag
-    over a closed environment would read as "ready" on the panel while
-    nothing could run.
+    Off is always sent: a manager that outlived the bridge keeps its flag, and
+    a deployment reconfigured from "runs by default" to "starts on request"
+    must not carry the old posture forward.
+
+    On is sent only to an idle manager with an empty queue whose worker
+    environment this start opened. A manager that kept running knows about each
+    Stop, Abort and failed plan, so its own flag stands. A manager process that
+    has just started has lost its flag (it always comes up disarmed) but not
+    the queue, and nobody has decided that the plans in it may run now. In
+    every other case nothing is sent: an explicit "off" would end a drain that
+    outlived the bridge.
+
+    The arming lock keeps an add out between the read and the arming. An add to
+    a stopped queue needs no launch token, because its plan waits for a Start.
+
+    Arming is skipped when the environment did not open — autostart drains only
+    with an open environment anyway, and an armed flag over a closed
+    environment would read as "ready" on the panel while nothing could run.
     """
-    wanted = queue_autostart_configured()
     backend = get_queue_backend()
-    if wanted and not environment_open:
+    if not queue_autostart_configured():
+        await backend.autostart(False)
+        logger.info("queue autostart disabled (bluesky.queue_autostart)")
+        return
+    if not environment_open:
         logger.info(
             "bluesky.queue_autostart is on, but the worker environment is closed; not arming"
         )
         return
-    await backend.autostart(wanted)
-    logger.info("queue autostart %s (bluesky.queue_autostart)", "enabled" if wanted else "disabled")
+    async with queue._arming_lock:
+        status = await backend.status(reload=True)
+        queued = status.get("items_in_queue")
+        state = status.get("manager_state")
+        if opened_here and queued == 0 and state == IDLE_MANAGER_STATE:
+            await backend.autostart(True)
+            logger.info("queue autostart enabled (bluesky.queue_autostart)")
+            return
+    logger.info(
+        "bluesky.queue_autostart is on, but a start arms only a new, idle and empty queue; "
+        "not arming (environment opened by this start: %s, manager state: %s, "
+        "items in queue: %s). The manager's autostart flag stays %s",
+        opened_here,
+        state,
+        queued,
+        status.get("queue_autostart_enabled"),
+    )
 
 
 @asynccontextmanager

@@ -65,14 +65,16 @@ from osprey.mcp_server.http import notify_agent_activity_async
 #     sleep budget      20 + 20 polls x 0.5s                         = 20s
 #     manager calls     1 initial status + 1 initial re_pause
 #                       + 20 poll statuses + 19 re_pause re-issues
-#                       + 1 re_abort + 20 settle statuses = 62 round trips
-#                       62 x 2.0s                                    = 124s
+#                       + 1 queue_get + 1 queue_autostart
+#                       + 1 re_abort + 20 settle statuses
+#                       + 1 queue_autostart by the route  = 65 round trips
+#                       65 x 2.0s                                    = 130s
 #     ------------------------------------------------------------------
-#     true bound                                                     ~144s
+#     true bound                                                     ~150s
 #
 # That is the pathological "manager answers, but only just inside its own
 # timeout, every time" case; a manager that stops answering outright raises on
-# the first call and the abort fails fast. 180s sits ~25% above the bound, so a
+# the first call and the abort fails fast. 180s sits ~20% above the bound, so a
 # slow-but-answering manager can never make this tool report
 # ``bluesky_bridge_unreachable`` while the bridge is mid-abort -- telling the
 # agent the bridge is down when the halt is actually in progress, and inviting a

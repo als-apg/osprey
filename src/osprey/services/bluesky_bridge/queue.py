@@ -19,9 +19,10 @@ operations arm hardware motion and are gated on the launch token
   arrives, until a halt disarms it) and kicks a ``queue_start`` for anything
   already waiting. The bridge applies the deployment's configured posture
   (``bluesky.queue_autostart``) at startup, so a deployment whose queue is
-  meant to be running by default comes up armed. A caller may additionally
-  bind the start to the queue it approved by sending that queue's
-  ``expected_plan_queue_uid``; a queue that has moved since earns a 409
+  meant to be running by default comes up armed, unless the queue holds plans
+  or the manager kept running: a restart never starts a queued plan. A caller
+  may additionally bind the start to the queue it approved by sending that
+  queue's ``expected_plan_queue_uid``; a queue that has moved since earns a 409
   instead of an arm (`_refuse_queue_changed`).
 - ``POST /queue/items`` while the manager is running, starting, or armed
   (`_requires_arming` — autostart is read off the manager, never assumed) —
@@ -43,11 +44,11 @@ whatever its capability record says.
 The gate is race-free by construction, twice over. First, ``_arming_lock``
 serializes the enqueue critical section {status-check + add + re-check}, the
 start critical section {uid compare + idle-check + interruption-gate +
-session-gate + start}, and each of the routes that move, remove or clear
-items, so a bridge-side start can never land between an unarmed caller's
-status check and its add, and no mutation can land inside a start's critical
-section (environment open runs before the lock — it starts nothing and can
-take tens of seconds).
+session-gate + start}, the startup's {empty-check + arm}, and each of the
+routes that move, remove or clear items, so a bridge-side start can never land
+between an unarmed caller's status check and its add, and no mutation can land
+inside a start's critical section (environment open runs before the lock — it
+starts nothing and can take tens of seconds).
 Second — defense in depth against anything that starts the queue outside this
 process — an unarmed add re-checks the manager state *after* the add with
 ``status(reload=True)`` (the client caches status for ~0.5 s; a stale read
@@ -2083,10 +2084,10 @@ async def abort_running_plan(
     _record_removal(ACTION_ABORT, owner, stopped_item)
     # The stopped run's draft revision may now be added again unchanged.
     await draft.record_abort(run_id_of(stopped_item) if isinstance(stopped_item, dict) else None)
-    # The manager disarms itself when a plan is aborted; this is the same
-    # disarm said explicitly, so the requeued copy of the aborted plan cannot
-    # be picked up by an autostart the manager had not yet cleared. Best
-    # effort: the abort above is the halt, and it has already happened.
+    # `QueueBackend.abort` disarms before the discard, so an autostart cannot
+    # pick up the requeued copy of the aborted plan. Said again here for the
+    # abort whose first disarm was skipped or failed. Best effort: the abort
+    # above is the halt, and it has already happened.
     try:
         await backend.autostart(False)
     except QueueBackendError as exc:

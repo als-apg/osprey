@@ -762,8 +762,8 @@ def _profile_edits() -> dict[str, Any]:
     }
 
 
-def _drain_leftover_queue_items() -> None:
-    """Empty the manager's PENDING queue before the stages start.
+def _drain_leftover_queue_items() -> bool:
+    """Empty the manager's PENDING queue before the stages start; whether it held any.
 
     The queue is Redis-backed, and that Redis lives in a compose NAMED VOLUME
     keyed on the project name. ``osprey down`` removes containers and
@@ -789,7 +789,7 @@ def _drain_leftover_queue_items() -> None:
     queue = _queue_snapshot()
     leftovers = queue["items"]
     if not leftovers:
-        return
+        return False
     print(  # surface inherited state in the run log
         f"[fixture] draining {len(leftovers)} queue item(s) left by an earlier run "
         f"(the Redis volume outlives `osprey down`)"
@@ -803,6 +803,7 @@ def _drain_leftover_queue_items() -> None:
 
     remaining = _queue_snapshot()["status"]["items_in_queue"]
     assert remaining == 0, f"queue still holds {remaining} item(s) after draining leftovers"
+    return True
 
 
 def _init_and_build(repo: Path, edits: dict[str, Any]) -> None:
@@ -910,10 +911,15 @@ def stack(tmp_path_factory: pytest.TempPathFactory) -> Iterator[QueueStack]:
         _wait_for_worker_environment(WORKER_ENV_TIMEOUT_SEC)
         # The preset arms the queue, and the bridge does so only once the
         # environment above is open -- wait for the posture too, so stage 2
-        # reads the shipped default and not the moment before it lands.
+        # reads the shipped default and not the moment before it lands. The
+        # bridge never arms a queue that has plans in it, so leftovers go first
+        # and a Start then arms the queue they kept stopped.
+        if _drain_leftover_queue_items():
+            status, body = _post(
+                "/queue/start", token=env_value(repo, "BLUESKY_LAUNCH_TOKEN"), timeout=120.0
+            )
+            assert status == 200, f"arming the drained queue failed: {status} {body}"
         _wait_for_autostart(True, 120.0)
-
-        _drain_leftover_queue_items()
 
         # `osprey up` minted the sidecar's operator secret into the repo .env;
         # arm the sidecar helper with it before any stage talks to the gate.

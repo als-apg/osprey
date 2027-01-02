@@ -302,14 +302,18 @@ async def test_abort_pauses_immediately_then_aborts(fast_abort_backend) -> None:
 
     # `queue_get` names the plan being stopped, and sits AFTER the pause: by
     # then the hardware is held, so the read delays the unwind and not the stop.
+    # The disarm comes before `re_abort`: once that is sent the manager may go
+    # idle with the plan back in its queue, and an armed one would start it.
     assert manager.method_names() == [
         "status",
         "re_pause",
         "status",
         "queue_get",
+        "queue_autostart",
         "re_abort",
         "status",
     ]
+    assert manager.kwargs_for("queue_autostart") == [{"enable": False}]
     assert manager.kwargs_for("re_pause") == [{"option": "immediate"}]
     assert result["aborted"] is True
     assert result["paused_first"] is True
@@ -342,7 +346,13 @@ async def test_abort_skips_the_pause_when_the_engine_is_already_paused(
 
     result = await fast_abort_backend(manager).abort()
 
-    assert manager.method_names() == ["status", "queue_get", "re_abort", "status"]
+    assert manager.method_names() == [
+        "status",
+        "queue_get",
+        "queue_autostart",
+        "re_abort",
+        "status",
+    ]
     assert result["paused_first"] is False
 
 
@@ -371,6 +381,7 @@ async def test_abort_retries_the_pause_across_the_starting_queue_window(
         "re_pause",  # retried once it is executing
         "status",
         "queue_get",  # names the paused plan, once the pause has landed
+        "queue_autostart",
         "re_abort",
         "status",
     ]
@@ -390,6 +401,46 @@ async def test_abort_returns_the_plan_it_stopped(fast_abort_backend) -> None:
     result = await fast_abort_backend(manager).abort()
 
     assert result["stopped_item"] == running
+
+
+@pytest.mark.parametrize(
+    ("failing", "sent"),
+    [
+        pytest.param(
+            {"queue_autostart": RequestFailedError("manager said no", {})},
+            ["queue_get", "queue_autostart", "re_abort"],
+            id="disarm-refused",
+        ),
+        pytest.param(
+            {"queue_autostart": RequestTimeoutError("no answer", {})},
+            ["queue_get", "queue_autostart", "re_abort"],
+            id="disarm-not-answered",
+        ),
+        pytest.param(
+            {"queue_get": RequestFailedError("manager said no", {})},
+            ["queue_get", "queue_autostart", "re_abort"],
+            id="read-refused",
+        ),
+        # A manager that just let one call time out is not given a second one
+        # to sit on ahead of the discard.
+        pytest.param(
+            {"queue_get": RequestTimeoutError("no answer", {})},
+            ["queue_get", "re_abort"],
+            id="read-not-answered",
+        ),
+    ],
+)
+async def test_a_failed_disarm_never_holds_up_the_abort(
+    fast_abort_backend, failing: dict[str, Any], sent: list[str]
+) -> None:
+    manager = FakeManager(
+        status=[status_doc(manager_state="paused"), status_doc(manager_state="idle")], **failing
+    )
+
+    result = await fast_abort_backend(manager).abort()
+
+    assert result["aborted"] is True
+    assert manager.method_names() == ["status", *sent, "status"]
 
 
 @pytest.mark.parametrize(
