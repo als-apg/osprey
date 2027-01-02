@@ -25,7 +25,7 @@ sidebar.
             aria-describedby="canopy-screens-demo-note">
        <source src="../../_static/demo/canopy-screens-light.mp4" type="video/mp4">
        <img src="../../_static/demo/canopy-screens-light-poster.jpg"
-            alt="A logbook entry with the logged waveform of the injection septum without its rolling mean and its two buttons, Reopen live and Show recorded, beside the chat that asked for it.">
+            alt="The logbook entry below the screen and the live waveform: its logged view of the injection septum's waveform without its rolling mean, with the buttons Reopen live and Show recorded, beside the chat that asked for it.">
      </video>
      <p class="osprey-demo-note" id="canopy-screens-demo-note">
        An operator opens the injection area from the facility overview and right-clicks the
@@ -34,10 +34,10 @@ sidebar.
        for the rolling mean to be taken out, and the viewer shows what is left as each new
        pulse arrives. Last they ask for the waveform to be put in the logbook: the agent
        asks before it writes the draft, the operator allows it and submits the draft, and
-       the entry keeps the view to open again, recorded or live.
-       This is one session on the demo's simulated machine: the
-       agent's working time is sped up (marked ⏩&nbsp;with the factor), a few seconds
-       after Submit are left out, and the clock in the corner shows the real elapsed time.
+       the entry can open the view again, recorded or live. This is one session on the
+       demo's simulated machine: the agent's working time is sped up (marked ⏩&nbsp;with
+       the factor), a few seconds after Submit are left out, and the clock in the corner
+       shows the real elapsed time.
      </p>
      <div class="osprey-demo-speed" role="group" aria-label="Playback speed" hidden>
        <span>Speed</span>
