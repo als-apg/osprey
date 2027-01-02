@@ -337,7 +337,9 @@ class TestExecuteSandboxCode:
 def test_wrapper_requires_secret_roots(tmp_path: Path) -> None:
     """The wrapper has no default for the roots whose env files it refuses."""
     with pytest.raises(TypeError, match="secret_roots"):
-        _create_sandbox_wrapper("x = 1", tmp_path / "exec", tmp_path / "ws", tmp_path)
+        _create_sandbox_wrapper(
+            "x = 1", tmp_path / "exec", tmp_path / "ws", tmp_path, cache_root=tmp_path / "cache"
+        )
 
 
 def _data_path_constants(wrapper: str) -> list[object]:
@@ -355,7 +357,13 @@ def test_the_data_path_is_bound_before_the_user_code(tmp_path: Path) -> None:
     """The wrapper binds the data file at module level, ahead of the user code."""
     data_path = str(tmp_path / "epics-site" / "beam.csv")
     wrapper = _create_sandbox_wrapper(
-        "x = 1", tmp_path / "exec", tmp_path / "ws", tmp_path, secret_roots=(), data_path=data_path
+        "x = 1",
+        tmp_path / "exec",
+        tmp_path / "ws",
+        tmp_path,
+        secret_roots=(),
+        cache_root=tmp_path / "cache",
+        data_path=data_path,
     )
 
     binding = next(
@@ -385,7 +393,13 @@ def test_the_data_path_is_bound_before_the_user_code(tmp_path: Path) -> None:
 def test_a_data_path_is_bound_as_one_literal(tmp_path: Path, data_path: str) -> None:
     """Whatever the path holds, it stays inside one string literal."""
     wrapper = _create_sandbox_wrapper(
-        "x = 1", tmp_path / "exec", tmp_path / "ws", tmp_path, secret_roots=(), data_path=data_path
+        "x = 1",
+        tmp_path / "exec",
+        tmp_path / "ws",
+        tmp_path,
+        secret_roots=(),
+        cache_root=tmp_path / "cache",
+        data_path=data_path,
     )
 
     assert _data_path_constants(wrapper) == [data_path]
@@ -400,7 +414,9 @@ def test_a_data_path_is_bound_as_one_literal(tmp_path: Path, data_path: str) -> 
 def test_no_data_path_binds_nothing() -> None:
     # Fixed roots: a tmp_path is named after this test and would carry the name.
     root = Path("/sandbox-root")
-    wrapper = _create_sandbox_wrapper("x = 1", root / "exec", root / "ws", root, secret_roots=())
+    wrapper = _create_sandbox_wrapper(
+        "x = 1", root / "exec", root / "ws", root, secret_roots=(), cache_root=root / "cache"
+    )
 
     assert "_data_path" not in wrapper
 

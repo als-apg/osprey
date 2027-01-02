@@ -33,9 +33,8 @@ Determinism notes — both matter, and both are easy to get wrong:
     the refusal cases pass vacuously. Every test here therefore repoints
     ``TMPDIR`` at a dedicated ``tmp_path/tmp`` subdirectory, making the rest
     of ``tmp_path`` genuinely outside every allowed root.
-  * ``$HOME``'s ``.matplotlib``/``.config``/``.cache``/``.local`` are added as
-    allowed roots *when they exist*. Tests point ``HOME`` at an empty
-    directory so the developer's real cache dirs never widen the sandbox.
+  * ``HOME`` is no allowed root. Tests point it at an empty directory, so a
+    library that looks there finds nothing of the developer's.
 
 The guard cases drive ``_create_sandbox_wrapper`` plus a real subprocess
 directly rather than going through :func:`execute_sandbox_code`, because the
@@ -52,13 +51,15 @@ import subprocess
 import sys
 import textwrap
 from dataclasses import dataclass
+from importlib.util import find_spec
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 
 from osprey.mcp_server.workspace.execution.sandbox_executor import (
+    _ALLOWED_TOP_LEVEL,
     _create_sandbox_wrapper,
+    create_sandbox_execution_folder,
     execute_sandbox_code,
 )
 
@@ -89,6 +90,7 @@ class _Sandbox:
     outside_dir: Path
     temp_dir: Path
     home_dir: Path
+    cache_root: Path
     env: dict[str, str]
 
     def run(self, user_code: str) -> _SandboxRun:
@@ -99,6 +101,7 @@ class _Sandbox:
             self.workspace_root,
             self.project_root,
             secret_roots=(self.project_root.resolve(),),
+            cache_root=self.cache_root,
         )
         script = self.execution_folder / "wrapped_script.py"
         script.write_text(wrapper, encoding="utf-8")
@@ -132,9 +135,8 @@ def _isolated_env(temp_dir: Path, home_dir: Path) -> dict[str, str]:
     env["HOME"] = str(home_dir)
     env["MPLBACKEND"] = "Agg"
     # TEMP/TMP would outrank nothing on POSIX but are checked by
-    # tempfile._candidate_tempdir_list before the hard-coded fallbacks; the
-    # XDG_*/MPLCONFIGDIR pair would drag the developer's real cache dirs back
-    # in through the wrapper's HOME-derived allowed roots.
+    # tempfile._candidate_tempdir_list before the hard-coded fallbacks. The
+    # wrapper sets MPLCONFIGDIR and the XDG_* pair itself.
     for stale in ("TEMP", "TMP", "MPLCONFIGDIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"):
         env.pop(stale, None)
     return env
@@ -151,6 +153,7 @@ def _build_sandbox(tmp_path: Path, project: str = "project") -> _Sandbox:
         tmp_path/outside                 <- outside every allowed root
         tmp_path/tmp                     <- the child's tempfile.gettempdir()
         tmp_path/home                    <- the child's $HOME, empty
+        tmp_path/cache                   <- cache root (writable)
 
     *project* places the project elsewhere, relative to ``tmp_path``.
     """
@@ -171,6 +174,8 @@ def _build_sandbox(tmp_path: Path, project: str = "project") -> _Sandbox:
     temp_dir.mkdir(exist_ok=True)
     home_dir = tmp_path / "home"
     home_dir.mkdir(exist_ok=True)
+    cache_root = tmp_path / "cache"
+    cache_root.mkdir(exist_ok=True)
 
     return _Sandbox(
         project_root=project_root,
@@ -179,6 +184,7 @@ def _build_sandbox(tmp_path: Path, project: str = "project") -> _Sandbox:
         outside_dir=outside_dir,
         temp_dir=temp_dir,
         home_dir=home_dir,
+        cache_root=cache_root,
         env=_isolated_env(temp_dir, home_dir),
     )
 
@@ -376,13 +382,13 @@ class TestProjectRootIsReadOnly:
 # Case 4b — the project stays read-only wherever it sits
 # ---------------------------------------------------------------------------
 # Every directory the sandbox may write that can hold a project.
-_WRITABLE_PARENTS = ("home/.matplotlib", "home/.config", "home/.cache", "home/.local", "tmp")
+_WRITABLE_PARENTS = ("tmp", "cache")
 
 
 class TestProjectBelowAWritableDirectory:
     """A project below a writable directory is as read-only as anywhere else.
 
-    The temp dir and the HOME cache dirs are writable for matplotlib's sake.
+    The temp dir and the cache root are writable.
     The root nearest to a path decides, so a project below one of them keeps
     its protection, and the workspace and execution folder inside the project
     keep their write access.
@@ -449,10 +455,7 @@ class TestProjectBelowAWritableDirectory:
             nested.workspace_root / "workspace.txt",
             nested.execution_folder / "execution.txt",
             nested.temp_dir / "temp.txt",
-            *(
-                nested.home_dir / name / "cache.txt"
-                for name in (".matplotlib", ".config", ".cache", ".local")
-            ),
+            nested.cache_root / "cache.txt",
             beside,
         ]
         result = nested.run(
@@ -571,13 +574,13 @@ class TestPythonEnvironmentIsReadOnly:
     def test_interpreter_installed_below_a_writable_directory(
         self, sandbox: _Sandbox, monkeypatch: pytest.MonkeyPatch, attribute: str
     ):
-        # uv keeps its interpreters and tools below ~/.local/share/uv.
-        installed = sandbox.home_dir / ".local" / "share" / "uv" / "installed"
+        # A throwaway environment is often made in the temp dir.
+        installed = sandbox.temp_dir / "environment"
         monkeypatch.setattr(sys, attribute, str(installed))
         self._assert_unchanged(sandbox, installed / "lib" / "python3.13" / "pkg" / "mod.py")
 
     def test_user_site_packages(self, sandbox: _Sandbox, monkeypatch: pytest.MonkeyPatch):
-        user_site = sandbox.home_dir / ".local" / "lib" / "python3.13" / "site-packages"
+        user_site = sandbox.temp_dir / "lib" / "python3.13" / "site-packages"
         monkeypatch.setattr(site, "getusersitepackages", lambda: str(user_site))
         self._assert_unchanged(sandbox, user_site / "pkg" / "mod.py")
 
@@ -682,8 +685,7 @@ class TestLinksAreJudgedWhereTheyLie:
         assert result.stdout.count(f"DENIED: {_GUARD_PREFIX} write denied") == 4, result.stdout
 
     def test_the_link_that_leads_to_the_project_stays(self, sandbox: _Sandbox):
-        link = sandbox.home_dir / ".cache" / "project"
-        link.parent.mkdir()
+        link = sandbox.temp_dir / "project"
         link.symlink_to(sandbox.project_root)
         result = sandbox.run(
             f"""
@@ -732,32 +734,125 @@ class TestLinksAreJudgedWhereTheyLie:
         assert link.is_symlink()
 
 
-class TestWritableDirectoryInsideTheProject:
-    """A temp dir or HOME that lies inside the project is still usable."""
+class TestHomeIsNotWritable:
+    """Nothing below HOME can be changed; what a library keeps goes to the cache root."""
 
-    def test_temp_and_home_inside_the_project_stay_writable(self, sandbox: _Sandbox):
+    @pytest.mark.parametrize(
+        "file",
+        [
+            ".local/bin/tool",
+            ".cache/uv/archive-v0/abc/package/__init__.py",
+            ".config/shell/startup",
+            ".matplotlib/matplotlibrc",
+            ".profile",
+        ],
+    )
+    def test_a_home_file_cannot_be_changed(self, sandbox: _Sandbox, file: str):
+        target = sandbox.home_dir / file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("original")
+        result = sandbox.run(
+            f"""
+            target = Path({str(target)!r})
+            calls = (
+                lambda: open(target, "w").close(),
+                lambda: target.write_text("changed"),
+                lambda: target.unlink(),
+                lambda: target.with_name("planted").write_text("new"),
+            )
+            for call in calls:
+                try:
+                    call()
+                    print("UNEXPECTED_CHANGE_ALLOWED")
+                except PermissionError as exc:
+                    print("DENIED:", exc)
+            """
+        )
+        assert target.exists(), "sandboxed code removed a file below HOME"
+        assert target.read_text() == "original"
+        assert not target.with_name("planted").exists()
+        assert result.stdout.count(f"DENIED: {_GUARD_PREFIX}") == 4, result.stdout
+
+
+_MATPLOTLIB_PLOTS = {
+    "matplotlib": "ax.plot([0, 1]); ax.set_title(r'$\\alpha$')",
+    "mpl_toolkits": "plt.figure().add_subplot(projection='3d').plot([0, 1], [0, 1], [0, 1])",
+    "numpy": "ax.plot(np.fft.fft(np.arange(8.0)).real)",
+    "pandas": "import pandas as pd; pd.DataFrame({'x': [1, 2]}).plot(ax=ax)",
+    "scipy": "from scipy import signal; ax.plot(*signal.welch(np.arange(512.0)))",
+    "seaborn": "import seaborn as sns; sns.scatterplot(x=[1, 2], y=[3, 4], ax=ax)",
+    "sklearn": (
+        "from sklearn.cluster import KMeans; ax.plot(KMeans(2, n_init=1).fit(np.eye(4)).labels_)"
+    ),
+    "at": (
+        "import at, at.plot; "
+        "ring = at.Lattice([at.Drift('d1', 1.0), at.Quadrupole('q1', 0.5, 1.2), "
+        "at.Drift('d2', 1.0), at.Quadrupole('q2', 0.5, -1.2)], energy=1e9, periodicity=1); "
+        "ring.disable_6d(); ring.plot_beta()"
+    ),
+}
+_OTHER_PLOTS = {
+    "plotly": "import plotly.graph_objects as go; fig = go.Figure(go.Scatter(x=[0, 1], y=[0, 1]))",
+    "bokeh": "from bokeh.plotting import figure; fig = figure(); fig.line([0, 1], [0, 1])",
+    "PIL": (
+        "from PIL import Image, ImageDraw, ImageFont; fig = Image.new('RGB', (60, 20)); "
+        "ImageDraw.Draw(fig).text((2, 2), 'hi', font=ImageFont.load_default(12)); "
+        "fig.save(_execution_dir / 'image.png'); fig = str(fig.size)"
+    ),
+}
+
+
+class TestEveryShippedLibraryPlots:
+    """With an empty HOME and an empty cache, every shipped library renders."""
+
+    def test_every_installed_allowed_library_has_a_plot(self):
+        installed = {
+            name
+            for name in _ALLOWED_TOP_LEVEL
+            if name not in sys.stdlib_module_names and find_spec(name) is not None
+        }
+        assert installed - set(_MATPLOTLIB_PLOTS) - set(_OTHER_PLOTS) == set()
+
+    def test_all_render_without_a_write_below_home(self, sandbox: _Sandbox):
+        # One run for all of them, because every empty cache costs a font scan.
+        plots = {
+            **{
+                name: f"fig, ax = plt.subplots()\n{code}\nfig = plt.gcf()"
+                for name, code in _MATPLOTLIB_PLOTS.items()
+            },
+            **_OTHER_PLOTS,
+        }
+        result = sandbox.run(
+            "import matplotlib.pyplot as plt\nimport numpy as np\n"
+            + "".join(
+                f"{code}\nsave_artifact(fig, title={name!r}, description='d')\n"
+                f"print('RENDERED', {name!r})\n"
+                for name, code in plots.items()
+            )
+        )
+        assert result.success, result.stderr
+        rendered = [line for line in result.stdout.splitlines() if line.startswith("RENDERED")]
+        assert rendered == [f"RENDERED {name}" for name in plots]
+        assert list(sandbox.home_dir.rglob("*")) == []
+        assert f"denied for '{sandbox.home_dir.resolve()}" not in result.stderr
+        assert len(list(sandbox.cache_root.glob("matplotlib/fontlist-*.json"))) == 1
+
+
+class TestTempDirInsideTheProject:
+    """A temp dir that lies inside the project is still usable."""
+
+    def test_temp_dir_inside_the_project_stays_writable(self, sandbox: _Sandbox):
         temp_dir = sandbox.project_root / "tmp"
-        home_dir = sandbox.project_root / "home"
         temp_dir.mkdir()
-        home_dir.mkdir()
-        sandbox.env = _isolated_env(temp_dir, home_dir)
+        sandbox.env = _isolated_env(temp_dir, sandbox.home_dir)
         result = sandbox.run(
             """
             import tempfile
             (Path(tempfile.gettempdir()) / "temp.txt").write_text("written")
-            (Path.home() / ".cache").mkdir()
-            (Path.home() / ".cache" / "cache.txt").write_text("written")
-            try:
-                (Path.home() / "other.txt").write_text("not a cache")
-                print("UNEXPECTED_CHANGE_ALLOWED")
-            except PermissionError as exc:
-                print("DENIED:", exc)
             """
         )
         assert result.success, result.stderr
         assert (temp_dir / "temp.txt").read_text() == "written"
-        assert (home_dir / ".cache" / "cache.txt").read_text() == "written"
-        assert f"DENIED: {_GUARD_PREFIX} write denied" in result.stdout
 
 
 # ---------------------------------------------------------------------------
@@ -856,93 +951,50 @@ class TestReadOutsideAllowedRoots:
 
 
 # ---------------------------------------------------------------------------
-# Case 7 — real end-to-end render on a first-run HOME
+# Case 7 — the public entry point, on a first-run HOME
 # ---------------------------------------------------------------------------
-def _matplotlib_available() -> bool:
-    from importlib.util import find_spec
-
-    return find_spec("matplotlib") is not None
-
-
-@pytest.mark.skipif(
-    not _matplotlib_available(),
-    reason="matplotlib is a project dependency; only skipped in a stripped environment",
-)
-class TestFirstRunHomeStillRenders:
-    """A HOME with no ``~/.cache`` still renders a figure through ``save_artifact``.
-
-    The success criterion has not moved — a freshly provisioned container
-    renders — but the *reason* has. The wrapper used to add the
-    four HOME cache dirs only ``if _cfg_dir.exists()``, so a cold HOME added
-    none of them, matplotlib's font-cache write landed outside every root, and
-    the guard refused it; matplotlib degraded to an in-memory cache and the
-    render survived. 3.5 appends those four roots **unconditionally**, so the
-    first-run write now simply succeeds. Both outcomes satisfy the contract;
-    this case asserts the render, and asserts that the refusal that used to
-    accompany it is gone.
+class TestFontListIsKeptBetweenRuns:
+    """The first plot of a deployment scans the fonts, and no later one does.
 
     This case runs through the public :func:`execute_sandbox_code` entry
     point rather than the wrapper harness, so it also covers the static
     ``validate_sandbox_code`` gate, the env scrub, and artifact collection.
     """
 
-    async def test_cold_home_renders_and_collects_artifact(
+    async def test_a_second_session_reuses_the_font_list(
         self, sandbox: _Sandbox, monkeypatch: pytest.MonkeyPatch
     ):
-        for key, value in (
-            ("TMPDIR", str(sandbox.temp_dir)),
-            ("HOME", str(sandbox.home_dir)),
-            ("MPLBACKEND", "Agg"),
-        ):
-            monkeypatch.setenv(key, value)
-        for stale in ("TEMP", "TMP", "MPLCONFIGDIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"):
-            monkeypatch.delenv(stale, raising=False)
-
-        assert not (sandbox.home_dir / ".cache").exists()
-        assert not (sandbox.home_dir / ".matplotlib").exists()
-
+        for name, value in _isolated_env(sandbox.temp_dir, sandbox.home_dir).items():
+            monkeypatch.setenv(name, value)
+        monkeypatch.setattr(
+            "osprey_connectors.workspace.resolve_project_root", lambda *_: sandbox.project_root
+        )
+        monkeypatch.setattr("osprey_connectors.workspace.load_osprey_config", lambda: {})
         code = textwrap.dedent(
             """
-            import matplotlib
-            matplotlib.use("Agg")
             import matplotlib.pyplot as plt
 
             fig, ax = plt.subplots()
             ax.plot([0, 1, 2], [0, 1, 4])
-            ax.set_title("cold home")
             save_artifact(fig, title="Cold HOME Figure", description="first-run cache dirs absent")
             print("RENDER_DONE")
             """
         )
 
-        with (
-            patch(
-                "osprey_connectors.workspace.resolve_agent_data_root",
-                return_value=sandbox.workspace_root,
-            ),
-            patch(
-                "osprey_connectors.workspace.resolve_project_root",
-                return_value=sandbox.project_root,
-            ),
-            patch("osprey_connectors.workspace.load_osprey_config", return_value={}),
-        ):
+        written = []
+        for session in ("first", "second"):
+            monkeypatch.setenv("OSPREY_SESSION_ID", session)
             result = await execute_sandbox_code(
-                code=code,
-                execution_folder=sandbox.execution_folder,
-                timeout=180,
+                code=code, execution_folder=create_sandbox_execution_folder(), timeout=180
             )
-
-        assert result.success, f"stderr={result.stderr}\nerror={result.error_message}"
-        assert "RENDER_DONE" in result.stdout
-        assert len(result.artifacts) == 1, result.artifacts
-        artifact = result.artifacts[0]
-        assert artifact["title"] == "Cold HOME Figure"
-        assert Path(artifact["path"]).exists()
-        assert Path(artifact["path"]).stat().st_size > 0
-
-        # The HOME cache dirs are permitted roots now, so nothing under this
-        # cold HOME may be refused. Asserted against the HOME path rather than
-        # the bare prefix: an unrelated refusal elsewhere is a different fact
-        # and belongs to a different test.
-        assert f"{_GUARD_PREFIX} write denied for '{sandbox.home_dir}" not in result.stderr
-        assert f"{_GUARD_PREFIX} access denied for '{sandbox.home_dir}" not in result.stderr
+            assert result.success, f"stderr={result.stderr}\nerror={result.error_message}"
+            assert "RENDER_DONE" in result.stdout
+            assert [artifact["title"] for artifact in result.artifacts] == ["Cold HOME Figure"]
+            assert Path(result.artifacts[0]["path"]).stat().st_size > 0
+            # A scan writes the list again, so an untouched file means no scan.
+            written.append(
+                [(p, p.stat().st_mtime_ns) for p in sandbox.project_root.rglob("fontlist-*.json")]
+            )
+        assert len(written[0]) == 1
+        assert written[1] == written[0]
+        assert list(sandbox.home_dir.rglob("*")) == []

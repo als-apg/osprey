@@ -656,10 +656,14 @@ Two layers enforce the set:
    guard. Reads through ``io.open`` are the exception: they are checked for
    secret files only. CPython routes ``pathlib`` through ``io.open``, so a
    ``pathlib`` read of any other file passes. Plotting code can write to the
-   agent data directory, the run's execution folder, the temporary directory,
-   and ``.cache``, ``.config``, ``.local`` and ``.matplotlib`` in the home
-   directory. The project and the Python environment it runs on are read-only
-   to it, also when they lie in one of the last five.
+   agent data directory, the run's execution folder and the temporary
+   directory. The rest of the project and the Python environment it runs on are
+   read-only to it, also when they lie in the temporary directory. The home
+   directory is not on the list: the sandbox keeps library caches, such as
+   matplotlib's font list, in the agent data directory and points
+   ``MPLCONFIGDIR``, ``XDG_CACHE_HOME`` and ``XDG_CONFIG_HOME`` there. A
+   ``matplotlibrc`` in the deployment root styles these plots. One in the home
+   directory, or in an ``MPLCONFIGDIR`` that the deployment sets, does not.
 
 .. _python-executor-secrets-zone:
 
