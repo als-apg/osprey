@@ -334,6 +334,8 @@ terminal (``_panel_call``), at ``/panel/<app>/<route>``, with the headers
 ``agent_panel_headers`` provides — so the call carries the login's name and
 reaches only the routes ``agent_routes`` declares. The terminal is the one door
 to the backend for the panel and the agent alike.
+Its ``httpx`` client is opened with ``trust_env=False``, so the call and its
+headers never go through the site's web proxy.
 
 A write tool starts with ``check_approved_call``. It runs the write chain for
 this one call on the tool's side — is the tool offered on this login, does the

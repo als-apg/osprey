@@ -312,6 +312,10 @@ container name and its network aliases. The list is the same whether you
 start one service or the whole stack. Your own ``NO_PROXY`` keeps what only
 your site knows: internal hosts, domains and subnets.
 
+OSPREY's own calls to those services never use the proxy, whatever ``NO_PROXY``
+holds. An address you set for one yourself, such as ``bluesky.bridge_url``, has
+to be reachable without it.
+
 Containers make calls of their own, which is why they get these settings. The
 login service fetches the identity provider's discovery document at the first
 login. The agent in a terminal reaches the model provider on every turn. A

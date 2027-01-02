@@ -8,11 +8,14 @@ from __future__ import annotations
 
 import json
 import math
+import threading
 from dataclasses import replace
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import at
+import httpx
 import pytest
 import yaml
 from click.testing import CliRunner
@@ -28,6 +31,7 @@ from osprey.upgrade.stamp import (
     current_deployment_format,
     write_deployment_stamp,
 )
+from osprey.utils.direct_httpx import DirectAsyncClient, DirectClient
 from osprey_facility.errors import FacilityBuildError
 from osprey_facility.layers.mml.response_check import judge
 from osprey_facility.ledger import load_ledger
@@ -62,6 +66,7 @@ TERMINAL, ADMIN = "web.terminal", "web.config_panel.enabled"
         "058-line-tracks-one-turn",
         "059-steerer-role-follows-roll",
         "060-response-check-unjudged",
+        "061-internal-calls-go-direct",
     ],
 )
 def test_the_entry_is_a_notice(folder: str) -> None:
@@ -362,3 +367,37 @@ def test_the_response_check_fails_on_a_rolled_corrector_of_reversed_polarity(
     verdict = judge(_compared(repo))
 
     assert (verdict.figure, verdict.passed) == ("columns not reversed 0 of 1", False)
+
+
+# --- 061-internal-calls-go-direct ---------------------------------------------
+
+
+def test_a_service_only_the_proxy_reaches_is_not_reached(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Proxy(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *_args: object) -> None:
+            """Keep the request log out of the test's output."""
+
+    for name in ("NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Proxy) as proxy:
+        threading.Thread(target=proxy.serve_forever, daemon=True).start()
+        for name in ("HTTP_PROXY", "http_proxy"):
+            monkeypatch.setenv(name, f"http://127.0.0.1:{proxy.server_address[1]}")
+        address = "http://service.invalid/health"
+        assert httpx.get(address).status_code == 200
+        with DirectClient() as client, pytest.raises(httpx.ConnectError):
+            client.get(address)
+        proxy.shutdown()
+
+
+def test_a_missing_certificate_file_stops_the_client(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "missing.pem"))
+    with pytest.raises(FileNotFoundError):
+        DirectAsyncClient()
