@@ -2283,6 +2283,7 @@ ENV_EXAMPLE = """\
 # ARGO_API_KEY=your-argo-api-key-here
 # STANFORD_API_KEY=your-stanford-api-key-here
 # ALS_APG_API_KEY=your-als-apg-api-key-here
+# AWS_BEARER_TOKEN_BEDROCK=your-bedrock-api-key-here
 # OPENROUTER_API_KEY=your-openrouter-api-key-here
 # ASKSAGE_API_KEY=your-asksage-api-key-here
 

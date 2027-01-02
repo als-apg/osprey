@@ -48,6 +48,13 @@ Available Providers
      - Anthropic (native)
      - Yes
      - Yes
+   * - ``bedrock``
+     - Amazon Bedrock (Claude models, Bedrock API key)
+     - Cloud
+     - ``AWS_BEARER_TOKEN_BEDROCK``
+     - Anthropic (native)
+     - Yes
+     - Yes
    * - ``stanford``
      - Stanford AI Playground
      - Cloud
@@ -175,6 +182,7 @@ Set the API key as an environment variable before running Osprey:
    export OPENAI_API_KEY="sk-..."
    export GOOGLE_API_KEY="AIza..."
    export OPENROUTER_API_KEY="sk-or-..."
+   export AWS_BEARER_TOKEN_BEDROCK="..."   # Amazon Bedrock API key
 
    # Institutional proxies
    export CBORG_API_KEY="..."
@@ -199,6 +207,34 @@ straight in ``providers.yml`` under ``api.providers.als-apg.base_url``:
 
 The variable beats a value in the config, which is what makes it a runtime
 redirect for a deployment whose endpoint is already baked into an image.
+
+``bedrock`` calls Amazon Bedrock directly, with no gateway in between. The key
+is a Bedrock API key, which AWS issues under *Amazon Bedrock → API keys* and
+which works for Bedrock only. Its endpoint names the AWS region, and its models
+are the inference-profile ids your AWS account has access to; set both in
+``providers.yml`` when they differ from the packaged entry:
+
+.. code-block:: yaml
+
+   providers:
+     bedrock:
+       api_key: ${AWS_BEARER_TOKEN_BEDROCK}
+       base_url: https://bedrock-runtime.us-east-2.amazonaws.com
+       default_model: us.anthropic.claude-sonnet-5-5
+       models:
+         - us.anthropic.claude-opus-5-5
+         - us.anthropic.claude-sonnet-5-5
+         - us.anthropic.claude-haiku-5-5
+
+Every process that calls a model holds the key, so limit what it can do: give it
+an IAM policy that allows model invocation only, and set a budget alert on the
+AWS account. Bedrock does not serve Claude Code's web search.
+
+OSPREY's own model calls to Bedrock need the AWS SDK, which is the ``bedrock``
+extra (``osprey-framework[bedrock]``). A container gets it by setting
+``OSPREY_PIP_SPEC`` to that requirement
+(:doc:`/how-to/deploy-project/project-image`). Without it ``osprey health``
+reports ``AWS SDK not installed`` for the provider.
 
 A provider that requires an endpoint and ships none behaves differently: every
 path that would place a call refuses rather than sending the gateway's token to

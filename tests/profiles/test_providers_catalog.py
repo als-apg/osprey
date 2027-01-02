@@ -22,13 +22,14 @@ from osprey_connectors.errors import BuildProfileError
 
 # The providers the packaged catalog ships: the ten chat providers the
 # demo app template carried under `api.providers`, the
-# embeddings-only llama-cpp, openrouter and vllm. Frozen here so a dropped entry is a
+# embeddings-only llama-cpp, openrouter, vllm and bedrock. Frozen here so a dropped entry is a
 # test failure, not a silently smaller catalog.
 EXPECTED_PROVIDERS = {
     "als-apg",
     "amsc-mag",
     "anthropic",
     "argo",
+    "bedrock",
     "cborg",
     "ds4",
     "google",

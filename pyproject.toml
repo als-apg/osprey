@@ -298,6 +298,8 @@ dev = [
     # The OPC UA connector's driver, which the connectors package does not install.
     # It ships a server beside its client, and the connector's tests run against it.
     "asyncua>=2.1",
+    # The bedrock extra's AWS SDK, so the unit lanes run the provider's request test.
+    "boto3>=1.40",
     "pytest-cov",  # Code coverage reporting
     "pytest-order",  # Run flaky/in-debug e2e tests first via @pytest.mark.order
     "pytest-rerunfailures",  # Absorb rare LLM nondeterminism in agentic e2e via @pytest.mark.flaky
@@ -470,6 +472,12 @@ virtual-accelerator = [
     # everywhere, so marking them would only make the recorder's dependencies
     # silently absent on a developer's machine.
     "aioca>=1.7",
+]
+
+# Amazon Bedrock as the model provider (provider: bedrock). LiteLLM's Bedrock
+# route, which OSPREY's own model calls take, builds its requests with the AWS SDK.
+bedrock = [
+    "boto3>=1.40",
 ]
 
 # Alarm state from a Phoebus alarm server's Kafka topic (channel_directory.alarm_state).
@@ -765,6 +773,7 @@ module = [
     "jlab_archiver_client.*",
     "tango.*",
     "aiokafka.*",
+    "boto3.*",
 ]
 ignore_missing_imports = true
 
