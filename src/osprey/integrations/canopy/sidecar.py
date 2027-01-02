@@ -1268,7 +1268,8 @@ class CanopySidecar:
             with open_direct(request, timeout=_PROBE_TIMEOUT_S) as response:
                 return int(response.status) == expected
         except urllib.error.HTTPError as exc:
-            return exc.code == expected
+            with exc:
+                return exc.code == expected
         except (urllib.error.URLError, OSError):
             return False
 

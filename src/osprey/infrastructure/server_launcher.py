@@ -421,7 +421,8 @@ class ServerLauncher:
                 return int(resp.status)
         except urllib.error.HTTPError as exc:
             # A 401 is the informative answer here, and urllib raises it.
-            return int(exc.code)
+            with exc:
+                return int(exc.code)
         except Exception:
             return None
 
