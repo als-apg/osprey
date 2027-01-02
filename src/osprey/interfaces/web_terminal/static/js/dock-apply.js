@@ -50,11 +50,14 @@
  *     ends, so dockview's drag source still exists for its own `dragend`;
  *   - keyboard focus is saved and restored across it: the terminal's xterm (its
  *     subtree is moved, never rebuilt — createComponent hands dockview the same
- *     adopted node) and a focused header bar, re-found by tile and key.
+ *     adopted node) and a focused header bar, re-found by tile and key;
+ *   - it runs inside dock-scroll.js's `keepingScroll`: a moved subtree's
+ *     scroll containers would start at the top again.
  *
  * This module imports nothing but the engine, the policy (which imports the
- * engine alone), dock-detached.js (which imports those two) and dock-params.js
- * (which imports the engine alone), so the pure
+ * engine alone), dock-detached.js (which imports those two), dock-params.js
+ * (which imports the engine alone) and dock-scroll.js (which imports nothing),
+ * so the pure
  * repair (dock-reconcile.js) and the placement rules (dock-open.js) can read
  * its vocabulary without pulling the page in.
  */
@@ -77,6 +80,7 @@ import {
 import { ONE_PANEL_PER_TILE, crowdedTile, onePanelPerTile } from './dock-policy.js';
 import { DETACHED, createDetachedPanes, panelRecordOf } from './dock-detached.js';
 import { createPanelParams } from './dock-params.js';
+import { keepingScroll } from './dock-scroll.js';
 
 /** @typedef {import('/static/vendor/dock-engine.mjs').Layout} Layout */
 /** @typedef {import('/static/vendor/dock-engine.mjs').Tile} Tile */
@@ -613,7 +617,7 @@ export function createLayoutHolder(deps = {}) {
     });
     applying = true;
     try {
-      guard(() => api.fromJSON(serialized));
+      guard(() => keepingScroll(api, () => api.fromJSON(serialized)));
     } catch (err) {
       console.error('dock: fromJSON failed', err);
       return Promise.resolve(false);
