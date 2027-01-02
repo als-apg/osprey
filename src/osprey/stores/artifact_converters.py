@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable, Coroutine
+from html import escape
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +35,7 @@ def _wrap_in_html(title: str, body_html: str) -> str:
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>{title}</title>
+<title>{escape(title, quote=False)}</title>
 <style>
   body {{
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
@@ -77,6 +78,11 @@ def _wrap_in_html(title: str, body_html: str) -> str:
 {body_html}
 </body>
 </html>"""
+
+
+def _preformatted_body(name: str, text: str) -> str:
+    """A heading with the file name over its text, both shown character for character."""
+    return f"<h2>{escape(name, quote=False)}</h2>\n<pre>{escape(text, quote=False)}</pre>"
 
 
 # ---------------------------------------------------------------------------
@@ -141,8 +147,7 @@ async def json_to_png(source: Path, output_dir: Path) -> Path:
     except json.JSONDecodeError:
         pretty = raw
 
-    body = f"<h2>{source.name}</h2>\n<pre>{pretty}</pre>"
-    html = _wrap_in_html(source.stem, body)
+    html = _wrap_in_html(source.stem, _preformatted_body(source.name, pretty))
 
     html_path = output_dir / f"{source.stem}.html"
     html_path.write_text(html, encoding="utf-8")
@@ -157,9 +162,7 @@ async def text_to_png(source: Path, output_dir: Path) -> Path:
     from osprey.mcp_server.export.converter import convert_html_to_image
 
     text = source.read_text(encoding="utf-8")
-    escaped = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    body = f"<h2>{source.name}</h2>\n<pre>{escaped}</pre>"
-    html = _wrap_in_html(source.stem, body)
+    html = _wrap_in_html(source.stem, _preformatted_body(source.name, text))
 
     html_path = output_dir / f"{source.stem}.html"
     html_path.write_text(html, encoding="utf-8")
