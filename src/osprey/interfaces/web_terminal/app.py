@@ -118,6 +118,7 @@ from osprey.profiles.web_panels import (
 from osprey.registry.web import PANEL_ID_TO_REGISTRY_KEY, panel_url_state_attr
 from osprey.services.session_naming import session_namer_for
 from osprey.services.watchdog.definitions import load_watchdogs
+from osprey.utils.direct_httpx import DirectAsyncClient
 from osprey.utils.launch_token import LAUNCH_TOKEN_HEADER
 from osprey.utils.seconds import positive_seconds
 from osprey.utils.workspace import session_hold_dir
@@ -2357,17 +2358,15 @@ def _create_lifespan(
         await _launch_enabled_sidecars(app, enabled_panels)
 
         # Shared httpx client for the panel reverse proxy.
-        # trust_env=False prevents routing through the corporate HTTP proxy
-        # (e.g. Squid) — all panel backends are container-local or on the
-        # Docker network and must be reached directly.
+        # Direct: all panel backends are container-local or on the Docker
+        # network, never behind the site's proxy.
         # An idle connection is dropped after 2 s: a panel backend (uvicorn)
         # closes one idle for 5 s, and a request sent on a connection the
         # backend is closing gets no response ("Server disconnected").
-        app.state.proxy_client = httpx.AsyncClient(
+        app.state.proxy_client = DirectAsyncClient(
             timeout=httpx.Timeout(30.0, connect=5.0),
             limits=httpx.Limits(keepalive_expiry=2.0),
             follow_redirects=True,
-            trust_env=False,
         )
 
         # ── Idle chat-session reaper ──

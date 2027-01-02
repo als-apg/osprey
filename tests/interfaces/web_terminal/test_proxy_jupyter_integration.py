@@ -556,11 +556,9 @@ def test_a_kernel_answers_over_the_proxied_socket(
 ) -> None:
     """A kernel_info round trip, and the upstream handshake that carried it."""
     session_id = uuid.uuid4().hex
-    # The handshake carries the sidecar's credential, so the proxy opens it
-    # through its redirect-refusing connect type; that is the one recorded.
-    recorded = _RecordingConnect(proxy_module._RedirectRefusingConnect)
+    recorded = _RecordingConnect(proxy_module.DirectConnect)
 
-    with patch.object(proxy_module, "_RedirectRefusingConnect", recorded):
+    with patch.object(proxy_module, "DirectConnect", recorded):
         with proxied.websocket_connect(
             f"{PANEL}/api/kernels/{kernel_id}/channels?session_id={session_id}"
         ) as socket:

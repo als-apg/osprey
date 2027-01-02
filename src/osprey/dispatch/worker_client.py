@@ -7,6 +7,8 @@ from typing import Any, cast
 
 import httpx
 
+from osprey.utils.direct_httpx import DirectAsyncClient
+
 
 class WorkerRequestError(Exception):
     """Base class for every failure this client reports on a call to a worker.
@@ -218,7 +220,7 @@ async def dispatch_to_worker(
     # timeout at ``timeout`` (the worker returns 202 as soon as it enqueues).
     client_timeout = httpx.Timeout(timeout, connect=10.0, write=120.0)
     try:
-        async with httpx.AsyncClient(timeout=client_timeout) as client:
+        async with DirectAsyncClient(timeout=client_timeout) as client:
             response = await client.post(dispatch_url, json=payload, headers=headers)
     except httpx.TimeoutException as exc:
         raise WorkerUnreachableError(f"Timeout dispatching to {dispatch_url}: {exc}") from exc
@@ -286,7 +288,7 @@ async def fetch_worker_runs(
     runs_url = url.rstrip("/") + "/dashboard/runs"
     headers = {"Authorization": f"Bearer {token}"}
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with DirectAsyncClient(timeout=timeout) as client:
             response = await client.get(runs_url, headers=headers)
     except httpx.TimeoutException as exc:
         raise WorkerUnreachableError(f"Timeout fetching runs from {runs_url}: {exc}") from exc
@@ -340,7 +342,7 @@ async def cancel_worker_run(
     cancel_url = url.rstrip("/") + f"/dispatch/{run_id}"
     headers = {"Authorization": f"Bearer {token}"}
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with DirectAsyncClient(timeout=timeout) as client:
             response = await client.delete(cancel_url, headers=headers)
     except httpx.TimeoutException as exc:
         raise WorkerUnreachableError(f"Timeout cancelling at {cancel_url}: {exc}") from exc
@@ -380,7 +382,7 @@ async def proxy_worker_stream(url: str, token: str, run_id: str) -> AsyncIterato
     headers = {"Authorization": f"Bearer {token}"}
     try:
         async with (
-            httpx.AsyncClient(timeout=None) as client,
+            DirectAsyncClient(timeout=None) as client,
             client.stream("GET", stream_url, headers=headers) as response,
         ):
             if response.status_code == 401:

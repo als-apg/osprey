@@ -191,6 +191,8 @@ def post_json(url: str, payload: dict, *, timeout: int = 3) -> None:
     import json as _json
     import urllib.request
 
+    from osprey.utils.direct_http import open_direct
+
     try:
         data = _json.dumps(payload).encode()
         req = urllib.request.Request(
@@ -199,7 +201,7 @@ def post_json(url: str, payload: dict, *, timeout: int = 3) -> None:
             headers={"Content-Type": "application/json", **_panel_auth_headers()},
             method="POST",
         )
-        urllib.request.urlopen(req, timeout=timeout)
+        open_direct(req, timeout=timeout)
     except Exception as exc:
         logger.warning("POST %s failed (non-fatal): %s", url, exc)
 
@@ -232,6 +234,8 @@ def _post_json_with_response(url: str, payload: dict, *, timeout: int = 3) -> tu
     import urllib.error
     import urllib.request
 
+    from osprey.utils.direct_http import open_direct
+
     data = _json.dumps(payload).encode()
     req = urllib.request.Request(
         url,
@@ -240,7 +244,7 @@ def _post_json_with_response(url: str, payload: dict, *, timeout: int = 3) -> tu
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with open_direct(req, timeout=timeout) as resp:
             return resp.status, _json.loads(resp.read())
     except urllib.error.HTTPError as exc:
         body: dict = {}
@@ -282,13 +286,15 @@ def fetch_panels(timeout: int = 3) -> dict | None:
     import json as _json
     import urllib.request
 
+    from osprey.utils.direct_http import open_direct
+
     base = web_terminal_url()
     try:
         # Built inside the guard: assembling the credential header is itself
         # fallible, and a read helper whose contract is "None when the panel
         # state cannot be had" must not crash its callers on the way to asking.
         req = urllib.request.Request(f"{base}/api/panels", headers=_panel_auth_headers())
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with open_direct(req, timeout=timeout) as resp:
             data = _json.loads(resp.read())
     except Exception as exc:
         logger.warning(

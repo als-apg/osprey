@@ -111,7 +111,9 @@ async def _call(
         "" if method == "GET" else " It may have been done: read machine_state_list before a retry."
     )
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT_S, transport=TRANSPORT) as client:
+        async with httpx.AsyncClient(
+            timeout=TIMEOUT_S, transport=TRANSPORT, trust_env=False
+        ) as client:
             response = await client.request(
                 method, url, params=params, json=body, headers=agent_panel_headers()
             )

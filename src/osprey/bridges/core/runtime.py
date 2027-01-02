@@ -112,7 +112,7 @@ def build_deps(
     second place a collaborator could be constructed differently.
 
     The dedup store is file-backed at ``cfg.dedup_path``, conversation history reads
-    and writes the agent record, and the dispatch client honors ``cfg.trust_env``;
+    and writes the agent record, and the dispatch client never goes through a proxy;
     each is injectable for tests and for an adapter that needs a
     pre-configured instance. The remaining :class:`PipelineDeps` seams (``park``,
     ``probe_capability``, ``fetch_prior_artifact``) keep their real defaults — override

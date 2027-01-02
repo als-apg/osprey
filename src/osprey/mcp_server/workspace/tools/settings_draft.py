@@ -27,6 +27,7 @@ import anyio
 from osprey.mcp_server.errors import make_error
 from osprey.mcp_server.http import _panel_auth_headers, web_terminal_url
 from osprey.settings_changes.handles import text_handle_of
+from osprey.utils.direct_http import open_direct
 
 logger = logging.getLogger("osprey.mcp_server.tools.settings_draft")
 
@@ -93,7 +94,7 @@ def _request(method: str, path: str, payload: dict | None = None) -> tuple[int, 
         f"{web_terminal_url()}{path}", data=data, headers=headers, method=method
     )
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
+        with open_direct(req, timeout=TIMEOUT_S) as resp:
             return resp.status, json.loads(resp.read())
     except urllib.error.HTTPError as exc:
         body: Any = {}

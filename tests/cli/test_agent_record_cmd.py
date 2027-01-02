@@ -35,6 +35,7 @@ from osprey.agent_record.contract import KIND_AUDIT
 from osprey.agent_record.service import JOBS_CLOCK_ENV
 from osprey.cli import agent_record_cmd
 from osprey.cli.agent_record_cmd import agent_record_group
+from osprey.utils.direct_httpx import DirectClient
 from osprey_connectors_tests._harness._ports import reserved_port
 
 HOST = "builder"
@@ -457,7 +458,8 @@ def test_wait_for_jobs_refuses_naming_why_when_the_run_never_finishes(capsys) ->
 def test_jobs_state_reads_jobs_ready_from_health(
     monkeypatch: pytest.MonkeyPatch, status: int, body: dict, ready: bool, why: str
 ) -> None:
-    monkeypatch.setattr(httpx, "get", lambda *_a, **_kw: httpx.Response(status, json=body))
+    answer = httpx.Response(status, json=body)
+    monkeypatch.setattr(DirectClient, "request", lambda *_a, **_kw: answer)
 
     got_ready, got_why = agent_record_cmd._jobs_state("http://r")
 

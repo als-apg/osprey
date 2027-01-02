@@ -122,6 +122,7 @@ from osprey.runtime.session import (
     EXIT_START_REFUSED,
     EXIT_TRANSPORT_STALE,
 )
+from osprey.utils.direct_http import open_direct
 from osprey_connectors import control_context, posture_store, types
 from osprey_connectors.archive_targets import archive_targets
 from osprey_connectors.identity import AUDIT_IDENTITY_ENV, acting_identity
@@ -1263,10 +1264,12 @@ class CanopySidecar:
     def _answers(self, url: str, expected: int) -> bool:
         """Whether a bare ``GET`` of *url* is answered with status *expected*."""
         try:
-            with urllib.request.urlopen(url, timeout=_PROBE_TIMEOUT_S) as response:
+            request = urllib.request.Request(url)
+            with open_direct(request, timeout=_PROBE_TIMEOUT_S) as response:
                 return int(response.status) == expected
         except urllib.error.HTTPError as exc:
-            return exc.code == expected
+            with exc:
+                return exc.code == expected
         except (urllib.error.URLError, OSError):
             return False
 
@@ -1320,7 +1323,7 @@ class CanopySidecar:
                 f"{self.url}{_MANIFEST_PATH}", headers=self.auth_headers
             )
             started = time.monotonic()
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with open_direct(request, timeout=timeout) as response:
                 while response.read(1 << 20):
                     pass
         except (RuntimeError, urllib.error.URLError, OSError) as exc:

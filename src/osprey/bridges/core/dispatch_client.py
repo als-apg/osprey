@@ -46,13 +46,10 @@ and ``num_tool_calls=None``. Every consumer reads these with ``.get`` so an
 older worker skew (worker deployed before this field lands) degrades to
 UNKNOWN rather than breaking.
 
-Connection behavior is the deployment's to decide: the default client is built
-with ``trust_env=cfg.trust_env`` (default ``False``), so by default it ignores
-``HTTP(S)_PROXY`` and reaches the dispatcher and the worker directly — the same
-rule :mod:`osprey.bridges.core.health_gate` and
-:mod:`osprey.bridges.core.capabilities` follow. A site whose bridge sits behind
-an egress proxy sets ``trust_env`` true once, in config. Tests inject their own
-:class:`httpx.MockTransport` client.
+The dispatcher and the worker are services of the deployment, so the default client
+never goes through a proxy, whatever ``cfg.trust_env`` says — the same rule
+:mod:`osprey.bridges.core.health_gate` and :mod:`osprey.bridges.core.capabilities`
+follow. Tests inject their own :class:`httpx.MockTransport` client.
 
 Like every ``osprey.bridges.core`` module this carries ZERO osprey dispatch
 imports.
@@ -65,6 +62,8 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 import httpx
+
+from osprey.utils.direct_httpx import DirectClient
 
 from .config import TERMINAL_STATUSES, CoreConfig
 
@@ -144,7 +143,7 @@ class DispatchClient:
         monotonic: Callable[[], float] = time.monotonic,
     ):
         self.cfg = cfg
-        self._client = client or httpx.Client(timeout=30.0, trust_env=cfg.trust_env)
+        self._client = client or DirectClient(timeout=30.0)
         self._sleep = sleep
         self._monotonic = monotonic
 

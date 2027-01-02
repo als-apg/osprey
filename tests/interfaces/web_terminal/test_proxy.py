@@ -45,12 +45,20 @@ a real caller does, and which way is load-bearing per test:
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import json
 import logging
+import socketserver
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+from websockets.sync.server import serve
 
 from osprey.interfaces.common_middleware import session_cookie_name
 from osprey.interfaces.web_auth import BIND_HOST_ENV, WebCredentials
@@ -1333,46 +1341,21 @@ class TestWebSocketBoundary:
     """The WS upstream handshake carries the secret, or nothing at all."""
 
     def _connect(self, client, path):
-        """Open *path* and return the fake the upstream handshake went through.
-
-        The plain ``websockets.connect`` and the proxy's redirect-refusing type
-        are both replaced, so the returned fake says which of the two the
-        handshake used (``refuses_redirects``) and nothing reaches a socket.
-        """
-        plain, refusing = _FakeConnect(), _FakeConnect()
-        refusing.refuses_redirects = True
-        with (
-            patch("websockets.connect", plain),
-            patch(
-                "osprey.interfaces.web_terminal.routes.proxy._RedirectRefusingConnect",
-                refusing,
-            ),
-        ):
+        """Open *path* and return the fake the upstream handshake went through."""
+        with _patch_connect(_FakeConnect()) as connect:
             with client.websocket_connect(
                 path, headers={"X-Osprey-Terminal-Secret": OPERATOR_SECRET}
             ):
                 pass
-        assert (plain.target is None) != (refusing.target is None)
-        return refusing if refusing.target is not None else plain
+        return connect
 
     def test_trusted_panel_ws_refuses_redirects(self, panels_app):
         """Carrying the secret, the handshake must not follow a redirect off loopback."""
         _app, client = panels_app
 
-        import websockets.asyncio.client
-
-        from osprey.interfaces.web_terminal.routes.proxy import _RedirectRefusingConnect
-
         fake = self._connect(client, "/panel/trusted/ws/stream")
 
-        assert fake.refuses_redirects
-        # Asserted against the real type, not the fake: process_redirect
-        # returning the exception unchanged declines the redirect, so
-        # additional_headers never rides one to a new origin. Building a
-        # connect opens nothing until it is awaited.
-        assert issubclass(_RedirectRefusingConnect, websockets.asyncio.client.connect)
-        sentinel = RuntimeError("redirect")
-        assert _RedirectRefusingConnect("ws://127.0.0.1:9/").process_redirect(sentinel) is sentinel
+        assert fake.kwargs["follow_redirects"] is False
 
     @pytest.mark.parametrize(
         "path",
@@ -1388,7 +1371,7 @@ class TestWebSocketBoundary:
 
         assert fake.kwargs["additional_headers"] == {CALLER_HEADER: "panel"}
         # No secret in flight → the default redirect handling is left in place.
-        assert not fake.refuses_redirects
+        assert fake.kwargs["follow_redirects"] is True
 
     def test_upstream_handshake_outlasts_a_kernel_start(self, panels_app):
         """The upstream open timeout covers a handshake the panel holds on purpose.
@@ -1412,18 +1395,86 @@ class TestWebSocketBoundary:
         assert fake.kwargs["open_timeout"] == UPSTREAM_OPEN_TIMEOUT
         assert UPSTREAM_OPEN_TIMEOUT >= MappingKernelManager.kernel_info_timeout.default_value
 
-    def test_real_websockets_exposes_process_redirect(self):
-        """The redirect refusal above is only real if the library still has the hook.
 
-        ``_FakeConnect`` accepts any attribute, so the guard the proxy installs
-        would look identical against a ``websockets`` too old to have
-        ``process_redirect`` (added in 14.0) — the handshake would quietly follow
-        redirects with the secret attached. Asserted against the real object, and
-        backed by the ``websockets>=14`` floor declared in ``pyproject.toml``.
-        """
-        import websockets
+@contextmanager
+def _tunnelling_proxy() -> Iterator[tuple[str, list[bytes]]]:
+    """An HTTP proxy that grants every tunnel: its URL, and what it was sent.
 
-        assert callable(getattr(websockets.connect, "process_redirect", None))
+    It answers ``CONNECT`` with 200 and reads what the client then sends down the
+    tunnel, which for a ``ws://`` target is the handshake in clear text.
+    """
+    heard: list[bytes] = []
+
+    class Handler(socketserver.StreamRequestHandler):
+        timeout = 5
+
+        def _head(self) -> bytes:
+            return b"".join(iter(self.rfile.readline, b"\r\n"))
+
+        def handle(self) -> None:
+            heard.append(self._head())
+            self.wfile.write(b"HTTP/1.1 200 OK\r\n\r\n")
+            heard.append(self._head())
+
+    with socketserver.ThreadingTCPServer(("127.0.0.1", 0), Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            yield f"http://127.0.0.1:{server.server_address[1]}", heard
+        finally:
+            server.shutdown()
+
+
+@contextmanager
+def _greeting_backend() -> Iterator[int]:
+    """A websocket backend that answers each handshake with its own headers; its port."""
+
+    def greet(connection) -> None:
+        assert connection.request is not None
+        headers = connection.request.headers.raw_items()
+        connection.send(json.dumps({name.lower(): value for name, value in headers}))
+
+    with serve(greet, "127.0.0.1", 0) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            yield server.socket.getsockname()[1]
+        finally:
+            server.shutdown()
+
+
+class TestWebSocketIgnoresTheEnvironmentsProxy:
+    """A panel's socket is dialled directly, as its HTTP requests are.
+
+    Every panel backend is on this host or the compose network. ``websockets``
+    takes a proxy from the environment unless told otherwise, and a proxy that
+    grants the tunnel reads the operator secret.
+    """
+
+    @pytest.mark.parametrize("variable", ["HTTPS_PROXY", "HTTP_PROXY", "WS_PROXY", "ALL_PROXY"])
+    def test_the_proxy_hears_nothing_and_the_panel_answers(
+        self, workspace_dir, monkeypatch, variable
+    ):
+        for name in ("HTTPS_PROXY", "HTTP_PROXY", "WS_PROXY", "ALL_PROXY", "NO_PROXY"):
+            monkeypatch.delenv(name, raising=False)
+            monkeypatch.delenv(name.lower(), raising=False)
+        with _greeting_backend() as port, _tunnelling_proxy() as (proxy_url, heard):
+            monkeypatch.setenv(variable, proxy_url)
+            panel = {
+                "id": "events",
+                "label": "EVENTS",
+                "url": f"http://localhost:{port}",
+                "configDefined": True,
+            }
+            with contextmanager(_build_app)(workspace_dir, [panel]) as (_app, client):
+                got = None
+                with contextlib.suppress(WebSocketDisconnect):
+                    with client.websocket_connect(
+                        "/panel/events/dashboard/stream/r1", headers=OPERATOR_HEADERS
+                    ) as socket:
+                        got = socket.receive_json()
+
+        assert heard == []
+        assert got is not None
+        assert got["x-osprey-terminal-secret"] == OPERATOR_SECRET
 
 
 class TestRedirectPrefixIdempotence:

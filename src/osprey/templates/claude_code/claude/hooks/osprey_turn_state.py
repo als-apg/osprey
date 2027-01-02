@@ -241,7 +241,8 @@ def report_turn_state(body, port):
     cost the operator the prompt or the turn that triggered the report.
     """
     with contextlib.suppress(Exception):
-        urllib.request.urlopen(_turn_request(body, port), timeout=_POST_TIMEOUT).close()
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        opener.open(_turn_request(body, port), timeout=_POST_TIMEOUT).close()
 
 
 def _safe_launch(launch):

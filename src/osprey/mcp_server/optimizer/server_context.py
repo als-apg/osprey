@@ -12,6 +12,7 @@ from osprey.mcp_server.control_system.target_banner import (
 )
 from osprey.mcp_server.errors import make_error
 from osprey.optimizer_connection import OPTIMIZER_TIMEOUT_S, OPTIMIZER_URL_ENV_VAR, optimizer_url
+from osprey.utils.direct_httpx import DirectAsyncClient
 from osprey_connectors.workspace import load_osprey_config
 
 _UNREACHABLE_HINTS = [
@@ -85,7 +86,7 @@ async def request(
     """
     url = f"{optimizer_url(load_osprey_config())}{path}"
     try:
-        async with httpx.AsyncClient(timeout=OPTIMIZER_TIMEOUT_S) as client:
+        async with DirectAsyncClient(timeout=OPTIMIZER_TIMEOUT_S) as client:
             resp = await client.request(method, url, params=params, json=json_body)
     except httpx.TimeoutException as exc:
         if isinstance(exc, httpx.ConnectTimeout):

@@ -772,8 +772,10 @@ def _probe(url: str, login: str, token: str) -> tuple[str, str]:
     """
     import httpx
 
+    from osprey.utils.direct_httpx import DirectClient
+
     try:
-        with httpx.Client(timeout=_PROBE_TIMEOUT_S, trust_env=False) as client:
+        with DirectClient(timeout=_PROBE_TIMEOUT_S) as client:
             health = client.get(f"{url}/health")
             if health.status_code != 200:
                 return _UNHEALTHY, f"/health answered {health.status_code}"

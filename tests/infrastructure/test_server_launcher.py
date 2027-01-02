@@ -1747,3 +1747,16 @@ class TestTheLaunchWindowEndsWhenTheServerServes:
         assert len(sleeps) == 1
         assert "thread exited before health check passed" in _rendered(warn)
         assert launcher._launched is False
+
+
+def test_a_refused_probe_leaves_no_answer_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A 401 is the answer the probe is after; urllib raises it with the response in it."""
+    body = io.BytesIO(b"{}")
+    refusal = urllib.error.HTTPError(
+        "http://127.0.0.1:1/", 401, "Unauthorized", email.message.Message(), body
+    )
+    opener = SimpleNamespace(open=MagicMock(side_effect=refusal))
+    monkeypatch.setattr(server_launcher, "_probe_opener", lambda: opener)
+    launcher = ServerLauncher("panel", lambda: ("127.0.0.1", 1), lambda: False, lambda: None)
+    assert launcher._probe_status("127.0.0.1", 1) == 401
+    assert body.closed

@@ -157,39 +157,20 @@ def test_dispatcher_lacking_capability_short_circuits_worker():
     assert [r.url.host for r in record] == ["disp"]
 
 
-def test_default_client_is_direct(monkeypatch):
-    # With no injected client, pair_supports must build a proxy-ignoring
-    # (trust_env=False) client. Scrub ambient proxy env so test order can't leak.
-    for var in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"):
-        monkeypatch.delenv(var, raising=False)
-        monkeypatch.delenv(var.lower(), raising=False)
-    captured = {}
-    mock = _client(disp=_health([], code=503))  # any answer; we only inspect kwargs
+@pytest.mark.parametrize("trust_env", [False, True])
+def test_default_client_is_direct_whatever_trust_env_says(monkeypatch, trust_env):
+    # The dispatcher and the worker are services of the deployment.
+    asked = []
 
-    def fake_client(*args, **kwargs):
-        captured.update(kwargs)
-        return mock
+    def advertised(http, _base_url):
+        asked.append(http.trust_env)
+        return frozenset({CAP})
 
-    monkeypatch.setattr(capabilities.httpx, "Client", fake_client)
-    pair_supports(_cfg(), CAP)
-    assert captured.get("trust_env") is False
-
-
-def test_default_client_honors_configured_trust_env(monkeypatch):
-    # trust_env is config, not a module constant: a site behind an egress proxy
-    # sets it once on CoreConfig and the probe's own client picks it up.
-    captured = {}
-    mock = _client(disp=_health([], code=503))
-
-    def fake_client(*args, **kwargs):
-        captured.update(kwargs)
-        return mock
-
-    monkeypatch.setattr(capabilities.httpx, "Client", fake_client)
+    monkeypatch.setattr(capabilities, "_health_capabilities", advertised)
     cfg = _cfg()
-    cfg.trust_env = True
-    pair_supports(cfg, CAP)
-    assert captured.get("trust_env") is True
+    cfg.trust_env = trust_env
+    assert pair_supports(cfg, CAP) is True
+    assert asked == [False, False]
 
 
 def test_pair_supports_reads_real_coreconfig_fields():

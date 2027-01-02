@@ -61,6 +61,7 @@ import httpx
 
 from osprey.health.models import CheckResult, Status
 from osprey.registry.web import WebServerConfigDepthError, resolve_web_server_address
+from osprey.utils.direct_httpx import DirectAsyncClient
 from osprey_connectors.errors import ConfigurationError
 
 if TYPE_CHECKING:
@@ -163,7 +164,7 @@ async def _fetch_health(
     """
     start = time.perf_counter()
     try:
-        async with httpx.AsyncClient(timeout=_HEALTH_TIMEOUT_S, transport=transport) as client:
+        async with DirectAsyncClient(timeout=_HEALTH_TIMEOUT_S, transport=transport) as client:
             resp = await client.get(url)
     except (httpx.HTTPError, OSError) as exc:
         return (

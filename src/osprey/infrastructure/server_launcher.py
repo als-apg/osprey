@@ -28,6 +28,7 @@ from osprey.registry.web import (
     resolve_web_server_address,
     web_server_config_section,
 )
+from osprey.utils.direct_http import open_direct
 from osprey_connectors.workspace import load_osprey_config
 
 if TYPE_CHECKING:
@@ -158,14 +159,18 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 def _probe_opener(*extra: urllib.request.BaseHandler) -> urllib.request.OpenerDirector:
-    """Build the opener the adoption probes use, redirect-following removed.
+    """Build the opener the adoption probes use: no redirect followed, no proxy asked.
 
     ``build_opener`` drops a default handler when a supplied one subclasses it,
     so passing :class:`_NoRedirectHandler` replaces the redirect-following
-    default rather than stacking on top of it. *extra* handlers let a test
+    default rather than stacking on top of it. The empty ``ProxyHandler`` replaces
+    the one that reads the environment: a proxy would be handed the operator secret,
+    and its answer is not the listener's. *extra* handlers let a test
     substitute the transport without rebuilding the rest of the chain.
     """
-    return urllib.request.build_opener(_NoRedirectHandler(), *extra)
+    return urllib.request.build_opener(
+        _NoRedirectHandler(), urllib.request.ProxyHandler({}), *extra
+    )
 
 
 class ServerLauncher:
@@ -301,7 +306,7 @@ class ServerLauncher:
         """Check the /health endpoint (quick, no dependencies)."""
         try:
             req = urllib.request.Request(_probe_url(host, port, "/health"), method="GET")
-            with urllib.request.urlopen(req, timeout=1) as resp:
+            with open_direct(req, timeout=1) as resp:
                 status: int = resp.status
                 return status == 200
         except Exception:
@@ -416,7 +421,8 @@ class ServerLauncher:
                 return int(resp.status)
         except urllib.error.HTTPError as exc:
             # A 401 is the informative answer here, and urllib raises it.
-            return int(exc.code)
+            with exc:
+                return int(exc.code)
         except Exception:
             return None
 

@@ -323,7 +323,7 @@ def test_the_deps_bundle_is_built_over_this_wirings_ops(
     wiring = wired(cfg, tmp_path)
 
     assert wiring.deps.ops is wiring.ops
-    assert wiring.deps.cfg == dataclasses.replace(cfg.core, trust_env=False)
+    assert wiring.deps.cfg is cfg.core
 
 
 def test_the_injected_slack_client_is_what_a_post_travels_over(
@@ -388,7 +388,7 @@ def test_without_seams_the_slack_legs_follow_bridge_trust_env_and_the_engine_nev
 ) -> None:
     """Built from the environment with no injected client: the Web API client and the
     socket honour the proxy exactly when ``BRIDGE_TRUST_ENV`` says so; the engine's
-    deps and the adapter's worker byte route are proxy-free either way."""
+    dispatch client is proxy-free either way."""
     monkeypatch.setattr(
         os,
         "environ",
@@ -402,9 +402,7 @@ def test_without_seams_the_slack_legs_follow_bridge_trust_env_and_the_engine_nev
 
     assert wiring.client._http.trust_env is trust
     assert wiring.connection._proxy is (True if trust else None)
-    assert wiring.deps.cfg.trust_env is False
-    assert wiring.ops._cfg.core.trust_env is False
-    assert wiring.cfg.core.trust_env is trust
+    assert wiring.deps.dispatcher._client.trust_env is False
 
 
 # --- run: ingest before the engine, one stop event (Decision 4) -------------
@@ -436,7 +434,7 @@ def test_run_starts_ingest_before_the_engine_and_threads_one_event(
     assert ingest.inbox is wiring.inbox
     assert ingest.stop is wiring.stop
     assert ingest.fatal is wiring.fatal
-    assert forever["core"].trust_env is False
+    assert forever["core"] is cfg.core
     assert forever["ops"] is wiring.ops
     assert forever["deps"] is wiring.deps
     assert forever["stop"] is wiring.stop

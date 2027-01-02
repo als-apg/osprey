@@ -53,7 +53,7 @@ def _patch_asyncclient(transport: httpx.MockTransport, captured_kwargs: dict | N
             kwargs["transport"] = transport
             super().__init__(**kwargs)
 
-    return patch("osprey.dispatch.worker_client.httpx.AsyncClient", PatchedClient)
+    return patch("osprey.dispatch.worker_client.DirectAsyncClient", PatchedClient)
 
 
 _FILES = [

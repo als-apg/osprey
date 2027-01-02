@@ -10,7 +10,7 @@ session id, a missing or corrupt snapshot and a down web terminal must each exit
 for no information.
 
 These tests cover the diff/describe helpers as pure functions and the ``main``
-envelope with a stubbed ``urlopen`` (no real HTTP) and a redirected temp dir.
+envelope with a stubbed request (no real HTTP) and a redirected temp dir.
 """
 
 from __future__ import annotations
@@ -33,10 +33,10 @@ class _FakeResponse:
         return self._data
 
 
-def _stub_urlopen(monkeypatch, *, payload=None, raises=None, bad_body=False):
-    """Point the hook's urlopen at a fake response, an error, or garbage body."""
+def _stub_open(monkeypatch, *, payload=None, raises=None, bad_body=False):
+    """Point the hook's request at a fake response, an error, or garbage body."""
 
-    def _fake(url, timeout=None):  # noqa: ARG001 - urlopen takes the url positionally and timeout by keyword
+    def _fake(_opener, url, timeout=None):  # noqa: ARG001
         if raises is not None:
             raise raises
         if bad_body:
@@ -48,7 +48,7 @@ def _stub_urlopen(monkeypatch, *, payload=None, raises=None, bad_body=False):
             return _Bad()
         return _FakeResponse(payload or {})
 
-    monkeypatch.setattr(delta.urllib.request, "urlopen", _fake)
+    monkeypatch.setattr(delta.urllib.request.OpenerDirector, "open", _fake)
 
 
 def _stub_stdin(monkeypatch, payload):
@@ -296,7 +296,7 @@ def test_main_says_nothing_about_tiles_for_dockless_client(
 ):
     """Occupancy going unknown is not a tile change, and must not be recorded as one."""
     snapshot_file.write(_state(["a", "b"], "a", ["a", "b"]))
-    _stub_urlopen(monkeypatch, payload=dict(unknown, active="a", visible=["a", "b"]))
+    _stub_open(monkeypatch, payload=dict(unknown, active="a", visible=["a", "b"]))
     _stub_stdin(monkeypatch, {"session_id": "s1"})
 
     assert delta.main() == 0
@@ -314,7 +314,7 @@ def test_main_dockless_client_still_reports_rail_changes(
     returning dock client would read as having reopened everything.
     """
     snapshot_file.write(_state(["a", "b"], "a", ["a", "b"]))
-    _stub_urlopen(monkeypatch, payload=dict(unknown, active="a", visible=["a", "b", "c"]))
+    _stub_open(monkeypatch, payload=dict(unknown, active="a", visible=["a", "b", "c"]))
     _stub_stdin(monkeypatch, {"session_id": "s1"})
 
     assert delta.main() == 0
@@ -398,7 +398,7 @@ def test_main_reports_the_agent_pane_detached_from_the_default_layout(
 ):
     snapshot_file.write(_state(["terminal"], None, []))
     live = {"layout": None, "layout_dock": True, "popouts": ["terminal"], "visible": []}
-    _stub_urlopen(monkeypatch, payload=live)
+    _stub_open(monkeypatch, payload=live)
     _stub_stdin(monkeypatch, {"session_id": "s1"})
 
     assert delta.main() == 0
@@ -593,7 +593,7 @@ def test_pop_outs_unknown_on_either_side_say_nothing():
 def test_main_silent_when_nothing_moved(monkeypatch, capsys, snapshot_file):
     """The defining property: byte-empty stdout, not an empty JSON envelope."""
     snapshot_file.write(_state(["a", "b"], "b", ["a", "b"]))
-    _stub_urlopen(monkeypatch, payload=_panels_payload(["a", "b"], "b", ["a", "b"]))
+    _stub_open(monkeypatch, payload=_panels_payload(["a", "b"], "b", ["a", "b"]))
     _stub_stdin(monkeypatch, {"session_id": "s1"})
 
     assert delta.main() == 0
@@ -604,7 +604,7 @@ def test_main_silent_when_nothing_moved(monkeypatch, capsys, snapshot_file):
 
 def test_main_silent_without_session_id(monkeypatch, capsys, temp_snapshot_dir):
     """No stdin payload: nothing to diff, nothing written."""
-    _stub_urlopen(monkeypatch, payload=_panels_payload(["a"], "a", ["a"]))
+    _stub_open(monkeypatch, payload=_panels_payload(["a"], "a", ["a"]))
     _stub_stdin(monkeypatch, "")
 
     assert delta.main() == 0
@@ -615,7 +615,7 @@ def test_main_silent_without_session_id(monkeypatch, capsys, temp_snapshot_dir):
 def test_main_silent_when_web_terminal_down(monkeypatch, capsys, snapshot_file):
     """A down terminal leaves the snapshot alone — staleness is never asserted."""
     snapshot_file.write(_state(["a"], "a", ["a"]))
-    _stub_urlopen(monkeypatch, raises=ConnectionRefusedError("down"))
+    _stub_open(monkeypatch, raises=ConnectionRefusedError("down"))
     _stub_stdin(monkeypatch, {"session_id": "s1"})
 
     assert delta.main() == 0
@@ -625,7 +625,7 @@ def test_main_silent_when_web_terminal_down(monkeypatch, capsys, snapshot_file):
 
 def test_main_silent_on_unparseable_response(monkeypatch, capsys, snapshot_file):
     snapshot_file.write(_state(["a"], "a", ["a"]))
-    _stub_urlopen(monkeypatch, bad_body=True)
+    _stub_open(monkeypatch, bad_body=True)
     _stub_stdin(monkeypatch, {"session_id": "s1"})
 
     assert delta.main() == 0
@@ -638,7 +638,7 @@ def test_main_silent_on_unparseable_response(monkeypatch, capsys, snapshot_file)
 
 
 def test_main_reseeds_missing_snapshot_without_emitting(monkeypatch, capsys, snapshot_file):
-    _stub_urlopen(monkeypatch, payload=_panels_payload(["a", "b"], "b", ["a", "b"]))
+    _stub_open(monkeypatch, payload=_panels_payload(["a", "b"], "b", ["a", "b"]))
     _stub_stdin(monkeypatch, {"session_id": "s1"})
 
     assert delta.main() == 0
@@ -649,7 +649,7 @@ def test_main_reseeds_missing_snapshot_without_emitting(monkeypatch, capsys, sna
 def test_main_reseeds_corrupt_snapshot_without_emitting(monkeypatch, capsys, snapshot_file):
     """A torn file is a missing baseline, not a diff against garbage."""
     snapshot_file.path.write_text('{"tiles": ["a"], "acti')
-    _stub_urlopen(monkeypatch, payload=_panels_payload(["a", "b"], "b", ["a", "b"]))
+    _stub_open(monkeypatch, payload=_panels_payload(["a", "b"], "b", ["a", "b"]))
     _stub_stdin(monkeypatch, {"session_id": "s1"})
 
     assert delta.main() == 0
@@ -669,7 +669,7 @@ def test_main_reseeds_corrupt_snapshot_without_emitting(monkeypatch, capsys, sna
 )
 def test_main_emits_one_line_per_delta_type(monkeypatch, capsys, snapshot_file, live, expected):
     snapshot_file.write(_state(["a", "b"], "a", ["a", "b"]))
-    _stub_urlopen(monkeypatch, payload=live)
+    _stub_open(monkeypatch, payload=live)
     _stub_stdin(monkeypatch, {"session_id": "s1"})
 
     assert delta.main() == 0
@@ -681,7 +681,7 @@ def test_main_emits_one_line_per_delta_type(monkeypatch, capsys, snapshot_file, 
 
 def test_main_rewrites_snapshot_so_a_change_is_reported_once(monkeypatch, capsys, snapshot_file):
     snapshot_file.write(_state(["a", "b"], "a", ["a", "b"]))
-    _stub_urlopen(monkeypatch, payload=_panels_payload(["a"], "a", ["a", "b"]))
+    _stub_open(monkeypatch, payload=_panels_payload(["a"], "a", ["a", "b"]))
     _stub_stdin(monkeypatch, {"session_id": "s1"})
 
     assert delta.main() == 0
@@ -696,7 +696,7 @@ def test_main_rewrites_snapshot_so_a_change_is_reported_once(monkeypatch, capsys
 def test_main_keeps_last_known_tiles_when_browser_leaves(monkeypatch, capsys, snapshot_file):
     """Rail change with tiles unreported: the tile list must not be forgotten."""
     snapshot_file.write(_state(["a", "b"], "a", ["a", "b"]))
-    _stub_urlopen(monkeypatch, payload=_panels_payload(None, "a", ["a", "b", "c"]))
+    _stub_open(monkeypatch, payload=_panels_payload(None, "a", ["a", "b", "c"]))
     _stub_stdin(monkeypatch, {"session_id": "s1"})
 
     assert delta.main() == 0
@@ -713,7 +713,7 @@ def _stub_terminal(monkeypatch, *, rebuilt, panels=None, panels_down=False):
     """A terminal that answers the build report with *rebuilt* and the panels read."""
     calls = []
 
-    def _fake(target, timeout=None):  # noqa: ARG001
+    def _fake(_opener, target, timeout=None):  # noqa: ARG001
         url = target if isinstance(target, str) else target.full_url
         if url.endswith("/api/agent-build"):
             calls.append((json.loads(target.data), dict(target.header_items())))
@@ -724,7 +724,7 @@ def _stub_terminal(monkeypatch, *, rebuilt, panels=None, panels_down=False):
             raise OSError("connection refused")
         return _FakeResponse(panels or {})
 
-    monkeypatch.setattr(delta.urllib.request, "urlopen", _fake)
+    monkeypatch.setattr(delta.urllib.request.OpenerDirector, "open", _fake)
     return calls
 
 

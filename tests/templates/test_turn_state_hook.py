@@ -308,17 +308,17 @@ def run_hook(monkeypatch, payload, *, port, surface="terminal", key=POOL_KEY, to
 
 
 def record_calls(monkeypatch, *, raises=None):
-    """Stub the hook's ``urlopen`` and hand back the requests it was given."""
+    """Stub the hook's request and hand back the requests it was given."""
     seen = []
 
-    # The hook under test passes the timeout by keyword to urlopen.
-    def _fake(target, timeout=None):  # noqa: ARG001
+    # The hook under test passes the timeout by keyword.
+    def _fake(_opener, target, timeout=None):  # noqa: ARG001
         seen.append(target)
         if raises is not None:
             raise raises
         return SimpleNamespace(close=lambda: None)
 
-    monkeypatch.setattr(turn_state.urllib.request, "urlopen", _fake)
+    monkeypatch.setattr(turn_state.urllib.request.OpenerDirector, "open", _fake)
     return seen
 
 

@@ -40,7 +40,7 @@ def optimizer(monkeypatch) -> StubOptimizer:
 
     monkeypatch.setenv("OPTIMIZER_URL", BASE_URL)
     monkeypatch.setattr(server_context, "load_osprey_config", dict)
-    monkeypatch.setattr(server_context.httpx, "AsyncClient", client)
+    monkeypatch.setattr(server_context, "DirectAsyncClient", client)
     monkeypatch.setattr(
         server_context,
         "resolve_target_situation",

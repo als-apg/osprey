@@ -663,9 +663,11 @@ def test_the_unavailable_wording_matches_the_core(env):
 def test_a_long_notice_is_posted_truncated(env, monkeypatch):
     posted = []
     monkeypatch.setattr(
-        urllib.request,
-        "urlopen",
-        lambda request, timeout: posted.append((request, timeout)) or SimpleNamespace(close=int),
+        urllib.request.OpenerDirector,
+        "open",
+        lambda _opener, request, timeout: (
+            posted.append((request, timeout)) or SimpleNamespace(close=int)
+        ),
     )
 
     env.real_notify("NotebookEdit", "review", "x" * 5000)
@@ -683,7 +685,7 @@ def test_a_terminal_that_is_down_costs_only_the_notice(env, monkeypatch):
     def refuse(*_args, **_kwargs):
         raise OSError("connection refused")
 
-    monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", refuse)
 
     env.real_notify("NotebookEdit", "review", "detail")
 

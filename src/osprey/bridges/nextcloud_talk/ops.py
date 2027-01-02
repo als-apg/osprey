@@ -86,6 +86,7 @@ from osprey.bridges.core import (
     unique_stems,
     upload_name,
 )
+from osprey.utils.direct_httpx import DirectClient
 
 from .client import MAX_DOWNLOAD_BYTES, REQUEST_TIMEOUT, DavTooLargeError, TalkClient, upload_dir
 from .config import NextcloudBridgeConfig
@@ -496,9 +497,7 @@ class NextcloudTalkOps:
                 :class:`httpx.MockTransport`-backed client this way.
             http: Client for the WORKER's artifact byte route — a different host, auth
                 scheme, and timeout budget from Talk's, so deliberately not the Talk
-                client's. ``trust_env`` comes from config for the same reason it does
-                there: a proxy inherited from a dev shell must not mount itself in front
-                of the worker.
+                client's, and it never goes through a proxy.
             rooms: The room-type cache :meth:`parse_event` consults. **A real deployment
                 MUST pass the very directory the room pollers hold.** Only
                 :meth:`RoomDirectory.resolve_once` — which is poller-side — populates a
@@ -511,11 +510,7 @@ class NextcloudTalkOps:
         """
         self._cfg = cfg
         self._client = client if client is not None else TalkClient(cfg)
-        self._http = (
-            http
-            if http is not None
-            else httpx.Client(timeout=REQUEST_TIMEOUT, trust_env=cfg.core.trust_env)
-        )
+        self._http = http if http is not None else DirectClient(timeout=REQUEST_TIMEOUT)
         self._rooms = rooms if rooms is not None else RoomDirectory(self._client)
         self._roster = ParticipantRoster(self._client.list_participants, cfg.bot_account)
 

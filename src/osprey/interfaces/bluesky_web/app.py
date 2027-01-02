@@ -31,7 +31,6 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-import httpx
 from fastapi import FastAPI, Request
 from fastapi.templating import Jinja2Templates
 from starlette.responses import Response
@@ -46,6 +45,7 @@ from osprey.interfaces._app_setup import configure_interface_app
 from osprey.interfaces._media_types import PinnedTypeStaticFiles
 from osprey.interfaces.bluesky_web import channels, draft_relay, queue_relay, read_proxy
 from osprey.interfaces.vendor import vendor_url
+from osprey.utils.direct_httpx import DirectAsyncClient
 
 # Panel bundle directories (relative to this module's directory) and the mount
 # path each is served under. Directories are created on startup if absent, so
@@ -92,7 +92,7 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # import from a library path.
     configure_logging()
 
-    client = httpx.AsyncClient(timeout=15.0)
+    client = DirectAsyncClient(timeout=15.0)
     _app.state.client = client
     # Resolved via the shared osprey.bluesky_bridge_connection helper so this
     # sidecar and the Bluesky MCP server agree on which bridge instance to talk

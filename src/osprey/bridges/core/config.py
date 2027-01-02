@@ -99,12 +99,13 @@ class CoreConfig:
 
     # --- HTTP client behavior -----------------------------------------------
     trust_env: bool = False
-    """Whether outbound HTTP clients honor ambient ``HTTP(S)_PROXY``/``NO_PROXY``.
+    """Whether the clients that go off site honor ``HTTP(S)_PROXY``/``NO_PROXY``.
 
-    Default ``False``: the dispatcher, the worker, and (where configured) the
-    alert host are reached directly, so a proxy inherited from a dev shell or CI
-    runner cannot silently mount itself in front of them. A site whose bridge
-    genuinely sits behind an egress proxy sets this true."""
+    Those are the chat's own API and, where configured, the alert host. Default
+    ``False``, so a proxy inherited from a dev shell or CI runner cannot silently
+    mount itself in front of them. A site whose bridge genuinely sits behind an
+    egress proxy sets this true. The dispatcher and the worker are services of the
+    deployment and are never reached through a proxy, whatever this says."""
 
     # --- Retry queue / drain controls --------------------------------------
     drain_interval: float = 60.0

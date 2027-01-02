@@ -76,6 +76,7 @@ from osprey.bridges.core import (
     upload_name,
 )
 from osprey.bridges.core.text import chunk_text
+from osprey.utils.direct_httpx import DirectClient
 
 from .client import FileTooLargeError, ForeignHostError, NotAFileError, SlackWebClient
 from .config import SlackBridgeConfig
@@ -348,13 +349,6 @@ def _input_filename(ref: Mapping[str, Any]) -> str:
     :data:`DEFAULT_INPUT_FILENAME`. A payload label, never a storage path."""
     fallback = safe_label(_text(ref.get("id")) or None, DEFAULT_INPUT_FILENAME)
     return safe_label(_text(ref.get("name")) or None, fallback)
-
-
-def _worker_http(cfg: SlackBridgeConfig) -> httpx.Client:
-    """A client for the worker's artifact byte route — a different host, auth and
-    timeout budget from the Web API's — with proxy handling from config rather than
-    the ambient environment. Built per delivery, so the adapter holds no state."""
-    return httpx.Client(trust_env=cfg.core.trust_env)
 
 
 def _answer_chunks(result: Mapping[str, Any]) -> list[str]:
@@ -777,7 +771,9 @@ class SlackOps:
             channel, thread_ts = _address(entry)
             stems = unique_stems(descriptors)
             undelivered: list[str] = []
-            with _worker_http(self._cfg) as http:
+            # The worker's byte route is a different host, auth and timeout budget
+            # from the Web API's. Built per delivery, so the adapter holds no state.
+            with DirectClient() as http:
                 for descriptor in descriptors:
                     artifact_id = descriptor.get("artifact_id")
                     if not isinstance(artifact_id, str) or artifact_id not in stems:

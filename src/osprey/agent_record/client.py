@@ -51,6 +51,7 @@ from osprey.agent_record.contract import EXPORT_PATH, HEALTH_SOURCES_PATH, Drain
 from osprey.agent_record.credentials import LOGIN_ENV
 from osprey.agent_record.identities import VIEWER_HEADER
 from osprey.agent_record.reader import READ_SECONDS, WAIT_SECONDS
+from osprey.utils.direct_httpx import DirectClient
 
 __all__ = [
     "DEFAULT_TIMEOUT",
@@ -306,14 +307,14 @@ class RecordClient:
             return ClientAnswer.failed(self._unconfigured)
         headers = {VIEWER_HEADER: self.viewer} if self.viewer is not None else {}
         try:
-            return httpx.request(
-                method,
-                f"{self.url}{path}",
-                params=tuple(params),
-                headers=headers,
-                auth=(self.login, self._password),
-                timeout=timeout,
-            )
+            with DirectClient(timeout=timeout) as client:
+                return client.request(
+                    method,
+                    f"{self.url}{path}",
+                    params=tuple(params),
+                    headers=headers,
+                    auth=(self.login, self._password),
+                )
         except httpx.TimeoutException:
             return ClientAnswer.failed(f"agent-record did not answer within {timeout:g} s")
         except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError) as exc:

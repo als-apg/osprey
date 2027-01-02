@@ -218,8 +218,9 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-#: The opener the reachability probe dials with: it never follows a redirect.
-_PROBE_OPENER = urllib.request.build_opener(_NoRedirect)
+#: The opener the reachability probe dials with: it never follows a redirect, and
+#: never asks a proxy, whose answer would prove nothing about the socket.
+_PROBE_OPENER = urllib.request.build_opener(_NoRedirect, urllib.request.ProxyHandler({}))
 
 
 def _host_port_answers(url: str, attempts: int, delay: float) -> bool:

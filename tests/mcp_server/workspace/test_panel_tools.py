@@ -39,7 +39,7 @@ def _mock_web_terminal_url():
 
     The panel tools do not resolve the URL themselves — they delegate the
     ``GET /api/panels`` read to ``osprey.mcp_server.http.fetch_panels``, so the
-    patch has to land there for tests that stub ``urllib.request.urlopen``.
+    patch has to land there for tests that stub ``open_direct``.
     """
     with patch("osprey.mcp_server.http.web_terminal_url", return_value="http://127.0.0.1:10100"):
         yield
@@ -119,7 +119,7 @@ class TestListPanels:
         mock_resp.__enter__ = lambda s: s
         mock_resp.__exit__ = MagicMock(return_value=False)
 
-        with patch("urllib.request.urlopen", return_value=mock_resp):
+        with patch("osprey.utils.direct_http.open_direct", return_value=mock_resp):
             result = extract_response_dict(await fn())
 
         assert result["status"] == "success"
@@ -155,7 +155,7 @@ class TestListPanels:
         mock_resp.__enter__ = lambda s: s
         mock_resp.__exit__ = MagicMock(return_value=False)
 
-        with patch("urllib.request.urlopen", return_value=mock_resp):
+        with patch("osprey.utils.direct_http.open_direct", return_value=mock_resp):
             result = extract_response_dict(await fn())
 
         assert result["status"] == "success"
@@ -184,7 +184,7 @@ class TestListPanels:
         mock_resp.__enter__ = lambda s: s
         mock_resp.__exit__ = MagicMock(return_value=False)
 
-        with patch("urllib.request.urlopen", return_value=mock_resp):
+        with patch("osprey.utils.direct_http.open_direct", return_value=mock_resp):
             result = extract_response_dict(await fn())
 
         assert result["status"] == "success"
@@ -197,7 +197,9 @@ class TestListPanels:
         """Returns error when web terminal is not running."""
         fn = _get_list_panels()
 
-        with patch("urllib.request.urlopen", side_effect=ConnectionRefusedError("refused")):
+        with patch(
+            "osprey.utils.direct_http.open_direct", side_effect=ConnectionRefusedError("refused")
+        ):
             result = extract_response_dict(await fn())
 
         assert result["status"] == "error"
@@ -230,7 +232,7 @@ class TestListPanels:
         mock_resp.__enter__ = lambda s: s
         mock_resp.__exit__ = MagicMock(return_value=False)
 
-        with patch("urllib.request.urlopen", return_value=mock_resp):
+        with patch("osprey.utils.direct_http.open_direct", return_value=mock_resp):
             result = extract_response_dict(await fn())
 
         on_screen = _service_keys(result["layout"])
@@ -266,7 +268,7 @@ class TestListPanels:
         mock_resp.__enter__ = lambda s: s
         mock_resp.__exit__ = MagicMock(return_value=False)
 
-        with patch("urllib.request.urlopen", return_value=mock_resp):
+        with patch("osprey.utils.direct_http.open_direct", return_value=mock_resp):
             result = extract_response_dict(await fn())
 
         assert result["layout"] is None
@@ -297,7 +299,7 @@ class TestListPanels:
         mock_resp.__enter__ = lambda s: s
         mock_resp.__exit__ = MagicMock(return_value=False)
 
-        with patch("urllib.request.urlopen", return_value=mock_resp):
+        with patch("osprey.utils.direct_http.open_direct", return_value=mock_resp):
             result = extract_response_dict(await fn())
 
         assert result["layout"] is None
@@ -592,7 +594,7 @@ def _get_register_panel():
 
 
 def _make_api_mock(enabled, custom=None, visible=None, active=None, labels=None):
-    """Build a urllib urlopen mock for GET /api/panels with the given fields."""
+    """Build a ``open_direct`` mock for GET /api/panels with the given fields."""
     import json
     from unittest.mock import MagicMock
 
@@ -624,7 +626,7 @@ class TestAddPanelToRail:
         mock_resp = _make_api_mock(enabled=["artifacts", "ariel"])
 
         # Act
-        with patch("urllib.request.urlopen", return_value=mock_resp):
+        with patch("osprey.utils.direct_http.open_direct", return_value=mock_resp):
             with patch(f"{_MODULE}.notify_panel_visibility") as mock_notify:
                 result = extract_response_dict(await fn("ariel"))
 
@@ -643,7 +645,7 @@ class TestAddPanelToRail:
         mock_resp = _make_api_mock(enabled=["artifacts"])
 
         # Act
-        with patch("urllib.request.urlopen", return_value=mock_resp):
+        with patch("osprey.utils.direct_http.open_direct", return_value=mock_resp):
             with patch(f"{_MODULE}.notify_panel_visibility") as mock_notify:
                 result = extract_response_dict(await fn("nonexistent"))
 
@@ -661,7 +663,9 @@ class TestAddPanelToRail:
         fn = _get_add_panel_to_rail()
 
         # Act
-        with patch("urllib.request.urlopen", side_effect=ConnectionRefusedError("refused")):
+        with patch(
+            "osprey.utils.direct_http.open_direct", side_effect=ConnectionRefusedError("refused")
+        ):
             result = extract_response_dict(await fn("artifacts"))
 
         # Assert
@@ -683,7 +687,7 @@ class TestRemovePanelFromRail:
         mock_resp = _make_api_mock(enabled=["artifacts", "ariel"])
 
         # Act
-        with patch("urllib.request.urlopen", return_value=mock_resp):
+        with patch("osprey.utils.direct_http.open_direct", return_value=mock_resp):
             with patch(f"{_MODULE}.notify_panel_visibility") as mock_notify:
                 result = extract_response_dict(await fn("ariel"))
 
@@ -703,7 +707,7 @@ class TestRemovePanelFromRail:
         mock_resp = _make_api_mock(enabled=["artifacts"])
 
         # Act
-        with patch("urllib.request.urlopen", return_value=mock_resp):
+        with patch("osprey.utils.direct_http.open_direct", return_value=mock_resp):
             with patch(f"{_MODULE}.notify_panel_visibility") as mock_notify:
                 result = extract_response_dict(await fn("unknown-panel"))
 

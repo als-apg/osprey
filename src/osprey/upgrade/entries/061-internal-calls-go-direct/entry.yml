@@ -1,0 +1,21 @@
+row: deployment
+format: 61
+kind: notice
+title: Calls between the deployment's own services never go through a proxy
+refuse_from: "2026.12"
+note: >-
+  This is for a deployment that sets `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY`
+  and gives the address of one of its services itself: `bluesky.bridge_url` or
+  `BLUESKY_BRIDGE_URL`, `DISPATCH_TARGET`, `OSPREY_AGENT_RECORD_URL`,
+  `OPTIMIZER_URL` or `SERVER_FLEET_URL`. OSPREY now calls such a service
+  directly, whatever `NO_PROXY` says, so one that answers only through the proxy
+  is no longer reached. Give an address the host and the containers reach
+  without the proxy. With `BRIDGE_TRUST_ENV` set, a Teams, Google Chat or
+  Nextcloud bridge now uses the proxy for the chat and the alert host only, and
+  calls the dispatcher and the worker directly, as the Slack bridge did.
+  A `SSL_CERT_FILE` that names a missing file now stops the web terminal.
+  An application your facility made with `osprey app new` still sends the panel
+  token through the proxy: add `trust_env=False` to the `httpx.AsyncClient` in
+  its `tools.py`.
+  Otherwise there is nothing to do. If the proxy keeps a log of requests, it may
+  hold the tokens those calls carried; replace them if others can read it.

@@ -158,9 +158,10 @@ These are the ones you create and set yourself.
         - Hard ceiling on how long anything may sit in that queue, whatever its
           state (default 7 days).
       * - ``BRIDGE_TRUST_ENV``
-        - Set to ``1`` only if this host's outbound calls must go through your
+        - Set to ``1`` only if this host's calls to Google must go through your
           site's web proxy. Off by default, so a proxy inherited from a shell or
-          a CI runner cannot quietly place itself in front of Google.
+          a CI runner cannot quietly place itself in front of Google. The
+          dispatcher and the worker are always called directly.
       * - ``HISTORY_ANSWER_LIMIT``
         - Longest earlier answer, in characters, sent back in full with a
           follow-up (default 3000). A longer one is sent as its opening, and the

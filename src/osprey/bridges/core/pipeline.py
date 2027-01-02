@@ -52,7 +52,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-import httpx
+from osprey.utils.direct_httpx import DirectClient
 
 from . import retry, retry_queue
 from .artifacts import FetchedArtifact, fetch_artifact
@@ -165,7 +165,7 @@ def _default_fetch_prior_artifact(
     entry_id = descriptor.get("entry_id")
     if not run_id or not isinstance(entry_id, str) or not entry_id or max_bytes <= 0:
         return None
-    with httpx.Client(timeout=_PRIOR_FETCH_TIMEOUT, trust_env=cfg.trust_env) as http:
+    with DirectClient(timeout=_PRIOR_FETCH_TIMEOUT) as http:
         return fetch_artifact(http, cfg, run_id=run_id, artifact_id=entry_id, max_bytes=max_bytes)
 
 
