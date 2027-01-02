@@ -9,8 +9,9 @@
  * all networking and SSE parsing live in the client; what the live feed's
  * frames mean for the log lives in chat-follow.js, and the copy for refusals
  * and failures lives in chat-notices.js; asking the agent to stop a turn is
- * chat-stop.js. This file holds no innerHTML and no parsing, so the
- * interesting logic stays in the unit-tested modules.
+ * chat-stop.js, and where the log stands is chat-scroll.js. This file holds no
+ * innerHTML and no parsing, so the interesting logic stays in the unit-tested
+ * modules.
  *
  * The console does not mint a conversation of its own. The chat and the
  * terminal are windows onto one session key, held in the browser by
@@ -45,6 +46,7 @@ import { createTurnFollower } from './chat-follow.js';
 import { initChatFeatures } from './chat-features.js';
 import { handoffRefusal, HANDOFF_FALLBACK, transportNotice } from './chat-notices.js';
 import { createChatQueue } from './chat-queue.js';
+import { createLogScroll } from './chat-scroll.js';
 import { createTurnStop } from './chat-stop.js';
 import {
   buildEmptyState,
@@ -68,9 +70,6 @@ import {
 
 /** Max textarea height (px) before it scrolls — matches operator.css. */
 const MAX_INPUT_HEIGHT = 120;
-
-/** Distance (px) from the bottom within which the log auto-follows new output. */
-const STICK_THRESHOLD = 40;
 
 /**
  * The console's hand-off entry point, bound by {@link initChat}. Module-level
@@ -143,7 +142,10 @@ export function initChat(containerId = 'operator-container') {
     textarea.dispatchEvent(new Event('input'));
   });
 
+  const { toEnd: scrollToBottom, keep } = createLogScroll(messages);
+
   const renderer = createChatRenderer(messages, {
+    lateDraw: keep,
     answerPermission: (requestId, body) =>
       answerPermission(boundKey, { request_id: requestId, ...body }),
   });
@@ -172,7 +174,7 @@ export function initChat(containerId = 'operator-container') {
     sending: () => handle !== null,
     setStreaming,
     dismissInvitation: () => dismissInvitation(),
-    scrollToBottom: () => scrollToBottom(),
+    scrollToBottom,
     redraw: (turns) => {
       renderer.reset();
       emptyState = null;
@@ -249,10 +251,6 @@ export function initChat(containerId = 'operator-container') {
 
   /** Whether the wait is on screen; it never steps back to a restart. */
   let waiting = false;
-
-  const isPinned = () =>
-    messages.scrollHeight - messages.scrollTop - messages.clientHeight < STICK_THRESHOLD;
-  const scrollToBottom = () => void (messages.scrollTop = messages.scrollHeight);
 
   /** Take the first-contact block away; the log is the conversation from here. */
   function dismissInvitation() {
@@ -584,12 +582,11 @@ export function initChat(containerId = 'operator-container') {
 
   /** @param {import('./chat-client.js').ChatEvent} event */
   function draw(event) {
-    // The queue reads its own frames, and the cards that open and close.
-    queue.frame(event);
-    // Follow the tail only when the operator hasn't scrolled up to read back.
-    const pinned = isPinned();
-    renderer.handleEvent(event);
-    if (pinned) scrollToBottom();
+    keep(() => {
+      // The queue reads its own frames, and the cards that open and close.
+      queue.frame(event);
+      renderer.handleEvent(event);
+    });
   }
 
   /**

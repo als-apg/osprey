@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from claude_agent_sdk import TextBlock, ThinkingBlock, ToolUseBlock, UserMessage
+from claude_agent_sdk import StreamEvent, TextBlock, ThinkingBlock, ToolUseBlock, UserMessage
 from fastapi import Request
 
 from osprey.agent_runner.project_paths import claude_project_dir
@@ -103,6 +103,8 @@ class _FakeSDKClient:
     ``_event_to_wire`` turns into chat events. Step vocabulary:
 
       ("text", md)      one text block (markdown) → a ``text`` event
+      ("delta", md)     one streamed piece of the text block being written → a
+                        ``delta`` event
       ("thinking",)     one thinking block        → drives the activity line
       ("tool_use", nm)  one tool_use block        → activity line phrase for <nm>
       ("ask", nm, inp)  one tool_use block for <nm> with input <inp>, then the
@@ -200,6 +202,10 @@ class _FakeSDKClient:
                 self._responding = False
             if kind == "text":
                 yield assistant_message([TextBlock(step[1])])
+            elif kind == "delta":
+                piece = {"type": "text_delta", "text": step[1]}
+                event = {"type": "content_block_delta", "index": 0, "delta": piece}
+                yield StreamEvent(uuid="u", session_id="sdk-session", event=event)
             elif kind == "thinking":
                 thinking = step[1] if len(step) > 1 else "…"
                 yield assistant_message([ThinkingBlock(thinking, "sig")])

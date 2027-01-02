@@ -134,6 +134,8 @@ function renderAgentMarkdown(el, text) {
  * @typedef {object} RendererOptions
  * @property {(requestId: string, body: PermissionBody) => Promise<unknown>} [answerPermission]
  *   delivers a card's answer; rejects with `status` 404 once the request is gone
+ * @property {(draw: () => void) => void} [lateDraw] - runs a draw that lands after
+ *   the event it belongs to, so the log can follow it
  */
 
 /**
@@ -233,6 +235,7 @@ export function createChatRenderer(container, options = {}) {
     if (turn) return turn;
     turn = createTurn({
       renderText: renderAgentMarkdown,
+      lateDraw: options.lateDraw,
       // A live finish of the reasoning: the osprey on the status line flies once.
       onThinkingEnd: () => {
         if (!replaying) loader?.flourish();

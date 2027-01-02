@@ -164,9 +164,10 @@ export function createTurnFollower(host) {
     if (host.key() !== key || !mine.isCurrent()) return;
     host.redraw(turns);
     renderer.beginTurn();
+    // Before the requests are drawn: a waiting card then decides where the log stands.
+    host.scrollToBottom();
     for (const pending of hello.pending ?? []) host.draw(pending);
     if (hello.context) host.draw(hello.context);
-    host.scrollToBottom();
   }
 
   /**

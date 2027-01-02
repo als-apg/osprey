@@ -26,7 +26,9 @@ markdown/sanitiser globals and the SSE transport against a live event stream:
      okf panel over its own fixture bundle;
  13. an approval card, for a tool call or a plan, is answered by its buttons
      alone: Enter on the card or in the composer posts no answer, and the Allow
-     button answers by a click and from the keyboard.
+     button answers by a click and from the keyboard;
+ 14. an approval card is in view when it arrives, from its top: after streamed
+     text, for an operator who had scrolled up, and when the Agent pane opens on it.
 
 Harness: the panels-browser ``_live_server`` machinery (a real uvicorn server on
 a background thread, with ``_load_web_config``/``_load_panel_config``/
@@ -1658,5 +1660,130 @@ def test_allow_button_answers_from_the_keyboard(tmp_path, chromium_browser, kind
 
         page.keyboard.press(key)
         _expect_allowed(page, posts)
+
+        page.close()
+
+
+# ---------------------------------------------------------------------------
+# 14. An approval card is in view when it arrives
+# ---------------------------------------------------------------------------
+
+#: Taller than the log's window.
+_LONG_TEXT = "\n\n".join(f"Paragraph {n} of the reply." for n in range(60))
+_LONG_PLAN = "\n".join(f"{n}. Set corrector {n}." for n in range(1, 145))
+
+
+def _card_place(page: Page) -> dict:
+    """Where the pending card stands: its edges from the top of the log's window, and that window."""
+    place: dict = page.evaluate(
+        """(root) => {
+          const log = document.querySelector(`${root} .op-messages`);
+          const card = log.querySelector('.op-card[data-state="pending"]').getBoundingClientRect();
+          const top = log.getBoundingClientRect().top;
+          return { top: card.top - top, bottom: card.bottom - top, view: log.clientHeight };
+        }""",
+        _OP,
+    )
+    return place
+
+
+def test_an_approval_after_streamed_text_is_in_view(tmp_path, chromium_browser):
+    """A streamed piece that adds many lines does not lose the end of the log."""
+    _arm_writes(tmp_path)
+    with live_chat_server(tmp_path) as (base_url, _app):
+        page = _open_chat_page(chromium_browser, base_url)
+        prompt, tool, tool_input, _text, _label = _APPROVALS["tool"]
+        PLANS[prompt] = [
+            ("delta", _LONG_TEXT),
+            ("wait",),
+            ("text", _LONG_TEXT),
+            ("ask", tool, tool_input),
+            ("result",),
+        ]
+        _send(page, prompt)
+        expect(page.locator(f"{_OP} .op-entry.assistant")).to_contain_text(
+            "Paragraph 59", timeout=10_000
+        )
+        to_end = page.evaluate(
+            """(root) => {
+              const log = document.querySelector(`${root} .op-messages`);
+              return log.scrollHeight - log.scrollTop - log.clientHeight;
+            }""",
+            _OP,
+        )
+        assert to_end < 2
+        requests.post(f"{base_url}/__test__/release")
+
+        expect(page.locator(f'{_OP} .op-approval[data-state="pending"]')).to_be_visible()
+        place = _card_place(page)
+        assert place["top"] >= 0
+        assert place["bottom"] <= place["view"]
+
+        page.close()
+
+
+def test_a_long_approval_is_shown_from_its_top_to_a_scrolled_up_operator(
+    tmp_path, chromium_browser
+):
+    """A card taller than the window stands with its head at the top of it."""
+    with live_chat_server(tmp_path) as (base_url, _app):
+        page = _open_chat_page(chromium_browser, base_url)
+        # Low enough that the card, whose plan scrolls inside it, is the taller.
+        page.set_viewport_size({"width": 1280, "height": 480})
+        prompt = _APPROVALS["plan"][0]
+        PLANS[prompt] = [
+            ("text", _LONG_TEXT),
+            ("wait",),
+            ("text", "Here is the plan."),
+            ("ask", "ExitPlanMode", {"plan": _LONG_PLAN}),
+            ("result",),
+        ]
+        _send(page, prompt)
+        expect(page.locator(f"{_OP} .op-entry.assistant")).to_contain_text(
+            "Paragraph 59", timeout=10_000
+        )
+        page.locator(f"{_OP} .op-messages").evaluate("(log) => { log.scrollTop = 0; }")
+        requests.post(f"{base_url}/__test__/release")
+
+        expect(page.locator(f'{_OP} .op-approval[data-state="pending"]')).to_be_visible()
+        place = _card_place(page)
+        assert place["bottom"] > place["view"]
+        assert abs(place["top"]) < 2
+
+        page.close()
+
+
+def test_an_approval_raised_behind_a_closed_agent_pane_is_in_view_when_it_opens(
+    tmp_path, chromium_browser
+):
+    """The pane closed during a long reply opens on the card that came meanwhile."""
+    _arm_writes(tmp_path)
+    with live_chat_server(tmp_path) as (base_url, _app):
+        page = _open_chat_page(chromium_browser, base_url)
+        prompt, tool, tool_input, _text, _label = _APPROVALS["tool"]
+        PLANS[prompt] = [
+            ("text", _LONG_TEXT),
+            ("wait",),
+            ("text", _LONG_TEXT),
+            ("ask", tool, tool_input),
+            ("result",),
+        ]
+        _send(page, prompt)
+        expect(page.locator(f"{_OP} .op-entry.assistant")).to_contain_text(
+            "Paragraph 59", timeout=10_000
+        )
+        page.locator('.tile-tab[data-panel-id="terminal"] .tile-tab-close').click()
+        expect(page.locator("html")).to_have_attribute("data-agent", "closed")
+        requests.post(f"{base_url}/__test__/release")
+        card = page.locator(f'{_OP} .op-approval[data-state="pending"]')
+        expect(page).to_have_title(re.compile("Approval needed"), timeout=10_000)
+        expect(card).not_to_be_visible()
+
+        page.locator("#sidebar-agent-row").click()
+        expect(card).to_be_visible(timeout=10_000)
+        wait_for_dock_settled(page)
+        place = _card_place(page)
+        assert place["top"] >= 0
+        assert place["bottom"] <= place["view"]
 
         page.close()
