@@ -399,3 +399,104 @@ def reveal_attachment(page: Any) -> bool:
     """Scroll the draft's attached image into view; False when there is none."""
     frame = _child_frame(page, ARIEL_IFRAME)
     return bool(frame is not None and frame.evaluate(_REVEAL_ATTACHMENT_JS))
+
+
+# ---------------------------------------------------------------------------
+# The Logbook panel: an open draft, and an entry's logged view
+# ---------------------------------------------------------------------------
+
+# The draft form as it stands: on screen and taking input, the files it lists,
+# and whether the first of them is a picture that is loaded and not one flat colour.
+_OPEN_DRAFT_JS = """() => {
+  const form = document.querySelector('#create-entry-form');
+  const img = document.querySelector('#file-preview .card img');
+  const out = {
+    open: !!form && form.getClientRects().length > 0 && !form.hasAttribute('inert'),
+    files: document.querySelectorAll('#file-preview .card').length,
+    picture: false,
+  };
+  if (!img || !img.complete || !img.naturalWidth) return out;
+  try {
+    const w = Math.min(img.naturalWidth, 256), h = Math.min(img.naturalHeight, 256);
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(img, 0, 0, w, h);
+    const d = ctx.getImageData(0, 0, w, h).data;
+    const seen = new Set();
+    for (let i = 0; i < d.length && seen.size < 2; i += 4) {
+      seen.add(Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]));
+    }
+    out.picture = seen.size > 1;
+  } catch (e) {
+    out.picture = false;
+  }
+  return out;
+}"""
+
+
+def open_draft(page: Any) -> dict:
+    """The draft form the Logbook panel shows: ``open``, its ``files`` and whether a ``picture`` is drawn.
+
+    Empty while the panel is not there.
+    """
+    frame = _child_frame(page, ARIEL_IFRAME)
+    return (frame.evaluate(_OPEN_DRAFT_JS) or {}) if frame is not None else {}
+
+
+# The entry the reading pane shows and the cards of its logged screens and views:
+# for each card on screen, the actions it offers and the signals it lists.
+_LOGGED_VIEWS_JS = """() => {
+  const seen = (el) => el.getClientRects().length > 0;
+  const selected = new URLSearchParams(location.hash.slice(1)).get('sel');
+  const cards = [...document.querySelectorAll('[data-screen-record]')].filter(seen).map((card) => ({
+    actions: [...card.querySelectorAll('[data-record-action]')].filter(seen)
+      .map((button) => button.dataset.recordAction),
+    signals: [...card.querySelectorAll('[data-signal-name]')].map((cell) => cell.textContent),
+  }));
+  return { selected, cards };
+}"""
+
+
+def logged_views(page: Any) -> dict:
+    """The entry the Logbook panel has ``selected`` and the ``cards`` of its logged views.
+
+    Empty while the panel is not there.
+    """
+    frame = _child_frame(page, ARIEL_IFRAME)
+    return (frame.evaluate(_LOGGED_VIEWS_JS) or {}) if frame is not None else {}
+
+
+# Scrolls an element to the middle of the Logbook panel, as an operator would to
+# read it, and answers whether all of it is on screen afterwards.
+_REVEAL_JS = """async (selector) => {
+  const target = document.querySelector(selector);
+  if (!target) return false;
+  target.scrollIntoView({block: 'center', behavior: 'smooth'});
+  let last = null;
+  for (let i = 0; i < 120; i++) {
+    await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+    const top = target.getBoundingClientRect().top;
+    if (top === last && i > 10) break;
+    last = top;
+  }
+  const box = target.getBoundingClientRect();
+  return box.height > 0 && box.top >= 0 && box.bottom <= window.innerHeight;
+}"""
+
+
+def reveal_in_logbook(page: Any, selector: str) -> bool:
+    """Scroll the Logbook panel's *selector* into view; whether all of it is then on screen."""
+    frame = _child_frame(page, ARIEL_IFRAME)
+    return bool(frame is not None and frame.evaluate(_REVEAL_JS, selector))
+
+
+# A toast of the Logbook panel that is on screen.
+_TOAST_JS = """() => [...document.querySelectorAll('.osprey-toast')]
+  .some((toast) => toast.getClientRects().length > 0)"""
+
+
+def logbook_toast(page: Any) -> bool:
+    """Whether the Logbook panel shows a toast."""
+    frame = _child_frame(page, ARIEL_IFRAME)
+    return bool(frame is not None and frame.evaluate(_TOAST_JS))

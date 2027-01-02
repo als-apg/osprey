@@ -41,7 +41,7 @@ def _served() -> dict:
 
 
 class TestBuiltInProviderOverride:
-    """A base_url under api.providers reaches ANTHROPIC_BASE_URL."""
+    """A base_url under api.providers reaches the agent's endpoint variable."""
 
     @pytest.mark.parametrize("provider", sorted(CLAUDE_CODE_PROVIDERS))
     def test_custom_base_url_reaches_env_block(self, provider):
@@ -49,7 +49,9 @@ class TestBuiltInProviderOverride:
             {"provider": provider},
             api_providers={provider: {"base_url": FACILITY_GATEWAY}},
         )
-        assert spec.env_block["ANTHROPIC_BASE_URL"] == FACILITY_GATEWAY
+        # bedrock's endpoint goes to Claude Code's Bedrock backend instead.
+        var = "ANTHROPIC_BEDROCK_BASE_URL" if provider == "bedrock" else "ANTHROPIC_BASE_URL"
+        assert spec.env_block[var] == FACILITY_GATEWAY
 
     @pytest.mark.parametrize("provider", sorted(CLAUDE_CODE_PROVIDERS))
     def test_override_does_not_mutate_the_builtin_table(self, provider):

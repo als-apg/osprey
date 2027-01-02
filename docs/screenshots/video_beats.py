@@ -1,7 +1,7 @@
 """The beat primitives a docs video's storyboard is built from.
 
 Each primitive returns a :class:`Beat`: one storyboard step with its name, its
-caption and whether the encoder fast-forwards it. Played on a
+caption and whether the encoder fast-forwards it or leaves it out. Played on a
 :class:`~docs.screenshots.video_take.Take`, a beat stamps its span on the
 timeline and shows its caption while it runs, and every check that gives up
 raises :class:`~docs.screenshots.video_probes.ProbeFailed` naming the beat, so
@@ -43,9 +43,11 @@ class Beat:
     caption: str | None
     run: Callable[[Take], Any]
     fast_forward: bool = False
+    cut: bool = False
+    """Left out of the video: the screen jumps from the beat before to the beat after."""
 
     def __call__(self, take: Take) -> None:
-        with take.step(self.name, self.caption, self.fast_forward):
+        with take.step(self.name, self.caption, self.fast_forward, self.cut):
             self.run(take)
 
 

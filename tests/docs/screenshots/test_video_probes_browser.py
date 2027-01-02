@@ -210,3 +210,123 @@ def test_the_closing_hold_scrolls_the_attachment_into_view():
             assert page.evaluate(video_probes._REVEAL_ATTACHMENT_JS) is False
         finally:
             browser.close()
+
+
+# --- the Logbook panel --------------------------------------------------------
+
+# One white pixel, and a picture of two colours, as the draft form previews them.
+_BLANK = "<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><rect width='8' height='8' fill='white'/></svg>"
+_CURVE = "<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><rect width='8' height='8' fill='white'/><rect width='4' height='8' fill='navy'/></svg>"
+# The draft form and the reading pane as the logbook writes them.
+_DRAFT = """
+<form id="create-entry-form" {inert}>
+  <div id="file-preview">{files}</div>
+  <button type="submit">Submit</button>
+</form>
+"""
+_PICTURE = '<div class="card"><img src="data:image/svg+xml,{svg}"></div>'
+_FILE = '<div class="card">screen-record.json</div>'
+_VIEW_CARD = """
+<div style="height: {above}px"></div>
+<div data-screen-record="1" style="height: 200px">
+  <button data-record-action="reopen">Reopen live</button>
+  <button data-record-action="show" {hidden}>Show recorded</button>
+  <table><tr><td data-signal-name>SR:A:WAVEFORM</td></tr></table>
+</div>
+"""
+
+
+@pytest.fixture(scope="module")
+def chromium():
+    if not chromium_available():
+        pytest.skip("Playwright Chromium is not installed")
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            yield browser
+        finally:
+            browser.close()
+
+
+@pytest.fixture
+def logbook_page(chromium, tmp_path):
+    """A hub page whose Logbook panel shows *body*, at the address *state*."""
+
+    def open_page(body: str, state: str = "box=all"):
+        (tmp_path / "logbook.html").write_text(f"<body>{body}</body>", encoding="utf-8")
+        (tmp_path / "hub.html").write_text(
+            f'<iframe data-panel-id="ariel" src="logbook.html#{state}" '
+            'style="width: 600px; height: 400px; border: 0"></iframe>',
+            encoding="utf-8",
+        )
+        page = chromium.new_page(viewport={"width": 800, "height": 600})
+        hub = (tmp_path / "hub.html").as_uri()
+        page.goto(hub, wait_until="load")  # page-ready: a file:// fixture, not an OSPREY page
+        return page
+
+    return open_page
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("", {"open": False, "files": 0, "picture": False}),
+        (
+            _DRAFT.format(inert="", files=_PICTURE.format(svg=_CURVE) + _FILE),
+            {"open": True, "files": 2, "picture": True},
+        ),
+        (
+            _DRAFT.format(inert="", files=_PICTURE.format(svg=_BLANK) + _FILE),
+            {"open": True, "files": 2, "picture": False},
+        ),
+        (
+            _DRAFT.format(inert="", files=_FILE),
+            {"open": True, "files": 1, "picture": False},
+        ),
+        (
+            _DRAFT.format(inert="inert", files=_PICTURE.format(svg=_CURVE) + _FILE),
+            {"open": False, "files": 2, "picture": True},
+        ),
+    ],
+    ids=["no form", "picture and record", "flat picture", "record only", "form loading"],
+)
+def test_the_open_draft_is_read_off_the_logbook_panel(logbook_page, body, expected) -> None:
+    page = logbook_page(body)
+    page.wait_for_timeout(200)
+    assert video_probes.open_draft(page) == expected
+
+
+def test_the_logged_view_of_the_selected_entry_is_read_off_its_card(logbook_page) -> None:
+    page = logbook_page(_VIEW_CARD.format(above=0, hidden=""), "box=all&sel=entry-1")
+    assert video_probes.logged_views(page) == {
+        "selected": "entry-1",
+        "cards": [{"actions": ["reopen", "show"], "signals": ["SR:A:WAVEFORM"]}],
+    }
+
+
+def test_a_button_that_is_not_on_screen_is_no_action(logbook_page) -> None:
+    page = logbook_page(_VIEW_CARD.format(above=0, hidden="hidden"))
+    assert video_probes.logged_views(page) == {
+        "selected": None,
+        "cards": [{"actions": ["reopen"], "signals": ["SR:A:WAVEFORM"]}],
+    }
+
+
+def test_a_card_below_the_fold_is_brought_into_view(logbook_page) -> None:
+    page = logbook_page(_VIEW_CARD.format(above=3000, hidden=""))
+    card = page.frame_locator(video_probes.ARIEL_IFRAME).locator("[data-screen-record]")
+    assert card.bounding_box()["y"] > 600
+    assert video_probes.reveal_in_logbook(page, "[data-screen-record]") is True
+    box = card.bounding_box()
+    assert box["y"] >= 0 and box["y"] + box["height"] <= 400
+    assert video_probes.reveal_in_logbook(page, "#no-such-thing") is False
+
+
+def test_a_toast_counts_only_while_it_is_on_screen(logbook_page) -> None:
+    page = logbook_page('<div class="osprey-toast osprey-toast--warning">Entry saved</div>')
+    assert video_probes.logbook_toast(page) is True
+    frame = page.frame_locator(video_probes.ARIEL_IFRAME)
+    frame.locator(".osprey-toast").evaluate("(toast) => toast.remove()")
+    assert video_probes.logbook_toast(page) is False

@@ -2,8 +2,8 @@
 
 The recorder runs each beat of the storyboard inside :func:`step`, which stamps the
 beat's start and end on the epoch clock. The screencast frame timestamps use the same
-clock, so the encoder can tell which frames belong to a fast-forward wait and which to
-a real-time beat. The :class:`Timeline` is saved next to the video as
+clock, so the encoder can tell which frames belong to a fast-forward wait, which to
+a real-time beat and which to a beat the video leaves out. The :class:`Timeline` is saved next to the video as
 ``timeline-{theme}.json``: the encoder places the burned-in clock and the
 poster from it, and the demo manifest records the OSPREY version and the
 recording time it carries.
@@ -41,6 +41,8 @@ class Step:
     name: str
     caption: str | None = None
     fast_forward: bool = False
+    cut: bool = False
+    """Left out of the video: the step's span takes no playback time."""
     start: float | None = None
     end: float | None = None
     error: str | None = None
@@ -80,7 +82,12 @@ class Timeline:
     @property
     def realtime_total(self) -> float:
         """Recorded seconds spent in real-time steps."""
-        return sum(s.duration for s in self.steps if not s.fast_forward)
+        return sum(s.duration for s in self.steps if not s.fast_forward and not s.cut)
+
+    @property
+    def cut_total(self) -> float:
+        """Recorded seconds spent in steps the video leaves out."""
+        return sum(s.duration for s in self.steps if s.cut)
 
     @staticmethod
     def path_for(out_dir: Path, theme: str) -> Path:
@@ -124,15 +131,20 @@ def step(
     fast_forward: bool = False,
     on_enter: StepCallback | None = None,
     on_exit: StepCallback | None = None,
+    cut: bool = False,
 ) -> Iterator[Step]:
     """Run one beat and record its span in *timeline*.
+
+    A *cut* step is left out of the video; it cannot also be fast-forward.
 
     *on_enter* runs before the start is stamped, so the time spent showing the caption
     and badge is not part of the span; the end is stamped before *on_exit*, which
     hides them and flushes the frame sink. The step is recorded even when the body
     raises, with the error attached, and the exception propagates.
     """
-    current = Step(name=name, caption=caption, fast_forward=fast_forward)
+    if cut and fast_forward:
+        raise ValueError(f"step {name!r} is cut and fast-forward; a step is one or the other")
+    current = Step(name=name, caption=caption, fast_forward=fast_forward, cut=cut)
     if on_enter is not None:
         on_enter(current)
     current.start = timeline.clock()

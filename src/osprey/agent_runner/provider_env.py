@@ -75,6 +75,16 @@ CLAUDE_CODE_PROVIDERS: dict[str, dict] = {
         # provider adapter's base_url_env_var).
         "base_url_env_var": "ALS_APG_BASE_URL",
     },
+    "bedrock": {
+        # A Bedrock API key: a bearer token valid for Bedrock alone, which
+        # Claude Code reads from the variable the deployment keeps it in.
+        "auth_env_var": "AWS_BEARER_TOKEN_BEDROCK",
+        "auth_secret_env": PROVIDER_API_KEYS["bedrock"],
+        # AWS's own default region; api.providers.bedrock.base_url names another.
+        "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com",
+        # The endpoint goes to Claude Code's Bedrock backend, not ANTHROPIC_BASE_URL.
+        "backend": "bedrock",
+    },
 }
 
 #: The main model of direct Anthropic when neither ``api.providers.anthropic``
@@ -205,8 +215,8 @@ MANAGED_ENV_VARS = frozenset(
         # The served model's context window, from the entry's context_window: a
         # stale value sizes compaction for a model the agent is not running.
         "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
-        # Backend selectors — no OSPREY provider sets these; Bedrock and friends
-        # are reached through a proxy base_url, never Claude Code's native backend.
+        # Backend selectors. Only the bedrock provider sets one (see
+        # bedrock_env); every other provider is reached through a base_url.
         "CLAUDE_CODE_USE_BEDROCK",
         "CLAUDE_CODE_USE_VERTEX",
         "CLAUDE_CODE_USE_FOUNDRY",
@@ -222,6 +232,9 @@ MANAGED_ENV_VARS = frozenset(
         "CLAUDE_CODE_SKIP_BEDROCK_AUTH",
         "CLAUDE_CODE_SKIP_VERTEX_AUTH",
         "CLAUDE_CODE_SKIP_FOUNDRY_AUTH",
+        # The Bedrock API key. It outranks every other AWS credential in Claude
+        # Code, so a stale one would bill another account's key.
+        "AWS_BEARER_TOKEN_BEDROCK",
     }
 )
 
@@ -259,9 +272,30 @@ def base_url_env(base_url: str) -> dict[str, str]:
     return env
 
 
+def bedrock_env(base_url: str) -> dict[str, str]:
+    """Return the env that points Claude Code's Bedrock backend at *base_url*.
+
+    The endpoint names the region, so it is the one place a deployment says
+    where its Bedrock is; no ``AWS_REGION`` is set here, and a Bedrock API key
+    is not signed for one. The agent is sent its tools directly, as behind any
+    gateway (:data:`GATEWAY_TOOL_SEARCH_ENV`).
+
+    Args:
+        base_url: The Bedrock runtime endpoint,
+            ``https://bedrock-runtime.<region>.amazonaws.com``.
+    """
+    return {
+        "CLAUDE_CODE_USE_BEDROCK": "1",
+        "ANTHROPIC_BEDROCK_BASE_URL": base_url,
+        **GATEWAY_TOOL_SEARCH_ENV,
+    }
+
+
 # Managed variables whose values are secrets: a managed-policy refusal names
 # them but never prints either side's value.
-_CREDENTIAL_ENV_VARS = frozenset({"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"})
+_CREDENTIAL_ENV_VARS = frozenset(
+    {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "AWS_BEARER_TOKEN_BEDROCK"}
+)
 assert _CREDENTIAL_ENV_VARS <= MANAGED_ENV_VARS
 
 
@@ -1360,7 +1394,11 @@ class ClaudeCodeModelResolver:
         # upstream_base_url below); for proxy providers this value is overwritten
         # with the loopback URL at launch. Skipped when neither config nor the
         # built-in table names a URL (direct Anthropic with no api.providers entry).
-        if base_url:
+        # The bedrock provider is the one exception: its endpoint goes to Claude
+        # Code's own Bedrock backend, which speaks Bedrock's protocol to it.
+        if base_url and provider_def.get("backend") == "bedrock":
+            env_block.update(bedrock_env(base_url.rstrip("/")))
+        elif base_url:
             env_block.update(base_url_env(base_url.rstrip("/").removesuffix("/v1")))
 
         # Claude Code's alias env vars (all providers) — derived from the single

@@ -75,9 +75,11 @@ class FakeTake:
         self.page = page or FakePage()
         self.state = turn
         self.log: list = []
+        self.cuts: list = []
 
     @contextmanager
-    def step(self, name, caption, fast_forward=False):
+    def step(self, name, caption, fast_forward=False, cut=False):
+        self.cuts.append(cut)
         self.log.append(("enter", name, caption, fast_forward))
         yield
         self.log.append(("exit", name))
@@ -106,6 +108,13 @@ def _failure(beat, take) -> ProbeFailed:
     with pytest.raises(ProbeFailed) as exc:
         beat(take)
     return exc.value
+
+
+def test_a_cut_beat_runs_in_a_cut_step() -> None:
+    take = FakeTake()
+    Beat("save", None, lambda _take: None, cut=True)(take)
+    hold("rest", None, 100)(take)
+    assert take.cuts == [True, False]
 
 
 # --- each primitive's failure names its own beat ------------------------------

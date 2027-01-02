@@ -26,6 +26,7 @@ BUILTIN_ORDER = [
     "argo",
     "stanford",
     "als-apg",
+    "bedrock",
     "openrouter",
     "ollama",
     "asksage",
@@ -149,9 +150,10 @@ class TestProviderRegistry:
             "ds4",
             "llama-cpp",
             "openrouter",
+            "bedrock",
         }
         assert expected == set(names)
-        assert len(names) == 14
+        assert len(names) == 15
 
     def test_singleton_identity(self):
         """get_provider_registry() returns the same instance."""
