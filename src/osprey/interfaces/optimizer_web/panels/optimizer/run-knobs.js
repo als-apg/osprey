@@ -15,7 +15,8 @@
  * the start of the run (read when the run started; it may be older than
  * now).
  *
- * Below the cards: where the knobs are as far as the records prove it, the
+ * Below the cards: where the knobs are as far as the records prove it (for a
+ * run stopped inside a move, a line per knob from the service's report), the
  * write approval (its state, whose it is, where it was approved, the writes
  * it allows, until when), what happens at the end, and the settings and
  * revision of the run.
@@ -115,7 +116,7 @@ export function mountRunInspector(ctx) {
     class: 'opt-note',
     text: 'The knobs show once the run’s settings are read.',
   });
-  const machine = h('p', { class: 'opt-rp-detail-text' });
+  const machine = h('div', { class: 'opt-out-stack' });
   const approval = h('dl', { class: 'opt-rp-dl' });
   const approvalSection = section('Write approval', approval);
   const end = h('p', { class: 'opt-rp-detail-text' });
@@ -298,16 +299,11 @@ export function mountRunInspector(ctx) {
       environment: extra.environment,
     });
     const onComplete = screen.config?.on_complete || null;
-    const nextDetails = JSON.stringify([
-      machineNow(screen),
-      rows,
-      settingRows,
-      onComplete,
-      extra.revision,
-    ]);
+    const now = machineNow(screen, env?.variables);
+    const nextDetails = JSON.stringify([now, rows, settingRows, onComplete, extra.revision]);
     if (nextDetails !== detailsKey) {
       detailsKey = nextDetails;
-      machine.textContent = machineNow(screen);
+      machine.replaceChildren(...now.map((text) => h('p', { class: 'opt-rp-detail-text', text })));
       fillRows(approval, rows);
       approvalSection.hidden = rows.length === 0;
       end.textContent = onComplete ? endWords(onComplete).sentence || onComplete : '';

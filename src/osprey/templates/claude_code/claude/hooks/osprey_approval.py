@@ -1556,7 +1556,7 @@ def _describe_cancel_job(tool_input, _config, _hook_input=None, _read_record=Non
     job = _sanitize_label(str(tool_input.get("job_id")))
     return [
         f"Cancel optimizer job {job}: this cannot be undone, on_complete does not run, "
-        "and the machine stays at the last point it evaluated."
+        "and the machine keeps the last setpoints written, which can lie between two points."
     ]
 
 

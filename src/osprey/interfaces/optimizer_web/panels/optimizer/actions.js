@@ -12,7 +12,7 @@
  *   store has moved on since, and asks the Start gate of approval-env.js. The
  *   revision is the one that rendered the view, never a fresh read.
  * - Cancel has two steps: `requestCancel` arms it (the view shows the
- *   confirmation: the machine keeps the last point written, nothing is
+ *   confirmation: the machine keeps the last setpoints written, nothing is
  *   restored), and only `confirmCancel` on an armed cancel sends it.
  * - Saving a draft writes nothing to the machine. The answer is re-read from
  *   the service, which may clamp or snap the bounds; draft-model.js names

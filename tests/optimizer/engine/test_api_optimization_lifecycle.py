@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi import HTTPException
+from xopt.generators.bayesian.bayesian_generator import BayesianGenerator
 
 from osprey_optimizer.api import optimization_lifecycle as ol
 from osprey_optimizer.api.job_tracker import JobTracker
@@ -12,6 +13,7 @@ from osprey_optimizer.api.optimization_lifecycle import _prepare_draft as prepar
 from osprey_optimizer.api.optimization_lifecycle import read_optimization_config
 from osprey_optimizer.models.api import EnvironmentInfo, JobResponse
 from osprey_optimizer.models.config import (
+    BAYESIAN_ALGORITHMS,
     ConstraintSpec,
     OptimizationConfig,
     Preset,
@@ -27,6 +29,7 @@ from osprey_optimizer.models.enums import (
 from osprey_optimizer.models.protocols import PVReading
 from osprey_optimizer.models.types import Direction
 from osprey_optimizer.optimization.state import get_optimization_writer
+from osprey_optimizer.optimization.xopt_backend import XoptOptimizer
 from osprey_optimizer.utils.job_keys import config_key, meta_key
 from osprey_optimizer.utils.redis_state_store import CREATED_STATE_TTL_SECONDS
 
@@ -119,6 +122,65 @@ def test_create_persists_resolved_config_and_registers_created(seam_redis_mock: 
     assert persisted.constraints["loss"].type is ConstraintType.LESS_THAN
     assert persisted.constraints["loss"].value == 0.25
     persisted.require_resolved()  # explicit variables + full min/max/step
+
+
+def _create(config: OptimizationConfig, registry: MagicMock) -> str:
+    with patch(f"{_OL}.get_optimization_writer"):
+        return ol.create_optimization_job(config, MagicMock(), registry)
+
+
+def test_create_records_the_largest_changes_and_the_writes_over_any_sent(
+    seam_redis_mock: MagicMock,
+) -> None:
+    limited = next(iter(VARIABLES))
+    registry = _registry_with_sim()
+    # Wider than any window: this environment moves a knob in one write.
+    registry.load_environment.return_value.variables = VARIABLES | {
+        limited: VARIABLES[limited].model_copy(update={"max_step": 1000.0})
+    }
+    sent = _config().model_copy(update={"max_steps": {limited: 99.0}, "writes": 1})
+    _create(sent, registry)
+    stored = OptimizationConfig.model_validate_json(_stored(seam_redis_mock))
+    assert stored.max_steps == dict.fromkeys(VARIABLES) | {limited: 1000.0}
+    # One random start, the default iterations and apply_best, one write each.
+    assert stored.writes == 1 + stored.n_iterations + 1
+
+
+def test_a_draft_past_the_write_ceiling_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("osprey_connectors.write_authorization.MAX_STEPS", 10)
+    with pytest.raises(HTTPException) as exc:
+        _create(_config(), _registry_with_sim())
+    assert exc.value.status_code == 422
+    assert "22 writes" in exc.value.detail and "at most 10" in exc.value.detail
+
+
+@pytest.mark.parametrize("value", [{"var1": 1.0}, None])
+def test_an_environment_config_that_sets_the_largest_changes_is_refused(value: object) -> None:
+    """The review shows the service's values; none may reach the environment beside them."""
+    registry = _registry_with_sim()
+    config = _config().model_copy(update={"environment_config": {"max_steps": value}})
+    with pytest.raises(HTTPException) as exc:
+        _create(config, registry)
+    assert exc.value.status_code == 422
+    assert "max_steps" in exc.value.detail
+    registry.load_environment.assert_not_called()
+
+
+@pytest.mark.parametrize("algorithm", list(AlgorithmType))
+def test_the_draft_counts_the_initial_evaluations_the_worker_makes(
+    algorithm: AlgorithmType,
+) -> None:
+    """The draft knows the algorithm's name, the worker its generator."""
+    config = _config().model_copy(update={"algorithm": algorithm, "variables": ["x", "y"]})
+    optimizer = XoptOptimizer(
+        variables={"x": [0.0, 1.0], "y": [0.0, 1.0]},
+        objective_name="obj",
+        direction=Direction.MAXIMIZE,
+        config=config,
+        current_env_values={"x": 0.5, "y": 0.5},
+    )
+    assert config.initial_evaluations() == optimizer.resolve_n_initial()
+    assert (algorithm in BAYESIAN_ALGORITHMS) == isinstance(optimizer._generator, BayesianGenerator)
 
 
 _TWO = list(VARIABLES)[:2]
@@ -530,6 +592,8 @@ _CHANGED_FIELDS = {
     "variables": ["var1", "var2"],
     "variable_overrides": {"var1": VariableOverride(min=0.0, max=5.0, step_size=0.1)},
     "held_variables": {"var2": 1.5},
+    "max_steps": {"var1": 0.5},
+    "writes": 40,
     "surrogate_model": SurrogateModelType.GAUSSIAN_PROCESS,
     "model_file": "env/model.joblib",
     "algorithm_params": {"beta": 2.0},

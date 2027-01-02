@@ -12,6 +12,7 @@ run's :class:`RunAuthorization` as the hook it calls before its first write.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import random
@@ -425,10 +426,12 @@ def test_a_plan_past_the_step_ceiling_ends_the_run_before_it_asks(
 ) -> None:
     """Refused up front with its own reason, not left to end ``auth_unreadable``."""
     deployment.switch(switch)
+    # Resolved first: a draft past the ceiling is refused before there is a run.
+    config = deployment.config(on_complete="hold")
     monkeypatch.setattr(wa, "MAX_STEPS", EVALUATIONS - 1)
     before = deployment.values()
     with pytest.raises(AuthorizationEndedError) as caught:
-        deployment.run(deployment.config(on_complete="hold"))
+        deployment.run(config)
     assert caught.value.reason == AUTHORIZATION_TOO_MANY_STEPS
     assert (deployment.states[-1]["state"], deployment.states[-1]["reason"]) == (
         "ended",
@@ -612,7 +615,7 @@ def test_a_readonly_run_asks_for_nothing(deployment: Deployment) -> None:
     assert deployment.requests() == []
 
 
-# -- the API's manual writes: one step each ---------------------------------------
+# -- the API's manual writes: an authorization each ----------------------------------
 
 
 @pytest.fixture
@@ -719,7 +722,7 @@ def test_evaluate_is_one_step_of_its_own_authorization(deployment: Deployment, a
     assert deployment.spent(grant.id) == 1
 
 
-def _run_dir(root: Path, start: dict[str, float]) -> str:
+def _run_dir(root: Path, start: dict[str, float], spec: EnvironmentFile = SPEC) -> str:
     run = root / "results" / "knobs" / "2026-11-02_10-00-00"
     run.mkdir(parents=True)
     (run / "config.json").write_text(
@@ -732,7 +735,7 @@ def _run_dir(root: Path, start: dict[str, float]) -> str:
             }
         )
     )
-    snapshot = EnvironmentSnapshot(name="knobs", revision="r1", channels={A: A, B: B}, content=SPEC)
+    snapshot = EnvironmentSnapshot(name="knobs", revision="r1", channels={A: A, B: B}, content=spec)
     (run / "environment.json").write_text(snapshot.model_dump_json())
     (run / "initial_point.json").write_text(json.dumps({**start, "knob_a": 0.0}))
     return "knobs/2026-11-02_10-00-00"
@@ -773,3 +776,81 @@ def test_a_manual_restore_is_its_own_one_step_authorization_at_the_start_values(
     assert grant.steps == 1
     assert deployment.spent(grant.id) == 1
     assert grant.revoked is not None
+
+
+@pytest.fixture
+def travelling_restore(
+    deployment: Deployment, api: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[str, list[dict[str, float]]]:
+    """A far restore: its URL, and the writes it makes.
+
+    A may change by 1 per write in the run's environment, B by 0.5 in the channel limits.
+    """
+    limits = {name: {"writable": True, "min_value": -5.0, "max_value": 5.0} for name in (A, B)}
+    limits[B]["max_step"] = 0.5
+    (tmp_path / "channel_limits.json").write_text(json.dumps(limits))
+    knobs = {**SPEC.variables, A: SPEC.variables[A].model_copy(update={"max_step": 1.0})}
+    run_id = _run_dir(tmp_path, {A: -2.0, B: 0.4}, SPEC.model_copy(update={"variables": knobs}))
+    deployment.switch("allowed")
+    moved = api.put(SET, json={**BODY, "variables": {A: 2.0, B: -0.4}}, headers=ALICE)
+    assert moved.status_code == 204, moved.text
+    token = api.get(f"/results/{run_id}/restore-preview").json()["preview_token"]
+
+    writes: list[dict[str, float]] = []
+    set_values = ConnectorInterface.set_values
+
+    def noted(self: ConnectorInterface, values: dict[str, float]) -> Any:
+        done = set_values(self, values)
+        writes.append(dict(values))
+        return done
+
+    monkeypatch.setattr(ConnectorInterface, "set_values", noted)
+    return f"/results/{run_id}/restore?confirm_token={token}&override_unhealthy=true", writes
+
+
+def test_a_far_restore_travels_under_one_authorization(
+    deployment: Deployment, api: Any, travelling_restore: tuple[str, list[dict[str, float]]]
+) -> None:
+    url, writes = travelling_restore
+    done = api.post(url, headers=ALICE)
+    assert done.status_code == 200, done.text
+    assert deployment.values() == pytest.approx({A: -2.0, B: 0.4})
+
+    path = [{A: 2.0, B: -0.4}, *writes]
+    for name, largest in ((A, 1.0), (B, 0.5)):
+        assert all(abs(b[name] - a[name]) <= largest for a, b in itertools.pairwise(path))
+    grants, _ = wa.list_grants(deployment.ledger)
+    [grant] = [g for g in grants if g.label.startswith("restore")]
+    assert dict(grant.channels) == {A: wa.ChannelRange(-2.0, 2.0), B: wa.ChannelRange(-0.4, 0.4)}
+    # 4 is five changes of at most 0.99, and one write more for rounding.
+    assert grant.steps == 6
+    assert deployment.spent(grant.id) == len(writes) == 5
+    assert grant.revoked is not None
+
+
+def test_a_restore_stopped_on_its_way_is_a_refusal_that_says_where_the_knobs_are(
+    deployment: Deployment,
+    api: Any,
+    travelling_restore: tuple[str, list[dict[str, float]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url, writes = travelling_restore
+    set_values = ConnectorInterface.set_values
+
+    def turned_down(self: ConnectorInterface, values: dict[str, float]) -> Any:
+        if len(writes) == 2:
+            deployment.switch("asked")
+        return set_values(self, values)
+
+    monkeypatch.setattr(ConnectorInterface, "set_values", turned_down)
+    refused = api.post(url, headers=ALICE)
+    assert refused.status_code == 403, refused.text
+    detail = refused.json()["detail"]
+    assert detail["reason"] == "auth_revoked"
+    report = detail["interrupted_move"]
+    assert (report["cause"], report["between_points"]) == ("write_refused", True)
+    assert report["detail"] in detail["message"]
+    left = {knob["name"]: knob["last_written"] for knob in report["knobs"]}
+    assert left == pytest.approx(writes[-1])
+    assert deployment.values() == pytest.approx(left)
+    assert len(writes) == 2

@@ -9,7 +9,7 @@
 
 import { afterEach, describe, test, expect, vi } from 'vitest';
 
-import { envDetails, runningJob } from './_fixtures.mjs';
+import { envDetails, movedReport, runningJob } from './_fixtures.mjs';
 import { granted, runAt, running, starting, waiting } from './_run.mjs';
 import { authorizationScope } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/approval-model.js';
 import {
@@ -266,6 +266,20 @@ describe('the run details', () => {
     const { inspector, show } = mount();
     show(starting());
     expect(approvalShown(inspector)).toEqual({ hidden: true, rows: [] });
+  });
+
+  test('a move that stops is drawn at once: a line per knob, with its name and units', () => {
+    const { inspector, show } = mount();
+    const lines = () =>
+      Array.from(inspector.querySelectorAll('.opt-out-stack p')).map((p) => p.textContent);
+    show(running());
+    expect(lines().join(' ')).not.toMatch(/last written/);
+    show(runAt({ write_authorization: granted(), interrupted_move: movedReport() }));
+    const drawn = lines();
+    expect(drawn.some((line) => /^Buncher phase: last written 3\.96\sdeg\.$/.test(line))).toBe(
+      true
+    );
+    expect(drawn.some((line) => /^sol_b: last written 3\sA\.$/.test(line))).toBe(true);
   });
 });
 

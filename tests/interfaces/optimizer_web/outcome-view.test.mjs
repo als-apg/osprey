@@ -11,7 +11,7 @@
 
 import { describe, test, expect, vi } from 'vitest';
 
-import { envDetails, runningJob, storedConfig } from './_fixtures.mjs';
+import { envDetails, movedReport, runningJob, storedConfig } from './_fixtures.mjs';
 import { position } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/knob-bar.js';
 import { mountOutcomeView } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/outcome-view.js';
 import { inspectorFrame } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/shell.js';
@@ -29,6 +29,8 @@ import { STOP_WORDS } from '../../../src/osprey/interfaces/optimizer_web/panels/
 
 const INITIAL = { phase_a: 0, sol_b: 3, charge: 0.8 };
 const RUN_ID = 'injector/2026-11-16_14-12-00';
+
+const REPORT = movedReport();
 
 function context() {
   const stage = document.createElement('section');
@@ -103,6 +105,10 @@ function show(c, events) {
 /** @param {HTMLElement} root */
 const banner = (root) => /** @type {HTMLElement} */ (root.querySelector('[data-part="outcome"]'));
 
+/** The lines of where a stopped move left each knob. @param {HTMLElement} root */
+const knobsLeft = (root) =>
+  Array.from(root.querySelectorAll('[data-part="knobs-left"] p'), (p) => p.textContent);
+
 /** @param {HTMLElement} root */
 const buttonTexts = (root) => Array.from(root.querySelectorAll('button')).map((b) => b.textContent);
 
@@ -163,13 +169,31 @@ describe('a completed run', () => {
 });
 
 describe('a cancelled run', () => {
-  test('says the machine keeps the last point written and nothing is restored, and never that the best was applied', () => {
+  test('says the machine keeps the last setpoints written and nothing is restored, and never that the best was applied', () => {
     const c = context();
     show(c, endedRun('cancelled'));
     const text = banner(c.stage).textContent || '';
     expect(text).toContain(STOP_WORDS.after);
     expect(text).toMatch(/was not applied/);
     expect(text).not.toMatch(/was applied/);
+  });
+
+  test('stopped inside a move: the banner says between two points, with a line per knob', () => {
+    const c = context();
+    show(c, endedRun('cancelled', { job: { interrupted_move: REPORT } }));
+    expect(banner(c.stage).textContent).toMatch(/between two points/);
+    expect(banner(c.stage).textContent).not.toContain(STOP_WORDS.after);
+    expect(knobsLeft(c.stage)).toHaveLength(2);
+    expect(knobsLeft(c.stage)[0]).toMatch(/^Buncher phase: last written 3\.96\sdeg\.$/);
+  });
+
+  test('a report that arrives after the first drawing is drawn', () => {
+    const c = context();
+    const { view } = show(c, endedRun('cancelled'));
+    expect(knobsLeft(c.stage)).toEqual([]);
+    const next = at(endedRun('cancelled', { job: { interrupted_move: REPORT } }));
+    view.update(next.state, next.screen);
+    expect(knobsLeft(c.stage)).toHaveLength(2);
   });
 
   test('a run cancelled before its writes were approved says nothing was written', () => {
@@ -365,6 +389,13 @@ describe('a stored run', () => {
     const later = context();
     show(later, events({ phase_a: 'OLD:A', sol_b: 'OLD:B' }));
     expect(later.actions.loadKnobHistory).toHaveBeenCalledWith('va', ['OLD:A', 'OLD:B']);
+  });
+
+  test('one whose job is gone says from its results where a stopped move left the knobs', () => {
+    const c = context();
+    show(c, storedRun(details({ best_point: {}, interrupted_move: REPORT })));
+    expect(banner(c.stage).textContent).toMatch(/between two points/);
+    expect(knobsLeft(c.stage)[0]).toMatch(/^Buncher phase: last written 3\.96\sdeg\.$/);
   });
 
   test('a completed stored run shows the best feasible point the service applied', () => {

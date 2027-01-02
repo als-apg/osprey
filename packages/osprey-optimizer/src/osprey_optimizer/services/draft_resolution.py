@@ -12,14 +12,19 @@ import logging
 from collections.abc import Mapping
 from typing import cast
 
+from osprey_optimizer.environments.connector_env import travels
 from osprey_optimizer.models.api import ResolvedBoundsModel
-from osprey_optimizer.models.config import OptimizationConfig, VariableOverride
-from osprey_optimizer.models.enums import AlgorithmType
+from osprey_optimizer.models.config import (
+    BAYESIAN_ALGORITHMS,
+    OptimizationConfig,
+    VariableOverride,
+)
 from osprey_optimizer.models.exceptions import ConnectionError as OptimizerConnectionError
 from osprey_optimizer.models.protocols import EnvironmentProtocol, VariableMetadata
 from osprey_optimizer.optimization.coercion import coerce_readings
 
 from .bounds_resolver import effective_step_size, resolve_bounds
+from .write_authorization import completion_for, run_writes, writes_per_move, writes_refusal
 
 logger = logging.getLogger(__name__)
 
@@ -98,15 +103,27 @@ def require_window_in_range(
         )
 
 
-def step_refusal(name: str, knob: VariableMetadata, low: float, high: float) -> str | None:
-    """Why a run may not search [*low*, *high*] of knob *name* in single writes, or ``None``."""
-    if knob.max_step is None or high - low <= knob.max_step:
+def step_refusal(env: EnvironmentProtocol, name: str, low: float, high: float) -> str | None:
+    """Why a run in *env* may not search [*low*, *high*] of knob *name*, or ``None``.
+
+    An environment that travels crosses any window in several writes. Any other
+    moves a knob in one, which must not be larger than the knob's ``max_step``.
+    A ``max_step`` of zero or below, which only the channel limits can state,
+    allows no write in either.
+    """
+    knob = env.variables[name]
+    if knob.max_step is not None and not knob.max_step > 0:
+        return (
+            f"Variable {name!r}: the largest change per write of its setpoint "
+            f"{knob.setpoint_pv} is {knob.max_step}, which allows none."
+        )
+    if travels(env) or knob.max_step is None or high - low <= knob.max_step:
         return None
     return (
-        f"Variable {name!r}: its search window [{low}, {high}] is wider "
-        f"than the max_step {knob.max_step} its setpoint {knob.setpoint_pv} allows in "
-        "one write, so moves inside it, and a restore across it, would be refused. "
-        f"Narrow the window to at most {knob.max_step}."
+        f"Variable {name!r}: its search window [{low}, {high}] is wider than the largest "
+        f"change per write of its setpoint {knob.setpoint_pv}, {knob.max_step}. This "
+        "environment moves a variable in one write, so moves inside the window, and a restore "
+        f"across it, would be refused. Narrow the window to at most {knob.max_step}."
     )
 
 
@@ -126,7 +143,7 @@ def model_knobs(
         ValueError: The model has no metadata file, was not trained on an active
             knob, or names one that is not among *variables*.
     """
-    if config.model_file is None or not _uses_a_model(config.algorithm):
+    if config.model_file is None or config.algorithm not in BAYESIAN_ALGORITHMS:
         return {}
     from osprey_optimizer.optimization.surrogate.constructor import load_model_metadata
 
@@ -142,16 +159,6 @@ def model_knobs(
     return {name: variables[name] for name in held}
 
 
-def _uses_a_model(algorithm: AlgorithmType) -> bool:
-    from xopt.generators import get_generator
-    from xopt.generators.bayesian.bayesian_generator import BayesianGenerator
-
-    from osprey_optimizer.optimization.generators import BAxUSGenerator
-
-    generator = BAxUSGenerator if algorithm is AlgorithmType.BAXUS else get_generator(algorithm)
-    return issubclass(generator, BayesianGenerator)
-
-
 def held_refusal(name: str, knob: VariableMetadata, value: float) -> str | None:
     """Why a run may not hold knob *name* at its setpoint *value*, or ``None``."""
     if knob.min_value <= value <= knob.max_value:
@@ -159,6 +166,35 @@ def held_refusal(name: str, knob: VariableMetadata, value: float) -> str | None:
     return (
         f"Variable {name!r}: the model needs it held at its setpoint {value}, which is "
         f"outside its range {knob.min_value} to {knob.max_value}"
+    )
+
+
+def draft_max_steps(
+    config: OptimizationConfig, env: EnvironmentProtocol
+) -> dict[str, float | None]:
+    """The largest change per write in *env* of each knob the resolved *config* tunes or holds.
+
+    ``None`` for every knob of a readonly run, which writes nothing.
+    """
+    written = [*(config.variables or []), *(config.held_variables or {})]
+    if config.execution_mode is not None:
+        return dict.fromkeys(written)
+    return {name: env.variables[name].max_step for name in written}
+
+
+def draft_writes(config: OptimizationConfig, env: EnvironmentProtocol) -> int:
+    """The most writes a run of the resolved *config* makes in *env*; 0 for a readonly run."""
+    if config.execution_mode is not None:
+        return 0
+    windows = {
+        name: (window.min, window.max)
+        for name, window in (config.variable_overrides or {}).items()
+        if window.min is not None and window.max is not None
+    }
+    return run_writes(
+        config.initial_evaluations() + config.n_iterations,
+        completion_for(config.on_complete),
+        writes_per_move(env, windows),
     )
 
 
@@ -170,6 +206,8 @@ def resolve_draft_config(config: OptimizationConfig, env: EnvironmentProtocol) -
     ``config.variable_overrides`` carries materialized min/max/step for each —
     ``config.require_resolved()`` holds. ``config.held_variables`` names the
     knobs a pre-trained model adds, with their setpoints, or is ``None``.
+    ``config.max_steps`` and ``config.writes`` are what *env* and the resolved
+    draft give (:func:`draft_max_steps`, :func:`draft_writes`).
 
     Returns the setpoints of the active variables the draft was resolved
     against, the run's start if it starts now, so a caller can judge the draft
@@ -177,8 +215,10 @@ def resolve_draft_config(config: OptimizationConfig, env: EnvironmentProtocol) -
 
     Raises:
         ValueError: Unknown variable names, a model :func:`model_knobs` refuses,
-            or every knob whose window or held setpoint is refused. The step
-            limit bounds a write, so it refuses nothing in a readonly draft.
+            or every knob whose window or held setpoint is refused. A window
+            wider than the knob's largest change per write is refused only where
+            the run writes and *env* does not travel (:func:`step_refusal`). Or
+            the run needs more writes than one authorization allows.
         OptimizerConnectionError: A setpoint cannot be read.
     """
     all_vars = env.variables
@@ -216,7 +256,7 @@ def resolve_draft_config(config: OptimizationConfig, env: EnvironmentProtocol) -
                 bounds.max,
             )
         if config.execution_mode is None:
-            refusals.append(step_refusal(name, meta, bounds.min, bounds.max))
+            refusals.append(step_refusal(env, name, bounds.min, bounds.max))
         resolved[name] = VariableOverride(
             min=bounds.min, max=bounds.max, step_size=effective_step_size(override, meta.step_size)
         )
@@ -226,4 +266,10 @@ def resolve_draft_config(config: OptimizationConfig, env: EnvironmentProtocol) -
     config.variables = active_names
     config.variable_overrides = resolved
     config.held_variables = {name: current_values[name] for name in held} or None
+    config.max_steps = draft_max_steps(config, env)
+    config.writes = draft_writes(config, env)
+    if config.execution_mode is None:
+        channels = [all_vars[name].setpoint_pv for name in config.max_steps]
+        if refusal := writes_refusal(config.writes, channels):
+            raise ValueError(refusal)
     return {name: current_values[name] for name in active_names}

@@ -300,11 +300,6 @@ _NARROW = {**LIMITS, "A:SP": {"writable": True, "min_value": -1.0, "max_value": 
             "A:SP cannot be written",
             id="not_writable",
         ),
-        pytest.param(
-            {**LIMITS, "A:SP": {**LIMITS["A:SP"], "max_step": 2.0}},
-            "wider than the max_step 2.0",
-            id="largest_step",
-        ),
         pytest.param("{ not json", "A:SP cannot be written", id="unreadable"),
     ],
 )
@@ -316,6 +311,45 @@ def test_limits_tightened_after_drafting_refuse_the_start(
     assert reason in service.refused_start(draft)
     # A new draft is refused for the same reason.
     assert reason in service.refused_draft()
+
+
+def _with_max_step(value: float | None) -> dict[str, Any]:
+    stated = {} if value is None else {"max_step": value}
+    return {**LIMITS, "A:SP": {**LIMITS["A:SP"], **stated}}
+
+
+@pytest.mark.parametrize(
+    ("drafted", "now"),
+    [
+        pytest.param(None, 2.0, id="new"),
+        pytest.param(2.0, 1.0, id="smaller"),
+        pytest.param(1.0, 2.0, id="larger"),
+        pytest.param(2.0, None, id="gone"),
+    ],
+)
+def test_a_largest_change_per_write_other_than_the_drafts_refuses_the_start(
+    service, deployment, drafted, now
+) -> None:
+    """The window is wider than any of them; only a draft that shows the one in force starts."""
+    deployment(_with_max_step(drafted))
+    draft = service.draft()
+    deployment(_with_max_step(now))
+    detail = service.refused_start(draft)
+    assert (
+        f"Variable 'a': its largest change per write is now {now or 'none'}, the draft shows "
+        f"{drafted or 'none'}; update the draft and review again"
+    ) in detail
+    assert "Variable 'b'" not in detail
+    assert service.start(service.draft()).status_code == 200
+
+
+def test_a_draft_that_records_no_writes_is_to_be_reviewed_again(service) -> None:
+    for left_out in ({"max_steps": None}, {"writes": None}, {"max_steps": None, "writes": None}):
+        draft = service.draft().model_copy(update=left_out)
+        assert service.refused_start(draft, 409) == (
+            "This draft does not record the largest change per write of its variables and the "
+            "number of writes; update the draft and review again."
+        )
 
 
 def test_only_the_knobs_the_run_writes_are_held_to_the_limits(service, deployment) -> None:

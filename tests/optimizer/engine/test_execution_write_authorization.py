@@ -147,13 +147,15 @@ def test_the_budget_is_the_resolved_evaluations_plus_the_completion_write(
     completion: str,
     completion_steps: int,
 ) -> None:
-    service.start_optimization(_config(mock_plugin_env, on_complete=on_complete))
+    config = _config(mock_plugin_env, on_complete=on_complete)
+    service.start_optimization(config)
 
     [plan] = recorder.plans
     evaluations = N_INITIAL + N_ITERATIONS
     assert plan.evaluations == evaluations
     assert plan.completion == completion
     assert plan.steps == evaluations + completion_steps
+    assert config.writes == plan.steps
     # Exactly what the budget pays for was written: one write per evaluation
     # and one for the completion.
     assert len(writes) == plan.steps

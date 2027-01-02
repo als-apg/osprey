@@ -241,7 +241,7 @@ def test_a_stop_inside_process_results_after_the_save_keeps_the_saved_results(
     monkeypatch.setattr(exec_service, "_get_cancellation_token", lambda: token)
     monkeypatch.setattr(f"{_EXECUTION}.OptimizationEngine.run", _search_then(machine, None))
     monkeypatch.setattr(f"{_EXECUTION}.ParquetResultWriter", Writer)
-    monkeypatch.setattr(exec_service, "_create_apply_fn", lambda _config: ended_apply)
+    monkeypatch.setattr(exec_service, "_create_apply_fn", lambda *_: ended_apply)
     partial = MagicMock(return_value=None)
     monkeypatch.setattr(ExecutionService, "_save_partial_results", partial)
     recorded = MagicMock()

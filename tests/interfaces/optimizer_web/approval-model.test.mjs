@@ -141,6 +141,13 @@ describe('rangePercent and variableRows', () => {
     expect(rows[1]).toMatchObject({ name: 'sol_b', maxStep: null });
     expect(rows[1].rangePct).toBeCloseTo(20);
   });
+  test("the largest change is the draft's, never the environment's in its place", () => {
+    const at = (/** @type {any} */ max_steps) =>
+      variableRows(storedConfig({ max_steps }), envDetails()).map((r) => r.maxStep);
+    expect(at({ phase_a: 5, sol_b: 0.1 })).toEqual([5, 0.1]);
+    expect(at(undefined)).toEqual([null, null]);
+    expect(at({ sol_b: 0.1 })).toEqual([null, 0.1]);
+  });
   test('an override missing a field is flagged unresolved', () => {
     const rows = variableRows(
       storedConfig({ variables: ['phase_a'], variable_overrides: { phase_a: { min: 1 } } }),

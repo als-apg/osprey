@@ -29,14 +29,15 @@
 import { icon } from '/design-system/js/icons.js';
 import { openInfoPopover } from '/design-system/js/info-popover.js';
 import { initPanelSidebar } from '/design-system/js/panel-sidebar.js';
+import { runEnvironmentId } from './approval-model.js';
 import { createEnvironments } from './environment-form.js';
 import { h, replaceChildren } from './hyperscript.js';
-import { stopText } from './outcome-model.js';
+import { interruptedMove, stopText } from './outcome-model.js';
 import { pauseWords } from './run-page-model.js';
-import { screenEnvironment } from './runs-list.js';
+import { environmentById, screenEnvironment } from './runs-list.js';
 import { RUN_SCREENS } from './store.js';
 import { TARGETS } from './targets.js';
-import { ENDINGS, SCREEN_STATUS, endedChip, endingOf } from './words.js';
+import { ENDINGS, SCREEN_STATUS, STOP_WORDS, endedChip, endingOf, stoppedMove } from './words.js';
 
 export { TARGETS };
 
@@ -171,13 +172,37 @@ const CHIP_TEXT = {
   'review-no-owner':
     'This session names no account, so the write request may be refused. Start stays available.',
   'waiting-approval': 'Nothing has been written. The run waits for its write approval.',
-  running: 'The run writes the knobs inside their search windows.',
-  paused: (screen) => `The run is paused. ${pauseWords(screen).held}`,
+  running: (screen) =>
+    underWayText(screen, 'The run writes the knobs inside their search windows.'),
+  paused: (screen) => underWayText(screen, `The run is paused. ${pauseWords(screen).held}`),
   completed: 'The run has ended.',
   failed: (screen) => stoppedText('failed', screen),
   cancelled: (screen) => stoppedText('cancelled', screen),
-  result: 'A stored run.',
+  result: (screen) => ['A stored run.', ...(moveOf(screen)?.lines ?? [])].join('\n'),
 };
+
+/**
+ * The move a run stopped in, in words; null for a run that did not.
+ *
+ * @param {Screen} screen
+ * @param {import('./approval-model.js').EnvironmentDetails|null} [env]
+ */
+function moveOf(screen, env = null) {
+  return stoppedMove(interruptedMove(screen.job, screen.past?.entry?.details), env?.variables);
+}
+
+/**
+ * The chip's words for a run that has not ended: `text`, unless the run
+ * stopped inside a move or a cancel is under way.
+ *
+ * @param {Screen} screen
+ * @param {string} text
+ */
+function underWayText(screen, text) {
+  const move = moveOf(screen);
+  if (move) return move.lines.join('\n');
+  return screen.cancelling ? STOP_WORDS.now : text;
+}
 
 /**
  * The chip's sentence for a stopped run (outcome-model.js `stopText`).
@@ -187,12 +212,14 @@ const CHIP_TEXT = {
  */
 function stoppedText(kind, screen) {
   const auth = screen.job?.write_authorization;
-  return stopText({ kind, config: screen.config, figures: screen.figures, auth });
+  const report = interruptedMove(screen.job);
+  return stopText({ kind, config: screen.config, figures: screen.figures, auth, report });
 }
 
 /**
- * What the status chip's popover says: a title, a sentence and the
- * identifiers behind the screen. Only fields the service sent are listed.
+ * What the status chip's popover says: a title, a sentence, a row per knob for
+ * a run that stopped inside a move, and the identifiers behind the screen.
+ * Only fields the service sent are listed.
  *
  * @param {State} state
  * @param {Screen} screen
@@ -207,6 +234,8 @@ export function chipDetails(state, screen) {
     if (value != null && value !== '') rows.push({ label, value: String(value), copy });
   };
   const job = screen.job;
+  const env = environmentById(state, runEnvironmentId(screen.past?.info ?? null, screen.config));
+  for (const [knob, left] of moveOf(screen, env)?.knobs ?? []) add(knob, left);
   add('Job', job?.job_id, true);
   if (screen.id.startsWith('review')) {
     add('Revision', state.approval.revision, true);

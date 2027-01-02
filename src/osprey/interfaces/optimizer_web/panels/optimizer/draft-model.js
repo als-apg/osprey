@@ -6,7 +6,9 @@
  *
  * The form keeps the loaded draft's other fields (`base`) and overlays its
  * own, so fields it does not edit (surrogate model, environment config,
- * execution mode) survive an update untouched.
+ * execution mode) survive an update untouched. The largest changes per write
+ * and the write count are not kept: they are of the draft as it was stored,
+ * and the service sets them again on each save.
  *
  * After a save the service's stored draft is read back, and
  * {@link boundChanges} and {@link movedKnobs} name every bound it moved on
@@ -100,6 +102,9 @@ export function formFromConfig(config, env) {
   const own = observable ? observable.direction || DEFAULT_OBSERVABLE_DIRECTION : null;
   const direction = config.objective_direction || '';
   const form = formFromEnv(env);
+  const base = { ...config };
+  delete base.max_steps;
+  delete base.writes;
   const tuned = config.variables ? new Set(config.variables) : null;
   const overrides = config.variable_overrides || {};
   for (const v of form.vars) {
@@ -113,7 +118,7 @@ export function formFromConfig(config, env) {
   }
   return {
     ...form,
-    base: config,
+    base,
     preset: config.preset || '',
     objective: config.objective_name || '',
     direction: direction === own ? '' : direction,

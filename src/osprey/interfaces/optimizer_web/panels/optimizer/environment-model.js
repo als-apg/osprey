@@ -23,10 +23,11 @@ import { parseNumber } from './draft-model.js';
  * One knob. `key`: its own name when that is not the channel (null: the
  * channel is the name). `readback`: its own readback channel (null: none).
  * `offered`: the range is empty or was offered by the panel, so a new reading
- * may replace it; the first number typed clears it.
+ * may replace it; the first number typed clears it. `maxStep`: the largest
+ * change per write (empty: the environment names none).
  * @typedef {{
  *   id: string, key: string|null, channel: string, readback: string|null,
- *   min: string, max: string, step: string, offered: boolean, units: string,
+ *   min: string, max: string, step: string, maxStep: string, offered: boolean, units: string,
  *   rest: Record<string, any>,
  * }} KnobRow
  *
@@ -139,8 +140,7 @@ export function whoCanChange({ admin, admins, reason }) {
 
 /**
  * A start for a knob's range: a small window round what the channel reads now,
- * inside its limits and no wider than the largest step they name. `why` says
- * why there is none.
+ * inside its limits. `why` says why there is none.
  *
  * @param {unknown} value
  * @param {LimitsVerdict|null|undefined} verdict
@@ -159,7 +159,7 @@ export function offerRange(value, verdict) {
   const span = high - low;
   const wanted =
     value !== 0 ? Math.abs(value) * OFFER_PART : span < Infinity ? span * OFFER_PART_OF_LIMITS : 0;
-  const half = Math.min(wanted, (verdict?.largest_step ?? Infinity) / 2, span);
+  const half = Math.min(wanted, span);
   if (!(half > 0)) return none('The channel reads 0, which gives no scale for a range. Enter one.');
   // Rounded down to 1, 2 or 5 of its decade: 0.0617 gives a half of 0.05 in steps of 0.005.
   const exponent = Math.floor(Math.log10(half));
@@ -200,6 +200,7 @@ export function addKnob(form) {
     min: '',
     max: '',
     step: '',
+    maxStep: '',
     offered: true,
     units: '',
     rest: {},
@@ -257,7 +258,8 @@ export function formOf(content, target) {
     rows: 0,
   };
   for (const [key, spec] of Object.entries(variables)) {
-    const { setpoint = null, readback = null, min, max, step_size, units = '', ...more } = spec;
+    const { setpoint = null, readback = null, min, max, step_size, units = '', ...others } = spec;
+    const { max_step: maxStep = null, ...more } = others;
     Object.assign(addKnob(form), {
       key: setpoint === null ? null : key,
       channel: setpoint ?? key,
@@ -265,6 +267,7 @@ export function formOf(content, target) {
       min: String(min),
       max: String(max),
       step: String(step_size),
+      maxStep: maxStep === null ? '' : String(maxStep),
       offered: false,
       units,
       rest: more,
@@ -338,6 +341,7 @@ export function contentOf(form) {
       min: parseNumber(k.min),
       max: parseNumber(k.max),
       step_size: parseNumber(k.step),
+      ...(k.maxStep.trim() ? { max_step: parseNumber(k.maxStep) } : {}),
     },
   ]);
   const observables = form.measurements.map((m) => [
@@ -369,12 +373,23 @@ const recordOf = (/** @type {string} */ channel) =>
     .replace(/\.VAL$/, '');
 
 /**
- * The range of one knob: three numbers, not empty, with a step that fits.
+ * The largest change per write a knob's row names: a number above 0, else null.
+ *
+ * @param {KnobRow} knob
+ */
+export function maxStepOf(knob) {
+  const value = parseNumber(knob.maxStep);
+  return value !== null && value > 0 ? value : null;
+}
+
+/**
+ * The numbers of one knob: a range that is not empty, a step that fits in it,
+ * and a largest change per write above 0 where one is entered.
  *
  * @param {KnobRow} knob
  * @returns {FieldIssue[]}
  */
-function checkRange(knob) {
+function checkNumbers(knob) {
   const min = parseNumber(knob.min);
   const max = parseNumber(knob.max);
   const step = parseNumber(knob.step);
@@ -386,6 +401,7 @@ function checkRange(knob) {
   if (max === null) add('max', 'Enter a number.');
   if (step === null) add('step', 'Enter a number.');
   else if (step <= 0) add('step', 'Enter a step above 0.');
+  if (knob.maxStep.trim() && maxStepOf(knob) === null) add('max_step', 'Enter a number above 0.');
   if (min === null || max === null) return issues;
   if (min >= max) add('range', 'The range is empty: To must be above From.');
   // The service forgives the same rounding (0.3 - 0.1 is a little under 0.2).
@@ -439,7 +455,7 @@ export function checkForm(form) {
     else if (names.has(knobName(knob))) add(`${knob.id}:channel`, 'Another knob has this name.');
     records.add(record);
     names.add(knobName(knob));
-    issues.push(...checkRange(knob));
+    issues.push(...checkNumbers(knob));
   }
   const measured = new Set();
   for (const row of form.measurements) {
@@ -460,7 +476,13 @@ export function checkForm(form) {
 // ---- The field a refusal belongs to ----
 
 /** @type {Record<string, string>} */
-const KNOB_FIELDS = { min: 'min', max: 'max', step_size: 'step', readback: 'readback' };
+const KNOB_FIELDS = {
+  min: 'min',
+  max: 'max',
+  step_size: 'step',
+  max_step: 'max_step',
+  readback: 'readback',
+};
 
 /**
  * @param {EnvironmentForm} form
@@ -504,7 +526,9 @@ function fieldOfSentence(form, text) {
         ? 'readback'
         : /^ step_size/.test(rule)
           ? 'step'
-          : 'range';
+          : /^ max_step/.test(rule)
+            ? 'max_step'
+            : 'range';
     return knobField(form, entry[3], field);
   }
   if (/^The name ['"]/.test(text)) return 'name';

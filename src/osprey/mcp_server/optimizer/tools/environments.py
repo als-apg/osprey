@@ -45,7 +45,7 @@ async def list_environments() -> str:
 async def get_environment(name: str) -> str:
     """Read one environment's definition: its metadata and its variable and observable definitions (ranges, step sizes). Reads no machine.
 
-    The ranges are the environment's own, not the channel limits. Those depend on the control target and are not read here, so a null ``max_step`` does not mean that a knob has no largest step.
+    The ranges and ``max_step``, a knob's largest change per write, are the environment's own, not the channel limits. Those depend on the control target and are not read here: they can make the largest change smaller, or set one where ``max_step`` is null. The value that applies to a run is in its stored config, as ``max_steps`` (get_job_config).
 
     Args:
         name: Name of a usable environment, from list_environments.

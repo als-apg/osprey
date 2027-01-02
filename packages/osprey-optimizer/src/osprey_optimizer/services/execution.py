@@ -22,9 +22,10 @@ from osprey_optimizer.models.config import OptimizationConfig
 from osprey_optimizer.models.exceptions import (
     AuthorizationEndedError,
     CancellationError,
+    MoveInterrupted,
     RestoreFailedError,
 )
-from osprey_optimizer.models.protocols import EnvironmentFactory
+from osprey_optimizer.models.protocols import EnvironmentFactory, EnvironmentProtocol
 from osprey_optimizer.models.types import BestPoint
 
 from ..optimization.best_point import build_best_point
@@ -34,6 +35,7 @@ from ..optimization.types import OptimizationResult
 from ..results import (
     results_root,
     save_early_results,
+    save_interrupted_move,
     save_optimization_results,
 )
 from ..utils.cancellation import CancellationToken, get_cancellation_token
@@ -44,14 +46,27 @@ from .orchestration import (
     OptimizationEngine,
     RunnerServices,
     apply_best_point,
+    hold_to_plan,
     read_current_setpoints,
     require_objective,
     resolve_environment,
+    set_run_variables,
 )
 from .result_pipeline import ParquetResultWriter, process_results
-from .write_authorization import RunAuthorization
+from .write_authorization import RunAuthorization, WritePlan
 
 logger = logging.getLogger(__name__)
+
+
+def _restore_failed(cause: BaseException) -> RestoreFailedError:
+    """The error of a finished run whose write back failed for *cause*."""
+    logger.error("Restoring the starting setpoints failed", exc_info=cause)
+    error = RestoreFailedError(
+        f"The run finished, and writing its starting setpoints back failed: {cause}. "
+        "Some, all or none of them were written; check the machine before the next run."
+    )
+    error.__cause__ = cause
+    return error
 
 
 @dataclass
@@ -104,6 +119,7 @@ class ExecutionService:
         self._control_state_key = control_key
         self._environment_factory = environment_factory
         self._authorization: RunAuthorization | None = None
+        self._granted_plan: WritePlan | None = None
 
         self._cancellation_token: CancellationToken | None = None
         self._poll_interval = 0.2
@@ -120,18 +136,32 @@ class ExecutionService:
         self._writer: OptimizationStateWriter = get_optimization_writer(self._control_state_key)
         logger.info("Connected to Redis for optimization control state")
 
+    def _authorize(self, plan: WritePlan) -> None:
+        """Hold the run's authorization for *plan*, and keep the plan for the last move."""
+        assert self._authorization is not None  # handed out by start_optimization only then
+        self._authorization.acquire(plan)
+        self._granted_plan = plan
+
+    def _last_move_environment(self, config: OptimizationConfig) -> EnvironmentProtocol:
+        """A new environment for the run's last move, held to the ranges the run was granted."""
+        _, env = resolve_environment(config, self._environment_factory)
+        if self._granted_plan is not None:
+            hold_to_plan(env, self._granted_plan)
+        return env
+
     def _create_apply_fn(
         self,
         config: OptimizationConfig,
+        check_cancellation: Callable[[], None] | None = None,
     ) -> Callable[[OptimizationResult], BestPoint]:
         """Create function to apply best point to machine."""
 
         def apply_best_point_fn(result: OptimizationResult) -> BestPoint:
             """Apply the best optimization result to the environment."""
             logger.info("Applying best point to machine...")
-            _, env = resolve_environment(config, self._environment_factory)
+            env = self._last_move_environment(config)
 
-            best_point = apply_best_point(env, result)
+            best_point = apply_best_point(env, result, check_cancellation=check_cancellation)
 
             logger.info("Best point applied successfully")
             return best_point
@@ -139,7 +169,10 @@ class ExecutionService:
         return apply_best_point_fn
 
     def _restore_on_completion(
-        self, config: OptimizationConfig, start_values: dict[str, float]
+        self,
+        config: OptimizationConfig,
+        start_values: dict[str, float],
+        check_cancellation: Callable[[], None] | None = None,
     ) -> None:
         """Write a finished run's starting setpoints back (``on_complete: restore``).
 
@@ -151,6 +184,9 @@ class ExecutionService:
 
         Raises:
             RestoreFailedError: The write back failed; the job ends as ERROR.
+            CancellationError: The run was cancelled during the write back.
+            MoveInterrupted: The write back stopped part-way; its cause is one of
+                the two above.
         """
         if config.execution_mode == "readonly":
             logger.info("Readonly run: nothing to restore")
@@ -160,15 +196,18 @@ class ExecutionService:
             return
         logger.info("Restoring %d starting setpoint(s): %s", len(start_values), start_values)
         try:
-            _, env = resolve_environment(config, self._environment_factory)
+            env = self._last_move_environment(config)
             with env:
-                env.set_variables(start_values)
+                set_run_variables(env, start_values, check_cancellation)
+        except CancellationError:
+            raise
+        except MoveInterrupted as stopped:
+            cause = stopped.__cause__ or stopped
+            if isinstance(cause, CancellationError):
+                raise
+            raise MoveInterrupted(stopped.report) from _restore_failed(cause)
         except Exception as exc:
-            logger.exception("Restoring the starting setpoints failed")
-            raise RestoreFailedError(
-                f"The run finished, and writing its starting setpoints back failed: {exc}. "
-                "Some, all or none of them were written; check the machine before the next run."
-            ) from exc
+            raise _restore_failed(exc) from exc
         logger.info("Starting setpoints restored")
 
     def _get_cancellation_token(self) -> CancellationToken:
@@ -201,6 +240,7 @@ class ExecutionService:
 
         self._writer.set_data(None)
         self._writer.set_write_authorization(None)
+        self._writer.set_interrupted_move(None)
         self._writer.set_objective_name(config.objective_name)
         self._writer.set_environment_name(config.environment_name)
         self._writer.set_variable_names(None)  # Will be set in _measure_initial_state
@@ -316,7 +356,7 @@ class ExecutionService:
     def _save_partial_results(self, config: OptimizationConfig, output_dir: Path) -> Path | None:
         """Save whatever data has been accumulated so far to disk.
 
-        Called on cancellation so that partial results are not lost.
+        Called when a run stops early so that partial results are not lost.
         """
         data = self._writer.get_data()
         if data is None or data.is_empty():
@@ -362,6 +402,28 @@ class ExecutionService:
         self._writer.set_last_results_path(run_dir)
         return run_dir
 
+    def _keep_results(
+        self,
+        config: OptimizationConfig,
+        *,
+        saved: list[Path | None],
+        results_dir: Path | None,
+        output_dir: Path | None,
+    ) -> Path | None:
+        """Keep what a stopped run measured; the directory it is in, or None.
+
+        Results already saved are the run's whole record, so they stand: only the
+        last move was cut short or skipped.
+        """
+        if saved:
+            results_dir = saved[0]
+        if results_dir is not None:
+            self._writer.set_last_results_path(results_dir)
+            return results_dir
+        if saved or output_dir is None:
+            return None
+        return self._save_partial_results(config, output_dir)
+
     def _begin_write_authority(self, config: OptimizationConfig, token: CancellationToken) -> None:
         """Make every write of this worker go out only under the run's write authorization.
 
@@ -383,6 +445,7 @@ class ExecutionService:
         if self._authorization is not None:
             self._authorization.release()
             self._authorization = None
+        self._granted_plan = None
 
     def _cleanup_after_run(self) -> None:
         """Cleanup after optimization run."""
@@ -433,6 +496,11 @@ class ExecutionService:
         spent, stopped, lapsed) or never comes ends there, its results so far
         saved, with ``AuthorizationEndedError``.
 
+        A run stopped inside a move that takes several writes
+        (:class:`~osprey_optimizer.models.exceptions.MoveInterrupted`) records
+        where the move left the knobs, on the job and with its results, saves what
+        it measured, and ends with the error that stopped the move.
+
         Returns:
             Path to the results directory on success.
 
@@ -482,7 +550,7 @@ class ExecutionService:
                 services = RunnerServices(
                     cancellation_token=token,
                     event_bus=event_bus,
-                    authorize=self._authorization.acquire if self._authorization else None,
+                    authorize=self._authorize if self._authorization else None,
                 )
 
                 check_cancellation_token(token)
@@ -500,7 +568,7 @@ class ExecutionService:
                     result,
                     writer=ParquetResultWriter(),
                     output_dir=output_dir,
-                    apply_fn=self._create_apply_fn(config),
+                    apply_fn=self._create_apply_fn(config, token.check_cancellation),
                     apply_best_point=config.on_complete == "apply_best",
                     check_cancellation=token.check_cancellation,
                     wait_if_paused=token.wait_if_paused,
@@ -512,7 +580,9 @@ class ExecutionService:
                     # still means no further write.
                     token.check_cancellation()
                     token.wait_if_paused()
-                    self._restore_on_completion(config, initial_state.start_values)
+                    self._restore_on_completion(
+                        config, initial_state.start_values, token.check_cancellation
+                    )
 
                 self._writer.set_last_results_path(results_dir)
 
@@ -520,19 +590,31 @@ class ExecutionService:
             # A cancel, and a write authorization that ended (its budget spent,
             # a person's stop, a lapsed lease): the run stops where it is and
             # writes nothing more, but what it measured is its record.
-            if saved:
-                # Stopped after the results were saved — in process_results
-                # (its checkpoint, or apply_best's write refused) or before the
-                # restore: they are the run's whole record, so they stand, and
-                # only on_complete's write was skipped.
-                results_dir = saved[0]
-                if results_dir is not None:
-                    self._writer.set_last_results_path(results_dir)
-            elif results_dir is not None:
-                self._writer.set_last_results_path(results_dir)
-            elif output_dir:
-                results_dir = self._save_partial_results(config, output_dir)
+            results_dir = self._keep_results(
+                config, saved=saved, results_dir=results_dir, output_dir=output_dir
+            )
             raise
+        except MoveInterrupted as stopped:
+            # Nothing here raises: how the run ends is said by what stopped the move.
+            cause = stopped.__cause__ or stopped
+            logger.warning("The run was stopped inside a move. %s", stopped.report.detail)
+            try:
+                self._writer.set_interrupted_move(stopped.report)
+            except Exception:
+                logger.exception("Could not record the interrupted move on the job")
+            try:
+                results_dir = self._keep_results(
+                    config, saved=saved, results_dir=results_dir, output_dir=output_dir
+                )
+            except Exception:
+                logger.exception("Could not save the partial results")
+            run_dir = self._specific_run_dir or results_dir
+            try:
+                if run_dir is not None:
+                    save_interrupted_move(run_dir, stopped.report)
+            except Exception:
+                logger.exception("Could not save the interrupted move with the results")
+            raise cause from cause.__cause__
         finally:
             self._save_logs_to_file(results_dir, log_handler)
             self._cleanup_after_run()

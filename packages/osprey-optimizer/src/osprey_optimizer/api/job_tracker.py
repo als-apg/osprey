@@ -14,6 +14,7 @@ from redis.commands.core import Script
 
 from osprey_optimizer.models.enums import JobStatus
 from osprey_optimizer.models.exceptions import CancellationError
+from osprey_optimizer.models.state import MoveReport
 from osprey_optimizer.utils import redis_client as _redis_client
 from osprey_optimizer.utils.interval_thread import IntervalThread
 from osprey_optimizer.utils.job_keys import (
@@ -126,17 +127,20 @@ return 1
 # The end of a job, in one step: its outcome, its record, its lifetime and the
 # slot. KEYS[1]=meta_key, KEYS[2]=the job's pickled status key, KEYS[3]=its
 # pickled error-message key, KEYS[4]=ACTIVE_JOB_KEY, KEYS[5]=CURRENT_JOB_KEY,
-# KEYS[6..]=every key the job owns. ARGV[1]=job_id, ARGV[2]=pickled terminal
+# KEYS[6]=its pickled interrupted-move key, KEYS[7..]=every key the job owns.
+# ARGV[1]=job_id, ARGV[2]=pickled terminal
 # status, ARGV[3]=pickled message or "" for none, ARGV[4]=terminal ttl,
 # ARGV[5]=the end time, ARGV[6]=pickled status the job must hold or "" for any,
 # ARGV[7]=meta JSON to create a lapsed record with or "" to leave it lapsed,
-# ARGV[8]=the COMPLETED record status value, ARGV[9..]=every pickled terminal
-# status.
+# ARGV[8]=the COMPLETED record status value, ARGV[9]=pickled report of the move
+# the job was lost in or "" for none, ARGV[10]=pickled None (a cleared report),
+# ARGV[11..]=every pickled terminal status.
 # Returns -1 when the record is gone and is not to be created, -2 when the job
 # does not hold the expected status, 0 when the job has already ended (all three
 # write nothing), 1 when it wrote the status, 2 when the status was already
 # terminal and only the record was completed. A terminal status and its message
-# are never overwritten, an end is never re-dated or extended, and a slot or a
+# are never overwritten, the report is written only with the status and never
+# over one the worker stored, an end is never re-dated or extended, and a slot or a
 # pointer another job holds is never touched; the pointer is set only when the
 # record is created and none is set.
 _END_JOB_LUA = """
@@ -153,7 +157,7 @@ if created then
     meta = ARGV[7]
 end
 local terminal = false
-for i = 9, #ARGV do
+for i = 11, #ARGV do
     if status == ARGV[i] then
         terminal = true
     end
@@ -166,6 +170,10 @@ if not terminal then
     redis.call('SET', KEYS[2], ARGV[2])
     if ARGV[3] ~= '' then
         redis.call('SET', KEYS[3], ARGV[3])
+    end
+    local report = redis.call('GET', KEYS[6])
+    if ARGV[9] ~= '' and (not report or report == ARGV[10]) then
+        redis.call('SET', KEYS[6], ARGV[9])
     end
 end
 record['status'] = ARGV[8]
@@ -394,6 +402,7 @@ class JobTracker:
         *,
         expect: JobStatus | None = None,
         create_if_missing: bool = False,
+        interrupted_move: MoveReport | None = None,
     ) -> JobEnd:
         """End a job in one step: its outcome, its record, its lifetime and the slot.
 
@@ -413,6 +422,8 @@ class JobTracker:
           pointer names it when none is set.
         - A slot or a pointer another job holds is never touched.
         - With ``expect``, nothing is written unless the job holds that status.
+        - ``interrupted_move`` is stored only when this call writes the status, and
+          never over a report the worker stored.
 
         Raises:
             ValueError: ``status`` is not terminal.
@@ -440,6 +451,7 @@ class JobTracker:
                 f"{state_prefix(job_id)}:error_message",
                 ACTIVE_JOB_KEY,
                 CURRENT_JOB_KEY,
+                f"{state_prefix(job_id)}:interrupted_move",
                 *keys,
             ],
             args=[
@@ -451,6 +463,8 @@ class JobTracker:
                 serialize_obj(expect) if expect is not None else "",
                 created,
                 JobStatus.COMPLETED.value,
+                serialize_obj(interrupted_move) if interrupted_move is not None else "",
+                serialize_obj(None),
                 *(serialize_obj(terminal) for terminal in JobStatus if terminal.is_terminal),
             ],
         )

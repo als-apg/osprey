@@ -16,6 +16,7 @@ import polars as pl
 
 from osprey_optimizer.models.api import HistoricalRunDetails, ModelFileInfo, ResultInfo
 from osprey_optimizer.models.config import OptimizationConfig
+from osprey_optimizer.models.state import MoveReport
 from osprey_optimizer.models.types import BestPoint, ConfigDict
 from osprey_optimizer.services.plugin_registry import EnvironmentSnapshot
 
@@ -27,6 +28,9 @@ RESULTS_DIR_ENV = "OPTIMIZER_RESULTS_DIR"
 
 #: The file of a run directory that holds the environment the run worked from.
 _SNAPSHOT_FILE = "environment.json"
+
+#: The file of a run directory that says where a stopped move left the knobs.
+_INTERRUPTED_MOVE_FILE = "interrupted_move.json"
 
 
 def results_root() -> Path:
@@ -175,6 +179,28 @@ def read_environment_snapshot(
     except FileNotFoundError:
         return None
     return EnvironmentSnapshot.model_validate_json(content)
+
+
+def save_interrupted_move(run_dir: Path, report: MoveReport) -> None:
+    """Keep *report* with the run in *run_dir*, unless the run already has one."""
+    _write_json_if_absent(
+        run_dir / _INTERRUPTED_MOVE_FILE, report.model_dump(mode="json"), "Interrupted move"
+    )
+
+
+def read_interrupted_move(identifier: str, output_dir: Path | None = None) -> MoveReport | None:
+    """The move run ``identifier`` was stopped inside; ``None`` when the run kept no report.
+
+    Raises:
+        ValueError: The report is there and is damaged.
+        OSError: It cannot be read.
+    """
+    path = _run_dir(identifier, output_dir) / _INTERRUPTED_MOVE_FILE
+    try:
+        content = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    return MoveReport.model_validate_json(content)
 
 
 def _run_dir(identifier: str, output_dir: Path | None) -> Path:
@@ -360,6 +386,11 @@ def build_run_details(identifier: str, output_dir: Path | None = None) -> Histor
         environment = read_environment_snapshot(identifier, output_dir)
     except (OSError, ValueError) as e:
         logger.warning("Failed to read the environment of run %s: %s", identifier, e)
+    interrupted_move = None
+    try:
+        interrupted_move = read_interrupted_move(identifier, output_dir)
+    except (OSError, ValueError) as e:
+        logger.warning("Failed to read the interrupted move of run %s: %s", identifier, e)
     return HistoricalRunDetails(
         timestamp=identifier,
         config=config,
@@ -367,6 +398,7 @@ def build_run_details(identifier: str, output_dir: Path | None = None) -> Histor
         initial_point=config.get("snapshots", {}).get("initial"),
         environment_id=config.get("environment_id"),
         channels=environment.channels if environment is not None else None,
+        interrupted_move=interrupted_move,
         data_records=data.to_dicts(),
     )
 

@@ -16,7 +16,7 @@
  */
 
 import { askMissing, pickLimits } from './channel-answers.js';
-import { limitsNode, limitsWords, unansweredLine } from './channel-limits.js';
+import { effectiveStep, limitsNode, limitsWords, unansweredLine } from './channel-limits.js';
 import { targetLabel } from './config-sections.js';
 import { button, issueLine, redraw } from './form-parts.js';
 import { fmt, h } from './hyperscript.js';
@@ -116,17 +116,18 @@ const unanswered = (error) => h('div', { 'data-limits': 'unanswered' }, unanswer
 
 /**
  * What the service answered on a channel's limits; null when it was not asked.
- * `brief`: the chip alone where a run can set the channel.
+ * `brief`: the chip alone where a run can set the channel; `step`: the largest
+ * change per write that applies to the knob, null for none.
  *
  * @param {LimitsAnswer|null|undefined} answer
- * @param {{ brief?: boolean }} [options]
+ * @param {{ step: number|null, brief?: boolean }} options
  * @returns {HTMLElement|null}
  */
-export function answerNode(answer, { brief = false } = {}) {
+export function answerNode(answer, { step, brief = false }) {
   if (answer === undefined) return null;
   if (answer === null) return quiet('Reading its limits.');
   if (!answer.verdict) return unanswered(answer.error || 'no reason given');
-  const node = limitsNode(answer.verdict);
+  const node = limitsNode(answer.verdict, step);
   if (brief && limitsWords(answer.verdict).tone !== 'err') node.lastElementChild?.remove();
   return node;
 }
@@ -140,7 +141,7 @@ export const againButton = (onclick) => button('opt-limits-again', 'Check again'
 const LEAD = /^(?:Machine not ready to start|Cannot resolve draft against current machine state): /;
 
 /** How a reason of the service begins, besides `<knob>: `. */
-const REASON = /^(?:(?:knob|Variable|Environment) ['"]|could not |the model )/;
+const REASON = /^(?:(?:knob|Variable|Environment) ['"]|could not |the model |The run )/;
 
 /**
  * The reasons in a refusal of the service, which joins them with "; ". A
@@ -182,6 +183,23 @@ function writtenKnobs(config, env) {
 }
 
 /**
+ * The largest change per write of a knob in the review: the one the draft
+ * records. A run that only reads records none for any knob, and a draft stored
+ * before the service recorded them has none; there it is what the environment
+ * and the limits give.
+ *
+ * @param {OptimizationConfig} config
+ * @param {string} name
+ * @param {import('./approval-model.js').VariableMetadata|undefined} meta
+ * @param {LimitsAnswer|null|undefined} answer
+ * @returns {number|null}
+ */
+function reviewedStep(config, name, meta, answer) {
+  const recorded = config.execution_mode === 'readonly' ? undefined : config.max_steps?.[name];
+  return recorded === undefined ? effectiveStep(meta?.max_step ?? null, answer?.verdict) : recorded;
+}
+
+/**
  * The limits of each knob a start would write, on the draft's target, with
  * the reasons a start was refused for. One element, drawn again in place, so
  * a late answer rebuilds nothing around it.
@@ -196,13 +214,15 @@ export function createLimitsReview(actions) {
 
   /**
    * @param {{ name: string, heldAt: number|null }} knob
+   * @param {OptimizationConfig} config
    * @param {EnvironmentDetails} env
    * @param {string[]} reasons
    */
-  function row({ name, heldAt }, env, reasons) {
+  function row({ name, heldAt }, config, env, reasons) {
     const meta = env.variables[name];
     const { title } = knobLabel(name, meta);
     const channel = meta?.setpoint_pv;
+    const answer = limits.of(channel);
     return h(
       'div',
       { class: 'opt-lim-row', 'data-limits-of': name },
@@ -220,7 +240,7 @@ export function createLimitsReview(actions) {
             text: `The model holds it at ${fmt(heldAt)}${meta?.units ? ` ${meta.units}` : ''}.`,
           }),
       channel
-        ? answerNode(limits.of(channel))
+        ? answerNode(answer, { step: reviewedStep(config, name, meta, answer) })
         : unanswered('the environment does not name its channel now'),
       ...reasons.map(issueLine)
     );
@@ -258,7 +278,7 @@ export function createLimitsReview(actions) {
             text: 'This run only reads. It sets no knob, so no state below stops it.',
           })
         : null,
-      ...writtenKnobs(config, env).map((knob) => row(knob, env, byKnob[knob.name] || []))
+      ...writtenKnobs(config, env).map((knob) => row(knob, config, env, byKnob[knob.name] || []))
     );
   }
 

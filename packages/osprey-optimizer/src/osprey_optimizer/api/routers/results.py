@@ -286,10 +286,14 @@ def restore_run_initial(
     accelerator proceeds with no token.
 
     The restore is never automatic and never part of a run's budget: it goes out
-    under a one-step write authorization of its own whose channels are the
-    recorded start values, each with ``min == max``, for the login
-    ``X-Osprey-Owner`` names (:mod:`~osprey_optimizer.api.manual_authorization`).
+    under a write authorization of its own for the recorded start values, for the
+    login ``X-Osprey-Owner`` names (:mod:`~osprey_optimizer.api.manual_authorization`).
     Below that login's ``allowed`` switch it answers ``403`` and writes nothing.
+
+    A knob farther from its start value than its largest change per write gets there
+    in several writes. That change is the smaller of the one in the run's environment
+    and the one in the channel limits as they are now. A move that stops on its way
+    answers with an error whose detail has ``interrupted_move``, where it left the knobs.
     """
     run_id = f"{env}/{timestamp}"
     resolved = _resolve_restore(run_id)

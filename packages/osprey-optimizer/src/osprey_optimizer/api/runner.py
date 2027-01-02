@@ -1,3 +1,4 @@
+import functools
 import logging
 from pathlib import Path
 from typing import Any
@@ -55,7 +56,10 @@ def run_optimization_process(
         service = ExecutionService(
             control_key=job_id,
             specific_run_dir=Path(results_dir) if results_dir else None,
-            environment_factory=snapshot.build_checked,
+            # The largest changes per write the review showed, for every build of the run.
+            environment_factory=functools.partial(
+                snapshot.build_checked, max_steps=config.max_steps
+            ),
         )
 
         results_path = service.start_optimization(config)

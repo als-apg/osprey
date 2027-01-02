@@ -67,5 +67,6 @@ def read_job_status(tracker: JobTracker, job_id: str) -> JobResponse:
         error_message=reader.get_error_message(),
         created_at=created_at_iso,
         write_authorization=reader.get_write_authorization(),
+        interrupted_move=reader.get_interrupted_move(),
         start_notice=reader.get_start_notice() if current_status == JobStatus.CREATED else None,
     )

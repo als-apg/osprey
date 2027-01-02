@@ -311,17 +311,23 @@ def test_an_environment_that_makes_no_write_asks_for_no_limits(limits, config):
     assert asked == []
 
 
+class _Plugin(ConnectorEnvironment):
+    """A plugin's environment: it moves a variable in one write."""
+
+
 @pytest.mark.parametrize(
-    ("window", "refused"),
-    [pytest.param(0.5, False, id="window_equal_to_max_step"), pytest.param(0.6, True, id="wider")],
+    ("kind", "window", "refused"),
+    [
+        pytest.param(ConnectorEnvironment, 0.6, False, id="travels"),
+        pytest.param(_Plugin, 0.5, False, id="plugin_window_equal_to_max_step"),
+        pytest.param(_Plugin, 0.6, True, id="plugin_wider"),
+    ],
 )
-def test_a_search_window_wider_than_max_step_is_refused_at_resolution(
-    fake, limits, window, refused
+def test_a_search_window_wider_than_max_step_is_refused_only_for_a_plugin(
+    fake, limits, kind, window, refused
 ):
-    """The engine moves a variable in one write, so a window the step limit cuts
-    would have moves inside it refused mid-run: refuse it when the run is resolved."""
     limits[0]["VCM1:SP"] = _known(largest_step=0.5)
-    env, _ = _env(fake)
+    env = kind({"spec": SPEC, "control_target": "va"}, interface_factory=lambda *_: fake)
     config = OptimizationConfig(
         environment_name="orbit",
         control_target="va",
@@ -330,12 +336,12 @@ def test_a_search_window_wider_than_max_step_is_refused_at_resolution(
         variable_overrides={"VCM1": VariableOverride(min=0.0, max=window)},
     )
     if refused:
-        with pytest.raises(ValueError, match=r"wider than the max_step 0.5 .*VCM1:SP"):
+        with pytest.raises(ValueError, match=r"wider than the largest change .*VCM1:SP, 0\.5\."):
             resolve_draft_config(config, env)
     else:
         resolve_draft_config(config, env)
         assert config.variable_overrides is not None
-        assert config.variable_overrides["VCM1"].max == pytest.approx(0.5)
+        assert config.variable_overrides["VCM1"].max == pytest.approx(window)
     assert fake.writes == []
 
 

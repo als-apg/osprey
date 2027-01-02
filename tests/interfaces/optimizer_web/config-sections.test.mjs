@@ -63,7 +63,7 @@ describe('the settings of a stored config', () => {
     expect(field(root, 'iterations').text).toBe('30');
     // A pre-trained model on a Bayesian method: one initial sample.
     expect(field(root, 'initial').text).toContain('1');
-    expect(field(root, 'evaluations').text).toBe('31');
+    expect(field(root, 'evaluations').text).toBe('31Up to 102 writes');
     expect(field(root, 'on-complete').text).toContain('hold');
     expect(field(root, 'algorithm-params').text).toMatch(/beta\W+2/);
     expect(field(root, 'surrogate').text).toBe('heteroskedastic');
@@ -72,6 +72,16 @@ describe('the settings of a stored config', () => {
     const knobs = [...root.querySelectorAll('[data-knob]')].map((k) => k.getAttribute('data-knob'));
     expect(knobs).toEqual(['phase_a', 'sol_b']);
     expect(root.querySelector('[data-knob="phase_a"]')?.textContent).toContain('-18 to 18');
+    expect(root.querySelector('[data-knob="phase_a"]')?.textContent).toContain(
+      'largest change per write 20'
+    );
+  });
+
+  test('a run stored without its largest changes and writes does not show those of today', () => {
+    const old = storedConfig({ max_steps: undefined, writes: undefined });
+    const root = mount(configSections(old, /** @type {any} */ (envDetails()), []));
+    expect(root.textContent).not.toContain('largest change');
+    expect(field(root, 'evaluations').text).toBe('33');
   });
 
   test('the real machine, a direction against the observable and a read-only run are flagged', () => {

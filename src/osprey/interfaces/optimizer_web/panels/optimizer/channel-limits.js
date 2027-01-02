@@ -35,11 +35,26 @@ import { fmt, h } from './hyperscript.js';
  * @typedef {{ verdict?: LimitsVerdict, error?: string }} LimitsAnswer
  */
 
-/** @param {LimitsVerdict} verdict */
-function stepWords({ largest_step: step }) {
-  return step === null
-    ? 'One write may cross the whole range.'
-    : `Largest step per write: ${fmt(step)}.`;
+/**
+ * The largest change of a knob in one write: the smaller of the environment's
+ * value and the one of the channel limits; null when neither names one.
+ *
+ * @param {number|null} own  the environment's value
+ * @param {LimitsVerdict|null|undefined} verdict
+ * @returns {number|null}
+ */
+export function effectiveStep(own, verdict) {
+  const steps = [own, verdict?.largest_step ?? null].filter((step) => step !== null);
+  return steps.length ? Math.min(...steps) : null;
+}
+
+/**
+ * @param {number|null} step  the largest change that applies
+ * @param {LimitsVerdict} verdict
+ */
+function stepWords(step, { largest_step: limit }) {
+  if (step === null) return 'One write may cross the whole range.';
+  return `Largest change per write: ${fmt(step)}${step === limit ? ', from the channel limits' : ''}.`;
 }
 
 /** @param {LimitsVerdict} verdict */
@@ -55,9 +70,11 @@ function spanWords({ low, high }) {
  * that is only read.
  *
  * @param {LimitsVerdict|null} verdict
+ * @param {number|null} [step]  the largest change per write that applies to the
+ *   knob, null for none; left out, the one the limits name
  * @returns {LimitsWords}
  */
-export function limitsWords(verdict) {
+export function limitsWords(verdict, step = verdict?.largest_step ?? null) {
   if (!verdict) {
     return {
       kind: 'read-only',
@@ -88,7 +105,7 @@ export function limitsWords(verdict) {
       kind: 'none',
       tone: 'warn',
       label: 'no known limits',
-      text: `Writes are allowed, inside the knob's range. ${stepWords(verdict)}`,
+      text: `Writes are allowed, inside the knob's range. ${stepWords(step, verdict)}`,
     };
   }
   if (verdict.low === null && verdict.high === null) {
@@ -103,7 +120,7 @@ export function limitsWords(verdict) {
     kind: 'known',
     tone: 'ok',
     label: 'limits known',
-    text: `${spanWords(verdict)} ${stepWords(verdict)}`,
+    text: `${spanWords(verdict)} ${stepWords(step, verdict)}`,
   };
 }
 
@@ -112,10 +129,11 @@ export function limitsWords(verdict) {
  * chip with the state, then the values, the reason and what to do.
  *
  * @param {LimitsVerdict|null} verdict
+ * @param {number|null} [step]  as for {@link limitsWords}
  * @returns {HTMLElement}
  */
-export function limitsNode(verdict) {
-  const { kind, tone, label, text } = limitsWords(verdict);
+export function limitsNode(verdict, step) {
+  const { kind, tone, label, text } = limitsWords(verdict, step);
   return h(
     'div',
     { class: 'opt-limits', 'data-limits': kind },

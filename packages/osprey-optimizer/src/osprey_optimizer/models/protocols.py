@@ -74,11 +74,12 @@ class VariableMetadata(BaseModel):
     """Smallest discrete step size for changes."""
 
     max_step: float | None = None
-    """Largest change one write may make, from the setpoint's channel limits.
+    """Largest change one write may make.
 
-    ``None`` when the channel has no step limit. The engine moves a variable in
-    one write, so a search window wider than this is refused when the run is
-    resolved: a move across it would be refused by the connector mid-run.
+    For an environment file built for a control target, the smaller of the file's
+    own value and the one the channel limits name, ``None`` when neither names one;
+    without a target, the file's own value. ``None`` for every variable of a
+    readonly environment, which writes nothing. A plugin states its own.
     """
 
     @model_validator(mode="after")

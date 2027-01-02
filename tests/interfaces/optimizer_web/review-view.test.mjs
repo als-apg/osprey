@@ -87,7 +87,9 @@ describe('Start on the review', () => {
     expect(t.inspector.querySelector('[data-notice="changed"]')).not.toBeNull();
     // The new values are the ones on screen.
     expect(t.inspector.querySelector('[data-field="iterations"]')?.textContent).toBe('99');
-    expect(t.inspector.querySelector('[data-row="evaluations"]')?.textContent).toBe('102');
+    expect(t.inspector.querySelector('[data-row="evaluations"] .opt-gl-val')?.textContent).toBe(
+      '102'
+    );
 
     const ack = /** @type {HTMLInputElement} */ (t.inspector.querySelector('#reviewed-check'));
     ack.checked = true;

@@ -77,6 +77,11 @@ describe('the run page', () => {
     expect(stage.querySelector('.opt-wait-card')).not.toBeNull();
     expect(stage.textContent).toContain('Nothing has been written');
     expect(stage.querySelector('.opt-wait-card')?.textContent).toContain('carol');
+    // The writes are the authorization's count; the objective is read per point, not per write.
+    const lead = stage.querySelector('.opt-rp-lead')?.textContent ?? '';
+    expect(lead).toContain('up to 11 times');
+    expect(lead).toContain('At each point it tries, it reads Charge');
+    expect(lead).not.toMatch(/each write/i);
     view.unmount?.();
   });
 

@@ -363,8 +363,8 @@ function ownSetup(state, setupId) {
  */
 function answered(job, answer) {
   if (!answer || !job || answer.job_id !== job.job_id) return job;
-  const { status, error_message, write_authorization } = answer;
-  return { ...job, status, error_message, write_authorization };
+  const { status, error_message, write_authorization, interrupted_move } = answer;
+  return { ...job, status, error_message, write_authorization, interrupted_move };
 }
 
 /**
