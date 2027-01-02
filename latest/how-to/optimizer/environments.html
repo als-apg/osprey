@@ -641,6 +641,8 @@ offers a small range round the present value. It is a starting point, so
 check it against what the magnet and the beam allow. A run tries only values
 on the grid that the step makes. It starts only while the present setpoint is
 inside the range it searches.</p>
+<p>If the machine cannot take the whole range in one move, set
+<a class="reference internal" href="#the-largest-change-per-write">The largest change per write</a> too.</p>
 <p><strong>Add knob</strong> adds another one.</p>
 </li>
 <li><p>Under <strong>Measurements</strong>, enter the <strong>Name</strong> <code class="docutils literal notranslate"><span class="pre">orbit_rms_y</span></code> and set <strong>Reads</strong>
@@ -677,8 +679,7 @@ knob. The set-up of a run and the review before <strong>Start run</strong> show 
 <tbody>
 <tr class="row-even"><td><p><strong>limits known</strong></p></td>
 <td><p>The knob’s range has to stay inside the limits shown. A limit on one side
-only holds on that side. If there is a <strong>largest step per write</strong>, a run
-may not search a range wider than that step.</p></td>
+only holds on that side.</p></td>
 </tr>
 <tr class="row-odd"><td><p><strong>no known limits</strong></p></td>
 <td><p>The deployment allows the write, but knows no limits for the channel. The
@@ -691,7 +692,7 @@ for example the limits mark it not writable, or do not list it and
 </tr>
 <tr class="row-odd"><td><p><strong>no numeric limits</strong></p></td>
 <td><p>The limits list the channel without a low or high limit, so it cannot be
-a knob. A largest step alone is not enough.</p></td>
+a knob. A largest change per write alone is not enough.</p></td>
 </tr>
 <tr class="row-even"><td><p><strong>limits cannot be read</strong></p></td>
 <td><p>Writes are refused until they can. Correct the limits file or its
@@ -703,9 +704,6 @@ setting.</p></td>
 </tbody>
 </table>
 </div>
-<p>Where no largest step is known, the panel says <strong>One write may cross the whole
-range.</strong> The optimizer does not approach a point in small steps, so choose a
-range that the machine can take in one move.</p>
 <p>The limits are the records of <code class="docutils literal notranslate"><span class="pre">facility/limits.yaml</span></code>
 (<a class="reference internal" href="../describe-your-facility.html"><span class="doc">Describe your facility</span></a>). A person who approves the run’s writes
 sees the limits of each channel too.</p>
@@ -713,6 +711,60 @@ sees the limits of each channel too.</p>
 limits are checked again when the run starts. If they now refuse a knob, or the
 machine does not answer, the start is refused with every reason, and nothing is
 written. A run that only reads is not held to the limits.</p>
+</section>
+<section id="the-largest-change-per-write">
+<span id="optimizer-largest-change"></span><h2>The largest change per write<a class="headerlink" href="#the-largest-change-per-write" title="Link to this heading">#</a></h2>
+<p>A large jump of a setpoint can trip a power supply or disturb the beam. Without
+a largest change per write, a run sends a knob to each new point in one write,
+however far away it is. With one, the optimizer takes as many writes as it needs.
+It reads the setpoints before each write and waits for the readbacks to agree
+after it. The values on the way lie inside the range the run searches, but not on
+the grid of the step, and nothing is measured there. All knobs that have a largest
+change arrive together; a knob without one goes to its new value at once.</p>
+<p>This bounds the size of each write, not how fast they follow each other.</p>
+<p>The value can come from two places, and the smaller one applies:</p>
+<ul>
+<li><p><strong>The environment.</strong> In the form, open <strong>Largest change per write</strong> under the
+knob and fill in <strong>In the environment</strong>. In a file, it is the knob’s
+<code class="docutils literal notranslate"><span class="pre">max_step</span></code>:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">variables</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">SR:MAG:VCM:01:CURRENT:SP</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">readback</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">SR:MAG:VCM:01:CURRENT:RB</span>
+<span class="w">    </span><span class="nt">min</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">-1.0</span>
+<span class="w">    </span><span class="nt">max</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1.0</span>
+<span class="w">    </span><span class="nt">step_size</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.01</span>
+<span class="w">    </span><span class="nt">max_step</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.1</span>
+<span class="w">    </span><span class="nt">readback_tolerance</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">0.02</span>
+</pre></div>
+</div>
+<p>Only the optimizer keeps to this value. Another program, or a person who sets
+the same channel, is not held to it.</p>
+</li>
+<li><p><strong>The channel limits</strong>, as <code class="docutils literal notranslate"><span class="pre">max_step</span></code> in the channel’s record. The connector
+refuses a larger change from anyone who writes through it.</p></li>
+</ul>
+<p>Where neither gives a value, the panel says <strong>One write may cross the whole
+range.</strong> Choose a range that the machine can take in one move.</p>
+<p>What to know before you set one:</p>
+<ul class="simple">
+<li><p><strong>The readback decides when the next write goes out.</strong> It has to come within
+the knob’s <code class="docutils literal notranslate"><span class="pre">readback_tolerance</span></code>, one step unless a file says otherwise. Keep it
+well below the largest change, or the next write does not wait for the power
+supply to move. A knob made in the form is read back on its setpoint channel, so
+it never waits for the supply: <a class="reference internal" href="#when-to-use-a-file-instead">use a file</a> for that.</p></li>
+<li><p><strong>The run makes more writes.</strong> The review shows the most it may need. One
+approval can cover only so many, and fewer the more knobs the run has. A draft
+that needs more is refused with both numbers: run fewer evaluations, or narrow
+the ranges.</p></li>
+<li><p><strong>The run takes longer.</strong> Its approval expires after eight hours. The run then
+ends, and the knobs may be between two points.</p></li>
+<li><p><strong>A change in the limits needs a new review.</strong> If the largest change is no
+longer the one the draft shows, the start is refused. Open <strong>Edit draft</strong>, save
+it and review it.</p></li>
+<li><p><strong>Plugins move a knob in one write.</strong> On an environment from a plugin, a run
+may not search a range wider than the largest change the plugin states for the
+knob.</p></li>
+</ul>
 </section>
 <section id="change-copy-or-delete-one">
 <h2>Change, copy or delete one<a class="headerlink" href="#change-copy-or-delete-one" title="Link to this heading">#</a></h2>
@@ -747,7 +799,8 @@ on its setpoint channel, so a run does not notice a power supply that did not
 follow. A file names a <code class="docutils literal notranslate"><span class="pre">readback</span></code> channel, and the run waits for it.</p></li>
 <li><p><strong>The machine needs time to settle.</strong> With an environment made in the form,
 the measurement is read as soon as the readback agrees. A file can add a wait
-after each write with <code class="docutils literal notranslate"><span class="pre">settle_seconds</span></code>.</p></li>
+with <code class="docutils literal notranslate"><span class="pre">settle_seconds</span></code>. The run waits once at each point, before it measures,
+and not after the writes on the way there.</p></li>
 <li><p><strong>You want presets</strong>, named run setups to start from.</p></li>
 </ul>
 <p>A copy of a file keeps all three, and the form can then change its channels and
@@ -816,6 +869,7 @@ ranges. <a class="reference internal" href="../../reference/configuration/profil
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#before-you-start">Before you start</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#create-one">Create one</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#what-the-limits-say">What the limits say</a></li>
+<li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#the-largest-change-per-write">The largest change per write</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#change-copy-or-delete-one">Change, copy or delete one</a></li>
 <li class="toc-h2 nav-item toc-entry"><a class="reference internal nav-link" href="#when-to-use-a-file-instead">When to use a file instead</a></li>
 </ul>

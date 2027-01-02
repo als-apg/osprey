@@ -698,7 +698,8 @@ below a value. A point that breaks it does not count as a best point.</p>
 ones you want left alone. Open a knob to narrow its range with <strong>From</strong> and
 <strong>To</strong>, or to change its <strong>Step</strong>. The range has to include the present
 setpoint, or the run will not start. The panel shows what
-<a class="reference internal" href="environments.html#optimizer-channel-limits"><span class="std std-ref">the channel limits allow</span></a> for each knob.</p></li>
+<a class="reference internal" href="environments.html#optimizer-channel-limits"><span class="std std-ref">the channel limits allow</span></a> for each knob, and
+its <a class="reference internal" href="environments.html#optimizer-largest-change"><span class="std std-ref">largest change per write</span></a>.</p></li>
 <li><p>Open <strong>Search</strong> and set the <strong>Method</strong> to <strong>Bayesian (EI)</strong>, which picks
 each point from the readings so far. The default, <strong>Random search</strong>, does
 not learn from them. Keep 20 <strong>Iterations</strong>. With one knob, the panel then
@@ -736,11 +737,11 @@ something without changing the machine for good.</p></td>
 <section id="review-and-start">
 <h3>Review and start<a class="headerlink" href="#review-and-start" title="Link to this heading">#</a></h3>
 <p>The review shows the draft as it is stored: what the run does to the machine,
-each knob with its range and present value, and the limits on that target. A
-run on <strong>Live</strong> is marked <strong>Real machine</strong>.</p>
-<p>Read the ranges first, because the run may write any value on the grid inside
-them. <strong>Edit draft</strong> goes back to the set-up. When the draft is right, click
-<strong>Start run</strong>.</p>
+each knob with its range and present value, its largest change per write if it
+has one, the most writes the run may need, and the limits on that target. A run
+on <strong>Live</strong> is marked <strong>Real machine</strong>.</p>
+<p>Read the ranges first, because the run may write any value inside them. <strong>Edit
+draft</strong> goes back to the set-up. When the draft is right, click <strong>Start run</strong>.</p>
 <p>If the draft changed after you were shown it, <strong>Start run</strong> is held until you
 confirm <strong>I have looked at the new version</strong>. An unstarted draft is kept for 10
 minutes after its last save. Only one run can be under way at a time.</p>
@@ -750,6 +751,9 @@ minutes after its last save. Only one run can be under way at a time.</p>
 <p>The run now asks for a <a class="reference internal" href="../web-terminal/operate.html#web-terminal-approve-program"><span class="std std-ref">write authorization</span></a>:
 these channels, inside these ranges, this many writes. The example asks for 23
 writes, one for each evaluation and one to apply the best point.</p>
+<p>With a largest change per write, each of these moves may take several writes,
+and the request names the most the run may need. If the range is ten times the
+largest change, the example asks for 276. The run usually makes fewer.</p>
 <p>Click <strong>Review write request</strong> in the panel, check the request in the web
 terminal’s dialog, and click <strong>Approve</strong>. The approval covers every write of the
 run, so you are not asked again. If you click <strong>Decline</strong>, the run ends and
@@ -765,12 +769,14 @@ best so far, the value before the run and where each knob is.</p>
 <ul class="simple">
 <li><p><strong>Pause</strong> lets a step under way finish. If the initial samples are not done,
 the run takes the rest of them first. <strong>Resume</strong> carries on.</p></li>
-<li><p><strong>Cancel run</strong> asks once more, then stops the run.</p></li>
+<li><p><strong>Cancel run</strong> asks once more, then stops the run, also on the way between two
+points.</p></li>
 </ul>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
 <p>A run that is cancelled or fails does not put anything back, whatever you
-chose under <strong>When it ends</strong>. The machine keeps the last point written.</p>
+chose under <strong>When it ends</strong>. The machine keeps the last setpoints written,
+which can lie between two points.</p>
 </div>
 </section>
 <section id="read-the-result">
@@ -779,6 +785,10 @@ chose under <strong>When it ends</strong>. The machine keeps the last point writ
 <strong>Objective</strong>, <strong>Knobs</strong> and <strong>Evaluations</strong> show the same run as a chart, as
 the start, best and end value of each knob, and as a table. <strong>Compare with…</strong>
 draws an earlier run with the same environment and objective behind this one.</p>
+<p>If a run with a largest change per write stopped on the way to a point, the panel
+gives the last value written to each knob, and says so where a write may or may
+not have landed. If it says <strong>Check the machine</strong>, it does not know where the run
+left the knobs.</p>
 <p><strong>Run again</strong> makes a new draft from the same settings and starts nothing. Past
 runs stay in the list on the left. Right-click one for <strong>Download data</strong> and
 <strong>Remove from history</strong>, which only takes the run off your list.</p>
@@ -790,8 +800,12 @@ runs stay in the list on the left. Right-click one for <strong>Download data</st
 you want the starting values back, choose <strong>Restore start</strong>.</p>
 <p>After any other end, read the starting values in the run’s <strong>Knobs</strong> view, or
 ask the agent, which can show what a restore would write. Then set them as you
-would any other setpoint. The optimizer service can also write them back in one
-step for a program that has its token (<a class="reference internal" href="../../reference/configuration/profile.html#profile-optimizer"><span class="std std-ref">optimizer</span></a>).</p>
+would any other setpoint. An environment’s largest change per write does not
+apply there, so go in small steps yourself where the machine needs it.</p>
+<p>The optimizer service can also write the starting values back, for a program that
+has its token (<a class="reference internal" href="../../reference/configuration/profile.html#profile-optimizer"><span class="std std-ref">optimizer</span></a>). A knob with a largest change per write
+then goes back in several writes. Do not start a run while a program sets knobs
+this way: the optimizer does not refuse it.</p>
 </section>
 <section id="let-the-agent-prepare-a-run">
 <h2>Let the agent prepare a run<a class="headerlink" href="#let-the-agent-prepare-a-run" title="Link to this heading">#</a></h2>
