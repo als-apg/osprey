@@ -65,6 +65,10 @@ class OpenAIProviderAdapter(LiteLLMDelegatingProvider):
     # OpenAI's API takes max_completion_tokens on every chat model and refuses
     # max_tokens on its reasoning models, whichever generation LiteLLM knows.
     max_tokens_param = "max_completion_tokens"
+    # The GPT-6 reasoning models take tool calls only on /v1/responses, and
+    # refuse reasoning effort `none`, the one setting that lets Chat
+    # Completions carry them; the translation proxy calls Responses.
+    openai_route = "responses"
 
     @classmethod
     def accepts_temperature(cls, model_id: str) -> bool:

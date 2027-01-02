@@ -9,7 +9,7 @@ import json
 import random
 import re
 import string
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 
@@ -104,39 +104,55 @@ def anthropic_to_openai_request(
 
     if body.get("max_tokens"):
         openai_body[max_tokens_param] = body["max_tokens"]
+    _add_sampling(body, openai_body, notes, accepts_temperature=accepts_temperature)
+    if body.get("stop_sequences"):
+        openai_body["stop"] = body["stop_sequences"]
+    if tools:
+        openai_body["tools"] = tools
+    tool_choice = _tool_choice(
+        body.get("tool_choice"), lambda name: {"type": "function", "function": {"name": name}}
+    )
+    if tool_choice is not None:
+        openai_body["tool_choice"] = tool_choice
+
+    return TranslatedRequest(
+        openai_body, frozenset(notes.dropped), notes.images_sent, _tool_schemas(body)
+    )
+
+
+def _add_sampling(body: dict, out: dict, notes: _Notes, *, accepts_temperature: bool) -> None:
+    """Copy the request's temperature and top_p into *out*; note what is left out."""
     if body.get("temperature") is not None:
         if accepts_temperature:
-            openai_body["temperature"] = body["temperature"]
+            out["temperature"] = body["temperature"]
         else:
             notes.dropped.add("temperature")
     thinking = body.get("thinking")
     if isinstance(thinking, dict) and thinking.get("type") != "disabled":
         notes.dropped.add("thinking")
     if body.get("top_p") is not None:
-        openai_body["top_p"] = body["top_p"]
-    if body.get("stop_sequences"):
-        openai_body["stop"] = body["stop_sequences"]
-    if tools:
-        openai_body["tools"] = tools
+        out["top_p"] = body["top_p"]
 
-    # tool_choice mapping
-    tc = body.get("tool_choice")
-    if tc and isinstance(tc, dict):
-        tc_type = tc.get("type")
-        if tc_type == "auto":
-            openai_body["tool_choice"] = "auto"
-        elif tc_type == "any":
-            openai_body["tool_choice"] = "required"
-        elif tc_type == "tool":
-            openai_body["tool_choice"] = {
-                "type": "function",
-                "function": {"name": tc.get("name", "")},
-            }
 
-    tool_schemas = {
+def _tool_choice(tc, named: Callable[[str], dict]) -> str | dict | None:
+    """An Anthropic ``tool_choice`` as OpenAI's; *named* builds the one for a named tool."""
+    if not isinstance(tc, dict):
+        return None
+    tc_type = tc.get("type")
+    if tc_type == "auto":
+        return "auto"
+    if tc_type == "any":
+        return "required"
+    if tc_type == "tool":
+        return named(tc.get("name", ""))
+    return None
+
+
+def _tool_schemas(body: dict) -> dict[str, dict]:
+    """Each tool the request offers: its name → its input schema."""
+    return {
         tool.get("name", ""): tool.get("input_schema") or {} for tool in body.get("tools") or []
     }
-    return TranslatedRequest(openai_body, frozenset(notes.dropped), notes.images_sent, tool_schemas)
 
 
 def _system_text(content: str | list | None) -> str:
@@ -156,11 +172,35 @@ def _convert_messages(
 ) -> list[dict]:
     """Convert Anthropic message array to OpenAI message array.
 
-    Every system text, the top-level ``system`` first, goes into one leading
-    system message. Some chat templates render every tool definition once per
-    system message, so a second system message doubles the prompt.
+    Every system text goes into one leading system message. Some chat
+    templates render every tool definition once per system message, so a
+    second system message doubles the prompt.
     """
-    openai_messages: list[dict] = []
+    system_text, openai_messages = _walk_messages(
+        anthropic_messages,
+        system,
+        notes,
+        user=_convert_user_message,
+        assistant=_convert_assistant_message,
+    )
+    if system_text:
+        openai_messages.insert(0, {"role": "system", "content": system_text})
+    return openai_messages
+
+
+def _walk_messages(
+    anthropic_messages: list[dict],
+    system: str | list | None,
+    notes: _Notes,
+    *,
+    user: Callable[[object, _Notes], list[dict]],
+    assistant: Callable[[object, _Notes], list[dict]],
+) -> tuple[str, list[dict]]:
+    """The joined system text, and each message converted by *user* or *assistant*.
+
+    The top-level ``system`` comes first in the system text.
+    """
+    items: list[dict] = []
     system_texts = [_system_text(system)] if system else []
 
     for msg in anthropic_messages:
@@ -168,20 +208,17 @@ def _convert_messages(
         content = msg.get("content")
 
         if role == "user":
-            openai_messages.extend(_convert_user_message(content, notes))
+            items.extend(user(content, notes))
         elif role == "assistant":
-            openai_messages.extend(_convert_assistant_message(content, notes))
+            items.extend(assistant(content, notes))
         elif role == "system":
             # The Anthropic API carries the system prompt in the top-level
             # ``system`` field, but some clients put a ``role: system`` entry in
-            # the array. Hoist it into the system message rather than dropping
+            # the array. Hoist it into the system text rather than dropping
             # it on the floor and silently losing the instruction.
             system_texts.append(_system_text(content))
 
-    system_text = "\n\n".join(t for t in system_texts if t)
-    if system_text:
-        openai_messages.insert(0, {"role": "system", "content": system_text})
-    return openai_messages
+    return "\n\n".join(t for t in system_texts if t), items
 
 
 def _image_part(block: dict, notes: _Notes) -> dict | str:
@@ -373,36 +410,56 @@ def openai_to_anthropic_response(
     # Tool calls
     for tc in message.get("tool_calls") or []:
         func = tc.get("function", {})
-        try:
-            input_data = json.loads(func.get("arguments", "{}"))
-        except json.JSONDecodeError:
-            input_data = {"raw": func.get("arguments", "")}
-        schema = (tool_schemas or {}).get(func.get("name", ""))
-        if schema is not None and isinstance(input_data, dict):
-            input_data = coerce_tool_input(input_data, schema)
         content_blocks.append(
-            {
-                "type": "tool_use",
-                "id": tc.get("id", _gen_id("toolu_")),
-                "name": func.get("name", ""),
-                "input": input_data,
-            }
+            _tool_use_block(
+                tc.get("id", _gen_id("toolu_")),
+                func.get("name", ""),
+                func.get("arguments", "{}"),
+                tool_schemas,
+            )
         )
 
     usage = openai_resp.get("usage", {})
+    return _anthropic_message(
+        content_blocks,
+        model,
+        _FINISH_REASON_MAP.get(finish, "end_turn"),
+        usage.get("prompt_tokens", 0),
+        usage.get("completion_tokens", 0),
+    )
 
+
+def _tool_use_block(
+    tool_id: str, name: str, arguments: str, tool_schemas: Mapping[str, dict] | None
+) -> dict:
+    """A tool call's JSON *arguments* as an Anthropic ``tool_use`` block, coerced to its schema."""
+    try:
+        input_data = json.loads(arguments)
+    except json.JSONDecodeError:
+        input_data = {"raw": arguments}
+    schema = (tool_schemas or {}).get(name)
+    if schema is not None and isinstance(input_data, dict):
+        input_data = coerce_tool_input(input_data, schema)
+    return {"type": "tool_use", "id": tool_id, "name": name, "input": input_data}
+
+
+def _anthropic_message(
+    content_blocks: list[dict],
+    model: str,
+    stop_reason: str,
+    input_tokens: int,
+    output_tokens: int,
+) -> dict:
+    """An Anthropic Messages response carrying *content_blocks*."""
     return {
         "id": _gen_id("msg_"),
         "type": "message",
         "role": "assistant",
         "content": content_blocks or [{"type": "text", "text": ""}],
         "model": model,
-        "stop_reason": _FINISH_REASON_MAP.get(finish, "end_turn"),
+        "stop_reason": stop_reason,
         "stop_sequence": None,
-        "usage": {
-            "input_tokens": usage.get("prompt_tokens", 0),
-            "output_tokens": usage.get("completion_tokens", 0),
-        },
+        "usage": {"input_tokens": input_tokens, "output_tokens": output_tokens},
     }
 
 
