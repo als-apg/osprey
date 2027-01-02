@@ -32,6 +32,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from osprey.health.models import CheckResult, Status
+from osprey.utils.direct_httpx import DirectAsyncClient
 
 if TYPE_CHECKING:
     from osprey.health.core import CategoryCallable
@@ -75,8 +76,8 @@ def dispatch(
         base_url = _dispatcher_url(cfg)
         if base_url is None:
             return []
-        async with httpx.AsyncClient(
-            base_url=base_url, timeout=_TIMEOUT_S, transport=transport, trust_env=False
+        async with DirectAsyncClient(
+            base_url=base_url, timeout=_TIMEOUT_S, transport=transport
         ) as client:
             pool = await _pool_row(client)
             if pool.status is not Status.OK:

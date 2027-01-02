@@ -97,7 +97,7 @@ def _patched_worker_client(transport: httpx.MockTransport):
             kwargs.setdefault("transport", transport)
             super().__init__(**kwargs)
 
-    return patch("osprey.dispatch.worker_client.httpx.AsyncClient", PatchedClient)
+    return patch("osprey.dispatch.worker_client.DirectAsyncClient", PatchedClient)
 
 
 def _retrying_trigger(name: str = "deploy") -> TriggerConfig:

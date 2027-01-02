@@ -39,6 +39,7 @@ from osprey.interfaces._app_setup import configure_interface_app
 from osprey.interfaces._media_types import PinnedTypeStaticFiles
 from osprey.interfaces.optimizer_web import channels, hidden_runs, knob_history, read_proxy, relay
 from osprey.optimizer_connection import OPTIMIZER_TIMEOUT_S, optimizer_url
+from osprey.utils.direct_httpx import DirectAsyncClient
 
 _PANELS_ROOT = Path(__file__).parent / "panels"
 
@@ -83,7 +84,7 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # Launched as `uvicorn ...:app`, bypassing every Osprey entry point.
     configure_logging()
 
-    client = httpx.AsyncClient(timeout=_CLIENT_TIMEOUT, limits=_CLIENT_LIMITS, trust_env=False)
+    client = DirectAsyncClient(timeout=_CLIENT_TIMEOUT, limits=_CLIENT_LIMITS)
     _app.state.client = client
     _app.state.optimizer_url = resolve_service_url()
     # The knob histories of the runs the panel opens first, read in a task of

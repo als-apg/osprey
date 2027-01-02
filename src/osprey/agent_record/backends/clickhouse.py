@@ -66,6 +66,7 @@ from osprey.agent_record.contract import (
     state_time,
 )
 from osprey.agent_record.credentials import CLICKHOUSE_USER
+from osprey.utils.direct_httpx import DirectClient
 
 BACKEND_NAME = "clickhouse"
 
@@ -135,9 +136,7 @@ class ClickHouseBackend:
         self._user = user
         self._password = password
         self._owns_client = client is None
-        self._client = (
-            client if client is not None else httpx.Client(timeout=_TIMEOUT_S, trust_env=False)
-        )
+        self._client = client if client is not None else DirectClient(timeout=_TIMEOUT_S)
         self._lock = threading.Lock()
         self._stamped: datetime | None = None
         self._version = 0

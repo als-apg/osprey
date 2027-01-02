@@ -57,6 +57,7 @@ from osprey.bluesky_bridge_connection import (
 from osprey.mcp_server.bluesky.lanes import REASON_UNKNOWN_LANE, resolve_lane_situation
 from osprey.mcp_server.errors import make_error
 from osprey.utils.call_attribution import CONVERSATION_HEADER, TOOL_USE_HEADER
+from osprey.utils.direct_httpx import DirectClient
 from osprey.utils.owner_header import OWNER_HEADER
 from osprey_connectors import posture_store
 
@@ -316,13 +317,10 @@ def _request_json(
         make_error(REASON_UNKNOWN_LANE, str(exc), _UNKNOWN_LANE_HINTS)
     url = f"{base_url}{path}"
     try:
-        resp = httpx.request(
-            method,
-            url,
-            timeout=_TIMEOUT if timeout is None else timeout,
-            trust_env=False,
-            **kwargs,
-        )
+        with DirectClient() as client:
+            resp = client.request(
+                method, url, timeout=_TIMEOUT if timeout is None else timeout, **kwargs
+            )
     except httpx.HTTPError as exc:
         make_error(
             "bluesky_bridge_unreachable",

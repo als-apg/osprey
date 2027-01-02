@@ -30,7 +30,7 @@ def _patched_client(transport: httpx.MockTransport):
             kwargs["transport"] = transport
             super().__init__(**kwargs)
 
-    return patch("osprey.dispatch.worker_client.httpx.AsyncClient", PatchedClient)
+    return patch("osprey.dispatch.worker_client.DirectAsyncClient", PatchedClient)
 
 
 def _mock_transport(status_code: int = 200, body: dict | None = None) -> httpx.MockTransport:
@@ -72,7 +72,7 @@ async def test_successful_dispatch_returns_response_dict():
             kwargs["transport"] = transport
             super().__init__(**kwargs)
 
-    with patch("osprey.dispatch.worker_client.httpx.AsyncClient", PatchedClient):
+    with patch("osprey.dispatch.worker_client.DirectAsyncClient", PatchedClient):
         result = await dispatch_to_worker(
             url="http://dispatch-worker-1:9190",
             prompt="show beam current",
@@ -96,7 +96,7 @@ async def test_connection_error_raises_dispatch_error():
             kwargs["transport"] = transport
             super().__init__(**kwargs)
 
-    with patch("osprey.dispatch.worker_client.httpx.AsyncClient", PatchedClient):
+    with patch("osprey.dispatch.worker_client.DirectAsyncClient", PatchedClient):
         with pytest.raises(WorkerUnreachableError, match="Connection error"):
             await dispatch_to_worker(
                 url="http://unreachable:9999",
@@ -116,7 +116,7 @@ async def test_http_401_raises_worker_auth_rejected_error():
             kwargs["transport"] = transport
             super().__init__(**kwargs)
 
-    with patch("osprey.dispatch.worker_client.httpx.AsyncClient", PatchedClient):
+    with patch("osprey.dispatch.worker_client.DirectAsyncClient", PatchedClient):
         with pytest.raises(WorkerAuthRejectedError, match="Unauthorized"):
             await dispatch_to_worker(
                 url="http://worker:9190",
@@ -139,7 +139,7 @@ async def test_timeout_raises_worker_unreachable_error():
             kwargs["transport"] = transport
             super().__init__(**kwargs)
 
-    with patch("osprey.dispatch.worker_client.httpx.AsyncClient", PatchedClient):
+    with patch("osprey.dispatch.worker_client.DirectAsyncClient", PatchedClient):
         with pytest.raises(WorkerUnreachableError, match="Timeout"):
             await dispatch_to_worker(
                 url="http://worker:9190",
@@ -171,7 +171,7 @@ async def test_bearer_token_sent_in_headers():
             kwargs["transport"] = transport
             super().__init__(**kwargs)
 
-    with patch("osprey.dispatch.worker_client.httpx.AsyncClient", PatchedClient):
+    with patch("osprey.dispatch.worker_client.DirectAsyncClient", PatchedClient):
         await dispatch_to_worker(
             url="http://worker:9190",
             prompt="test",
@@ -257,7 +257,7 @@ async def test_non_401_http_error_raises_typed_worker_error_without_body():
             kwargs["transport"] = transport
             super().__init__(**kwargs)
 
-    with patch("osprey.dispatch.worker_client.httpx.AsyncClient", PatchedClient):
+    with patch("osprey.dispatch.worker_client.DirectAsyncClient", PatchedClient):
         with pytest.raises(WorkerUnavailableError) as exc_info:
             await dispatch_to_worker(
                 url="http://dispatch-worker-1:9190",
@@ -282,7 +282,7 @@ async def test_401_still_raises_auth_error():
             kwargs["transport"] = transport
             super().__init__(**kwargs)
 
-    with patch("osprey.dispatch.worker_client.httpx.AsyncClient", PatchedClient):
+    with patch("osprey.dispatch.worker_client.DirectAsyncClient", PatchedClient):
         with pytest.raises(WorkerAuthRejectedError):
             await dispatch_to_worker(
                 url="http://dispatch-worker-1:9190",

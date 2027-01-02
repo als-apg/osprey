@@ -167,8 +167,11 @@ def _jobs_state(url: str) -> tuple[bool, str]:
     """``(ready, why not)`` of the record's start-up job run, from ``GET /health``."""
     import httpx
 
+    from osprey.utils.direct_httpx import DirectClient
+
     try:
-        response = httpx.get(f"{url}/health", timeout=_PROBE_TIMEOUT_S, trust_env=False)
+        with DirectClient(timeout=_PROBE_TIMEOUT_S) as client:
+            response = client.get(f"{url}/health")
     except httpx.HTTPError as exc:
         return False, f"agent-record is unreachable: {type(exc).__name__}: {exc}"
     try:

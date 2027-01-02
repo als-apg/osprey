@@ -12,7 +12,7 @@ class DirectConnect(connect):
 
     ``websockets`` takes a proxy from the environment unless told otherwise. The
     servers of a deployment are on this host or its container network, as for the
-    HTTP clients that reach them with ``trust_env=False``, and a proxy that grants
+    HTTP clients of :mod:`osprey.utils.direct_httpx`, and a proxy that grants
     the tunnel reads every credential in the handshake.
 
     Args:

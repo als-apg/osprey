@@ -50,6 +50,7 @@ which is a URL and a launch token, and a mock one layer higher would hide both.
 from __future__ import annotations
 
 import json
+from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import Any
 
@@ -99,12 +100,10 @@ _BASELINE_TYPES = {"live": "epics", "va": "virtual_accelerator"}
 class _Bridges:
     """The lanes' HTTP endpoints, keyed by base URL.
 
-    Stands in for the ``httpx`` module inside the MCP server's HTTP boundary, so
+    Stands in for the ``httpx`` client inside the MCP server's HTTP boundary, so
     every request goes through the real URL resolution and carries the real
     per-lane launch token header.
     """
-
-    HTTPError = httpx.HTTPError
 
     def __init__(self, answers: dict[str, dict[str, Any]]) -> None:
         #: ``{base_url: {path: body}}`` — the body each lane answers with.
@@ -281,7 +280,7 @@ def deployment(tmp_path, monkeypatch):
                 second_key, second, revision=revisions[1], running=running == second_key
             )
         bridges = _Bridges(answers)
-        monkeypatch.setattr(f"{_CTX}.httpx", bridges)
+        monkeypatch.setattr(f"{_CTX}.DirectClient", lambda: nullcontext(bridges))
 
         initialize_server_context()
         return bridges
