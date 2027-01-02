@@ -755,10 +755,6 @@ def test_a_connector_host_exits_when_its_parent_changes(monkeypatch):
     assert host._parent_changed(1) is True
     assert host._parent_changed(5151) is True
 
-    # A supervisor that died before the record was taken left init recorded.
-    monkeypatch.setattr(host.os, "getppid", lambda: 1)
-    assert host._parent_changed(1) is True
-
 
 @pytest.mark.skipif(sys.platform != "linux", reason="PR_SET_CHILD_SUBREAPER is Linux-only")
 def test_a_connector_host_handed_to_a_subreaper_exits(tmp_path):

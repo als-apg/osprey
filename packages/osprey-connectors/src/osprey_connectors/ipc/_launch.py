@@ -23,7 +23,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from osprey_connectors.dotenv import ENV_CHAIN_APPLIED_ENV
-from osprey_connectors.ipc._host import EPICS_ENV_PREFIXES, START_MARKS_FD_ENV
+from osprey_connectors.ipc._host import EPICS_ENV_PREFIXES, START_MARKS_FD_ENV, SUPERVISOR_PID_ENV
 from osprey_connectors.process import terminate
 
 if TYPE_CHECKING:
@@ -77,6 +77,10 @@ async def spawn_host(
 ) -> asyncio.subprocess.Process:
     """Launch one connector-host child with its frame pipes attached.
 
+    The child is told this process's PID in
+    :data:`~osprey_connectors.ipc._host.SUPERVISOR_PID_ENV`, so a supervisor
+    that is process 1 of its container is not taken for init.
+
     Args:
         python: The interpreter to run the child under.
         env: The child's environment, normally :func:`host_env`.
@@ -94,6 +98,7 @@ async def spawn_host(
             whatever their own failure type is.
     """
     child_env = dict(env)
+    child_env[SUPERVISOR_PID_ENV] = str(os.getpid())
     pass_fds: tuple[int, ...] = ()
     if start_marks_fd is not None:
         child_env[START_MARKS_FD_ENV] = str(start_marks_fd)

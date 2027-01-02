@@ -180,7 +180,10 @@ The child exits:
   reparented: the parent PID differs from the one recorded at start (init or a
   subreaper), because its parent died without closing the pipe. This holds
   because the child is spawned directly by its supervisor, with no wrapper
-  process between them; the recorded parent is the supervisor itself. A
+  process between them; the recorded parent is the supervisor itself. Process 1
+  is a live parent only for a supervisor that names itself as process 1 in
+  :data:`SUPERVISOR_PID_ENV`, as one running as its container's first process
+  does; otherwise it is init, holding a child whose supervisor is gone. A
   polling thread is used rather than a signal: ``PR_SET_PDEATHSIG`` does not
   exist on macOS and there is no ``/proc`` to watch, and a thread polling
   ``getppid()`` behaves identically on both platforms;
@@ -226,6 +229,7 @@ __all__ = [
     "PROXY_METHODS",
     "START_MARKS_FD_ENV",
     "START_PHASES",
+    "SUPERVISOR_PID_ENV",
     "main",
     "scrub_epics_env",
 ]
@@ -246,6 +250,10 @@ INIT_METHOD = "init"
 
 #: Names the inherited descriptor a child writes its start marks to.
 START_MARKS_FD_ENV = "OSPREY_CONNECTOR_HOST_START_MARKS_FD"
+
+#: Names the PID of the supervisor that launched the child, as that supervisor
+#: reads it.
+SUPERVISOR_PID_ENV = "OSPREY_CONNECTOR_HOST_SUPERVISOR_PID"
 
 #: The start marks a child writes, in the order it reaches them.
 START_PHASES = ("main", "init", "imports", "connected")
@@ -357,23 +365,34 @@ def _write_frame(fd: int, payload: bytes) -> None:
         view = view[os.write(fd, view) :]
 
 
-def _parent_changed(parent_pid: int) -> bool:
-    """Whether this process's parent is no longer *parent_pid*.
+def _record_parent() -> int | None:
+    """The PID of this child's supervisor, or ``None`` when it is already gone.
 
-    A parent of init counts as changed even when it is the one recorded: a
-    supervisor that died before the record was taken has already handed the
-    child to init, and a supervisor is never init itself.
+    A parent of 1 is either a supervisor that is process 1, or init holding a
+    child whose supervisor died before this look. Only the supervisor can tell
+    them apart, so 1 is recorded only when :data:`SUPERVISOR_PID_ENV` says 1.
+    The variable is removed as it is read: it describes this child alone.
     """
+    named = os.environ.pop(SUPERVISOR_PID_ENV, None)
     parent = os.getppid()
-    return parent != parent_pid or parent == 1
+    if parent == 1 and named != "1":
+        return None
+    return parent
 
 
-def _start_watchdog(interval: float = WATCHDOG_INTERVAL_S, *, parent_pid: int) -> threading.Thread:
+def _parent_changed(parent_pid: int | None) -> bool:
+    """Whether this process's parent is not the recorded *parent_pid*."""
+    return os.getppid() != parent_pid
+
+
+def _start_watchdog(
+    interval: float = WATCHDOG_INTERVAL_S, *, parent_pid: int | None
+) -> threading.Thread:
     """Start the daemon thread that exits when this process is orphaned.
 
     Args:
         interval: Seconds between polls.
-        parent_pid: The parent PID recorded at start.
+        parent_pid: What :func:`_record_parent` returned at start.
     """
 
     def _poll() -> None:
@@ -381,7 +400,7 @@ def _start_watchdog(interval: float = WATCHDOG_INTERVAL_S, *, parent_pid: int) -
             if _parent_changed(parent_pid):
                 logger.warning(
                     "connector host: parent %s is gone (now reparented to %s); exiting",
-                    parent_pid,
+                    "at start" if parent_pid is None else parent_pid,
                     os.getppid(),
                 )
                 _exit_now(EXIT_ORPHANED)
@@ -1007,7 +1026,7 @@ async def _run(channel_fd: int, marks: _StartMarks) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     """Entry point for ``python -m osprey_connectors.ipc._host``."""
-    parent = os.getppid()
+    parent = _record_parent()
     marks = _StartMarks()
     marks.mark("main")
     del argv  # the launch contract carries no arguments; config arrives on the wire
