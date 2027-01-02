@@ -13,6 +13,7 @@ from osprey_optimizer.api.job_control import cancel_with_reread
 from osprey_optimizer.api.job_tracker import ACTIVE_JOB_KEY, JobTracker
 from osprey_optimizer.models.enums import JobStatus
 from osprey_optimizer.models.protocols import JobStateReader, JobStateWriter
+from osprey_optimizer.models.state import KnobLeft, MoveReport
 from osprey_optimizer.models.types import Direction
 from osprey_optimizer.optimization.state import (
     OptimizationStateReader,
@@ -35,6 +36,14 @@ _TEST_JOB_ID = "test-job"
 _EXPECTED_PREFIX = state_prefix(_TEST_JOB_ID)
 
 _INTEG_JOB_ID = "integration-roundtrip"
+
+_REPORT = MoveReport(
+    known=True,
+    between_points=True,
+    cause="write_failed",
+    knobs=[KnobLeft(name="x", last_written=1.5, uncertain=True)],
+    detail="The move stopped.",
+)
 
 
 def _flush_job_state(job_id: str) -> None:
@@ -93,6 +102,18 @@ class TestOptimizationStateUnit:
                 "objective_direction",
                 None,
                 id="set_direction_none",
+            ),
+            pytest.param(
+                lambda w: w.set_interrupted_move(_REPORT),
+                "interrupted_move",
+                _REPORT,
+                id="set_interrupted_move",
+            ),
+            pytest.param(
+                lambda w: w.set_interrupted_move(None),
+                "interrupted_move",
+                None,
+                id="set_interrupted_move_none",
             ),
         ],
     )
@@ -206,6 +227,7 @@ class TestOptimizationStateReaderUnit:
             ("get_status", JobStatus.RUNNING),
             ("get_logs", "hello"),
             ("get_last_results_path", Path("/var/data/results/foo")),
+            ("get_interrupted_move", _REPORT),
         ],
     )
     def test_getter_returns_stored_value(
@@ -225,6 +247,7 @@ class TestOptimizationStateReaderUnit:
             ("get_last_results_path", None, "last_results_path"),
             ("get_data_version", 0, "data_version"),
             ("get_error_message", None, "error_message"),
+            ("get_interrupted_move", None, "interrupted_move"),
             ("get_objective_direction", None, "objective_direction"),
         ],
     )
@@ -457,6 +480,7 @@ class TestStateRoundTrip:
                 {"variables": {"x": {"units": "mm"}}, "observables": {"y": {"units": "A"}}},
             ),
             ("save_logs", "get_logs", "test log output"),
+            ("set_interrupted_move", "get_interrupted_move", _REPORT),
         ],
     )
     def test_round_trip(self, setter_name: str, getter_name: str, value: object):

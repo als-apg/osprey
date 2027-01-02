@@ -316,9 +316,13 @@ def set_environment_variables(
 ) -> None:
     """Apply variable settings to an environment on the named target.
 
-    The write goes out under a one-step write authorization for exactly these
-    values (:mod:`~osprey_optimizer.api.manual_authorization`), for the login
+    The write goes out under a write authorization of its own
+    (:mod:`~osprey_optimizer.api.manual_authorization`), for the login
     ``X-Osprey-Owner`` names; ``403`` while that login's switch is below allowed.
+
+    A knob farther from its value than its largest change per write gets there in
+    several writes, within this call. A move that stops on its way answers with an
+    error whose detail has ``interrupted_move``, where it left the knobs.
     """
     guard_environment_write(
         name, machine.target, tracker, registry, override_unhealthy=body.override_unhealthy
@@ -421,8 +425,8 @@ def evaluate_environment(
 ) -> EvaluateResponse:
     """Set variables and read observables in one transaction, on the named target.
 
-    The write is one step of a one-step write authorization, as for ``PUT
-    /variables``.
+    The knobs move as for ``PUT /variables``, under the same kind of
+    authorization and with the same answers.
     """
     guard_environment_write(
         name, machine.target, tracker, registry, override_unhealthy=body.override_unhealthy

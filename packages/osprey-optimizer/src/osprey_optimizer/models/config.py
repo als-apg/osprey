@@ -21,6 +21,32 @@ restoring its starting setpoints is the operator's call, through the results res
 endpoint."""
 
 
+BAYESIAN_ALGORITHMS = frozenset(
+    {
+        AlgorithmType.UPPER_CONFIDENCE_BOUND,
+        AlgorithmType.EXPECTED_IMPROVEMENT,
+        AlgorithmType.BAXUS,
+    }
+)
+"""The algorithms that fit a model: they use a pre-trained one and need seed points without it."""
+
+
+def initial_evaluations(
+    n_initial_samples: int | None, *, bayesian: bool, n_variables: int, model_file: str | None
+) -> int:
+    """How many points a run evaluates before its algorithm proposes any; at least one.
+
+    The first is where the machine stands. A number that is given is used. Without
+    one, a Bayesian algorithm with no pre-trained model gets one point more than it
+    has variables, at least two.
+    """
+    if n_initial_samples is not None:
+        return max(1, n_initial_samples)
+    if bayesian and not model_file:
+        return max(2, n_variables + 1)
+    return 1
+
+
 def machine_config(
     target: ControlTarget, execution_mode: ExecutionMode | None = None
 ) -> dict[str, Any]:
@@ -204,6 +230,21 @@ class OptimizationConfig(BaseModel):
             "Set by the service, which replaces any value sent."
         ),
     )
+    max_steps: dict[str, float | None] | None = Field(
+        default=None,
+        description=(
+            "The largest change per write of each tuned and held variable, null for one that has "
+            "none. A readonly run writes nothing, so it has none. "
+            "Set by the service, which replaces any value sent."
+        ),
+    )
+    writes: int | None = Field(
+        default=None,
+        description=(
+            "The most writes the run makes, each to all its variables at once; 0 for a readonly "
+            "run. Set by the service, which replaces any value sent."
+        ),
+    )
     surrogate_model: SurrogateModelType = SurrogateModelType.DEFAULT
     model_file: str | None = None
     algorithm_params: dict[str, Any] | None = Field(
@@ -253,6 +294,15 @@ class OptimizationConfig(BaseModel):
             self.environment_config = {}
 
         return self
+
+    def initial_evaluations(self) -> int:
+        """How many points a run of this resolved draft evaluates before its algorithm proposes any."""
+        return initial_evaluations(
+            self.n_initial_samples,
+            bayesian=self.algorithm in BAYESIAN_ALGORITHMS,
+            n_variables=len(self.variables or []),
+            model_file=self.model_file,
+        )
 
     def require_resolved(self) -> None:
         """Raise ``ValueError`` unless this config is a fully resolved draft.

@@ -333,6 +333,22 @@ describe('a new environment', () => {
     expect($('#opt-env-name').value).toBe('steering');
   });
 
+  test('a largest change per write is saved with its knob, and refused at its field', async () => {
+    const { w } = await newForm();
+    await fill();
+    const fold = () =>
+      /** @type {HTMLDetailsElement} */ (/** @type {unknown} */ ($('[data-row="k1"] details')));
+    expect(fold().open).toBe(false);
+    type('#opt-env-k1-max_step', '0.05');
+    const msg = "Value error, variable 'H:SP': max_step must be a finite positive number, got 0.05";
+    w.refusal = { status: 422, detail: [{ loc: ['body'], msg }] };
+    $('#opt-env-save').click();
+    await settle();
+    expect(changes(w)[0].body.variables['H:SP'].max_step).toBe(0.05);
+    expect(fold().open).toBe(true);
+    expect($('[data-field="k1:max_step"] .opt-field-issue').textContent).toContain('max_step must');
+  });
+
   test('a second press while a save is under way sends nothing', async () => {
     const { w } = await newForm();
     await fill();

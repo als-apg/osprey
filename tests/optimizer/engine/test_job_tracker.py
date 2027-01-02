@@ -19,6 +19,7 @@ import os
 import signal
 import time
 from collections.abc import Generator
+from pathlib import Path
 from unittest.mock import MagicMock, call, patch
 
 import pytest
@@ -55,6 +56,7 @@ from osprey_optimizer.api.job_tracker import (
 from osprey_optimizer.api.optimization_status import build_optimization_response
 from osprey_optimizer.models.enums import JobStatus, JobType
 from osprey_optimizer.models.exceptions import CancellationError
+from osprey_optimizer.models.state import MoveReport
 from osprey_optimizer.optimization.state import get_optimization_writer
 from osprey_optimizer.utils import cancellation
 from osprey_optimizer.utils.cancellation import get_cancellation_token
@@ -82,6 +84,10 @@ from . import _shutdown_workers
 
 _JC = "osprey_optimizer.api.job_control"
 _JS = "osprey_optimizer.api.job_status"
+
+_REPORT = MoveReport(
+    known=True, between_points=True, cause="cancelled", knobs=[], detail="The move stopped."
+)
 
 
 def meta_json(
@@ -440,6 +446,7 @@ class TestJobLifecycle:
             f"{state_prefix('job-1')}:error_message",
             ACTIVE_JOB_KEY,
             CURRENT_JOB_KEY,
+            f"{state_prefix('job-1')}:interrupted_move",
         ]
         args = record_call.kwargs["args"]
         assert args[0] == "job-1"
@@ -898,6 +905,43 @@ class TestEndJobIntegration:
 
         assert get_optimization_writer(job).get_status() == JobStatus.RUNNING
 
+    @pytest.mark.parametrize("cleared", [True, False], ids=["cleared at the start", "never set"])
+    def test_an_end_stores_the_report_it_is_given(self, tracker: JobTracker, cleared: bool):
+        job = _launched("end-report")
+        writer = get_optimization_writer(job)
+        if cleared:
+            writer.set_interrupted_move(None)
+
+        lost = MoveReport.worker_ended()
+        assert tracker.end_job(job, JobStatus.ERROR, "gone", interrupted_move=lost) is JobEnd.ENDED
+
+        assert writer.get_interrupted_move() == lost
+        ttl = get_redis_client(binary=False).ttl(f"{state_prefix(job)}:interrupted_move")
+        assert RUNNING_STATE_TTL_SECONDS < ttl <= TERMINAL_STATE_TTL_SECONDS
+
+    def test_an_end_keeps_the_report_the_worker_stored(self, tracker: JobTracker):
+        job = _launched("end-report-kept")
+        writer = get_optimization_writer(job)
+        writer.set_interrupted_move(_REPORT)
+
+        lost = MoveReport.worker_ended()
+        assert tracker.end_job(job, JobStatus.ERROR, "gone", interrupted_move=lost) is JobEnd.ENDED
+
+        assert writer.get_interrupted_move() == _REPORT
+
+    def test_a_job_that_has_its_outcome_gets_no_report(self, tracker: JobTracker):
+        job = _launched("end-report-late")
+        writer = get_optimization_writer(job)
+        writer.set_status(JobStatus.COMPLETED)
+
+        lost = MoveReport.worker_ended()
+        outcomes = [
+            tracker.end_job(job, JobStatus.ERROR, "late", interrupted_move=lost) for _ in range(2)
+        ]
+
+        assert outcomes == [JobEnd.RECORD_COMPLETED, JobEnd.ALREADY_ENDED]
+        assert writer.get_interrupted_move() is None
+
 
 def _age_to(job_id: str, seconds: int) -> list[str]:
     """Leave every key of the job ``seconds`` to live, as after that much of its hour."""
@@ -1188,6 +1232,18 @@ def _armed_watch(job_id: str) -> None:
     job_control._watches[job_id] = job_control._WorkerWatch(thread=MagicMock())
 
 
+@pytest.fixture
+def lost_run(tmp_path) -> Generator[MagicMock, None, None]:
+    """The state job_control reads of a job whose worker is gone: never granted its writes."""
+    reader = MagicMock()
+    reader.get_write_authorization.return_value = None
+    reader.get_interrupted_move.return_value = None
+    reader.get_last_results_path.return_value = tmp_path
+    with patch(f"{_JC}.get_optimization_reader", return_value=reader):
+        yield reader
+
+
+@pytest.mark.usefixtures("lost_run")
 class TestWorkerWatch:
     """The launcher's watch of a worker it spawned (mocked collaborators)."""
 
@@ -1229,7 +1285,84 @@ class TestWorkerWatch:
         end_exited_worker_job(tracker, "j1", process)
         end_exited_worker_job(tracker, "j1", process)
 
-        tracker.end_job.assert_called_once_with("j1", JobStatus.ERROR, WORKER_EXITED_MESSAGE)
+        tracker.end_job.assert_called_once_with(
+            "j1", JobStatus.ERROR, WORKER_EXITED_MESSAGE, interrupted_move=None
+        )
+
+    @pytest.mark.parametrize(
+        ("authorization", "lost"),
+        [
+            pytest.param(None, False, id="never asked"),
+            pytest.param({"state": "requesting", "id": None, "approver": None}, False, id="asking"),
+            pytest.param({"state": "awaiting", "id": "r", "approver": None}, False, id="waiting"),
+            pytest.param({"state": "granted", "id": "r", "approver": "web"}, True, id="held"),
+            pytest.param({"state": "ended", "id": "r", "approver": "web"}, True, id="held, ended"),
+        ],
+    )
+    @pytest.mark.parametrize("by", ["watch", "shutdown"])
+    @pytest.mark.usefixtures("shutdown_seams")
+    def test_a_run_lost_while_it_could_write_says_its_knobs_are_unknown(
+        self, lost_run, tmp_path, by, authorization, lost
+    ):
+        lost_run.get_write_authorization.return_value = authorization
+        tracker = MagicMock()
+
+        def end_job(*_args, interrupted_move):
+            lost_run.get_interrupted_move.return_value = interrupted_move
+            return JobEnd.ENDED
+
+        tracker.end_job.side_effect = end_job
+        process = _FakeProcess(exits_on="join", exitcode=-9)
+        if by == "watch":
+            process.join()
+            _armed_watch("j1")
+            end_exited_worker_job(tracker, "j1", process)
+        else:
+            _record("j1", process)
+            stop_launched_jobs(tracker, grace_s=0)
+
+        expected = MoveReport.worker_ended() if lost else None
+        tracker.end_job.assert_called_once()
+        assert tracker.end_job.call_args.kwargs == {"interrupted_move": expected}
+        kept = tmp_path / "interrupted_move.json"
+        assert kept.exists() is lost
+        if lost:
+            assert MoveReport.model_validate_json(kept.read_text()) == expected
+
+    def test_the_results_keep_the_report_the_worker_stored(self, lost_run, tmp_path):
+        lost_run.get_write_authorization.return_value = {"approver": "web"}
+        lost_run.get_interrupted_move.return_value = _REPORT
+        tracker = MagicMock()
+        tracker.end_job.return_value = JobEnd.ENDED
+        _armed_watch("j1")
+
+        end_exited_worker_job(tracker, "j1", _FakeProcess(exits_on="join"))
+
+        kept = (tmp_path / "interrupted_move.json").read_text()
+        assert MoveReport.model_validate_json(kept) == _REPORT
+
+    def test_a_job_that_had_ended_leaves_its_results_alone(self, lost_run, tmp_path):
+        lost_run.get_write_authorization.return_value = {"approver": "web"}
+        lost_run.get_interrupted_move.return_value = _REPORT
+        tracker = MagicMock()
+        tracker.end_job.return_value = JobEnd.ALREADY_ENDED
+        _armed_watch("j1")
+
+        end_exited_worker_job(tracker, "j1", _FakeProcess(exits_on="join"))
+
+        assert list(tmp_path.iterdir()) == []
+
+    def test_a_state_that_cannot_be_read_does_not_keep_the_job_from_ending(self, lost_run):
+        lost_run.get_write_authorization.side_effect = TypeError("corrupt")
+        tracker = MagicMock()
+        tracker.end_job.return_value = JobEnd.ENDED
+        _armed_watch("j1")
+
+        end_exited_worker_job(tracker, "j1", _FakeProcess(exits_on="join"))
+
+        tracker.end_job.assert_called_once_with(
+            "j1", JobStatus.ERROR, WORKER_EXITED_MESSAGE, interrupted_move=None
+        )
 
     def test_a_job_the_shutdown_took_is_left_to_the_shutdown(self, shutdown_seams):
         tracker = MagicMock()
@@ -1243,7 +1376,7 @@ class TestWorkerWatch:
         end_exited_worker_job(tracker, "j1", process)
 
         assert tracker.end_job.call_args_list == [
-            call("j1", JobStatus.CANCELLED, SHUTDOWN_KILLED_MESSAGE)
+            call("j1", JobStatus.CANCELLED, SHUTDOWN_KILLED_MESSAGE, interrupted_move=None)
         ]
 
     def test_a_failed_write_is_logged_and_not_raised(self, caplog):
@@ -1327,6 +1460,7 @@ def test_read_job_status_builds_response_from_meta_and_state() -> None:
     awaiting = {"state": "awaiting", "id": "req-1", "owner": "alice"}
     reader.get_write_authorization.return_value = awaiting
     reader.get_start_notice.return_value = "Nelder-Mead may not move"
+    reader.get_interrupted_move.return_value = _REPORT
     with patch(f"{_JS}.get_optimization_reader", return_value=reader) as create_state:
         resp = js.read_job_status(tracker, "job-1")
 
@@ -1342,6 +1476,7 @@ def test_read_job_status_builds_response_from_meta_and_state() -> None:
     assert resp.logs == "log line"
     # A run waiting on an approval says so on the plain read, not only with detail=.
     assert resp.write_authorization == awaiting
+    assert resp.interrupted_move == _REPORT
     # The start notice describes a draft: a running job no longer carries it.
     assert resp.start_notice is None
 
@@ -1357,6 +1492,7 @@ def test_read_job_status_carries_a_drafts_start_notice() -> None:
     reader.get_error_message.return_value = None
     reader.get_write_authorization.return_value = None
     reader.get_start_notice.return_value = "Nelder-Mead may not move"
+    reader.get_interrupted_move.return_value = None
     with patch(f"{_JS}.get_optimization_reader", return_value=reader):
         resp = js.read_job_status(tracker, "job-1")
     assert resp.start_notice == "Nelder-Mead may not move"
@@ -1579,6 +1715,7 @@ def _record(job_id: str, process: object) -> None:
     job_control._launched[job_id] = process  # type: ignore[assignment]
 
 
+@pytest.mark.usefixtures("lost_run")
 class TestStopLaunchedJobs:
     """Mocked collaborators: what the shutdown calls, and in what order."""
 
@@ -1621,7 +1758,9 @@ class TestStopLaunchedJobs:
 
         expected = ["join", "terminate"] + (["kill"] if exits_on == "kill" else [])
         assert process.calls == expected
-        tracker.end_job.assert_called_once_with("j1", JobStatus.CANCELLED, SHUTDOWN_KILLED_MESSAGE)
+        tracker.end_job.assert_called_once_with(
+            "j1", JobStatus.CANCELLED, SHUTDOWN_KILLED_MESSAGE, interrupted_move=None
+        )
 
     def test_worker_that_exits_without_an_outcome_ends_the_job_as_error(self, shutdown_seams):
         tracker = MagicMock()
@@ -1658,7 +1797,9 @@ class TestStopLaunchedJobs:
         stop_launched_jobs(tracker, grace_s=0)
 
         assert process.calls == ["join", "terminate"]
-        tracker.end_job.assert_called_once_with("j1", JobStatus.CANCELLED, SHUTDOWN_KILLED_MESSAGE)
+        tracker.end_job.assert_called_once_with(
+            "j1", JobStatus.CANCELLED, SHUTDOWN_KILLED_MESSAGE, interrupted_move=None
+        )
 
     def test_only_running_workers_are_stopped(self, shutdown_seams):
         tracker = MagicMock()
@@ -1873,9 +2014,16 @@ class TestStopLaunchedJobsIntegration:
         assert tracker.claim_active_job("next-job", 0)
 
 
-def _kill_mid_run(job_id: str) -> JobTracker:
-    """Launch a real worker, make it the current job, and SIGKILL it mid-run."""
+def _kill_mid_run(job_id: str, *, results_dir: Path | None = None) -> JobTracker:
+    """Launch a real worker, make it the current job, and SIGKILL it mid-run.
+
+    With *results_dir* its run held a write authorization and keeps its results there.
+    """
     tracker, process = _launch_worker(_shutdown_workers.cooperative_job, job_id)
+    if results_dir is not None:
+        writer = get_optimization_writer(job_id)
+        writer.set_write_authorization({"state": "granted", "id": "g", "approver": "web"})
+        writer.set_last_results_path(results_dir)
     tracker.set_current_job(job_id)
     os.kill(process.pid, signal.SIGKILL)
     process.join(30)
@@ -1914,6 +2062,18 @@ class TestWorkerWatchIntegration:
         assert str_client.get(ACTIVE_JOB_KEY) is None
         assert tracker.claim_active_job("next-job", 0)
         assert tracker.get_current_job() == job
+
+    def test_a_worker_killed_while_it_could_write_leaves_its_knobs_unknown(self, tmp_path):
+        job = "killed-while-writing"
+        tracker = _kill_mid_run(job, results_dir=tmp_path)
+
+        lost = MoveReport.worker_ended()
+        assert js.read_job_status(tracker, job).interrupted_move == lost
+        assert build_optimization_response(job, "full", tracker).interrupted_move == lost
+        kept = (tmp_path / "interrupted_move.json").read_text()
+        assert MoveReport.model_validate_json(kept) == lost
+        ttl = get_redis_client(binary=False).ttl(f"{state_prefix(job)}:interrupted_move")
+        assert RUNNING_STATE_TTL_SECONDS < ttl <= TERMINAL_STATE_TTL_SECONDS
 
     def test_a_worker_that_recorded_its_own_cancel_is_left_as_it_ended(self):
         job = "cancelled-then-exited"

@@ -14,6 +14,7 @@ from fastapi import HTTPException, status
 if TYPE_CHECKING:
     from osprey_optimizer.api.job_tracker import JobTracker
 
+from osprey_optimizer.api.manual_authorization import refused
 from osprey_optimizer.environments.spec import reason_of
 from osprey_optimizer.models.api import (
     EnvironmentDetails,
@@ -27,9 +28,14 @@ from osprey_optimizer.models.config import (
     Preset,
     machine_config,
 )
+from osprey_optimizer.models.exceptions import (
+    AuthorizationEndedError,
+    MoveInterrupted,
+    VariableOutOfBoundsError,
+    WriteRefusedError,
+)
 from osprey_optimizer.models.exceptions import ConnectionError as OptimizerConnectionError
 from osprey_optimizer.models.exceptions import TimeoutError as OptimizerTimeoutError
-from osprey_optimizer.models.exceptions import VariableOutOfBoundsError
 from osprey_optimizer.models.protocols import EnvironmentProtocol
 from osprey_optimizer.services.plugin_registry import EnvironmentRegistry
 
@@ -261,31 +267,58 @@ def write_errors(name: str, action: str) -> Iterator[None]:
 
     ``action`` names the write (e.g. ``"set variables"``) and is interpolated
     into the 500 detail. An out-of-bounds/unknown/non-finite value is a client
-    error (422); an unreachable or unresponsive control system is a 503.
+    error (422); a refused write is a 403, or a 409 for a lapsed lease, that names
+    its reason; an unreachable or unresponsive control system is a 503.
+
+    A move that stopped on its way answers with the status of what stopped it, and
+    its detail is an object: ``message``, ``interrupted_move`` (the
+    :class:`~osprey_optimizer.models.state.MoveReport`) and, for a refusal, ``reason``.
 
     Wrap only the control-system call; keep name validation before the block
     and value transforms after it so their errors are not misclassified.
     """
     try:
         yield
-    except VariableOutOfBoundsError as e:
-        # Unknown variable, out-of-bounds, or non-finite value: client error.
+    except MoveInterrupted as e:
+        answer = _write_failure(e.__cause__ or e, name, action, said=str(e))
+        detail = answer.detail if isinstance(answer.detail, dict) else {"message": str(e)}
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=str(e),
-        ) from e
-    except (OptimizerConnectionError, OptimizerTimeoutError) as e:
-        logger.exception("Control system unreachable while trying to %s on '%s'", action, name)
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"Control system unavailable: {e}",
+            status_code=answer.status_code,
+            detail={**detail, "interrupted_move": e.report.model_dump(mode="json")},
         ) from e
     except Exception as e:
-        logger.exception("Failed to %s on '%s'", action, name)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to {action}: {e}",
-        ) from e
+        raise _write_failure(e, name, action) from e
+
+
+def _write_failure(
+    error: BaseException, name: str, action: str, *, said: str | None = None
+) -> HTTPException:
+    """The answer to a write that failed with *error*; *said* replaces its words in a refusal."""
+    if isinstance(error, VariableOutOfBoundsError):
+        # Unknown variable, out-of-bounds, or non-finite value: client error.
+        return HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=str(error),
+        )
+    if isinstance(error, WriteRefusedError):
+        logger.warning("Refused to %s on '%s': %s", action, name, error)
+        if said is None:
+            # The other words of an ended authorization speak of a run.
+            said = error.detail if isinstance(error, AuthorizationEndedError) else str(error)
+        return refused(error.verdict_reason or error.reason, said)
+    if isinstance(error, (OptimizerConnectionError, OptimizerTimeoutError)):
+        logger.error(
+            "Control system unreachable while trying to %s on '%s'", action, name, exc_info=error
+        )
+        return HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Control system unavailable: {error}",
+        )
+    logger.error("Failed to %s on '%s'", action, name, exc_info=error)
+    return HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail=f"Failed to {action}: {error}",
+    )
 
 
 def validate_observable_names(names: list[str], env: EnvironmentProtocol) -> None:

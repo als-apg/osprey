@@ -255,8 +255,14 @@ def _load_plugin_class(name: str, entry_point: EntryPoint) -> type[EnvironmentPr
 class _FileEnvironment(ConnectorEnvironment):
     """An environment file as served, with the revision of the content it serves."""
 
-    def __init__(self, config: dict[str, Any], *, revision: str | None) -> None:
-        super().__init__(config)
+    def __init__(
+        self,
+        config: dict[str, Any],
+        *,
+        revision: str | None,
+        max_steps: Mapping[str, float | None] | None = None,
+    ) -> None:
+        super().__init__(config, max_steps=max_steps)
         self.content: EnvironmentFile = config["spec"]
         self.revision = revision
 
@@ -312,8 +318,14 @@ class EnvironmentSnapshot(BaseModel):
     content: EnvironmentFile | None
     """What the environment's file says; ``None`` for a plugin, which is code."""
 
-    def build(self, config: dict[str, Any]) -> EnvironmentProtocol:
+    def build(
+        self, config: dict[str, Any], *, max_steps: Mapping[str, float | None] | None = None
+    ) -> EnvironmentProtocol:
         """The environment, built from ``config`` as :meth:`EnvironmentRegistry.load_environment` does.
+
+        *max_steps* gives every knob its largest change per write; without it the
+        environment takes them from its own values and the channel limits. A plugin
+        states its own, so *max_steps* never reaches one.
 
         A plugin is built from the installed class, which may be another version
         by now: the caller compares what it relies on.
@@ -323,11 +335,21 @@ class EnvironmentSnapshot(BaseModel):
                 breaks a content rule.
         """
         if self.content is not None:
-            return _FileEnvironment({**config, "spec": self.content}, revision=self.revision)
+            return _FileEnvironment(
+                {**config, "spec": self.content}, revision=self.revision, max_steps=max_steps
+            )
         return _build_plugin(self.name, self._plugin_class(), config)
 
-    def build_checked(self, name: str, config: dict[str, Any]) -> EnvironmentProtocol:
+    def build_checked(
+        self,
+        name: str,
+        config: dict[str, Any],
+        *,
+        max_steps: Mapping[str, float | None] | None = None,
+    ) -> EnvironmentProtocol:
         """The run's environment, for the worker: an environment factory that knows one name.
+
+        The worker binds *max_steps*, as :meth:`build` takes it, from the reviewed draft.
 
         A plugin is compared at every build, the one for the run's last write
         included. A plugin that takes its ranges or largest steps from the channel
@@ -341,7 +363,7 @@ class EnvironmentSnapshot(BaseModel):
         """
         if name != self.name:
             raise ValueError(f"The run was checked on environment {self.name!r}, not {name!r}")
-        env = self.build(config)
+        env = self.build(config, max_steps=max_steps)
         if self.content is None:
             presets = _plugin_presets(name, self._plugin_class())
             if _plugin_revision(name, env, presets) != self.revision:

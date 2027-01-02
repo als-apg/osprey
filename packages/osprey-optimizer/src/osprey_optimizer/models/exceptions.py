@@ -3,6 +3,8 @@
 import functools
 from collections.abc import Callable
 
+from .state import MoveReport
+
 
 class OptimizerServiceError(Exception):
     """Base exception for optimizer errors."""
@@ -138,6 +140,22 @@ class MachineSettingsError(OptimizerServiceError):
     def __init__(self, message: str, *, failures: list[str]) -> None:
         super().__init__(message)
         self.failures = failures
+
+
+class MoveInterrupted(Exception):
+    """A move that takes several writes stopped before it was finished.
+
+    Raise it ``from`` the error that stopped the move: that error decides how the
+    run ends. Not an :class:`OptimizerServiceError`, so no handler of those takes
+    it for an ordinary failure and loses the ``report``.
+    """
+
+    def __init__(self, report: MoveReport) -> None:
+        super().__init__(report)
+        self.report = report
+
+    def __str__(self) -> str:
+        return self.report.detail
 
 
 class RestoreFailedError(OptimizerServiceError):

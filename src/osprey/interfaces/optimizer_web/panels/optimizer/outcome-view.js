@@ -6,10 +6,10 @@
  *
  * The stage has a band that says in words how the run ended and what it left
  * on the machine (outcome-model.js; a statement the fields do not prove is
- * not made), a line of detail, the progress where the run stopped and the
- * facts strip; under it the chart area with its views: the objective
- * (objective-chart.js), the knobs (outcome-knobs.js) and the evaluations
- * (evaluations-table.js). The inspector (outcome-inspector.js) holds the
+ * not made), a line per knob when the run stopped inside a move, a line of
+ * detail, the progress where the run stopped and the facts strip; under it
+ * the chart area with its views: the objective (objective-chart.js), the
+ * knobs (outcome-knobs.js) and the evaluations (evaluations-table.js). The inspector (outcome-inspector.js) holds the
  * outcome, what changed per knob, the run's facts and settings, and "Run
  * again", which opens a new set-up from the run's stored config and writes
  * nothing. There is no Restore.
@@ -32,7 +32,7 @@ import { knobLabel } from './knob-bar.js';
 import { chartInput, chartLegend, mountObjectiveChart } from './objective-chart.js';
 import { NO_CONFIG_WHY, outcomeInspector } from './outcome-inspector.js';
 import { knobHistories, knobsKey, knobsView } from './outcome-knobs.js';
-import { outcomeOf } from './outcome-model.js';
+import { bannerText, outcomeOf } from './outcome-model.js';
 import { isActive } from './poller.js';
 import { jobFigures, resultFigures } from './run-model.js';
 import { environmentById, environmentLabelById, runTime } from './runs-list.js';
@@ -153,29 +153,6 @@ function knobsPast(state, { config, variables, entry }, env) {
  */
 function runJobId(source) {
   return source.job?.job_id || source.info?.job_id || null;
-}
-
-/**
- * The banner's sentences: the lead, the service's reasons, the machine.
- *
- * @param {Source} source
- * @param {Outcome} outcome
- * @returns {{ lead: string, text: string }}
- */
-function bannerText(source, outcome) {
-  const when = source.started ? `${source.started.day} ${source.started.clock}` : null;
-  let lead = outcome.lead;
-  if (source.stored && when) lead = `Run of ${when}.${source.status ? ` ${outcome.lead}` : ''}`;
-  if (outcome.kind === 'open') {
-    return {
-      lead,
-      text: isActive(source.status)
-        ? 'Its run page shows its evaluations and its controls.'
-        : 'It is not the job of now: its evaluations and its controls are not shown here.',
-    };
-  }
-  const reasons = outcome.reasons.map((r) => (/[.!?]$/.test(r) ? r : `${r}.`));
-  return { lead, text: [...reasons, outcome.machine.text].join(' ') };
 }
 
 /** @type {import('./view-host.js').MountView} */
@@ -331,6 +308,13 @@ export function mountOutcomeView(ctx) {
             })
           : null
       ),
+      outcome.knobsLeft.length
+        ? h(
+            'div',
+            { class: 'opt-out-stack', 'data-part': 'knobs-left' },
+            ...outcome.knobsLeft.map((text) => h('p', { class: 'opt-out-line', text }))
+          )
+        : null,
       line.length ? h('p', { class: 'opt-out-line', text: line.join(' · ') }) : null,
       f && f.total
         ? h(
@@ -478,6 +462,8 @@ export function mountOutcomeView(ctx) {
       config: read.config,
       figures: read.figures,
       applied: read.applied,
+      details: read.entry?.details,
+      knobMeta: env?.variables,
     });
     // A run under way is not a past run: what its results directory holds so
     // far is a moment of it, not its outcome, and is not shown as one.
@@ -493,6 +479,7 @@ export function mountOutcomeView(ctx) {
       outcome.reasons,
       outcome.machine.text,
       outcome.machine.values,
+      outcome.knobsLeft,
       f?.done,
       f?.total,
       f?.best,

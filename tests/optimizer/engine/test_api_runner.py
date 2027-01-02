@@ -81,7 +81,8 @@ class TestRunOptimizationProcess:
         _runner_mocks["exec_cls"].assert_called_once()
         kwargs = _runner_mocks["exec_cls"].call_args.kwargs
         # The run's environments come from the snapshot it was handed.
-        assert kwargs.pop("environment_factory").__self__ == snapshot
+        factory = kwargs.pop("environment_factory")
+        assert factory.func.__self__ == snapshot
         assert kwargs == {"control_key": "job-123", "specific_run_dir": expected_run_dir}
         service.start_optimization.assert_called_once_with(_runner_mocks["config"])
 

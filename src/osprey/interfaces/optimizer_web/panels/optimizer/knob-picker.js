@@ -3,8 +3,10 @@
  * The knob picker of the set-up: a preset to start from, one filter over
  * every knob of the environment, the knobs in the run (each with its search
  * window and step behind a disclosure) and the other knobs, to add. Each knob
- * shows what its limits are on the target picked (knob-limits.js); one that is
- * not in the run shows the state alone, with the words when no run can set it.
+ * shows what its limits are on the target picked (knob-limits.js), with the
+ * largest change per write that applies: the smaller of the environment's
+ * value and that of the limits. One that is not in the run shows the state
+ * alone, with the words when no run can set it.
  *
  * The picker edits the form of draft-model.js in place: a switch includes or
  * leaves out a knob, the window fields set its bounds and step. Under the
@@ -19,6 +21,7 @@
  */
 
 import { icon } from '/design-system/js/icons.js';
+import { effectiveStep } from './channel-limits.js';
 import { rangeBar, setupZoom } from './draft-history.js';
 import { parseNumber } from './draft-model.js';
 import { fmt, h, replaceChildren } from './hyperscript.js';
@@ -163,8 +166,11 @@ export function createKnobPicker(hooks) {
         : channel || `safe ${fmt(meta?.min_value)} to ${fmt(meta?.max_value)}`,
     });
     const limits = h('div', { class: 'opt-pick-limits', 'data-limits-of': v.name });
-    const drawLimits = () =>
-      replaceChildren(limits, answerNode(ctx?.limits(meta?.setpoint_pv), { brief: !inRun }));
+    const drawLimits = () => {
+      const answer = ctx?.limits(meta?.setpoint_pv);
+      const step = effectiveStep(meta?.max_step ?? null, answer?.verdict);
+      replaceChildren(limits, answerNode(answer, { step, brief: !inRun }));
+    };
     limitsShown.push(drawLimits);
     drawLimits();
     const isOpen = inRun && open === v.name;
@@ -226,7 +232,6 @@ export function createKnobPicker(hooks) {
             text: [
               v.name,
               `safe ${fmt(meta?.min_value)} to ${fmt(meta?.max_value)}${meta?.units ? ` ${meta.units}` : ''}`,
-              meta?.max_step != null ? `at most ${fmt(meta.max_step)} per write` : null,
               typeof now === 'number' ? `now ${fmt(now)}` : null,
             ]
               .filter(Boolean)

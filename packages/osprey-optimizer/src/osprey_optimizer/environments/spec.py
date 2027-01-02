@@ -12,6 +12,7 @@ the service keeps the environments made in the panel in the same format
         min: -12.0
         max: 12.0
         step_size: 0.01     # required: suggestions snap to this grid
+        max_step: 0.5       # optional: the largest change of one write
         units: A
     observables:
       orbit_rms_y:
@@ -180,6 +181,8 @@ class VariableSpec(BaseModel):
     max: float
     step_size: float = Field(gt=0.0)
     """The finest change the optimizer makes: suggestions snap to this grid."""
+    max_step: float | None = None
+    """The largest change of one write. The channel limits may name a smaller one."""
     units: str = ""
     description: str = ""
     readback_tolerance: float | None = Field(default=None, ge=0.0)
@@ -224,7 +227,7 @@ class EnvironmentFile(BaseModel):
     observables: dict[str, ObservableSpec] = Field(default_factory=dict, validate_default=True)
     default_objective: str | None = None
     settle_seconds: float = Field(default=0.0, ge=0.0)
-    """Wait after every write, once readbacks agree, before reading observables."""
+    """Wait once at the requested point, after readbacks agree, before reading observables."""
     readback_timeout_seconds: float = Field(default=5.0, gt=0.0)
     presets: dict[str, Preset] = Field(default_factory=dict)
     """Named run setups an operator or the agent can start from."""
@@ -314,6 +317,7 @@ class EnvironmentFile(BaseModel):
                 setpoint_pv=setpoint,
                 readback_pv=setpoint if v.readback is None else v.readback,
                 step_size=v.step_size,
+                max_step=v.max_step,
             )
         return out
 

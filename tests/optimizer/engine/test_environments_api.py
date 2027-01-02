@@ -13,10 +13,19 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
+from osprey_connectors.refusals import refusal_phrase
+from osprey_optimizer.api.manual_authorization import SET_ALLOWED
+from osprey_optimizer.models.exceptions import (
+    AuthorizationEndedError,
+    EvaluationError,
+    MoveInterrupted,
+    VariableOutOfBoundsError,
+    WriteRefusedError,
+)
 from osprey_optimizer.models.exceptions import ConnectionError as OptimizerConnectionError
 from osprey_optimizer.models.exceptions import TimeoutError as OptimizerTimeoutError
-from osprey_optimizer.models.exceptions import VariableOutOfBoundsError
 from osprey_optimizer.models.protocols import PVReading
+from osprey_optimizer.models.state import KnobLeft, MoveReport
 
 from ._fakes import MockEnvironment
 
@@ -341,6 +350,90 @@ def test_environment_method_failure_status_mapping(
         kwargs["params"] = params
     resp = getattr(client, method)(path, **kwargs)
     assert resp.status_code == expected_status
+
+
+_REFUSED = WriteRefusedError("over the limit", reason="LIMITS")
+_ENDED = AuthorizationEndedError("auth_range", "3.2 is over 3.0")
+_SPOKEN = AuthorizationEndedError("auth_range", refusal_phrase("auth_range"))
+_REVOKED = AuthorizationEndedError("auth_revoked", "The switch is not at allowed.")
+
+
+@pytest.mark.parametrize("route", [_SET_VARS_1, _EVALUATE], ids=["set_variables", "evaluate"])
+class TestARefusedOrInterruptedMove:
+    @staticmethod
+    def _answer(
+        client: TestClient, env: MockEnvironment, route: tuple[Any, ...], error: Exception
+    ) -> tuple[int, Any]:
+        method, path, body, _params, attr = route
+        setattr(env, attr, MagicMock(side_effect=error))
+        response = getattr(client, method)(path, json=body)
+        return response.status_code, response.json()["detail"]
+
+    @pytest.mark.parametrize(
+        ("error", "status", "reason", "words"),
+        [
+            pytest.param(_REFUSED, 403, "LIMITS", "over the limit", id="limits"),
+            pytest.param(_ENDED, 403, "auth_range", "3.2 is over 3.0", id="range"),
+            pytest.param(_SPOKEN, 403, "auth_range", refusal_phrase("auth_range"), id="phrase"),
+            pytest.param(_REVOKED, 403, "auth_revoked", SET_ALLOWED, id="switch_turned_down"),
+            pytest.param(
+                AuthorizationEndedError("auth_lease_lapsed"),
+                409,
+                "auth_lease_lapsed",
+                refusal_phrase("auth_lease_lapsed"),
+                id="lease",
+            ),
+        ],
+    )
+    def test_a_refused_write_answers_with_its_reason(
+        self,
+        client: TestClient,
+        mock_env: MockEnvironment,
+        route: tuple[Any, ...],
+        error: Exception,
+        status: int,
+        reason: str,
+        words: str,
+    ) -> None:
+        answered, detail = self._answer(client, mock_env, route, error)
+        assert (answered, detail["reason"]) == (status, reason)
+        assert detail["message"].count(words) == 1
+        assert "run's" not in detail["message"]
+        assert "interrupted_move" not in detail
+
+    @pytest.mark.parametrize(
+        ("cause", "stop", "status", "reason"),
+        [
+            pytest.param(_ENDED, "write_refused", 403, "auth_range", id="authorization_ended"),
+            pytest.param(_REFUSED, "write_refused", 403, "LIMITS", id="limits"),
+            pytest.param(_UNREACHABLE, "write_failed", 503, None, id="unreachable"),
+            pytest.param(_WEDGED, "write_failed", 503, None, id="wedged"),
+            pytest.param(EvaluationError("far off"), "readback_missing", 500, None, id="readback"),
+        ],
+    )
+    def test_an_interrupted_move_answers_as_its_cause_with_the_report(
+        self,
+        client: TestClient,
+        mock_env: MockEnvironment,
+        route: tuple[Any, ...],
+        cause: Exception,
+        stop: Any,
+        status: int,
+        reason: str | None,
+    ) -> None:
+        report = MoveReport(
+            known=True,
+            between_points=True,
+            cause=stop,
+            knobs=[KnobLeft(name="var1", last_written=2.5, uncertain=False)],
+            detail="The move stopped with the knobs between the two points: a reason.",
+        )
+        error = MoveInterrupted(report)
+        error.__cause__ = cause
+        answered, detail = self._answer(client, mock_env, route, error)
+        assert (answered, detail.get("reason")) == (status, reason)
+        assert report.detail in detail["message"]
+        assert MoveReport.model_validate(detail["interrupted_move"]) == report
 
 
 class TestGetEnvironmentDetailsEndpoint:

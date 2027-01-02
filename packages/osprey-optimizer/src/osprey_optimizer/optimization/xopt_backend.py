@@ -32,7 +32,11 @@ from xopt.generators.bayesian.bayesian_generator import BayesianGenerator
 from xopt.generators.sequential.sequential_generator import SequentialGenerator
 from xopt.vocs import VOCS
 
-from osprey_optimizer.models.config import ConstraintSpec, OptimizationConfig
+from osprey_optimizer.models.config import (
+    ConstraintSpec,
+    OptimizationConfig,
+    initial_evaluations,
+)
 from osprey_optimizer.models.enums import (
     CONSTRAINT_UNSUPPORTED_ALGORITHMS,
     AlgorithmType,
@@ -177,23 +181,17 @@ def _resolve_n_initial(
     n_variables: int,
     model_file: str | None = None,
 ) -> int:
-    """Determine the number of initial random samples for a given algorithm/generator.
-
-    Every algorithm gets at least 1 initial sample (the current machine state).
-    """
-    if isinstance(generator, BayesianGenerator) and model_file:
-        if n_initial_samples is not None and n_initial_samples > 1:
-            logger.warning(
-                "n_initial_samples=%d with a pre-trained model — "
-                "the model already provides prior knowledge, consider using n_initial_samples=1",
-                n_initial_samples,
-            )
-        return n_initial_samples if n_initial_samples is not None else 1
-    if n_initial_samples is not None:
-        return max(1, n_initial_samples)
-    if isinstance(generator, BayesianGenerator):
-        return max(2, n_variables + 1)
-    return 1
+    """:func:`initial_evaluations` for *generator*, with a warning when a model makes some needless."""
+    bayesian = isinstance(generator, BayesianGenerator)
+    if bayesian and model_file and n_initial_samples is not None and n_initial_samples > 1:
+        logger.warning(
+            "n_initial_samples=%d with a pre-trained model — "
+            "the model already provides prior knowledge, consider using n_initial_samples=1",
+            n_initial_samples,
+        )
+    return initial_evaluations(
+        n_initial_samples, bayesian=bayesian, n_variables=n_variables, model_file=model_file
+    )
 
 
 def _compute_fixed_features(

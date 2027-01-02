@@ -64,6 +64,10 @@ const flagsOn = (table, selector) =>
     tone: f.classList.contains('is-err') ? 'err' : 'warn',
   }));
 
+/** The quieter line of a row. @param {HTMLElement} table @param {string} row */
+const more = (table, row) =>
+  table.querySelector(`dd[data-row="${row}"] > .opt-gl-more`)?.textContent;
+
 describe('the rows of the summary', () => {
   test('two knobs, no preset, no stored first tries, no constraint', () => {
     const { table } = glance(storedConfig());
@@ -103,12 +107,18 @@ describe('the rows of the summary', () => {
       '-18 to 18 deg · step 0.5',
       '2 to 4 A · step 0.01',
     ]);
+    // Only a knob that has a largest change says one.
+    expect(knobs.map((k) => k.querySelector('.opt-gl-more')?.textContent)).toEqual([
+      'Largest change per write: 20 deg',
+      undefined,
+    ]);
     // The channel of a knob with a description is in its tip.
     expect(knobs[0].querySelector('.opt-gl-val')?.getAttribute('title')).toContain('phase_a');
     expect(value(table, 'method')).toBe('Bayesian (UCB)');
     expect(table.querySelector('dd[data-row="method"] .opt-gl-more')).toBeNull();
     // 30 iterations and the first tries the service derives, max(2, 2 + 1).
     expect(value(table, 'evaluations')).toBe('33');
+    expect(more(table, 'evaluations')).toBe('Up to 102 writes');
     expect(value(table, 'end')).toBe('Apply best');
     expect(table.querySelector('dd[data-row="end"] > .opt-gl-val')?.getAttribute('title')).toBe(
       'At the end the knobs are set to the best point found.'
@@ -167,6 +177,25 @@ describe('the rows of the summary', () => {
     );
     // A Bayesian run on a pre-trained model: one first try, not stored.
     expect(value(table, 'evaluations')).toBe('31');
+  });
+
+  test('the largest change and the writes are those of the draft, or not shown', () => {
+    const draft = glance(storedConfig({ max_steps: { phase_a: 5, sol_b: 0.1 }, writes: 1 }));
+    expect(more(draft.table, 'knob')).toBe('Largest change per write: 5 deg');
+    expect(more(draft.table, 'evaluations')).toBe('Up to 1 write');
+    // One stored before the service recorded them: today's value is not its own.
+    const old = glance(storedConfig({ max_steps: undefined, writes: undefined }));
+    expect(more(old.table, 'knob')).toBeUndefined();
+    expect(more(old.table, 'evaluations')).toBeUndefined();
+    const reads = glance(
+      storedConfig({
+        execution_mode: 'readonly',
+        max_steps: { phase_a: null, sol_b: null },
+        writes: 0,
+      })
+    );
+    expect(more(reads.table, 'knob')).toBeUndefined();
+    expect(more(reads.table, 'evaluations')).toBe('No writes');
   });
 
   test('a draft with no knob says so on one row', () => {

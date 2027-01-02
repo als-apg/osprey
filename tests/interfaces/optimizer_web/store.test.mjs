@@ -360,6 +360,22 @@ describe('a run and its end', () => {
     expect(answered.control).toEqual({ pending: null, error: null, cancelArmed: false });
   });
 
+  test('the answer of a pause or a cancel carries where a stopped move left the knobs', () => {
+    const interrupted_move = {
+      known: true,
+      between_points: true,
+      cause: 'cancelled',
+      knobs: [{ name: 'phase_a', last_written: 3.96, uncertain: false }],
+      detail: 'The move stopped.',
+    };
+    const answered = reduce(runOf({ status: 'running' }), {
+      type: 'control/answered',
+      job: { job_id: 'j1', status: 'cancelled', data: null, interrupted_move },
+    });
+    expect(answered.job.interrupted_move).toEqual(interrupted_move);
+    expect(answered.job.data).toHaveLength(3);
+  });
+
   test('a refused control keeps the reason and the job as it was', () => {
     const state = run(
       [

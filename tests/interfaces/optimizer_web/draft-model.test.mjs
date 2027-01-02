@@ -77,6 +77,14 @@ describe('formFromConfig → buildConfig', () => {
     });
   });
 
+  test('the largest changes and the write count of the stored draft are not sent back', () => {
+    const stored = storedConfig();
+    const { config: out } = buildConfig(formFromConfig(stored, envDetails()), WHERE);
+    expect(out).not.toHaveProperty('max_steps');
+    expect(out).not.toHaveProperty('writes');
+    expect(stored.writes).toBe(102);
+  });
+
   test('the target and environment come from the pickers, never a default', () => {
     const form = formFromEnv(envDetails());
     expect(buildConfig(form, { environment: 'injector', target: '' }).errors).toContain(

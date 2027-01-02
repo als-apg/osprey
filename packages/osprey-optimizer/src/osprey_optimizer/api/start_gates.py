@@ -3,16 +3,18 @@
 Run on the environment the start loaded, before the worker is spawned. The
 environment must still be the one the draft was made from: 409 when its
 revision changed. Then the channel limits must allow every knob the run writes,
-the machine must answer and pass its settings table, and the setpoints must
-still be where the draft was reviewed. Those failures come back together in one
-412, retryable after fixing the machine or re-submitting. A check that cannot be
-made is a failure like any other, never a server error, and no gate mutates job
-state or writes to the machine.
+the largest changes per write and the number of writes must be those the draft
+shows, the machine must answer and pass its settings table, and the setpoints
+must still be where the draft was reviewed. Those failures come back together in
+one 412, retryable after fixing the machine or re-submitting. A check that cannot
+be made is a failure like any other, never a server error, and no gate mutates
+job state or writes to the machine.
 """
 
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -25,8 +27,15 @@ from osprey_optimizer.models.config import ControlTarget, OptimizationConfig
 from osprey_optimizer.models.exceptions import MachineSettingsError
 from osprey_optimizer.models.protocols import EnvironmentProtocol, VariableMetadata
 from osprey_optimizer.optimization.coercion import reading_to_float
-from osprey_optimizer.services.draft_resolution import held_refusal, model_knobs, step_refusal
+from osprey_optimizer.services.draft_resolution import (
+    draft_max_steps,
+    draft_writes,
+    held_refusal,
+    model_knobs,
+    step_refusal,
+)
 from osprey_optimizer.services.plugin_registry import EnvironmentRegistry
+from osprey_optimizer.services.write_authorization import writes_refusal
 
 logger = logging.getLogger(__name__)
 
@@ -43,8 +52,9 @@ def run_start_gates(
     """Refuse a start that is not of the reviewed draft, or that the machine or its limits refuse.
 
     409 when the stored config predates the resolved-draft contract (it cannot
-    be verified — re-create the job), and when the environment changed since the
-    draft was made. 412 with every other failure. The channel limits bound
+    be verified — re-create the job), when it does not record its largest changes
+    per write and its number of writes, and when the environment changed since
+    the draft was made. 412 with every other failure. The channel limits bound
     writes, so a readonly run is not held to them; ``override_unhealthy`` skips
     only the check that the machine answers.
     """
@@ -55,6 +65,14 @@ def run_start_gates(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Stored config is not a resolved draft ({e}); re-create the job.",
         ) from e
+    if config.max_steps is None or config.writes is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "This draft does not record the largest change per write of its variables and "
+                "the number of writes; update the draft and review again."
+            ),
+        )
 
     failures: list[str] = []
     revision: str | None = None
@@ -111,7 +129,7 @@ def _answers(
 def _knob_failures(
     config: OptimizationConfig, env: EnvironmentProtocol, target: ControlTarget
 ) -> list[str]:
-    """What the model file and the channel limits, as they are now, refuse of the draft."""
+    """What the environment, the model file and the channel limits, as they are now, refuse."""
     active = config.variables or []
     shown = {name: env.variables[name] for name in config.held_variables or {}}
     held = shown
@@ -123,16 +141,51 @@ def _knob_failures(
             f"the model {config.model_file} needs the variables {sorted(held)} held, the draft "
             f"shows {sorted(shown)}; update the draft and review again"
         )
+    windows = config.variable_overrides or {}
+    steps = [
+        refusal
+        for name in active
+        if config.execution_mode is None
+        and (window := windows[name]).min is not None
+        and window.max is not None
+        and (refusal := step_refusal(env, name, window.min, window.max))
+    ]
+    try:
+        writes = draft_writes(config, env)
+    except ValueError:
+        # A largest change per write that allows none: `steps` names the knob.
+        return failures + steps
+    failures += _changes_since_review(config, draft_max_steps(config, env), writes)
     if config.execution_mode is not None:
         return failures
     written: dict[str, VariableMetadata] = {name: env.variables[name] for name in active} | held
     failures += limits_refusals(written, target=target)
-    for name in active:
-        window = (config.variable_overrides or {})[name]
-        if window.min is None or window.max is None:
+    failures += steps
+    if refusal := writes_refusal(writes, [knob.setpoint_pv for knob in written.values()]):
+        failures.append(refusal)
+    return failures
+
+
+def _changes_since_review(
+    config: OptimizationConfig, max_steps: dict[str, float | None], writes: int
+) -> list[str]:
+    """Where *max_steps* and *writes*, as they are now, differ from what the draft shows."""
+    failures: list[str] = []
+    shown = config.max_steps or {}
+    for name in dict.fromkeys([*max_steps, *shown]):
+        was, now = shown.get(name), max_steps.get(name)
+        if was == now or (was is not None and now is not None and math.isclose(was, now)):
             continue
-        if refusal := step_refusal(name, written[name], window.min, window.max):
-            failures.append(refusal)
+        failures.append(
+            f"Variable {name!r}: its largest change per write is now "
+            f"{'none' if now is None else now}, the draft shows "
+            f"{'none' if was is None else was}; update the draft and review again"
+        )
+    if writes != config.writes:
+        failures.append(
+            f"The run needs up to {writes} writes, the draft shows {config.writes}; "
+            "update the draft and review again"
+        )
     return failures
 
 

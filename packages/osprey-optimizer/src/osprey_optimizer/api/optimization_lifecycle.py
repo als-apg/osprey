@@ -98,6 +98,14 @@ def _resolve_draft_or_422(config: OptimizationConfig, registry: EnvironmentRegis
                 "read from the machine the run will drive (va, standin or live)."
             ),
         )
+    if "max_steps" in (config.environment_config or {}):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                "environment_config cannot set max_steps: the largest change per write comes "
+                "from the environment and the channel limits."
+            ),
+        )
     env = load_run_environment(
         name,
         config.control_target,

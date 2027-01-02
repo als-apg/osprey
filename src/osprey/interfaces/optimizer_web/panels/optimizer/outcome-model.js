@@ -12,11 +12,15 @@
  *   setpoints back, `hold` leaves the last point tried. A completed run with
  *   no config read names no end action.
  * - A cancelled or failed run writes nothing after the stop: the machine
- *   holds the last point written, and nothing restores by itself. The stop
- *   can land inside an evaluation after its write, so the last evaluation
+ *   holds the last setpoints written, and nothing restores by itself. The stop
+ *   can land inside an evaluation after one of its writes, so the last evaluation
  *   recorded is not claimed as the point on the machine. A failed run whose
  *   end action is `restore` may have failed in that write: what it left is
  *   not known.
+ * - A run that stopped inside a move of several writes has a report of it
+ *   (`interrupted_move` of the job, or of the stored run once the service no
+ *   longer holds the job). The report then says where the knobs were left,
+ *   whatever the status and the end action.
  * - A readonly run, and a run whose write request ended before anyone
  *   approved it, wrote nothing.
  * - A stored run whose job the service no longer holds has no status: how it
@@ -28,7 +32,14 @@
 
 import { authorizationNote } from './approval-model.js';
 import { isActive } from './poller.js';
-import { STOP_WORDS, authorizationEnd, endedWord, endingOf } from './words.js';
+import {
+  STOP_WORDS,
+  authorizationEnd,
+  endedWord,
+  endingOf,
+  knobSentences,
+  stoppedMove,
+} from './words.js';
 
 /**
  * @typedef {import('./run-model.js').RunFigures} RunFigures
@@ -36,6 +47,8 @@ import { STOP_WORDS, authorizationEnd, endedWord, endingOf } from './words.js';
  * @typedef {'completed'|'failed'|'cancelled'|'open'|'unknown'} OutcomeKind
  * @typedef {'ok'|'warn'|'err'|'info'} Tone
  * @typedef {import('./objective-chart.js').EndTone} EndTone
+ * @typedef {import('./words.js').MoveReport} MoveReport
+ * @typedef {Record<string, import('./approval-model.js').VariableMetadata>} KnobMeta
  *
  * What the machine holds after the run. `values` are the knob values the
  * fields prove are on the machine; null when they do not, which is always
@@ -50,6 +63,8 @@ import { STOP_WORDS, authorizationEnd, endedWord, endingOf } from './words.js';
  *   unapplied: number|null,
  * }} MachineState
  *
+ * `knobsLeft` has a sentence per knob for a run that stopped inside a move,
+ * else none.
  * @typedef {{
  *   kind: OutcomeKind,
  *   status: string|null,
@@ -57,6 +72,7 @@ import { STOP_WORDS, authorizationEnd, endedWord, endingOf } from './words.js';
  *   tone: Tone,
  *   lead: string,
  *   machine: MachineState,
+ *   knobsLeft: string[],
  *   reasons: string[],
  *   end: { index: number, label: string, tone: EndTone }|null,
  * }} Outcome
@@ -127,6 +143,18 @@ function samePoint(a, b, names) {
 }
 
 /**
+ * The report of the move a run stopped in: of its job, or of the stored run
+ * when the service no longer holds the job. Null when there is none.
+ *
+ * @param {any} job
+ * @param {any} [details]  the stored run's `HistoricalRunDetails`
+ * @returns {MoveReport|null}
+ */
+export function interruptedMove(job, details = null) {
+  return job?.interrupted_move ?? details?.interrupted_move ?? null;
+}
+
+/**
  * What the run left on the machine.
  *
  * `applied` is the point a completed `apply_best` run wrote when the service
@@ -140,10 +168,19 @@ function samePoint(a, b, names) {
  *   auth?: any,
  *   variables: string[],
  *   applied?: Record<string, unknown>|null,
- * }} source
+ *   report?: MoveReport|null,
+ * }} source  `report`: see {@link interruptedMove}
  * @returns {MachineState}
  */
-export function leftOnMachine({ kind, config, figures, auth = null, variables, applied = null }) {
+export function leftOnMachine({
+  kind,
+  config,
+  figures,
+  auth = null,
+  variables,
+  applied = null,
+  report = null,
+}) {
   const done = figures?.done ?? 0;
   const onComplete = config?.on_complete;
   /** @type {(tone: Tone, text: string, written: boolean|null, values?: Record<string, number>|null, unapplied?: number|null) => MachineState} */
@@ -154,7 +191,28 @@ export function leftOnMachine({ kind, config, figures, auth = null, variables, a
     values,
     unapplied,
   });
+  /** @param {number|null} evaluation */
+  const notApplied = (evaluation) =>
+    evaluation ? ` The best point (evaluation ${evaluation}) was not applied.` : '';
+  const wantedBest = kind === 'cancelled' && onComplete === 'apply_best';
+  const best = figures?.bestIndex;
   if (kind === 'open') return state('info', 'The run has not ended.', null);
+  const move = stoppedMove(report);
+  if (report && move) {
+    const lost = kind === 'unknown' ? 'The service no longer holds the status of this run. ' : '';
+    // Knobs that stand between two points do not stand at the best one. Any
+    // other stop can have been at the end of the move that applied it.
+    const between = report.known && report.between_points && !report.knobs.some((k) => k.uncertain);
+    const unapplied = wantedBest && between && best != null ? best + 1 : null;
+    const wrote = done > 0 || report.knobs.some((k) => k.last_written !== null);
+    return state(
+      'warn',
+      `${lost}${move.lines.join(' ')}${notApplied(unapplied)}`,
+      report.known && wrote ? true : null,
+      null,
+      unapplied
+    );
+  }
   if (kind === 'unknown') {
     return state(
       'info',
@@ -175,12 +233,12 @@ export function leftOnMachine({ kind, config, figures, auth = null, variables, a
   if (kind === 'completed') {
     switch (onComplete) {
       case 'apply_best': {
-        const best = pointOf(figures?.bestRecord, variables);
+        const found = pointOf(figures?.bestRecord, variables);
         const stored = pointOf(applied, variables);
-        const point = stored || best;
+        const point = stored || found;
         // The evaluation is named only when the figures' best is the point written.
         const at =
-          figures?.bestIndex != null && (!stored || samePoint(stored, best, variables))
+          figures?.bestIndex != null && (!stored || samePoint(stored, found, variables))
             ? ` (evaluation ${figures.bestIndex + 1})`
             : '';
         return state('ok', `The best point${at} was applied at the end.`, true, point);
@@ -217,7 +275,7 @@ export function leftOnMachine({ kind, config, figures, auth = null, variables, a
     );
   }
   // Cancelled or failed: no write follows the stop. The stop can land inside
-  // an evaluation after its write, so no recorded point is claimed.
+  // an evaluation after one of its writes, so no recorded point is claimed.
   if (!done) {
     return state(
       'warn',
@@ -226,13 +284,8 @@ export function leftOnMachine({ kind, config, figures, auth = null, variables, a
     );
   }
   // Only an end action that would have applied the best point leaves it unapplied.
-  const best = figures?.bestIndex;
-  const unapplied =
-    kind === 'cancelled' && onComplete === 'apply_best' && best != null && best !== done - 1
-      ? best + 1
-      : null;
-  const notBest = unapplied ? ` The best point (evaluation ${unapplied}) was not applied.` : '';
-  return state('warn', `${STOP_WORDS.after}${notBest}`, true, null, unapplied);
+  const unapplied = wantedBest && best != null && best !== done - 1 ? best + 1 : null;
+  return state('warn', `${STOP_WORDS.after}${notApplied(unapplied)}`, true, null, unapplied);
 }
 
 /**
@@ -278,20 +331,24 @@ function failedLead(auth, done) {
 }
 
 /**
- * The status chip's sentence for a failed or cancelled run: why it stopped,
- * and what it left. A run that wrote nothing (readonly, or ended before its
- * writes were approved) says so; only a run that may have written is told
- * that the machine keeps the last point written.
+ * The status chip's words for a failed or cancelled run: why it stopped, and
+ * what it left. A run that stopped inside a move says where, one fact per
+ * line; one that wrote nothing (readonly, or ended before its writes were
+ * approved) says so; only a run that may have written is told that the
+ * machine keeps the last setpoints written.
  *
  * @param {{ kind: 'failed'|'cancelled', config: OptimizationConfig|null,
- *   figures: RunFigures|null, auth: any }} source  `auth`: the job's `write_authorization`
+ *   figures: RunFigures|null, auth: any, report?: MoveReport|null }} source
+ *   `auth`: the job's `write_authorization`; `report`: see {@link interruptedMove}
  * @returns {string}
  */
-export function stopText({ kind, config, figures, auth }) {
+export function stopText({ kind, config, figures, auth, report = null }) {
   const end = authorizationEnd(auth);
   let lead = 'The run was cancelled.';
   if (kind === 'failed')
     lead = end ? `The run ended. ${end.reason}` : 'The run stopped with an error.';
+  const move = stoppedMove(report);
+  if (move) return [lead, ...move.lines].join('\n');
   const machine = leftOnMachine({ kind, config, figures, auth, variables: [] });
   return `${lead} ${machine.written === false ? 'Nothing was written.' : STOP_WORDS.after}`;
 }
@@ -306,13 +363,26 @@ export function stopText({ kind, config, figures, auth }) {
  *   config: OptimizationConfig|null,
  *   figures: RunFigures|null,
  *   applied?: Record<string, unknown>|null,
- * }} source  `applied`: the stored run's `best_point`, when there is one
+ *   details?: any,
+ *   knobMeta?: KnobMeta|null,
+ * }} source  `applied`: the stored run's `best_point`, when there is one;
+ *   `details`: the stored run, once read; `knobMeta`: the environment's knobs
  * @returns {Outcome}
  */
-export function outcomeOf({ status, job, config, figures, applied = null }) {
+export function outcomeOf({
+  status,
+  job,
+  config,
+  figures,
+  applied = null,
+  details = null,
+  knobMeta = null,
+}) {
   const kind = outcomeKind(status);
   const done = figures?.done ?? 0;
   const variables = config?.variables || job?.variable_names || [];
+  const report = interruptedMove(job, details);
+  const move = stoppedMove(report, knobMeta);
   const machine = leftOnMachine({
     kind,
     config,
@@ -320,6 +390,7 @@ export function outcomeOf({ status, job, config, figures, applied = null }) {
     auth: job?.write_authorization,
     variables,
     applied,
+    report,
   });
   /** @type {Record<OutcomeKind, string>} */
   const leads = {
@@ -336,16 +407,42 @@ export function outcomeOf({ status, job, config, figures, applied = null }) {
     cancelled: { label: 'cancelled', tone: 'warning' },
   };
   const mark = marks[kind];
+  let tone = ending ? ending.tone : machine.tone;
+  if (kind === 'completed' && machine.tone !== 'ok') tone = 'info';
   return {
     kind,
     status,
     word: outcomeWord(status, done),
-    tone: !ending || (kind === 'completed' && machine.tone !== 'ok') ? 'info' : ending.tone,
+    tone,
     lead: leads[kind],
     machine,
+    knobsLeft: move ? knobSentences(move) : [],
     reasons: kind === 'failed' || kind === 'cancelled' ? endReasons(job) : [],
     end: mark && done ? { index: done - 1, ...mark } : null,
   };
+}
+
+/**
+ * The banner's sentences: the lead, the service's reasons, the machine.
+ *
+ * @param {import('./outcome-inspector.js').Source} source
+ * @param {Outcome} outcome
+ * @returns {{ lead: string, text: string }}
+ */
+export function bannerText(source, outcome) {
+  const when = source.started ? `${source.started.day} ${source.started.clock}` : null;
+  let lead = outcome.lead;
+  if (source.stored && when) lead = `Run of ${when}.${source.status ? ` ${outcome.lead}` : ''}`;
+  if (outcome.kind === 'open') {
+    return {
+      lead,
+      text: isActive(source.status)
+        ? 'Its run page shows its evaluations and its controls.'
+        : 'It is not the job of now: its evaluations and its controls are not shown here.',
+    };
+  }
+  const reasons = outcome.reasons.map((r) => (/[.!?]$/.test(r) ? r : `${r}.`));
+  return { lead, text: [...reasons, outcome.machine.text].join(' ') };
 }
 
 /**

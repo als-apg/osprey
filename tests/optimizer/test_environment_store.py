@@ -516,16 +516,14 @@ def test_a_copy_of_a_plugin_names_what_did_not_come_with_it(store, registry, mon
     for part in (
         "machine checks",
         "own way to write knobs",
-        "largest step of knob 'quad' (1.5)",
         "expected range of measurement 'charge'",
         "preset 'not a name'",
     ):
         assert part in left_out
-    assert len(copy.left_out) == 5
+    assert len(copy.left_out) == 4
 
     env = registry.load_environment("mine", {})
-    quad = _Plugin.variables["quad"].model_copy(update={"max_step": None})
-    assert env.variables == {"quad": quad}
+    assert env.variables == _Plugin.variables
     charge = _Plugin.observables["charge"].model_copy(update={"min_value": None})
     assert env.observables == {**_Plugin.observables, "charge": charge}
     assert env.default_objective == "orbit"

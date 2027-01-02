@@ -45,8 +45,9 @@ address whose entries are seeds, as ``simulation/behaviours.yaml`` is; or a mapp
 roots are all root keys of one other file and not all config or profile keys.
 Those root sets come from the files' own schemas and loaders (the facility
 schema ``facility/schema/core.yaml``, the MML mapping loader, the bluesky
-device file, ``providers.yml``, the trigger loader; a Slack app manifest, which
-no OSPREY code reads, from Slack's manifest schema), not from the pages. A
+device file, ``providers.yml``, the trigger loader, the model of an optimizer
+environment file; a Slack app manifest, which no OSPREY code reads, from Slack's
+manifest schema), not from the pages. A
 block that shows the inside of one config section (``oidc:``, ``shared:``) is
 checked under that section (:func:`_fragment_parent`). A block no rule places is listed in :data:`_NOT_CONFIG`; a key the manifest
 cannot declare is listed in :data:`_UNDECLARED` with its reason. Both are keyed
@@ -92,6 +93,7 @@ from osprey.services.watchdog.config import _DECISION_KEYS as _WATCHDOG_DECISION
 from osprey_connectors.errors import ConfigurationError
 from osprey_facility.layers.mml.mapping import _TOP_OPTIONAL as _MML_TOP_OPTIONAL
 from osprey_facility.layers.mml.mapping import _TOP_REQUIRED as _MML_TOP_REQUIRED
+from osprey_optimizer.environments.spec import EnvironmentFile
 from tests.docs.test_connector_config_examples import _declared_spelling, _leaves
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -405,6 +407,8 @@ def _other_file_roots() -> tuple[tuple[str, frozenset[str], frozenset[str]], ...
         ("providers.yml", frozenset({_PROVIDERS_KEY}), none),
         # load_triggers reads exactly these two keys.
         ("triggers.yml", frozenset({"dispatcher", "triggers"}), none),
+        # Its one required key, ``name``, is a profile key too, so it identifies nothing.
+        ("an optimizer environment file", frozenset(EnvironmentFile.model_fields), none),
         # Pasted into Slack, never read by OSPREY: the manifest schema's top-level
         # keys (api.slack.com/reference/manifests), of which it requires one.
         ("a Slack app manifest", _SLACK_MANIFEST_ROOTS, frozenset({"display_information"})),
@@ -637,6 +641,8 @@ def test_a_jinja_template_is_not_checked() -> None:
         ("SR:BEAM:CURRENT:\n  start: 400\n", "facility/simulation/behaviours.yaml"),
         ("triggers:\n  - name: t\n", "triggers.yml"),
         ("providers:\n  local: {}\n", "providers.yml"),
+        ("variables:\n  X:SP:\n    max_step: 0.1\n", "an optimizer environment file"),
+        ("varaibles:\n  X:SP:\n    max_step: 0.1\n", None),
         ("- id: SR\n", "a list"),
         ("display_information:\n  name: x\nsettings: {}\n", "a Slack app manifest"),
         ("display_informaton:\n  name: x\nsettings: {}\n", None),

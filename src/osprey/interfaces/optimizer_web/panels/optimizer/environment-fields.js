@@ -13,8 +13,8 @@
 
 import { attachChannelCombobox } from '/design-system/js/channel-combobox.js';
 import { icon } from '/design-system/js/icons.js';
-import { limitsNode, unansweredLine } from './channel-limits.js';
-import { isChannelRange, measurementName, offerRange } from './environment-model.js';
+import { effectiveStep, limitsNode, unansweredLine } from './channel-limits.js';
+import { isChannelRange, maxStepOf, measurementName, offerRange } from './environment-model.js';
 import { banner, button, field, issueLine, seg } from './form-parts.js';
 import { fmt, h, replaceChildren } from './hyperscript.js';
 import { TARGETS } from './targets.js';
@@ -62,6 +62,34 @@ export function noteNode(note) {
   return banner(note.tone, 'environment', h('b', { text: note.text }), ...lines);
 }
 
+/**
+ * The lines under a knob's own largest change per write: the one of the channel
+ * limits, and which of the two applies. While the limits' value is not known,
+ * or the entry is no value, the rule alone.
+ *
+ * @param {KnobRow} knob
+ * @param {import('./channel-limits.js').LimitsVerdict|undefined} verdict
+ * @returns {string[]}
+ */
+function maxStepLines(knob, verdict) {
+  const own = maxStepOf(knob);
+  const known = verdict?.state === 'known' || verdict?.state === 'none';
+  const limit = verdict?.largest_step ?? null;
+  const lines = known ? [`In the channel limits: ${limit === null ? 'none' : fmt(limit)}.`] : [];
+  if (!known || (own === null && knob.maxStep.trim())) {
+    lines.push('The smaller of this value and the channel limits applies.');
+  } else if (own === null && limit === null) {
+    lines.push('One write may cross the whole range.');
+  } else if (own === limit) {
+    lines.push('The two are equal.');
+  } else if (effectiveStep(own, verdict) === own) {
+    lines.push('The environment’s value applies.');
+  } else {
+    lines.push('The channel limits’ value applies.');
+  }
+  return lines;
+}
+
 /** @param {RowsContext} context */
 export function createRows({
   form,
@@ -78,6 +106,8 @@ export function createRows({
   /** What each row refreshes in place. */
   /** @type {(() => void)[]} */
   let live = [];
+  /** By row id, whether its fold is open, over a redraw. @type {Map<string, boolean>} */
+  const folds = new Map();
 
   function refresh() {
     for (const update of live) update();
@@ -192,6 +222,56 @@ export function createRows({
       icon('trash')
     );
 
+  /**
+   * The largest change per write, in a fold: open for a value, until the
+   * operator closes it, and always for a reason a save was refused.
+   *
+   * @param {KnobRow} knob
+   */
+  function maxStepFold(knob) {
+    const { id } = knob;
+    const key = `${id}:max_step`;
+    const lines = h('div', { class: 'opt-env-status', 'aria-live': 'polite' });
+    live.push(() => {
+      const channel = knob.channel.trim();
+      const verdict = channel ? limitsOf(channel)?.verdict : undefined;
+      replaceChildren(
+        lines,
+        ...maxStepLines(knob, verdict).map((text) =>
+          h('span', { class: 'opt-text opt-quiet', text })
+        )
+      );
+    });
+    const input = textInput(
+      `opt-env-${id}-max_step`,
+      'Largest change per write in the environment',
+      knob.maxStep,
+      (value) => {
+        knob.maxStep = value;
+        refresh();
+      },
+      { inputmode: 'decimal' }
+    );
+    const fold = /** @type {HTMLDetailsElement} */ (
+      h(
+        'details',
+        {
+          class: 'osprey-folder opt-sub-folder',
+          open: issuesAt(key).length > 0 || (folds.get(id) ?? !!knob.maxStep.trim()),
+        },
+        h('summary', null, 'Largest change per write'),
+        h(
+          'div',
+          { class: 'osprey-form-grid', style: '--cols: 1' },
+          fieldAt('In the environment', input, key),
+          lines
+        )
+      )
+    );
+    fold.addEventListener('toggle', () => folds.set(id, fold.open));
+    return fold;
+  }
+
   /** @param {KnobRow} knob */
   function knobNode(knob) {
     const { id } = knob;
@@ -237,7 +317,9 @@ export function createRows({
       }
       replaceChildren(
         status,
-        limits?.verdict ? limitsNode(limits.verdict) : null,
+        limits?.verdict
+          ? limitsNode(limits.verdict, effectiveStep(maxStepOf(knob), limits.verdict))
+          : null,
         limits?.error ? unansweredLine(limits.error) : null,
         readNode(channel),
         why ? h('span', { class: 'opt-text opt-quiet', text: why }) : null
@@ -279,7 +361,8 @@ export function createRows({
         { class: 'osprey-form-grid', style: '--cols: 3' },
         ...ends.map(([end, label], i) => fieldAt(label, inputs[i], `${id}:${end}`))
       ),
-      ...issuesAt(`${id}:range`).map(issueLine)
+      ...issuesAt(`${id}:range`).map(issueLine),
+      maxStepFold(knob)
     );
   }
 

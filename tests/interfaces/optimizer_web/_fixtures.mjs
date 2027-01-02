@@ -44,7 +44,10 @@ export function envDetails() {
   };
 }
 
-/** A stored, resolved draft (`GET jobs/{id}/config`). */
+/**
+ * A stored, resolved draft (`GET jobs/{id}/config`). `writes`: 33 evaluations
+ * and the completion, each a move of at most 3 writes (36 deg at 20 per write).
+ */
 export function storedConfig(overrides = {}) {
   return {
     environment_name: 'injector',
@@ -63,6 +66,9 @@ export function storedConfig(overrides = {}) {
       phase_a: { min: -18, max: 18, step_size: 0.5, window_fraction: null, window_abs: null },
       sol_b: { min: 2, max: 4, step_size: 0.01, window_fraction: null, window_abs: null },
     },
+    held_variables: null,
+    max_steps: { phase_a: 20, sol_b: null },
+    writes: 102,
     surrogate_model: 'default',
     model_file: null,
     algorithm_params: null,
@@ -91,6 +97,26 @@ export function runningJob(overrides = {}) {
     variable_bounds: { phase_a: [-18, 18], sol_b: [2, 4] },
     write_authorization: null,
     job_type: 'optimization',
+    ...overrides,
+  };
+}
+
+/**
+ * The service's report of a move a cancel stopped on the way: every knob of the
+ * move got the write before it. A knob left unwritten, or a write that may not
+ * have landed, comes only from a write that failed or was refused.
+ * @param {Record<string, unknown>} [overrides]
+ */
+export function movedReport(overrides = {}) {
+  return {
+    known: true,
+    between_points: true,
+    cause: 'cancelled',
+    knobs: [
+      { name: 'phase_a', last_written: 3.96, uncertain: false },
+      { name: 'sol_b', last_written: 3, uncertain: false },
+    ],
+    detail: 'The move stopped with the knobs between the two points: cancelled.',
     ...overrides,
   };
 }
