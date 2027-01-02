@@ -1,0 +1,13 @@
+row: deployment
+format: 62
+kind: notice
+title: Plots take their matplotlib style from the deployment root
+refuse_from: "2026.12"
+note: >-
+  This is for a deployment whose plotting tools take their style from a
+  `matplotlibrc` in the home directory, or from the directory an `MPLCONFIGDIR`
+  names. The plotting tools no longer read either one. Put the `matplotlibrc` in
+  the deployment root, beside `profile.yml`. Put style files of your own in a
+  `stylelib` folder there, and have plotting code name one by its path, such as
+  `stylelib/own.mplstyle`; its bare name is no longer found. Then build again.
+  Without a style of your own there is nothing to do.

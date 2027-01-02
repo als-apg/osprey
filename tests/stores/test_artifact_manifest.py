@@ -49,6 +49,7 @@ def test_visualization_sandbox_injects_the_shared_source(tmp_path: Path):
         workspace_root=tmp_path / "ws",
         project_root=tmp_path,
         secret_roots=(),
+        cache_root=tmp_path / "cache",
     )
 
     assert SAVE_ARTIFACT_SOURCE in script

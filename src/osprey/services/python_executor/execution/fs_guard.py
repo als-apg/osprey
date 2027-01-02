@@ -22,9 +22,14 @@ Two postures, spelled precisely:
 
 ``default_deny=True`` (sandbox)
     Reads are allowed under ``bypass_prefixes`` (the Python environment) and
-    under ``read_roots`` (the project tree — readable data, refused writes).
+    under ``read_roots`` (the project tree and the interpreter's own
+    directories — readable, refused writes).
     Reads *and* writes are allowed under ``permitted_roots``. Everything else
-    raises ``PermissionError``.
+    raises ``PermissionError``. Where a read root and a permitted root both
+    hold a path, the nearest one decides a write: a project below a writable
+    cache directory stays read-only, and the workspace inside that project
+    stays writable. A delete, rename or move of a path holding a read root
+    raises too.
 
 ``default_deny=False`` (executor)
     Everything is allowed except a write landing inside ``protected_roots``,
@@ -89,7 +94,11 @@ such a call let through unjudged.
 The calls that remove or relocate what a path names — the deletes, both sides
 of a rename, replace or move, and a link's destination — are also refused when
 that path *contains* a protected root: removing the parent removes the entry,
-and moving a prepared directory onto a missing parent plants one.
+and moving a prepared directory onto a missing parent plants one. They act on a
+link and not on its target, so a link is judged where it lies: one in a
+protected tree stays whatever it leads to, and one in a writable directory can
+be removed though it leads to a protected file. Only a link that leads to a
+protected root, or to a directory holding one, is refused anywhere.
 
 What this guard *is* for is the honestly-spelled-around path: the concatenated,
 computed or ``os.path``-assembled target that the static pre-execution walker
@@ -123,7 +132,7 @@ _WRITE_MODE_CHARS = "wax+"
 #                 writes the source under a name no rule knows. ``symlink``
 #                 lists ``dst`` only: resolve() follows it at every later call.
 #
-# A row is ``(position, keyword aliases, contains, descriptor keyword)``:
+# A row is ``(position, keyword aliases, contains, entry, descriptor keyword)``:
 #
 # * ``contains`` — the call removes or relocates whatever the path names, so
 #   it is refused when that path *contains* a protected root as well as when
@@ -132,48 +141,63 @@ _WRITE_MODE_CHARS = "wax+"
 #   onto a protected entry's missing parent plants that entry. Creating a
 #   parent, opening a file and a copy destination stay prefix-based — they
 #   add to a tree and take nothing out of one.
+# * ``entry`` — the call acts on the directory entry the path names, never on
+#   what a link leads to: deleting, renaming or replacing a link changes the
+#   directory the link lies in. Such a path is judged where the entry lies;
+#   every other path where the links lead. The destination of ``shutil.move``
+#   is no entry, because a link to a directory receives the file; the
+#   ``os.rename`` inside it is judged by its own row.
 # * ``descriptor keyword`` — the keyword naming the directory descriptor a
 #   relative path argument is resolved against (``dir_fd``, or the
 #   ``src_dir_fd``/``dst_dir_fd`` pair), or ``None`` when the call takes none.
-_PathArg = tuple[int, tuple[str, ...], bool, str | None]
+_PathArg = tuple[int, tuple[str, ...], bool, bool, str | None]
 _PATH_ARGS: dict[str, tuple[_PathArg, ...]] = {
-    "os.truncate": ((0, ("path",), False, None),),
-    "os.remove": ((0, ("path",), True, "dir_fd"),),
-    "os.unlink": ((0, ("path",), True, "dir_fd"),),
-    "os.makedirs": ((0, ("name",), False, None),),
-    "os.mkdir": ((0, ("path",), False, "dir_fd"),),
-    "os.rmdir": ((0, ("path",), True, "dir_fd"),),
-    "os.removedirs": ((0, ("name",), True, None),),
-    "os.symlink": ((1, ("dst",), True, "dir_fd"),),
+    "os.truncate": ((0, ("path",), False, False, None),),
+    "os.remove": ((0, ("path",), True, True, "dir_fd"),),
+    "os.unlink": ((0, ("path",), True, True, "dir_fd"),),
+    "os.makedirs": ((0, ("name",), False, False, None),),
+    "os.mkdir": ((0, ("path",), False, False, "dir_fd"),),
+    "os.rmdir": ((0, ("path",), True, True, "dir_fd"),),
+    "os.removedirs": ((0, ("name",), True, True, None),),
+    "os.symlink": ((1, ("dst",), True, True, "dir_fd"),),
     "os.link": (
-        (0, ("src",), False, "src_dir_fd"),
-        (1, ("dst",), True, "dst_dir_fd"),
+        (0, ("src",), False, False, "src_dir_fd"),
+        (1, ("dst",), True, True, "dst_dir_fd"),
     ),
-    "shutil.rmtree": ((0, ("path",), True, "dir_fd"),),
-    "os.rename": ((0, ("src",), True, "src_dir_fd"), (1, ("dst",), True, "dst_dir_fd")),
-    "os.replace": ((0, ("src",), True, "src_dir_fd"), (1, ("dst",), True, "dst_dir_fd")),
-    "shutil.move": ((0, ("src",), True, None), (1, ("dst",), True, None)),
-    "shutil.copy": ((1, ("dst",), False, None),),
-    "shutil.copy2": ((1, ("dst",), False, None),),
-    "shutil.copyfile": ((1, ("dst",), False, None),),
+    "shutil.rmtree": ((0, ("path",), True, True, "dir_fd"),),
+    "os.rename": ((0, ("src",), True, True, "src_dir_fd"), (1, ("dst",), True, True, "dst_dir_fd")),
+    "os.replace": (
+        (0, ("src",), True, True, "src_dir_fd"),
+        (1, ("dst",), True, True, "dst_dir_fd"),
+    ),
+    "shutil.move": ((0, ("src",), True, True, None), (1, ("dst",), True, False, None)),
+    "shutil.copy": ((1, ("dst",), False, False, None),),
+    "shutil.copy2": ((1, ("dst",), False, False, None),),
+    "shutil.copyfile": ((1, ("dst",), False, False, None),),
     # ``os`` re-exports these from ``posix`` at import time, so ``os.remove``
     # and ``posix.remove`` are two module-dict entries pointing at one C
     # function. Rebinding one does not reach the other, which makes the
     # private module an unpatched route to every primitive above it.
     # ``makedirs``/``removedirs`` have no twin here: they are pure Python in
     # ``os`` and reach the filesystem through ``mkdir``/``rmdir``.
-    "posix.truncate": ((0, ("path",), False, None),),
-    "posix.remove": ((0, ("path",), True, "dir_fd"),),
-    "posix.unlink": ((0, ("path",), True, "dir_fd"),),
-    "posix.mkdir": ((0, ("path",), False, "dir_fd"),),
-    "posix.rmdir": ((0, ("path",), True, "dir_fd"),),
-    "posix.symlink": ((1, ("dst",), True, "dir_fd"),),
+    "posix.truncate": ((0, ("path",), False, False, None),),
+    "posix.remove": ((0, ("path",), True, True, "dir_fd"),),
+    "posix.unlink": ((0, ("path",), True, True, "dir_fd"),),
+    "posix.mkdir": ((0, ("path",), False, False, "dir_fd"),),
+    "posix.rmdir": ((0, ("path",), True, True, "dir_fd"),),
+    "posix.symlink": ((1, ("dst",), True, True, "dir_fd"),),
     "posix.link": (
-        (0, ("src",), False, "src_dir_fd"),
-        (1, ("dst",), True, "dst_dir_fd"),
+        (0, ("src",), False, False, "src_dir_fd"),
+        (1, ("dst",), True, True, "dst_dir_fd"),
     ),
-    "posix.rename": ((0, ("src",), True, "src_dir_fd"), (1, ("dst",), True, "dst_dir_fd")),
-    "posix.replace": ((0, ("src",), True, "src_dir_fd"), (1, ("dst",), True, "dst_dir_fd")),
+    "posix.rename": (
+        (0, ("src",), True, True, "src_dir_fd"),
+        (1, ("dst",), True, True, "dst_dir_fd"),
+    ),
+    "posix.replace": (
+        (0, ("src",), True, True, "src_dir_fd"),
+        (1, ("dst",), True, True, "dst_dir_fd"),
+    ),
 }
 
 # Entry points whose write-ness is decided by an argument rather than by being
@@ -300,13 +324,14 @@ def render_fs_guard(
 
     :param default_deny: ``True`` for the sandbox's allowlist posture,
         ``False`` for the executor's denylist posture.
-    :param permitted_roots: Read *and* write allowed. Checked first in both
-        postures, so it also carves exceptions out of ``protected_roots``.
+    :param permitted_roots: Read *and* write allowed. Checked ahead of
+        ``protected_roots``, so it carves exceptions out of them.
     :param protected_roots: Denylist posture only — writes landing here are
         refused.
-    :param read_roots: Allowlist posture only — readable, writes refused.
+    :param read_roots: Allowlist posture only — readable, writes refused
+        unless a permitted root lies nearer to the path.
     :param bypass_prefixes: Markers matched by *containment* against the
-        resolved path; a hit allows the call in any mode. The sandbox passes
+        resolved path; a hit allows a read and never a write. The sandbox passes
         ``('site-packages', 'lib/python', sys.prefix)``, which mixes substring
         markers with a true prefix — containment subsumes both, and the only
         paths it additionally admits embed the venv prefix mid-path.
@@ -562,12 +587,17 @@ def render_fs_guard(
             return len(_parts) > 2 and _parts[1] == "proc" and _name in ("environ", "cmdline")
 
 
-        def _osprey_fs_secret_check(candidate, is_write):
-            """Refuse *candidate* when it names a secret file, in either posture."""
+        def _osprey_fs_secret_check(candidate, is_write, follow=True):
+            """Refuse *candidate* when it names a secret file, in either posture.
+
+            With *follow* false, *candidate* is judged by its own name and place.
+            """
             if isinstance(candidate, int):
                 return
             try:
-                path = _OspreyGuardPath(_osprey_os.fsdecode(candidate)).resolve()
+                path = _OspreyGuardPath(_osprey_os.fsdecode(candidate))
+                if follow:
+                    path = path.resolve()
             except (TypeError, ValueError):
                 return
             if _osprey_fs_is_secret(path):
@@ -600,11 +630,78 @@ def render_fs_guard(
                 )
 
 
-        def _osprey_fs_check(candidate, is_write, contains=False, dir_fd=None):
+        def _osprey_fs_depth(path, roots):
+            """How many parts the nearest of *roots* above *path* has; 0 for none."""
+            return max(
+                (
+                    len(_OspreyGuardPath(_root).parts)
+                    for _root in roots
+                    if _osprey_fs_under(path, (_root,))
+                ),
+                default=0,
+            )
+
+
+        def _osprey_fs_read_root_check(path, contains):
+            """Refuse a write whose nearest root is a read root, or a removal holding one.
+
+            The read roots are compared casefolded, like the protected paths;
+            the permitted roots are not, so an unusual spelling only refuses more.
+            """
+            _folded = _OspreyGuardPath(str(path).casefold())
+            _roots = {{str(_root).casefold(): _root for _root in _OSPREY_FS_READ_ROOTS}}
+            _depth = _osprey_fs_depth(_folded, tuple(_roots))
+            if _depth and _depth >= _osprey_fs_depth(path, _OSPREY_FS_PERMITTED):
+                raise PermissionError(
+                    f"{{_OSPREY_FS_PREFIX}} write denied for '{{path}}'. "
+                    f"{{_OSPREY_FS_WRITE_DETAIL}}"
+                )
+            _held = _osprey_fs_contains(_folded, tuple(_roots)) if contains else None
+            if _held is not None:
+                raise PermissionError(
+                    f"{{_OSPREY_FS_PREFIX}} write denied for '{{path}}': it contains the "
+                    f"read-only location '{{_roots[_held]}}'. {{_OSPREY_FS_WRITE_DETAIL}}"
+                )
+
+
+        def _osprey_fs_entry(candidate):
+            """Where the directory entry *candidate* names lies, its links not followed.
+
+            A name ending in a separator or a dot is followed: the operating
+            system follows it too, and acts on the directory the link leads to.
+            """
+            _head, _name = _osprey_os.path.split(_osprey_os.fsdecode(candidate))
+            if _name in ("", ".", ".."):
+                return _OspreyGuardPath(_osprey_os.fsdecode(candidate)).resolve()
+            return _OspreyGuardPath(_head).resolve() / _name
+
+
+        def _osprey_fs_leads_check(path, target):
+            """Refuse to remove the link *path* when *target* is or holds a guarded root."""
+            _roots = {{
+                str(_root).casefold(): _root
+                for _root in (
+                    *_OSPREY_FS_PROTECTED_PATHS,
+                    *_OSPREY_FS_PROTECTED,
+                    *_OSPREY_FS_READ_ROOTS,
+                )
+            }}
+            _held = _osprey_fs_contains(
+                _OspreyGuardPath(str(target).casefold()), tuple(_roots)
+            )
+            if _held is not None:
+                raise PermissionError(
+                    f"{{_OSPREY_FS_PREFIX}} write denied for '{{path}}': it leads to the "
+                    f"protected location '{{_roots[_held]}}'. {{_OSPREY_FS_PROTECTED_DETAIL}}"
+                )
+
+
+        def _osprey_fs_check(candidate, is_write, contains=False, entry=False, dir_fd=None):
             """Refuse *candidate* or return quietly. The whole policy is here.
 
             *contains* marks a call that removes or relocates what the path
-            names, refused also when the path holds a protected root. *dir_fd*
+            names, refused also when the path holds a protected root. *entry*
+            marks one that acts on a link and not on its target. *dir_fd*
             is the directory descriptor a relative *candidate* is resolved
             against, never the working directory.
             """
@@ -628,26 +725,29 @@ def render_fs_guard(
                 # what they were given. Path(b'...') raises TypeError, which
                 # the fallback below would read as "no path here" and allow.
                 path = _OspreyGuardPath(_osprey_os.fsdecode(candidate)).resolve()
+                if entry:
+                    target, path = path, _osprey_fs_entry(candidate)
             except (TypeError, ValueError):
                 # Not a filesystem path at all. Nothing to refuse.
                 return
+            if entry and path != target:
+                _osprey_fs_secret_check(path, is_write, follow=False)
+                _osprey_fs_leads_check(path, target)
             if is_write:
-                # Ahead of the bypass markers and the permitted roots, so
-                # neither carves a protected path back out.
+                # Ahead of the permitted roots, so none carves a protected
+                # path back out.
                 _osprey_fs_protected_check(path, contains)
-            path_str = str(path)
-            for _marker in _OSPREY_FS_BYPASS:
-                if _marker and _marker in path_str:
-                    return
+                if _OSPREY_FS_DEFAULT_DENY:
+                    _osprey_fs_read_root_check(path, contains)
+            else:
+                path_str = str(path)
+                for _marker in _OSPREY_FS_BYPASS:
+                    if _marker and _marker in path_str:
+                        return
             if _osprey_fs_under(path, _OSPREY_FS_PERMITTED):
                 return
             if _OSPREY_FS_DEFAULT_DENY:
-                if _osprey_fs_under(path, _OSPREY_FS_READ_ROOTS):
-                    if is_write:
-                        raise PermissionError(
-                            f"{{_OSPREY_FS_PREFIX}} write denied for '{{path}}'. "
-                            f"{{_OSPREY_FS_WRITE_DETAIL}}"
-                        )
+                if not is_write and _osprey_fs_under(path, _OSPREY_FS_READ_ROOTS):
                     return
                 raise PermissionError(
                     f"{{_OSPREY_FS_PREFIX}} access denied for '{{path}}'. "
@@ -675,10 +775,23 @@ def render_fs_guard(
             return _original
 
 
+        _OSPREY_FS_NULL = _osprey_os.devnull
+
+
+        def _osprey_fs_is_null(candidate):
+            """True for the null device, which subprocess opens to write and keeps nothing."""
+            try:
+                return _osprey_os.fsdecode(candidate) == _OSPREY_FS_NULL
+            except TypeError:
+                return False
+
+
         def _osprey_fs_wrap_open(dotted, write_modes_only):
             _original = _osprey_fs_capture(dotted)
 
             def _osprey_guarded_open(file, mode="r", *args, **kwargs):
+                if _osprey_fs_is_null(file):
+                    return _original(file, mode, *args, **kwargs)
                 _is_write = _osprey_fs_is_write_mode(mode)
                 if _is_write or not write_modes_only:
                     _osprey_fs_check(file, _is_write)
@@ -693,11 +806,12 @@ def render_fs_guard(
             _original = _osprey_fs_capture(dotted)
 
             def _osprey_guarded_os_open(path, flags, *args, **kwargs):
-                _osprey_fs_check(
-                    path,
-                    bool(flags & _OSPREY_FS_OS_WRITE_FLAGS),
-                    dir_fd=kwargs.get("dir_fd"),
-                )
+                if not _osprey_fs_is_null(path):
+                    _osprey_fs_check(
+                        path,
+                        bool(flags & _OSPREY_FS_OS_WRITE_FLAGS),
+                        dir_fd=kwargs.get("dir_fd"),
+                    )
                 return _original(path, flags, *args, **kwargs)
 
             return _osprey_guarded_os_open
@@ -707,14 +821,14 @@ def render_fs_guard(
             _original = _osprey_fs_capture(dotted)
 
             def _osprey_guarded_paths(*args, **kwargs):
-                for _position, _names, _contains, _fd_keyword in spec:
+                for _position, _names, _contains, _entry, _fd_keyword in spec:
                     _dir_fd = kwargs.get(_fd_keyword) if _fd_keyword else None
                     if len(args) > _position:
-                        _osprey_fs_check(args[_position], True, _contains, _dir_fd)
+                        _osprey_fs_check(args[_position], True, _contains, _entry, _dir_fd)
                         continue
                     for _name in _names:
                         if _name in kwargs:
-                            _osprey_fs_check(kwargs[_name], True, _contains, _dir_fd)
+                            _osprey_fs_check(kwargs[_name], True, _contains, _entry, _dir_fd)
                             break
                 return _original(*args, **kwargs)
 

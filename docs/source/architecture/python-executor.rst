@@ -525,10 +525,10 @@ deployment root, and the paths the profile names.
   build or, worse, survives as a rendered setting nobody wrote.
 - **The profile sources** --- what the build reads to produce that render:
 
-  - ``profile.yml``, with ``providers.yml``, ``triggers.yml`` and
-    ``.dockerignore`` beside it
-  - the ``facility/``, ``web/``, ``tiers/``, ``users/``, ``apps/``, ``profiles/``
-    and ``.osprey/`` directories
+  - ``profile.yml``, with ``providers.yml``, ``triggers.yml``,
+    ``matplotlibrc`` and ``.dockerignore`` beside it
+  - the ``facility/``, ``web/``, ``tiers/``, ``users/``, ``apps/``,
+    ``profiles/``, ``stylelib/`` and ``.osprey/`` directories
   - ``agent/`` and ``ops/`` whole, and the same entries at their former paths
     in a repository still at a :ref:`retired layout <profile-root-migration>`
 
@@ -650,11 +650,22 @@ Two layers enforce the set:
 
 .. note::
 
-   The workspace server's visualization sandbox is built from the same guard
-   with the verdict inverted --- nothing is reachable unless a directory says
-   so. It intercepts only ``open`` and ``io.open``, and ``io.open`` for write
-   modes alone. CPython routes ``pathlib`` through ``io.open``, so guarding
-   reads there would change what plotting code is allowed to *read* today.
+   The workspace server's plotting tools run without an approval prompt by
+   default, so their visualization sandbox inverts the verdict of this guard: a
+   path is refused unless it lies in a directory the sandbox names. Reads
+   through ``io.open``, which ``pathlib`` uses, are the exception: they are
+   checked for secret files only.
+
+   Plotting code can write to the agent data directory (in a web terminal
+   session, to that session's folder in it) and the temporary directory. The
+   rest of the project, the Python environment and the operating system's
+   libraries and shared data, such as fonts, are read-only to it. The home
+   directory is not on the list, so library caches, such as matplotlib's font
+   list, go to a writable cache folder in the agent data directory, where the
+   sandbox points ``MPLCONFIGDIR``, ``XDG_CACHE_HOME`` and ``XDG_CONFIG_HOME``.
+   To style these plots, put a ``matplotlibrc`` in the deployment root; one in
+   the home directory or in the deployment's own ``MPLCONFIGDIR`` is not read.
+   Plotting code names a style file by path, such as ``stylelib/own.mplstyle``.
 
 .. _python-executor-secrets-zone:
 

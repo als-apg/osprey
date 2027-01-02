@@ -10,8 +10,10 @@ objects. To call the original async function in tests, use the `.fn` attribute:
 
 import asyncio
 import json
+import shutil
 import sys
 from contextlib import contextmanager
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
@@ -25,7 +27,7 @@ from osprey.mcp_server.control_system.server_context import (
 from osprey.mcp_server.workspace.tools.screen_capture_backends import reset_backend
 from osprey.stores.artifact_store import reset_artifact_store
 from osprey_connectors import control_context
-from osprey_connectors.workspace import reset_config_cache
+from osprey_connectors.workspace import reset_config_cache, resolve_shared_data_root
 from tests._config_lookup import reset_config_caches  # noqa: F401 - fixture, used by name
 
 # The two-target child harness, re-exported so pytest resolves its fixtures for
@@ -43,6 +45,30 @@ from tests.mcp_server._switch_harness import (  # noqa: F401
     posture_root,
     state_root,
 )
+
+
+@pytest.fixture(scope="session")
+def font_list(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Matplotlib's font list, as the file its cache directory holds.
+
+    Scanning the fonts takes seconds to minutes, on macOS mostly in
+    ``system_profiler``. It happens here, outside the time limit of any plot.
+    """
+    from matplotlib import font_manager
+
+    file = (
+        tmp_path_factory.mktemp("fonts") / f"fontlist-v{font_manager.FontManager.__version__}.json"
+    )
+    font_manager.json_dump(font_manager.fontManager, file)
+    return file
+
+
+@pytest.fixture
+def scanned_fonts(font_list: Path) -> None:
+    """Give the plotting sandbox's cache the font list, as an earlier plot would have."""
+    cache = resolve_shared_data_root() / "data" / "sandbox_cache" / "matplotlib"
+    cache.mkdir(parents=True, exist_ok=True)
+    shutil.copy(font_list, cache)
 
 
 def hook_error_class_map() -> dict[str, str]:

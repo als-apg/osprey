@@ -24,7 +24,9 @@ HOSTILE_FOLDER_NAMES = ['a"b', "ends-in\\", "it's"]
 
 
 def _sandbox(folder: Path) -> tuple[str, dict[str, Path]]:
-    source = _create_sandbox_wrapper("x = 1", folder, folder, folder, secret_roots=())
+    source = _create_sandbox_wrapper(
+        "x = 1", folder, folder, folder, secret_roots=(), cache_root=folder
+    )
     return source, {"_execution_dir": folder}
 
 

@@ -7,6 +7,7 @@ the notice tells its reader is so in the running code.
 from __future__ import annotations
 
 import json
+import logging
 import math
 from dataclasses import replace
 from pathlib import Path
@@ -17,10 +18,14 @@ import pytest
 import yaml
 from click.testing import CliRunner
 
-from osprey.cli.build_cmd import _copy_service_templates
+from osprey.cli.build_cmd import _copy_service_templates, _stage_source_zone
 from osprey.cli.main import cli
 from osprey.deployment.compose_generator import prepare_compose_files
 from osprey.facility.views.pyaml import check_view_elements
+from osprey.mcp_server.workspace.execution.sandbox_executor import (
+    create_sandbox_execution_folder,
+    execute_sandbox_code,
+)
 from osprey.simulation.engines import pyat as pyat_engine
 from osprey.simulation.targets import active_scenarios
 from osprey.upgrade.stamp import (
@@ -32,6 +37,7 @@ from osprey_facility.errors import FacilityBuildError
 from osprey_facility.layers.mml.response_check import judge
 from osprey_facility.ledger import load_ledger
 from osprey_facility.measurement_groups import measurement_groups
+from tests._builds import init_project, run_build
 from tests._simulator_view import write_scenarios_view
 from tests.cli._lifecycle_build import invoke_build, stub_build
 from tests.facility._pyaml_trees import measured_tree, view_inputs
@@ -64,6 +70,7 @@ TERMINAL, ADMIN = "web.terminal", "web.config_panel.enabled"
         "059-steerer-role-follows-roll",
         "060-response-check-unjudged",
         "061-display-lines-whole",
+        "062-plot-style-from-the-root",
     ],
 )
 def test_the_entry_is_a_notice(folder: str) -> None:
@@ -386,3 +393,72 @@ def test_the_limits_the_notice_states_are_the_cards() -> None:
     for lines in (["x"] * 501, ["x" * 201], ["x" * 199 + "&"]):
         with pytest.raises(prompt_render.DisplayLinesNotShown):
             prompt_render.render_display_lines(lines)
+
+
+# --- 062-plot-style-from-the-root ---------------------------------------------
+
+
+@pytest.fixture
+def styled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A deployment root, with a style in the home directory and one in MPLCONFIGDIR."""
+    root, home, config = (tmp_path / name for name in ("deployment", "home", "config"))
+    root.mkdir()
+    for directory in (home / ".matplotlib", home / ".config" / "matplotlib", config):
+        (directory / "stylelib").mkdir(parents=True)
+        (directory / "matplotlibrc").write_text("lines.linewidth: 3.5\n", encoding="utf-8")
+        (directory / "stylelib" / "own.mplstyle").write_text("lines.linewidth: 4.5\n")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("MPLCONFIGDIR", str(config))
+    monkeypatch.setattr("osprey_connectors.workspace.resolve_project_root", lambda *_: root)
+    monkeypatch.setattr("osprey_connectors.workspace.load_osprey_config", lambda: {})
+    return root
+
+
+async def _line_width(code: str = "") -> float:
+    """The line width a plot starts from, after *code*."""
+    result = await execute_sandbox_code(
+        f"import matplotlib\nimport matplotlib.style\n{code}\n"
+        "print('WIDTH', matplotlib.rcParams['lines.linewidth'])",
+        create_sandbox_execution_folder(),
+    )
+    assert result.success, result.stderr
+    return float(result.stdout.split("WIDTH")[1])
+
+
+async def test_a_plot_takes_its_style_from_the_deployment_root(styled: Path) -> None:
+    """2026.11.1 took it from MPLCONFIGDIR, or from the home directory without one."""
+    shipped = await _line_width()
+    (styled / "matplotlibrc").write_text("lines.linewidth: 7.5\n", encoding="utf-8")
+
+    assert shipped not in (3.5, 7.5)
+    assert await _line_width() == 7.5
+
+
+async def test_a_style_of_its_own_is_named_by_its_path(styled: Path) -> None:
+    (styled / "stylelib").mkdir()
+    (styled / "stylelib" / "own.mplstyle").write_text("lines.linewidth: 5.5\n", encoding="utf-8")
+
+    assert await _line_width("matplotlib.style.use('stylelib/own.mplstyle')") == 5.5
+    with pytest.raises(AssertionError, match="'own' is not a valid package style"):
+        await _line_width("matplotlib.style.use('own')")
+
+
+def test_the_build_knows_the_style_and_puts_it_in_the_image(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    repo, image = init_project(tmp_path, "hello-world", "styled"), tmp_path / "image"
+    image.mkdir()
+    (repo / "matplotlibrc").write_text("lines.linewidth: 7.5\n", encoding="utf-8")
+    (repo / "stylelib").mkdir()
+    (repo / "stylelib" / "own.mplstyle").write_text("lines.linewidth: 5.5\n", encoding="utf-8")
+    (repo / "strayed").mkdir()
+
+    with caplog.at_level(logging.WARNING):
+        result = run_build(repo, "--skip-lifecycle")
+    _stage_source_zone(repo, image, build_inputs=())
+
+    assert result.exit_code == 0, result.output
+    [warning] = [line for line in caplog.messages if "unrecognized top-level" in line]
+    assert "1 unrecognized top-level entry/entries: strayed\n" in warning
+    assert (image / "matplotlibrc").is_file()
+    assert (image / "stylelib" / "own.mplstyle").is_file()

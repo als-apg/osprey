@@ -169,6 +169,11 @@ async def test_writes_ledger_readonly_run_records_nothing(tmp_path):
     assert not (folder / WRITES_LEDGER_FILENAME).exists()
 
 
+#: A timeout long enough that the sandbox has started the script on a loaded host:
+#: an interrupt that arrives while the interpreter still starts ends it unrecorded.
+_STARTED_S = 25
+
+
 @pytest.mark.timeout(120)
 @pytest.mark.usefixtures("deployment")
 async def test_writes_ledger_survives_a_timeout(tmp_path):
@@ -179,17 +184,12 @@ async def test_writes_ledger_survives_a_timeout(tmp_path):
     result = await _execute_via_local(
         code=code,
         execution_mode="readwrite",
-        config={"timeout": 8, "python_env_path": None},
+        config={"timeout": _STARTED_S, "python_env_path": None},
         execution_folder=folder,
     )
 
     assert result.failure_kind == FAILURE_KIND_TIMEOUT
     assert result.written_channels == ["SR:MAG:1", "SR:MAG:2"]
-
-
-#: A timeout long enough that the sandbox has started the script on a loaded host:
-#: an interrupt that arrives while the interpreter still starts ends it unrecorded.
-_STARTED_S = 25
 
 
 @pytest.mark.timeout(120)

@@ -23,6 +23,7 @@ import asyncio
 import json
 import logging
 import os
+import site
 import sys
 import time
 import uuid
@@ -250,6 +251,41 @@ def validate_sandbox_code(
 # ---------------------------------------------------------------------------
 # Wrapper generation
 # ---------------------------------------------------------------------------
+#: The kernel's CPU limits (cgroup v2, then v1). joblib opens them to count the
+#: usable cores, so scikit-learn's clustering fails where they are refused.
+_CPU_LIMIT_ROOTS = (Path("/sys/fs/cgroup/cpu.max"), Path("/sys/fs/cgroup/cpu"))
+
+#: Where the operating system and its packages keep libraries and shared data.
+#: Libraries open what they find there: ctypes the shared library a compiler
+#: names, matplotlib the installed fonts, dateutil the time zones, which macOS
+#: keeps behind a link out of ``/usr/share``.
+_SYSTEM_ROOTS = tuple(
+    Path(root)
+    for root in (
+        "/lib",
+        "/lib64",
+        "/usr/lib",
+        "/usr/lib64",
+        "/usr/share",
+        "/usr/share/zoneinfo",
+        "/usr/local/lib",
+        "/usr/local/share",
+        "/System/Library",
+    )
+)
+
+
+def _python_environment_roots() -> tuple[Path, ...]:
+    """The directories this interpreter, which also runs the child, imports from.
+
+    Named as roots because they can lie below a directory the sandbox may
+    write, as an environment made in the temporary directory does.
+    """
+    return tuple(
+        Path(root).resolve() for root in (sys.prefix, sys.base_prefix, site.getusersitepackages())
+    )
+
+
 def _create_sandbox_wrapper(
     user_code: str,
     execution_folder: Path,
@@ -257,6 +293,7 @@ def _create_sandbox_wrapper(
     project_root: Path,
     *,
     secret_roots: tuple[Path, ...],
+    cache_root: Path,
     secret_paths: tuple[Path, ...] = (),
     data_path: str | None = None,
 ) -> str:
@@ -265,12 +302,16 @@ def _create_sandbox_wrapper(
     The wrapper:
       - Installs the shared allowlist filesystem guard
         (:func:`~osprey.services.python_executor.execution.fs_guard.render_fs_guard`
-        with ``default_deny=True``): reads of the Python environment and the
-        project tree are allowed, reads and writes under the execution folder,
-        workspace, tempdir and the HOME cache dirs are allowed, everything else
-        raises ``PermissionError``; opening a ``.env`` file under
+        with ``default_deny=True``): reads of the project tree, the Python
+        environment and the system's libraries and shared data are allowed,
+        reads and writes under the execution folder, workspace, cache root and
+        tempdir are allowed, everything else raises ``PermissionError``; the
+        project and the Python environment stay read-only below one of these;
+        opening a ``.env`` file under
         ``secret_roots`` or a ``/proc/<...>/environ`` or ``cmdline`` raises
         ``PermissionError`` for reads too, including a ``Path.read_text``
+      - Points the libraries' cache and config directories at ``cache_root``,
+        so none of them needs to write below HOME
       - Binds ``_data_path`` to ``data_path`` when given, before the user code runs
       - Injects ``save_artifact()`` for subprocess artifact creation
       - Captures stdout/stderr via StringIO
@@ -284,6 +325,7 @@ def _create_sandbox_wrapper(
     caller resolves the roots
     (:func:`~osprey.mcp_server.python_executor.executor.resolve_secret_roots`)
     or passes ``()`` on purpose, and one that forgets gets a ``TypeError``.
+    ``cache_root`` has none either; it must exist.
 
     ``data_path`` is data, not code: it is rendered as one string literal and
     never passes through :func:`validate_sandbox_code`.
@@ -299,22 +341,33 @@ def _create_sandbox_wrapper(
         )
 
     # Allowlist posture: only what a root names is reachable. ``read_roots``
-    # carries the project tree (readable data files, refused writes);
-    # ``permitted_roots`` carries the two zones sandboxed code may write.
+    # carries the project tree, the Python environment and the system's own
+    # files (readable, refused writes); ``permitted_roots`` carries the zones
+    # sandboxed code may write, to which the child adds its tempdir. The nearest
+    # root decides, so a read root stays read-only when it lies below one of them. An import that cannot
+    # save its bytecode carries on without it.
     # ``io.open`` is patched for write modes only, which closes
     # ``Path.write_text`` while leaving every pathlib *read* exactly as it is.
     fs_guard = render_fs_guard(
         default_deny=True,
-        permitted_roots=(execution_folder.resolve(), workspace_root.resolve()),
+        permitted_roots=(
+            execution_folder.resolve(),
+            workspace_root.resolve(),
+            cache_root.resolve(),
+        ),
         protected_roots=(),
         # ``project_root`` is required, with no parent-of-workspace-root
         # fallback: that rule resolves to `<repo>/var` under the four-zone
         # layout, and a default here would let a caller that forgot to resolve
         # the root get the wrong answer silently rather than a TypeError.
-        read_roots=(project_root.resolve(),),
-        # Read-only access to the Python environment is always allowed — this
-        # covers site-packages, stdlib, and data files some packages install
-        # into the venv's share/ directory (e.g. xyzservices used by bokeh).
+        read_roots=(
+            project_root.resolve(),
+            *_python_environment_roots(),
+            *(root.resolve() for root in (*_CPU_LIMIT_ROOTS, *_SYSTEM_ROOTS)),
+        ),
+        # Reads of any Python environment are allowed — this covers
+        # site-packages, stdlib, and data files some packages install into the
+        # venv's share/ directory (e.g. xyzservices used by bokeh).
         bypass_prefixes=("site-packages", "lib/python", sys.prefix),
         patch_targets=SANDBOX_PATCH_TARGETS,
         write_modes_only_targets=SANDBOX_WRITE_MODES_ONLY_TARGETS,
@@ -340,19 +393,18 @@ _tempdir = str(Path(_tempfile.gettempdir()).resolve())
 # Filesystem sandbox: allowlist guard, rendered by fs_guard.render_fs_guard
 # ---------------------------------------------------------------------------
 {fs_guard}
-# TMPDIR and HOME describe the *child's* environment, which the parent that
-# rendered the guard does not necessarily share, so these two roots are
-# resolved here rather than baked in above. They are read before any user code
-# runs, so nothing the sandbox exists to contain can steer them. The four HOME
-# cache dirs are appended unconditionally: matplotlib creates them on a
-# first-run HOME, and a root that only counted once it already existed made
-# the very first render the one that got refused.
-_OSPREY_FS_PERMITTED = _OSPREY_FS_PERMITTED + (
-    _tempdir,
-    *(
-        str((Path.home() / _cache_dir).resolve())
-        for _cache_dir in (".matplotlib", ".config", ".cache", ".local")
-    ),
+# TMPDIR describes the *child's* environment, which the parent that rendered
+# the guard does not necessarily share, so this root is resolved here rather
+# than baked in above. It is read before any user code runs, so nothing the
+# sandbox exists to contain can steer it.
+_OSPREY_FS_PERMITTED = _OSPREY_FS_PERMITTED + (_tempdir,)
+
+# HOME is not writable. Matplotlib keeps its font list under MPLCONFIGDIR, and
+# fontconfig and others follow the XDG names.
+os.environ.update(
+    MPLCONFIGDIR={str(cache_root.resolve() / "matplotlib")!r},
+    XDG_CACHE_HOME={str(cache_root.resolve())!r},
+    XDG_CONFIG_HOME={str(cache_root.resolve())!r},
 )
 
 # ---------------------------------------------------------------------------
@@ -510,6 +562,7 @@ async def execute_sandbox_code(
         load_osprey_config,
         resolve_agent_data_root,
         resolve_project_root,
+        resolve_shared_data_root,
     )
 
     workspace_root = resolve_agent_data_root()
@@ -524,12 +577,17 @@ async def execute_sandbox_code(
     # project root is.
     osprey_config = load_osprey_config()
     project_root = resolve_project_root(osprey_config)
+    # Shared by all sessions, because a font scan takes seconds and its result
+    # holds until a font or matplotlib changes.
+    cache_root = resolve_shared_data_root(osprey_config) / "data" / "sandbox_cache"
+    cache_root.mkdir(parents=True, exist_ok=True)
     wrapped_code = _create_sandbox_wrapper(
         code,
         execution_folder,
         workspace_root,
         project_root,
         secret_roots=resolve_secret_roots(project_root),
+        cache_root=cache_root,
         # Plot code never connects to the machine, so it has no use for the key.
         secret_paths=private_key_paths(osprey_config, Path(project_root)),
         data_path=data_path,
