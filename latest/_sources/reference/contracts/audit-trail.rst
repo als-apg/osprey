@@ -196,7 +196,11 @@ JSON object:
        login the request came from --- see :ref:`audit-trail-identity-keys`.
        An MCP server's own record adds ``approval=approved approver=<who>``
        when an approval (a person's or the write switch's) let the call through, and a control-target
-       switch adds ``from_target=`` and ``to_target=``. A control-system write
+       switch adds ``from_target=`` and ``to_target=``. The ``ask`` for an
+       application's tool adds ``ask_state=`` ``complete``, or ``warned`` when a
+       part of the prompt was cut, left out or possibly out of view in a
+       terminal. It is left out where the hook cannot tell that a person was
+       asked. A control-system write
        adds the account and host the control system sees it from, and the
        person behind a dispatched run or a queued plan; see
        :ref:`audit-trail-attribution`

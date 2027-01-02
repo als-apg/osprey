@@ -1014,8 +1014,11 @@ ready to write.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">display_lines_key</span></code></dt><dd><p>A key of that state holding lines to show under the prompt — one per
 channel for a write of several setpoints — so the operator sees every
-setpoint the write will make. The card shows the first 20 and counts the
-rest. This is the one way to show a list of the state: a
+setpoint the write will make. The list is never cut: the card shows up to
+500 lines of up to 200 characters each, counted once <code class="docutils literal notranslate"><span class="pre">&amp;</span></code>, <code class="docutils literal notranslate"><span class="pre">&lt;</span></code> and
+quotes are escaped. Over either limit it shows none of them, and a
+<code class="docutils literal notranslate"><span class="pre">LIST</span> <span class="pre">NOT</span> <span class="pre">SHOWN</span></code> row ahead of your text says why; the person can still
+approve. This is the one way to show a list of the state: a
 <code class="docutils literal notranslate"><span class="pre">{{</span> <span class="pre">state.&lt;key&gt;</span> <span class="pre">}}</span></code> placeholder takes a single value.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">bind.state_fields</span></code></dt><dd><p>Values of the state copied into the call as <code class="docutils literal notranslate"><span class="pre">approved_*</span></code> fields: the
@@ -1046,6 +1049,32 @@ way. The approver on the record is <code class="docutils literal notranslate"><s
 <p>The approval hook reads the entry from the render and never runs app code;
 the tool server re-checks with <code class="docutils literal notranslate"><span class="pre">check_approved_call</span></code>; the backend checks the
 bound values against its state. Three checks, one declaration.</p>
+<p><strong>A yes to a prompt not shown whole.</strong> A person can approve without having seen
+everything. What <code class="docutils literal notranslate"><span class="pre">check_approved_call</span></code> returns says so in <code class="docutils literal notranslate"><span class="pre">ask_state</span></code>:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">complete</span></code>: the prompt was shown whole.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">warned</span></code>: the display lines were left out; a value over 500 characters, the
+app’s or the tool’s name or the gateway address was cut; or the person was
+asked in a terminal and the prompt was longer than a terminal 140 columns wide
+shows. Such a prompt says that it is long and sends the person to the web chat,
+which shows all of it.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">None</span></code>: OSPREY cannot say that a person was asked, as at <em>allowed</em> or in a
+dispatch job.</p></li>
+</ul>
+<p>OSPREY does not know how wide the person’s terminal is. In one narrower than 140
+columns the end of a prompt can be out of view although the state is <code class="docutils literal notranslate"><span class="pre">complete</span></code>.</p>
+<p>A <code class="docutils literal notranslate"><span class="pre">warned</span></code> call still runs. Refuse it in the tool when the write needs a
+person who read the whole list:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="k">if</span> <span class="n">bound</span><span class="o">.</span><span class="n">ask_state</span> <span class="o">==</span> <span class="s2">&quot;warned&quot;</span><span class="p">:</span>
+    <span class="k">raise</span> <span class="n">ApprovalRefused</span><span class="p">(</span>
+        <span class="s2">&quot;prompt_not_whole&quot;</span><span class="p">,</span>
+        <span class="s2">&quot;Not written: the prompt did not show every setpoint. Ask again in &quot;</span>
+        <span class="s2">&quot;the web chat, or write fewer at once.&quot;</span><span class="p">,</span>
+    <span class="p">)</span>
+</pre></div>
+</div>
+<p>Give the app and its tools short names that together take at most 38 characters.
+Longer ones can be cut on the card, and then every yes is <code class="docutils literal notranslate"><span class="pre">warned</span></code>.</p>
 <p><strong>Dispatch jobs.</strong> An agent run the event dispatcher starts has nobody to show
 a card to. A write tool that binds the backend’s state never runs in such a
 job, a <code class="docutils literal notranslate"><span class="pre">confirm</span></code> tool never does, and <code class="docutils literal notranslate"><span class="pre">deny_in_jobs:</span> <span class="pre">true</span></code> under <code class="docutils literal notranslate"><span class="pre">tools</span></code>
@@ -1151,7 +1180,7 @@ person was shown. Bind every argument that decides what the action does.</p>
 <p>The tool starts with <code class="docutils literal notranslate"><span class="pre">check_approved_call</span></code>, as a write tool does. For a
 confirm tool it checks that the login offers the tool and that a person
 confirmed this call with these arguments, and refuses otherwise; the returned
-state has no <code class="docutils literal notranslate"><span class="pre">approved_target</span></code>.</p>
+state has no <code class="docutils literal notranslate"><span class="pre">approved_target</span></code>, and its <code class="docutils literal notranslate"><span class="pre">ask_state</span></code> reads as for a write tool.</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="nd">@server</span><span class="o">.</span><span class="n">tool</span><span class="p">()</span>
 <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">propose_screen</span><span class="p">(</span>
     <span class="n">draft_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">title</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">approved_request</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;&quot;</span>

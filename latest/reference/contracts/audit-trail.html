@@ -739,7 +739,11 @@ the same way the refusal message names it; on the web surfaces, the
 login the request came from — see <a class="reference internal" href="#audit-trail-identity-keys"><span class="std std-ref">The login behind the record</span></a>.
 An MCP server’s own record adds <code class="docutils literal notranslate"><span class="pre">approval=approved</span> <span class="pre">approver=&lt;who&gt;</span></code>
 when an approval (a person’s or the write switch’s) let the call through, and a control-target
-switch adds <code class="docutils literal notranslate"><span class="pre">from_target=</span></code> and <code class="docutils literal notranslate"><span class="pre">to_target=</span></code>. A control-system write
+switch adds <code class="docutils literal notranslate"><span class="pre">from_target=</span></code> and <code class="docutils literal notranslate"><span class="pre">to_target=</span></code>. The <code class="docutils literal notranslate"><span class="pre">ask</span></code> for an
+application’s tool adds <code class="docutils literal notranslate"><span class="pre">ask_state=</span></code> <code class="docutils literal notranslate"><span class="pre">complete</span></code>, or <code class="docutils literal notranslate"><span class="pre">warned</span></code> when a
+part of the prompt was cut, left out or possibly out of view in a
+terminal. It is left out where the hook cannot tell that a person was
+asked. A control-system write
 adds the account and host the control system sees it from, and the
 person behind a dispatched run or a queued plan; see
 <a class="reference internal" href="#audit-trail-attribution"><span class="std std-ref">Who the control system saw</span></a></p></td>
