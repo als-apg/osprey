@@ -48,6 +48,7 @@ from osprey.bridges.core import (
     fetch_artifact,
     safe_label,
 )
+from osprey.utils.direct_httpx import DirectClient
 
 from .config import GoogleChatBridgeConfig
 
@@ -201,9 +202,9 @@ def _publish_each(
     published: list[_Published] = []
     try:
         # Built inside the try because constructing a client is itself a live
-        # failure mode: under ``trust_env`` httpx reads proxy settings from the
-        # environment and raises on a malformed one.
-        http_client = http or httpx.Client(timeout=REQUEST_TIMEOUT, trust_env=cfg.core.trust_env)
+        # failure mode: it reads the certificates ``SSL_CERT_FILE`` names, and
+        # raises when the file is missing.
+        http_client = http or DirectClient(timeout=REQUEST_TIMEOUT)
         try:
             gcs_client = client_factory(cfg)
         except Exception:

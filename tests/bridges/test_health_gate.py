@@ -12,6 +12,7 @@ fail-closed guarantee.
 from types import SimpleNamespace
 
 import httpx
+import pytest
 
 from osprey.bridges.core import health_gate
 from osprey.bridges.core.health_gate import gate_open
@@ -161,26 +162,6 @@ def test_dispatcher_failure_short_circuits_gitlab():
     assert record == []
 
 
-def test_default_client_is_direct(monkeypatch):
-    # With no injected client, gate_open must build a client honoring the
-    # config's trust_env, which defaults False so the alert host is reached
-    # directly. Ambient proxy env must not leak in regardless of test order, so
-    # scrub it first.
-    for var in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"):
-        monkeypatch.delenv(var, raising=False)
-        monkeypatch.delenv(var.lower(), raising=False)
-    captured = {}
-    mock = _client(disp=_health(status="down"))  # built before patching; any close
-
-    def fake_client(*args, **kwargs):
-        captured.update(kwargs)
-        return mock
-
-    monkeypatch.setattr(health_gate.httpx, "Client", fake_client)
-    gate_open(_cfg())
-    assert captured.get("trust_env") is False
-
-
 def test_gate_open_reads_real_coreconfig_fields():
     """Drive gate_open with a REAL CoreConfig, not the stub: an attribute-name
     drift between this module and CoreConfig (e.g. gitlab_token vs
@@ -265,19 +246,20 @@ def test_alert_check_configured_predicate():
     assert health_gate.alert_check_configured(_cfg(gitlab_url="", gitlab_issues_token="")) is False
 
 
-# --- trust_env comes from config, not a module constant --------------------
+# --- only the alert host may be reached through a proxy ---------------------
 
 
-def test_default_client_honors_configured_trust_env(monkeypatch):
-    # A site behind an egress proxy sets trust_env once, in config, and the
-    # gate's own client picks it up.
-    captured = {}
-    mock = _client(disp=_health(status="down"))
+@pytest.mark.parametrize("trust_env", [False, True])
+def test_only_the_alert_host_follows_trust_env(monkeypatch, trust_env):
+    # The dispatcher and the worker are services of the deployment; the alert
+    # host may be off site, behind the site's egress proxy.
+    asked = []
 
-    def fake_client(*args, **kwargs):
-        captured.update(kwargs)
-        return mock
+    def answer(http, _target):
+        asked.append(http.trust_env)
+        return True
 
-    monkeypatch.setattr(health_gate.httpx, "Client", fake_client)
-    gate_open(_cfg(trust_env=True))
-    assert captured.get("trust_env") is True
+    monkeypatch.setattr(health_gate, "_health_ok", answer)
+    monkeypatch.setattr(health_gate, "_no_open_alert", answer)
+    assert gate_open(_cfg(trust_env=trust_env)) is True
+    assert asked == [False, False, trust_env]

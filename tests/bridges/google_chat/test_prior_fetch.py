@@ -26,6 +26,7 @@ import pytest
 from osprey.bridges.core import PNG_MAGIC, CoreConfig, FetchedArtifact
 from osprey.bridges.google_chat import ops as ops_module
 from osprey.bridges.google_chat.ops import build_prior_artifact_fetcher
+from osprey.utils.direct_httpx import DirectClient
 from tests.bridges.conftest import recording_client
 
 WORKER_URL = "http://work:9190"
@@ -297,20 +298,23 @@ def test_an_exhausted_budget_fetches_nothing_at_all():
 
 
 def recording_clients(monkeypatch: pytest.MonkeyPatch, handler: Handler) -> list[httpx.Client]:
-    """Replace the ops module's own ``httpx`` binding, so every client the fetcher builds
+    """Replace the ops module's own client bindings, so every client the fetcher builds
     for itself is recorded and answered from ``handler``.
 
-    The module's binding rather than ``httpx.Client`` itself: patching the library would
+    The module's bindings rather than ``httpx.Client`` itself: patching the library would
     reach every client in the process, including ones this test says nothing about.
     """
     built: list[httpx.Client] = []
 
-    class Recording(httpx.Client):
-        def __init__(self, **kwargs: Any) -> None:
-            super().__init__(transport=httpx.MockTransport(handler), **kwargs)
-            built.append(self)
+    def recording(kind: type[httpx.Client]) -> Callable[..., httpx.Client]:
+        def build(**kwargs: Any) -> httpx.Client:
+            built.append(kind(transport=httpx.MockTransport(handler), **kwargs))
+            return built[-1]
 
-    monkeypatch.setattr(ops_module, "httpx", SimpleNamespace(Client=Recording))
+        return build
+
+    monkeypatch.setattr(ops_module, "DirectClient", recording(DirectClient))
+    monkeypatch.setattr(ops_module, "httpx", SimpleNamespace(Client=recording(httpx.Client)))
     return built
 
 

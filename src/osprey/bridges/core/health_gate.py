@@ -24,23 +24,24 @@ still-open alert — both close the gate — but they are distinct causes: (c) i
 only satisfied by a positive ``200`` + empty-list answer, never by an inability
 to ask.
 
-Connection behavior is the deployment's to decide: the client is built with
-``trust_env=cfg.trust_env`` (default ``False``), so by default it ignores
-``HTTP(S)_PROXY`` entirely and reaches the dispatcher, the worker, and the alert
-host directly. A site whose bridge sits behind an egress proxy sets
-``trust_env`` true once, in config. Tests inject their own
-:class:`httpx.MockTransport` client.
+The dispatcher and the worker are services of the deployment and are never asked
+through a proxy. The alert host may be off site, so its client honors
+``cfg.trust_env``, which a site whose bridge sits behind an egress proxy sets true
+once, in config. Tests inject their own :class:`httpx.MockTransport` client.
 
 Like every ``osprey.bridges.core`` module this carries ZERO osprey dispatch
-imports and ZERO channel (chat/email) imports — the gate is pure stdlib + httpx.
+imports and ZERO channel (chat/email) imports.
 """
 
 from __future__ import annotations
 
 import logging
 import urllib.parse
+from contextlib import nullcontext
 
 import httpx
+
+from osprey.utils.direct_httpx import DirectClient
 
 logger = logging.getLogger(__name__)
 
@@ -121,17 +122,19 @@ def gate_open(cfg, client: httpx.Client | None = None) -> bool:
     ``gitlab_url`` / ``gitlab_project`` / ``gitlab_issues_token`` (the real
     :class:`~osprey.bridges.core.config.CoreConfig` field names). Any single
     check that runs and fails closes the gate. ``client`` is injectable for
-    tests; otherwise one honoring ``cfg.trust_env`` is built and closed here.
+    tests and then asks all three; otherwise each side gets its own, built and
+    closed here: one that never goes through a proxy for the deployment's
+    services, one honoring ``cfg.trust_env`` for the alert host.
     """
-    own_client = client is None
-    http = client or httpx.Client(timeout=_TIMEOUT, trust_env=cfg.trust_env)
-    try:
+    with nullcontext(client) if client else DirectClient(timeout=_TIMEOUT) as http:
         if not (_health_ok(http, cfg.dispatcher_url) and _health_ok(http, cfg.worker_url)):
             return False
-        if not alert_check_configured(cfg):
-            logger.debug("gate: no alert host configured; dispatcher+worker health only")
-            return True
+    if not alert_check_configured(cfg):
+        logger.debug("gate: no alert host configured; dispatcher+worker health only")
+        return True
+    with (
+        nullcontext(client)
+        if client
+        else httpx.Client(timeout=_TIMEOUT, trust_env=cfg.trust_env) as http
+    ):
         return _no_open_alert(http, cfg)
-    finally:
-        if own_client:
-            http.close()

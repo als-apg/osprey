@@ -154,7 +154,7 @@ class DrainDeps:
 
     ``cfg`` supplies the retry tunables (``retry_min_age`` / ``retry_give_up`` /
     ``retry_lifetime_cap`` / ``drain_interval``) and, for the default gate, the
-    dispatcher/worker coordinates and ``trust_env`` that
+    dispatcher/worker coordinates and the alert host's settings that
     :func:`osprey.bridges.core.health_gate.gate_open` reads. ``gate`` / ``now`` /
     ``sleep`` are overridable so tests drive the clock and health signal
     directly.
@@ -170,8 +170,7 @@ class DrainDeps:
 
     def gate_is_open(self) -> bool:
         """Health gate for this pass — the injected ``gate`` or, by default,
-        :func:`osprey.bridges.core.health_gate.gate_open` against ``cfg`` (which
-        builds its client honoring ``cfg.trust_env``)."""
+        :func:`osprey.bridges.core.health_gate.gate_open` against ``cfg``."""
         if self.gate is not None:
             return self.gate()
         return gate_open(self.cfg)

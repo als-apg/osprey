@@ -632,20 +632,17 @@ def test_status_does_not_sleep_or_poll():
 
 
 # ==========================================================================
-# trust_env is configuration, not a per-module constant
-#
-# The default client honors ``cfg.trust_env`` (default False) rather than
-# hardcoding httpx's proxy-trusting default, so a bridge's proxy behavior is one
-# setting shared by every core module instead of differing silently per module.
+# the dispatcher and the worker are never reached through a proxy
 # ==========================================================================
 
 
 @pytest.mark.parametrize("trust_env", [False, True])
-def test_default_client_honors_cfg_trust_env(trust_env):
-    cfg = CoreConfig(poll_budget=300.0, trust_env=trust_env)
-    client = DispatchClient(cfg)
+def test_default_client_is_direct_whatever_trust_env_says(trust_env):
+    # ``trust_env`` is for the chat's own API; these requests carry the
+    # dispatcher's and the worker's tokens.
+    client = DispatchClient(CoreConfig(poll_budget=300.0, trust_env=trust_env))
     try:
-        assert client._client.trust_env is trust_env
+        assert client._client.trust_env is False
     finally:
         client._client.close()
 

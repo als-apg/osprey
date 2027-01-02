@@ -100,6 +100,7 @@ from osprey.bridges.core import (
     upload_name,
 )
 from osprey.bridges.core.text import chunk_text
+from osprey.utils.direct_httpx import DirectClient
 
 from .client import Audience, ConnectorClient, MessageSizeTooBig, TokenSource
 from .config import TeamsBridgeConfig
@@ -576,10 +577,8 @@ class TeamsOps:
                 AAD and the Bot Connector out of this module's test path.
             worker_http: Client for the WORKER's artifact byte route — a
                 different host, auth scheme and timeout budget from the
-                Connector's, so deliberately not the Connector client's.
-                ``trust_env`` comes from config for the same reason it does
-                there: a proxy inherited from a dev shell must not mount itself
-                in front of the worker.
+                Connector's, so deliberately not the Connector client's, and it
+                never goes through a proxy.
             artifact_fetcher: How an artifact's bytes are fetched. See
                 :data:`ArtifactFetcher`.
             files: Graph client for the file library. ``None`` builds one over
@@ -588,9 +587,7 @@ class TeamsOps:
         """
         self._cfg = cfg
         self._client = client if client is not None else ConnectorClient(cfg, TokenSource(cfg))
-        self._http = (
-            worker_http if worker_http is not None else httpx.Client(trust_env=cfg.core.trust_env)
-        )
+        self._http = worker_http if worker_http is not None else DirectClient()
         self._fetch_artifact = artifact_fetcher
         if files is None and cfg.files_drive_id:
             files = GraphFiles(cfg, TokenSource(cfg, audience=Audience.GRAPH))

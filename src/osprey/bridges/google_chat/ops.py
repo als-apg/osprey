@@ -136,6 +136,7 @@ from osprey.bridges.core import (
     queued_since,
     safe_label,
 )
+from osprey.utils.direct_httpx import DirectClient
 
 from .client import ChatClient, chunk_text
 from .config import GoogleChatBridgeConfig
@@ -295,12 +296,8 @@ def build_prior_artifact_fetcher(
     run is old, gone after a restart — while the GCS object the space is already linking to
     is permanent. So this one tries both, in the order that keeps the fallback rare:
 
-    1.  the worker, addressed from the descriptor's ``entry_id``, over a client with
-        ``trust_env=False``. The worker is an internal service reached directly, and a
-        proxy inherited from the deployment's environment must never mount itself in front
-        of it — the same reasoning that makes ``False`` the default of
-        :attr:`~osprey.bridges.core.CoreConfig.trust_env`, applied here unconditionally
-        because this leg's destination is internal by construction;
+    1.  the worker, addressed from the descriptor's ``entry_id``, over a client that
+        never goes through a proxy, as every client of the deployment's own services;
     2.  the descriptor's ``public_url`` — the object this bridge published in
         :meth:`GoogleChatOps.post_answer` and the engine stamped into history — over a
         **proxy-aware** client, ``trust_env=cfg.trust_env``. This leg leaves the
@@ -363,7 +360,7 @@ def _fetch_from_worker(
     owns = http is None
     client: httpx.Client | None = None
     try:
-        client = http or httpx.Client(timeout=PRIOR_FETCH_TIMEOUT, trust_env=False)
+        client = http or DirectClient(timeout=PRIOR_FETCH_TIMEOUT)
         return fetch_artifact(
             client, cfg, run_id=run_id, artifact_id=artifact_id, max_bytes=max_bytes
         )

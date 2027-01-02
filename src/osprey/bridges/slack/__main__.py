@@ -24,9 +24,8 @@ reads. A credential Slack refuses there is a bridge that cannot start, and
 
 **Proxy split (Decision 2).** The Slack legs — Web API and the Socket Mode WebSocket —
 honour the environment's proxy settings exactly when ``BRIDGE_TRUST_ENV`` is set. The
-legs to the dispatcher and the worker never do: the engine's deps are built from a copy
-of the core config with ``trust_env=False``, and the adapter's own worker byte route
-reads the same proxy-free copy. A site proxy in front of an internal service is a
+legs to the dispatcher and the worker never do, in this bridge as in the others: the
+engine builds their clients so. A site proxy in front of an internal service is a
 bridge whose every dispatch times out.
 
 **Ingest starts before the engine (Decision 4).** :func:`run` opens the socket and
@@ -48,7 +47,6 @@ environment → build the wiring (``auth.test``) → install the signal handlers
 
 from __future__ import annotations
 
-import dataclasses
 import logging
 import threading
 from collections.abc import Callable
@@ -187,12 +185,8 @@ def build_wiring(
         bot_id=str(answer.get("bot_id") or ""),
         team_id=str(answer.get("team_id") or ""),
     )
-    # Decision 2: the dispatcher, the worker and the adapter's worker byte route are
-    # internal services and never go through a proxy; only the Slack legs follow
-    # BRIDGE_TRUST_ENV, and they read the unmodified cfg.
-    internal_core = dataclasses.replace(cfg.core, trust_env=False)
-    ops = SlackOps(dataclasses.replace(cfg, core=internal_core), client, ctx)
-    deps = build_deps(internal_core, ops)
+    ops = SlackOps(cfg, client, ctx)
+    deps = build_deps(cfg.core, ops)
     connection = SocketModeConnection(
         client,
         cfg.app_token,

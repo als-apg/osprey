@@ -19,12 +19,11 @@ to a stale answer.
 
 Consistent with :mod:`osprey.bridges.core.health_gate` (which GETs the same two
 ``/health`` endpoints for the drain gate): a short per-request timeout, and the
-default client honors ``cfg.trust_env`` — ``False`` by default, so it ignores
-``HTTP(S)_PROXY`` and reaches the localhost endpoints directly. Tests inject their
-own :class:`httpx.MockTransport` client.
+default client never goes through a proxy, whatever ``cfg.trust_env`` says. Tests
+inject their own :class:`httpx.MockTransport` client.
 
-Like every ``osprey.bridges.core`` module this carries ZERO osprey imports and
-ZERO channel (chat/email) imports — pure stdlib + httpx.
+Like every ``osprey.bridges.core`` module this carries ZERO osprey dispatch imports
+and ZERO channel (chat/email) imports.
 """
 
 from __future__ import annotations
@@ -32,6 +31,8 @@ from __future__ import annotations
 import logging
 
 import httpx
+
+from osprey.utils.direct_httpx import DirectClient
 
 logger = logging.getLogger(__name__)
 
@@ -78,10 +79,10 @@ def pair_supports(cfg, capability: str, http: httpx.Client | None = None) -> boo
 
     No caching — call this immediately before every dispatch that carries the
     capability's payload. ``http`` is injectable for tests; otherwise a client is
-    built and closed here, honoring ``cfg.trust_env`` for proxy handling.
+    built and closed here.
     """
     own_client = http is None
-    client = http or httpx.Client(timeout=_TIMEOUT, trust_env=cfg.trust_env)
+    client = http or DirectClient(timeout=_TIMEOUT)
     try:
         disp = _health_capabilities(client, cfg.dispatcher_url)
         if disp is None or capability not in disp:

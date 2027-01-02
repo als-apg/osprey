@@ -233,9 +233,9 @@ def fetch_artifact(
     guard — and raises nothing: a failed fetch must cost at most one artifact,
     never the text answer.
 
-    The caller owns the ``httpx.Client``; build it with
-    ``httpx.Client(trust_env=cfg.trust_env)`` so proxy handling comes from
-    config rather than from whatever the ambient environment happens to set.
+    The caller owns the client; build it with
+    :class:`~osprey.utils.direct_httpx.DirectClient`, because the request carries the
+    worker's token and the worker is a service of the deployment.
     """
     url = f"{cfg.worker_url}/dispatch/{run_id}/artifacts/{artifact_id}"
     headers = {"Authorization": f"Bearer {cfg.dispatch_worker_token}"}
