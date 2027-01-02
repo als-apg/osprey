@@ -6,9 +6,9 @@ it is tested by direct import through the ``hook_module`` seam.
 The contract under test: a template may only substitute ``input.*`` and
 ``state.*`` values, optionally with ``| default("..")``; every other construct
 refuses the template. Every substituted value and every display line is escaped
-for terminal control characters and for HTML, and output, display lines and the
-number of display lines are all capped. The input digest is one fixed algorithm,
-pinned here by a fixed vector.
+for terminal control characters and for HTML. A substituted value is capped, and
+a caller can learn which were cut. Display lines are returned whole or not at
+all. The input digest is one fixed algorithm, pinned here by a fixed vector.
 
 A list or a mapping of the call's ``input`` is listed in full under the prompt's
 text, one entry per line, or the prompt is refused: it is never cut.
@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import ast
 import hashlib
+import re
 import sys
 import unicodedata
 
@@ -290,6 +291,31 @@ def test_the_value_cap_never_splits_an_escape(render):
     assert body == "\\x{202e}" * (len(body) // len("\\x{202e}"))
 
 
+@pytest.mark.parametrize(
+    ("template", "values", "cut"),
+    [
+        pytest.param("{{ input.x }}", {"x": "a" * 500}, [], id="at-the-cap"),
+        pytest.param("{{ input.x }}", {"x": "a" * 501}, ["input.x"], id="over-the-cap"),
+        pytest.param("{{ input.x }}", {"x": "<" * 126}, ["input.x"], id="over-once-escaped"),
+        pytest.param("{{ input.x }}", {"x": "a …[truncated]"}, [], id="spells-the-mark"),
+        pytest.param(
+            "{{ input.x }} {{ input.y }} {{ input.z }}",
+            {"x": "a" * 501, "y": "b", "z": "c" * 501},
+            ["input.x", "input.z"],
+            id="each-cut-value",
+        ),
+        pytest.param(
+            '{{ input.x | default("' + "d" * 501 + '") }}', {}, ["input.x"], id="default-text"
+        ),
+    ],
+)
+def test_a_caller_learns_which_values_were_cut(render, template, values, cut):
+    told: list[str] = []
+    out = render.render_prompt(template, input=values, state={}, cut=told)
+    assert told == cut
+    assert out == render.render_prompt(template, input=values, state={})
+
+
 def test_a_prompt_over_the_output_cap_is_refused_not_truncated(render):
     template = "{{ input.x }}" * (render.MAX_OUTPUT_CHARS // render.MAX_VALUE_CHARS + 1)
     with pytest.raises(render.PromptTemplateError):
@@ -315,45 +341,57 @@ def test_an_escaped_value_is_never_read_as_another(render):
     assert render.escape_html("&gt; &lt;") == "&amp;gt; &amp;lt;"
 
 
-def test_each_display_line_is_capped(render):
-    (line,) = render.render_display_lines(["b" * 10_000])
-    assert len(line) <= render.MAX_DISPLAY_LINE_CHARS
-    assert line.endswith(render.TRUNCATION_MARK)
+def test_the_display_line_limits(render):
+    assert render.MAX_DISPLAY_LINES == 500
+    assert render.MAX_DISPLAY_LINE_CHARS == 200
 
 
-def test_a_display_line_cap_never_splits_an_escape(render):
-    (line,) = render.render_display_lines(["<" * 10_000])
-    body = line[: -len(render.TRUNCATION_MARK)]
-    assert len(line) <= render.MAX_DISPLAY_LINE_CHARS
-    assert body == "&lt;" * (len(body) // len("&lt;"))
+@pytest.mark.parametrize("count", [0, 1, 20, 21, 144, 500])
+def test_display_lines_are_returned_whole_and_in_order(render, count):
+    lines = [f"line {i}" for i in range(count)]
+    assert render.render_display_lines(lines) == lines
 
 
-def test_display_lines_are_capped_by_count(render):
-    n = render.MAX_DISPLAY_LINES + 5
-    lines = render.render_display_lines([f"line {i}" for i in range(n)])
-    assert len(lines) == render.MAX_DISPLAY_LINES + 1
-    assert lines[: render.MAX_DISPLAY_LINES] == [
-        f"line {i}" for i in range(render.MAX_DISPLAY_LINES)
+def test_a_line_far_down_the_list_is_escaped_too(render):
+    lines = [f"line {i}" for i in range(1, 145)]
+    lines[143] = "M1: 1.0\x1b[2J\u202e <b>"
+    assert render.render_display_lines(lines) == [
+        *lines[:143],
+        "M1: 1.0\\x1b[2J\\x{202e} &lt;b>",
     ]
-    assert "5 more" in lines[-1]
 
 
-def test_display_lines_past_the_count_cap_are_never_rendered(render):
-    rendered: list[int] = []
+def test_more_display_lines_than_the_limit_are_not_shown(render):
+    with pytest.raises(render.DisplayLinesNotShown) as refused:
+        render.render_display_lines([f"secret {i}" for i in range(501)])
+    assert "501" in str(refused.value)
+    assert "500" in str(refused.value)
+    assert "secret" not in str(refused.value)
 
-    class Line:
-        def __init__(self, i: int) -> None:
-            self.i = i
 
-        def __str__(self) -> str:
-            rendered.append(self.i)
-            return f"line {self.i}"
+@pytest.mark.parametrize(
+    ("fits", "too_long", "length"),
+    [
+        pytest.param("z" * 200, "z" * 201, 201, id="plain"),
+        pytest.param("<" * 50, "<" * 50 + "z", 201, id="html"),
+        pytest.param("\n" * 50, "\n" * 50 + "z", 201, id="control"),
+    ],
+)
+def test_a_display_line_over_the_limit_is_not_shown(render, fits, too_long, length):
+    """The length is the escaped line's, and the message counts lines from 1."""
+    (shown,) = render.render_display_lines([fits])
+    assert len(shown) == 200
+    with pytest.raises(render.DisplayLinesNotShown) as refused:
+        render.render_display_lines(["first", "second", too_long, "fourth"])
+    message = str(refused.value)
+    assert re.search(r"\bline 3\b", message)
+    assert str(length) in message
+    assert "200" in message
+    assert not any(text in message for text in ("first", "second", "fourth", "z", "<", "&lt;"))
 
-    n = render.MAX_DISPLAY_LINES + 1000
-    lines = render.render_display_lines([Line(i) for i in range(n)])
-    assert len(lines) == render.MAX_DISPLAY_LINES + 1
-    assert "1000 more" in lines[-1]
-    assert rendered == list(range(render.MAX_DISPLAY_LINES))
+
+def test_a_caller_that_does_not_know_the_limits_still_refuses(render):
+    assert issubclass(render.DisplayLinesNotShown, render.PromptTemplateError)
 
 
 def test_display_lines_accept_scalars(render):
@@ -364,6 +402,22 @@ def test_display_lines_accept_scalars(render):
 def test_display_lines_must_be_a_list_of_scalars(render, bad):
     with pytest.raises(render.PromptTemplateError):
         render.render_display_lines(bad)
+
+
+@pytest.mark.parametrize("bad", [["nested"], {"a": 1}], ids=["list", "mapping"])
+@pytest.mark.parametrize(
+    "before",
+    [
+        pytest.param(["line"] * 143, id="far-down-the-list"),
+        pytest.param(["line"] * 500, id="in-a-list-over-the-limit"),
+        pytest.param(["z" * 201], id="after-a-line-over-the-limit"),
+    ],
+)
+def test_an_item_that_is_no_single_value_refuses_wherever_it_stands(render, before, bad):
+    """It is refused as a wrong list, not reported as one too long to show."""
+    with pytest.raises(render.PromptTemplateError, match="not a scalar") as refused:
+        render.render_display_lines([*before, bad])
+    assert not isinstance(refused.value, render.DisplayLinesNotShown)
 
 
 # ---------------------------------------------------------------------------

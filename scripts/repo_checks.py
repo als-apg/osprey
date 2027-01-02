@@ -2398,6 +2398,7 @@ LANES: tuple[Lane, ...] = (
                 "claude_code/test_chat_approval_gates_scripted.py",
                 "claude_code/test_chat_plan_mode_scripted.py",
                 "claude_code/test_chat_attachment_read_scripted.py",
+                "claude_code/test_long_ask_reason_scripted.py",
                 "test_watchdog_agent_scripted.py",
                 "test_watchdog_hold_scripted.py",
             )

@@ -1,0 +1,14 @@
+row: deployment
+format: 61
+kind: notice
+title: Every display line of an application's approval is checked
+refuse_from: "2026.12"
+note: >-
+  This is for an application of yours that names a `display_lines_key` in its
+  `app.yml`. The approval card showed the first 20 lines and ignored the rest.
+  Every item of the list must now be a single value, such as a text or a
+  number: a list or a mapping anywhere in it refuses the call. The card shows
+  up to 500 lines of up to 200 characters, where `&`, `<` and quotes count as
+  their escaped form. Over either limit it shows none of them and says so.
+  Check what the application puts in the list for its largest write. Without
+  such an application there is nothing to do.

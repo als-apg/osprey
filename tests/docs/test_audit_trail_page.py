@@ -32,6 +32,7 @@ from osprey.services.auth_sidecar import audit as sidecar_audit
 from osprey.services.bluesky_bridge.preflight import _verdict_detail
 from osprey.services.watchdog import verdict
 from tests._by_path import load_module
+from tests.hooks.conftest import import_hook
 
 _ROOT = Path(__file__).resolve().parents[2]
 _PAGE = _ROOT / "docs/source/reference/contracts/audit-trail.rst"
@@ -388,6 +389,19 @@ def test_the_login_keys_are_the_middlewares() -> None:
     on_page = {name for first, _ in rows for name in _names(first)}
     expected = {AUDIT_ACCOUNT_KEY, AUDIT_EXPECTED_ACCOUNT_KEY, AUDIT_OIDC_SUBJECT_KEY}
     assert on_page == {f"{key}=" for key in expected}
+
+
+def test_the_ask_state_is_the_approval_hooks(monkeypatch) -> None:
+    approval = import_hook("osprey_approval")
+    filed: list[str] = []
+    monkeypatch.setattr(approval, "emit_audit", lambda *_, **entry: filed.append(entry["detail"]))
+    for state in (approval._ASK_COMPLETE, approval._ASK_WARNED):
+        approval._record_ask({"tool_name": "mcp__knob__set_knob"}, state)
+
+    said = re.search(r"``(ask_state=)`` ``(\w+)``, or ``(\w+)`` when", _record_rows()["detail"])
+    assert said is not None
+    key, *words = said.groups()
+    assert [f"{key}{word}" for word in words] == filed
 
 
 def test_the_attribution_keys_are_written_by_the_writers() -> None:

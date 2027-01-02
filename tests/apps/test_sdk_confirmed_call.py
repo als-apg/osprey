@@ -2,9 +2,9 @@
 
 A confirm tool acts outside the control system, so its check reads no write
 verdict and no control target. It holds the call to the stamp the approval
-hook filed when a person was asked: the tool, a person as approver, the
-prompted permission mode, and every bound digest recomputed over the
-arguments.
+hook filed when a person was asked: the tool, a person as approver, a
+permission mode that asks a person, and every bound digest recomputed over
+the arguments.
 """
 
 from __future__ import annotations
@@ -72,8 +72,9 @@ def _refused(arguments: dict[str, Any]) -> ApprovalRefused:
     return info.value
 
 
-def test_a_confirmed_call_runs_on_a_read_only_login(stamps):
-    with _confirmed(stamps):
+@pytest.mark.parametrize("mode", ["default", "auto"])
+def test_a_confirmed_call_runs_on_a_read_only_login(stamps, mode):
+    with _confirmed(stamps, permission_mode=mode):
         state = check_approved_call(TOOL, {**ARGS, "approved_request": DIGEST})
 
     assert state == BoundState(
@@ -83,6 +84,14 @@ def test_a_confirmed_call_runs_on_a_read_only_login(stamps):
         input_digests={"approved_request": DIGEST},
         approver="human",
     )
+
+
+@pytest.mark.parametrize("stamped", ["complete", "warned", None])
+def test_the_bound_state_says_whether_the_prompt_was_shown_whole(stamps, stamped):
+    fields = {} if stamped is None else {"ask_state": stamped}
+    with _confirmed(stamps, **fields):
+        state = check_approved_call(TOOL, {**ARGS, "approved_request": DIGEST})
+    assert state.ask_state == stamped
 
 
 @pytest.mark.usefixtures("stamps")
@@ -108,7 +117,9 @@ def test_only_a_person_answers(stamps, approver):
         assert _refused(dict(ARGS)).reason == "approval_missing"
 
 
-@pytest.mark.parametrize("mode", ["bypassPermissions", "acceptEdits", None])
+@pytest.mark.parametrize(
+    "mode", ["bypassPermissions", "acceptEdits", "dontAsk", "plan", "someFutureMode", None]
+)
 def test_a_stamp_from_an_unprompted_mode_is_no_record(stamps, mode):
     with _confirmed(stamps, permission_mode=mode):
         assert _refused(dict(ARGS)).reason == "approval_missing"

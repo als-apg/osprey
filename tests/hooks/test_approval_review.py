@@ -149,6 +149,7 @@ def _status(notebook: nbformat.NotebookNode) -> str:
     return line.removeprefix("**Status:** ").rstrip()
 
 
+@pytest.mark.parametrize("mode", ["default", "auto"])
 @pytest.mark.parametrize(
     ("event", "status", "description"),
     [
@@ -167,7 +168,7 @@ def _status(notebook: nbformat.NotebookNode) -> str:
     ],
 )
 def test_an_ask_saves_a_pending_review_that_its_outcome_settles_in_place(
-    hook_runner, deployment, event, status, description
+    hook_runner, deployment, event, status, description, mode
 ):
     """The ask saves the review pending; a run or a failed run then rewrites its status.
 
@@ -175,7 +176,7 @@ def test_an_ask_saves_a_pending_review_that_its_outcome_settles_in_place(
     only the status line and the gallery line: the entry keeps its id, timestamp and
     title, and the notebook keeps the reviewed code and mode.
     """
-    _ask(hook_runner, deployment, "toolu_review")
+    _ask(hook_runner, deployment, "toolu_review", permission_mode=mode)
     before, pending = _only_review(deployment)
     assert before["description"] == "Code pending approval (mode: readwrite)"
     assert _status(pending) == "Pending approval"
@@ -236,8 +237,8 @@ def test_a_mode_that_shows_no_prompt_settles_its_review_without_claiming_approva
 ):
     """Under a permission mode that puts no prompt to a person, the review claims no approver.
 
-    Every mode but ``default`` takes the same branch in the hook (it is not in
-    ``_PROMPTED_PERMISSION_MODES``), so ``bypassPermissions`` stands for them all.
+    Every mode but ``default`` and ``auto`` takes the same branch in the hook (it is not
+    in ``_PROMPTED_PERMISSION_MODES``), so ``bypassPermissions`` stands for them all.
     """
     _ask(hook_runner, deployment, "toolu_unprompted", permission_mode="bypassPermissions")
     result = _after(hook_runner, deployment, "PostToolUse", "toolu_unprompted")

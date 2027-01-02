@@ -28,6 +28,7 @@ from osprey.mcp_server.approval_record import (
     POSITION_ALLOWED,
     POSITION_ASKED,
     PROMPTED_APPROVERS,
+    PROMPTED_PERMISSION_MODES,
     STAMP_APPROVERS,
     STAMP_POSITIONS,
     TOOL_REQUIRED_FIELDS,
@@ -84,7 +85,7 @@ def test_the_module_spells_the_ask_stamp_like_the_hook() -> None:
 
 
 class TestTheStampSpellings:
-    """The ``approver``, ``position`` and ``answered_at`` words are the hook's."""
+    """The ``approver``, ``position``, ``answered_at`` and prompted-mode words are the hook's."""
 
     def test_the_approver_and_position_words_are_the_hooks(self) -> None:
         from tests.hooks.conftest import import_hook
@@ -96,6 +97,12 @@ class TestTheStampSpellings:
         assert STAMP_APPROVERS == ("human", "dispatch_policy", "write_switch")
         assert PROMPTED_APPROVERS == {APPROVER_HUMAN, APPROVER_DISPATCH_POLICY}
         assert APPROVER_WRITE_SWITCH not in PROMPTED_APPROVERS
+
+    def test_the_modes_in_which_a_person_is_asked_are_the_hooks(self) -> None:
+        from tests.hooks.conftest import import_hook
+
+        hook = import_hook("osprey_approval")
+        assert hook._PROMPTED_PERMISSION_MODES == PROMPTED_PERMISSION_MODES == {"default", "auto"}
 
     @pytest.mark.parametrize(
         ("dispatch", "position", "approver"),

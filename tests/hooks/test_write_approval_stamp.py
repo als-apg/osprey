@@ -500,6 +500,27 @@ def test_an_unwritable_state_directory_still_renders_the_prompt(
 
 
 @pytest.mark.usefixtures("session")
+def test_an_ask_whose_text_fails_leaves_no_stamp_and_no_entry(
+    approval, root, state_dir, monkeypatch
+):
+    """The text is built first, so nothing is on file for an ask nobody was shown."""
+    publish(root)
+    recorded = []
+
+    def fail(*_args, **_kwargs):
+        raise RuntimeError("no text")
+
+    monkeypatch.setattr(approval, "approval_text", fail)
+    monkeypatch.setattr(approval, "emit_audit", lambda *args, **_kwargs: recorded.append(args))
+
+    with pytest.raises(RuntimeError):
+        approval.build_approval_output("Channel write", hook_input_for(write_payload()))
+
+    assert stamps_in(state_dir) == []
+    assert recorded == []
+
+
+@pytest.mark.usefixtures("session")
 def test_a_link_planted_at_the_stamps_temporary_name_is_never_followed(
     approval, root, state_dir, tmp_path
 ):

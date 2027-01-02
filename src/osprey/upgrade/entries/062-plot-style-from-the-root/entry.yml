@@ -1,5 +1,5 @@
 row: deployment
-format: 61
+format: 62
 kind: notice
 title: Plots take their matplotlib style from the deployment root
 refuse_from: "2026.12"

@@ -52,7 +52,7 @@ __all__ = [
     "POSITION_ALLOWED",
     "POSITION_ASKED",
     "PROMPTED_APPROVERS",
-    "PROMPTED_PERMISSION_MODE",
+    "PROMPTED_PERMISSION_MODES",
     "STAMP_APPROVERS",
     "STAMP_POSITIONS",
     "TOOL_REQUIRED_FIELDS",
@@ -108,9 +108,9 @@ STAMP_APPROVERS: tuple[str, ...] = (
 #: that let code naming the posture store run.
 PROMPTED_APPROVERS: frozenset[str] = frozenset({APPROVER_HUMAN, APPROVER_DISPATCH_POLICY})
 
-#: The ``permission_mode`` under which the harness puts the hook's ask in front
+#: Every ``permission_mode`` under which the harness puts the hook's ask in front
 #: of a person, restated from ``osprey_approval.py``'s prompted modes.
-PROMPTED_PERMISSION_MODE: Final = "default"
+PROMPTED_PERMISSION_MODES: frozenset[str] = frozenset({"default", "auto"})
 
 #: The ``position`` a governed call's stamp records when a person was asked.
 POSITION_ASKED: Final = "asked"
@@ -367,7 +367,7 @@ def require_confirm_record(tool: str, approved: Mapping[str, str]) -> Refusal | 
     """Refuse a call of the confirm tool *tool* that no person answered.
 
     The ask stamp for the call in scope must exist, name exactly *tool*, name a
-    person as its approver, have been asked under the permission mode in which
+    person as its approver, have been asked under a permission mode in which
     the harness shows a prompt, carry no switch position, and record every
     field of *approved* with the same value. Unlike
     :func:`require_approval_record` this reads who approved: the dispatch
@@ -388,7 +388,7 @@ def require_confirm_record(tool: str, approved: Mapping[str, str]) -> Refusal | 
         stamp is None
         or stamp.get("tool") != tool
         or stamp.get("approver") != APPROVER_HUMAN
-        or stamp.get("permission_mode") != PROMPTED_PERMISSION_MODE
+        or stamp.get("permission_mode") not in PROMPTED_PERMISSION_MODES
         or "position" in stamp
     ):
         return Refusal(

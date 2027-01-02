@@ -17,7 +17,7 @@ _hook_config_cache = None
 # One text serves two surfaces. The web chat's card shows all of it. The
 # terminal's approval dialog shows the first ten rows and drops the rest, with
 # no way to expand it, so the header takes two rows and a text the dialog cuts
-# says so in the third. The text is wrapped here and not by the dialog: its
+# says so right below them. The text is wrapped here and not by the dialog: its
 # lines are the rows a person sees, so they can be counted, and each can carry
 # the mark that sets the call's own text apart from the hook's.
 
@@ -192,27 +192,34 @@ def _cut(text: str, columns: int) -> str:
     return f"{kept}\u2026"
 
 
-def _header_row(names: Iterable[str], facts: Iterable[str]) -> str:
+def _header_row(names: Iterable[str], facts: Iterable[str], cut: list[str]) -> str:
     """*names*, then *facts*, on one row of the dialog.
 
     A name is another's text and gives way where the row has no room, the first
     one first, so none can push out of view what stands below it. The facts are
-    the hook's own words and stay whole.
+    the hook's own words and stay whole. Each name that gave way is added to
+    *cut*, as it stood before.
     """
-    names = [_cut(_visible(name), _DIALOG_COLUMNS) for name in names]
+    given = [_visible(name) for name in names]
+    names = [_cut(name, _DIALOG_COLUMNS) for name in given]
     facts = list(facts)
     for i, name in enumerate(names):
         over = _columns(" | ".join([*names, *facts])) - _DIALOG_COLUMNS
         if over > 0:
             names[i] = _cut(name, max(_columns(name) - over, _NAME_COLUMNS))
+    cut += [name for name, shown in zip(given, names, strict=True) if shown != name]
     return " | ".join([*names, *facts])
 
 
-def _shown_whole(lines: list[str]) -> bool:
-    """Whether the terminal's dialog shows all of *lines*, each no wider than a row."""
-    units = len("\n".join(lines).encode("utf-16-le", "surrogatepass")) // 2
+def terminal_shows_whole(text: str) -> bool:
+    """Whether the terminal's dialog shows all of *text*, no line of it wider than a row.
+
+    It answers the same for the rows of an approval text and for the finished text:
+    the row that says ``LONG:`` is only added to one that is over the measure.
+    """
+    units = len(text.encode("utf-16-le", "surrogatepass")) // 2
     # The dialog prints an eleventh row rather than a count of one.
-    return len(lines) <= _DIALOG_ROWS + 1 and units <= _DIALOG_UNITS
+    return text.count("\n") <= _DIALOG_ROWS and units <= _DIALOG_UNITS
 
 
 def approval_text(
@@ -220,22 +227,32 @@ def approval_text(
     detail: str,
     footer: str,
     target_line: str | None = None,
+    warning: str | None = None,
+    cut: list[str] | None = None,
 ) -> str:
     """The text a person approves: two header rows, then *detail*, then *footer*.
 
     The first row is the headline with *target_line*, the machine the call acts
     on, so no detail can push it out of view. The second is *header*: the names
-    the call goes by, the most telling last, then the facts of it. A text the
+    the call goes by, the most telling last, then the facts of it. *warning*, the
+    hook's own words on what the text leaves out, is the row below them. A text the
     terminal's dialog does not show whole says so in the next row, with its
     length. Every row of *detail* is marked, so none reads as a row of the hook's.
+
+    The target line and each name that had to be cut are added to *cut*, when
+    given, as they stood before.
     """
+    cut = [] if cut is None else cut
     first = _APPROVAL_HEADLINE
     if target_line:
-        room = _DIALOG_COLUMNS - _columns(f"{first} | ")
-        first = f"{first} | {_cut(_visible(target_line), room)}"
-    rows = [row for row in (first, _header_row(*header)) if row]
+        target = _visible(target_line)
+        shown = _cut(target, _DIALOG_COLUMNS - _columns(f"{first} | "))
+        if shown != target:
+            cut.append(target)
+        first = f"{first} | {shown}"
+    rows = [row for row in (first, _header_row(*header, cut), warning) if row]
     body = [*(_detail_rows(detail) if detail else []), footer]
-    if not _shown_whole([*rows, *body]):
+    if not terminal_shows_whole("\n".join([*rows, *body])):
         rows.append(
             f"LONG: {len(rows) + len(body) + 1} lines. A terminal may show the first "
             f"{_DIALOG_ROWS} or fewer. If you cannot see them all, decline and ask again in the "
