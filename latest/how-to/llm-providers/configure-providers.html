@@ -707,7 +707,15 @@ This guide covers how to configure providers for both.</p>
 <td><p>Yes</p></td>
 <td><p>Yes</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">stanford</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">bedrock</span></code></p></td>
+<td><p>Amazon Bedrock (Claude models, Bedrock API key)</p></td>
+<td><p>Cloud</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">AWS_BEARER_TOKEN_BEDROCK</span></code></p></td>
+<td><p>Anthropic (native)</p></td>
+<td><p>Yes</p></td>
+<td><p>Yes</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">stanford</span></code></p></td>
 <td><p>Stanford AI Playground</p></td>
 <td><p>Cloud</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">STANFORD_API_KEY</span></code></p></td>
@@ -715,7 +723,7 @@ This guide covers how to configure providers for both.</p>
 <td><p>No</p></td>
 <td><p>No</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">amsc-mag</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">amsc-mag</span></code></p></td>
 <td><p>American Science Cloud Model Access Gateway</p></td>
 <td><p>Cloud</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">AMSC_MAG_API_KEY</span></code></p></td>
@@ -723,7 +731,7 @@ This guide covers how to configure providers for both.</p>
 <td><p>Yes</p></td>
 <td><p>No</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">argo</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">argo</span></code></p></td>
 <td><p>ANL Argo proxy</p></td>
 <td><p>Cloud</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">ARGO_API_KEY</span></code></p></td>
@@ -731,7 +739,7 @@ This guide covers how to configure providers for both.</p>
 <td><p>No</p></td>
 <td><p>No</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">asksage</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">asksage</span></code></p></td>
 <td><p>AskSage proxy</p></td>
 <td><p>Cloud</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">ASKSAGE_API_KEY</span></code></p></td>
@@ -739,7 +747,7 @@ This guide covers how to configure providers for both.</p>
 <td><p>No</p></td>
 <td><p>No</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">openai</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">openai</span></code></p></td>
 <td><p>OpenAI (GPT models)</p></td>
 <td><p>Cloud</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">OPENAI_API_KEY</span></code></p></td>
@@ -747,7 +755,7 @@ This guide covers how to configure providers for both.</p>
 <td><p>Yes</p></td>
 <td><p>No</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">google</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">google</span></code></p></td>
 <td><p>Google (Gemini models)</p></td>
 <td><p>Cloud</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">GOOGLE_API_KEY</span></code></p></td>
@@ -755,7 +763,7 @@ This guide covers how to configure providers for both.</p>
 <td><p>Yes</p></td>
 <td><p>No</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ollama</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ollama</span></code></p></td>
 <td><p>Ollama (local models)</p></td>
 <td><p>Self-hosted</p></td>
 <td><p><em>(none)</em></p></td>
@@ -763,7 +771,7 @@ This guide covers how to configure providers for both.</p>
 <td><p>No</p></td>
 <td><p>No</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">openrouter</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">openrouter</span></code></p></td>
 <td><p>OpenRouter hosted model router (models from many vendors)</p></td>
 <td><p>Cloud</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">OPENROUTER_API_KEY</span></code></p></td>
@@ -771,7 +779,7 @@ This guide covers how to configure providers for both.</p>
 <td><p>No</p></td>
 <td><p>No</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">vllm</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">vllm</span></code></p></td>
 <td><p>vLLM inference server</p></td>
 <td><p>Self-hosted</p></td>
 <td><p><em>(none)</em></p></td>
@@ -779,7 +787,7 @@ This guide covers how to configure providers for both.</p>
 <td><p>No</p></td>
 <td><p>No</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ds4</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ds4</span></code></p></td>
 <td><p>DwarfStar local server</p></td>
 <td><p>Self-hosted</p></td>
 <td><p><em>(none)</em></p></td>
@@ -787,7 +795,7 @@ This guide covers how to configure providers for both.</p>
 <td><p>No</p></td>
 <td><p>No</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">llama-cpp</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">llama-cpp</span></code></p></td>
 <td><p>llama.cpp server (text and image embeddings, no chat, site-run)</p></td>
 <td><p>Self-hosted</p></td>
 <td><p><em>(none)</em></p></td>
@@ -840,6 +848,7 @@ the <a class="reference external" href="https://docs.amsc.energy.gov/model-acces
 <span class="nb">export</span><span class="w"> </span><span class="nv">OPENAI_API_KEY</span><span class="o">=</span><span class="s2">&quot;sk-...&quot;</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">GOOGLE_API_KEY</span><span class="o">=</span><span class="s2">&quot;AIza...&quot;</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">OPENROUTER_API_KEY</span><span class="o">=</span><span class="s2">&quot;sk-or-...&quot;</span>
+<span class="nb">export</span><span class="w"> </span><span class="nv">AWS_BEARER_TOKEN_BEDROCK</span><span class="o">=</span><span class="s2">&quot;...&quot;</span><span class="w">   </span><span class="c1"># Amazon Bedrock API key</span>
 
 <span class="c1"># Institutional proxies</span>
 <span class="nb">export</span><span class="w"> </span><span class="nv">CBORG_API_KEY</span><span class="o">=</span><span class="s2">&quot;...&quot;</span>
@@ -862,6 +871,30 @@ straight in <code class="docutils literal notranslate"><span class="pre">provide
 </div>
 <p>The variable beats a value in the config, which is what makes it a runtime
 redirect for a deployment whose endpoint is already baked into an image.</p>
+<p><code class="docutils literal notranslate"><span class="pre">bedrock</span></code> calls Amazon Bedrock directly, with no gateway in between. The key
+is a Bedrock API key, which AWS issues under <em>Amazon Bedrock → API keys</em> and
+which works for Bedrock only. Its endpoint names the AWS region, and its models
+are the inference-profile ids your AWS account has access to; set both in
+<code class="docutils literal notranslate"><span class="pre">providers.yml</span></code> when they differ from the packaged entry:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">providers</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">bedrock</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">api_key</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${AWS_BEARER_TOKEN_BEDROCK}</span>
+<span class="w">    </span><span class="nt">base_url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://bedrock-runtime.us-east-2.amazonaws.com</span>
+<span class="w">    </span><span class="nt">default_model</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">us.anthropic.claude-sonnet-5-5</span>
+<span class="w">    </span><span class="nt">models</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">us.anthropic.claude-opus-5-5</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">us.anthropic.claude-sonnet-5-5</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">us.anthropic.claude-haiku-5-5</span>
+</pre></div>
+</div>
+<p>Every process that calls a model holds the key, so limit what it can do: give it
+an IAM policy that allows model invocation only, and set a budget alert on the
+AWS account. Bedrock does not serve Claude Code’s web search.</p>
+<p>OSPREY’s own model calls to Bedrock need the AWS SDK, which is the <code class="docutils literal notranslate"><span class="pre">bedrock</span></code>
+extra (<code class="docutils literal notranslate"><span class="pre">osprey-framework[bedrock]</span></code>). A container gets it by setting
+<code class="docutils literal notranslate"><span class="pre">OSPREY_PIP_SPEC</span></code> to that requirement
+(<a class="reference internal" href="../deploy-project/project-image.html"><span class="doc">The Project Image</span></a>). Without it <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">health</span></code>
+reports <code class="docutils literal notranslate"><span class="pre">AWS</span> <span class="pre">SDK</span> <span class="pre">not</span> <span class="pre">installed</span></code> for the provider.</p>
 <p>A provider that requires an endpoint and ships none behaves differently: every
 path that would place a call refuses rather than sending the gateway’s token to
 another host. A launch — <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">chat</span></code>, <code class="docutils literal notranslate"><span class="pre">osprey</span> <span class="pre">web</span></code>, an agent run — stops
