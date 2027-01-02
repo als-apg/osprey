@@ -1566,6 +1566,32 @@ describe('following a sent turn', () => {
 
     expect(log.scrollHeight - log.scrollTop - log.clientHeight).toBe(0);
   });
+
+  test('streamed text stays on screen when its render, a frame late, adds more than a line', async () => {
+    await mountChat({ pointer: 'K1' });
+    const log = /** @type {HTMLElement} */ (one('.op-messages'));
+    // One pixel of height per character of the log.
+    const height = () => 1000 + (log.textContent ?? '').length;
+    let top = 0;
+    Object.defineProperties(log, {
+      clientHeight: { get: () => 300 },
+      scrollHeight: { get: height },
+      scrollTop: {
+        get: () => top,
+        set: (value) => {
+          top = Math.max(0, Math.min(value, height() - 300));
+        },
+      },
+    });
+    const textarea = /** @type {HTMLTextAreaElement} */ (one('textarea'));
+    textarea.value = 'Describe the orbit';
+    /** @type {HTMLButtonElement} */ (one('.op-send-btn')).click();
+    const { onEvent } = transport.sendPrompt.mock.calls[0][2];
+
+    onEvent({ type: 'delta', kind: 'text', content: 'x'.repeat(200) });
+    await vi.waitFor(() => expect(log.textContent).toContain('xxx'));
+    expect(height() - log.scrollTop - 300).toBe(0);
+  });
 });
 
 describe('started commands', () => {

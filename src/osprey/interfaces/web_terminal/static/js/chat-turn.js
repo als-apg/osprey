@@ -49,11 +49,13 @@ import { createTurnActions } from './chat-tool-runs.js';
  * @param {object} deps
  * @param {(el: HTMLElement, text: string) => void} deps.renderText - the
  *   markdown renderer every agent-authored body goes through
+ * @param {(draw: () => void) => void} [deps.lateDraw] - runs the render of streamed
+ *   text, which lands a frame after its piece; the log grows there
  * @param {() => void} [deps.onThinkingEnd] - called as an open reasoning row
  *   settles, so the status line can mark the moment
  * @returns {AgentTurn}
  */
-export function createTurn({ renderText, onThinkingEnd }) {
+export function createTurn({ renderText, lateDraw = (draw) => draw(), onThinkingEnd }) {
   const entry = createAgentEntry();
   const actions = createTurnActions(entry);
   /** The open text block's body, or null. */
@@ -86,7 +88,7 @@ export function createTurn({ renderText, onThinkingEnd }) {
     nextFrame(() => {
       const latest = pendingRenders.get(target);
       pendingRenders.delete(target);
-      if (latest !== undefined) renderText(target, latest);
+      if (latest !== undefined) lateDraw(() => renderText(target, latest));
     });
   }
 

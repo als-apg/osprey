@@ -19,9 +19,9 @@ import { createTurnFollower } from '../../../src/osprey/interfaces/web_terminal/
 
 /**
  * A follower over a fresh log, and transcript reads that wait for the test.
- * @param {{ sending?: () => boolean }} [options]
+ * @param {{ sending?: () => boolean, scrollToBottom?: () => void }} [options]
  */
-function mount({ sending = () => false } = {}) {
+function mount({ sending = () => false, scrollToBottom = () => {} } = {}) {
   const log = document.createElement('div');
   const renderer = createChatRenderer(log, { answerPermission: vi.fn() });
   /** @type {Array<{ resolve: (turns: any[]) => void, reject: (err: Error) => void }>} */
@@ -40,7 +40,7 @@ function mount({ sending = () => false } = {}) {
       running = on;
     },
     dismissInvitation: () => {},
-    scrollToBottom: () => {},
+    scrollToBottom,
     redraw: (turns) => {
       renderer.reset();
       renderer.replay(turns);
@@ -208,4 +208,21 @@ test('a switch made in any tab passes on the new model and draws nothing', () =>
   expect(models).toEqual(['claude-x', 'claude-y']);
   expect(entries()).toEqual([]);
   expect(busy()).toBe(false);
+});
+
+test('a resync scrolls to the end before it draws a waiting request, which then decides where the log stands', async () => {
+  const cardsAtScroll = /** @type {number[]} */ ([]);
+  const { log, follower, reads } = mount({
+    scrollToBottom: () => void cardsAtScroll.push(log.querySelectorAll('.op-card').length),
+  });
+  const ask = { type: 'permission_request', kind: 'plan', request_id: 'r1', input: { plan: 'x' } };
+  follower.frame({ type: 'hello', seq: 0, in_flight: false, pending: [] });
+  follower.frame({ type: 'turn_start', prompt: 'plan it', seq: 1 });
+  follower.frame({ type: 'hello', seq: 4, in_flight: true, pending: [ask] });
+  cardsAtScroll.length = 0;
+  reads[0].resolve(running('plan it', 'Planning.'));
+  await settle();
+
+  expect(log.querySelectorAll('.op-card')).toHaveLength(1);
+  expect(cardsAtScroll).toEqual([0]);
 });
