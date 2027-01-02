@@ -1264,7 +1264,8 @@ class CanopySidecar:
     def _answers(self, url: str, expected: int) -> bool:
         """Whether a bare ``GET`` of *url* is answered with status *expected*."""
         try:
-            with urllib.request.urlopen(url, timeout=_PROBE_TIMEOUT_S) as response:
+            request = urllib.request.Request(url)
+            with open_direct(request, timeout=_PROBE_TIMEOUT_S) as response:
                 return int(response.status) == expected
         except urllib.error.HTTPError as exc:
             return exc.code == expected

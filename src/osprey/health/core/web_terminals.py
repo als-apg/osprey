@@ -49,6 +49,7 @@ from osprey.deployment.web_terminals.render import _auth_tls_context
 from osprey.deployment.web_terminals.roster import normalize_users
 from osprey.health.models import CheckResult, Status
 from osprey.port_layout import default_port, resolve_port_base
+from osprey.utils.direct_httpx import DirectAsyncClient
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -245,7 +246,7 @@ async def _probe(target: _Target, transport: httpx.AsyncBaseTransport | None) ->
     name = _row_name(target.row_id)
     start = time.perf_counter()
     try:
-        async with httpx.AsyncClient(timeout=_PROBE_TIMEOUT_S, transport=transport) as client:
+        async with DirectAsyncClient(timeout=_PROBE_TIMEOUT_S, transport=transport) as client:
             resp = await client.get(target.url)
     except (httpx.HTTPError, OSError) as exc:
         return CheckResult(

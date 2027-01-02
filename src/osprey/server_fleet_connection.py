@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from osprey.port_layout import default_port, resolve_port_base
+from osprey.utils.direct_httpx import DirectAsyncClient
 
 if TYPE_CHECKING:
     from osprey.services.channel_directory.fleet.snapshot import ServerFleetRow, Snapshot
@@ -194,7 +195,7 @@ async def fetch_snapshot(
             target, "the server fleet is not configured in this deployment"
         )
     try:
-        async with httpx.AsyncClient(timeout=SERVER_FLEET_TIMEOUT_S, transport=transport) as client:
+        async with DirectAsyncClient(timeout=SERVER_FLEET_TIMEOUT_S, transport=transport) as client:
             response = await client.get(f"{url}{_SNAPSHOT_PATH}", params={"target": target})
     except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
         return FleetAnswer.unavailable(

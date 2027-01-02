@@ -28,6 +28,7 @@ from osprey.registry.web import (
     resolve_web_server_address,
     web_server_config_section,
 )
+from osprey.utils.direct_http import open_direct
 from osprey_connectors.workspace import load_osprey_config
 
 if TYPE_CHECKING:
@@ -305,7 +306,7 @@ class ServerLauncher:
         """Check the /health endpoint (quick, no dependencies)."""
         try:
             req = urllib.request.Request(_probe_url(host, port, "/health"), method="GET")
-            with urllib.request.urlopen(req, timeout=1) as resp:
+            with open_direct(req, timeout=1) as resp:
                 status: int = resp.status
                 return status == 200
         except Exception:

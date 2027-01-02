@@ -505,7 +505,8 @@ request = urllib.request.Request(
     headers={{"Content-Type": "application/json"}}, method="POST",
 )
 try:
-    with urllib.request.urlopen(request, timeout={timeout}) as response:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({{}}))
+    with opener.open(request, timeout={timeout}) as response:
         reply = json.loads(response.read())
 except urllib.error.HTTPError as exc:
     try:

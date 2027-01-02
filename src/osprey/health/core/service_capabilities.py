@@ -45,6 +45,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from osprey.health.models import CheckResult, Status
+from osprey.utils.direct_httpx import DirectAsyncClient
 
 if TYPE_CHECKING:
     from osprey.health.core import CategoryCallable
@@ -141,7 +142,7 @@ async def _bluesky_rows(
     name = "bluesky.capability"
     started = time.perf_counter()
     try:
-        async with httpx.AsyncClient(timeout=_TIMEOUT_S, transport=transport) as client:
+        async with DirectAsyncClient(timeout=_TIMEOUT_S, transport=transport) as client:
             response = await client.get(f"{url}/health")
         elapsed = (time.perf_counter() - started) * 1000.0
         capability = response.json().get("capability") if response.status_code == 200 else None

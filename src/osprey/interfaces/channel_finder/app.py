@@ -350,8 +350,6 @@ def _create_lifespan(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        import httpx
-
         from osprey.services.channel_finder.utils.detection import detect_pipeline_config
         from osprey_connectors.config import default_config_path
         from osprey_connectors.workspace import resolve_config_path
@@ -533,8 +531,6 @@ def _create_lifespan(
             pipeline_type = available[0]
             app.state.pipeline_type = pipeline_type
 
-        app.state.http_client = httpx.AsyncClient(timeout=30.0)
-
         # The channel directory, only when its section is configured: the service
         # follows the session's control target and builds its backends on
         # first use. The one thing started here is the alarm feed, in a task
@@ -577,7 +573,6 @@ def _create_lifespan(
         close_index = getattr(getattr(app.state, "graph_index", None), "close", None)
         if close_index is not None:
             close_index()
-        await app.state.http_client.aclose()
         directory_values = getattr(app.state, "directory_values", None)
         if directory_values is not None:
             await asyncio.to_thread(directory_values.stop)

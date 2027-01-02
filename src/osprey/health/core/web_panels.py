@@ -73,6 +73,7 @@ from osprey.registry.web import (
     WebServerConfigDepthError,
     resolve_web_server_address,
 )
+from osprey.utils.direct_httpx import DirectAsyncClient
 from osprey_connectors.workspace import resolve_shared_data_root
 
 if TYPE_CHECKING:
@@ -380,7 +381,7 @@ async def _probe(target: _Target, transport: httpx.AsyncBaseTransport | None) ->
     name = f"{CATEGORY}.{target.panel_id.replace('-', '_')}"
     start = time.perf_counter()
     try:
-        async with httpx.AsyncClient(
+        async with DirectAsyncClient(
             timeout=_PROBE_TIMEOUT_S, transport=transport, follow_redirects=True
         ) as client:
             resp = await client.get(target.url)

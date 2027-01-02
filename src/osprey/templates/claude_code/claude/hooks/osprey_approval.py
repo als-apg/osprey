@@ -718,12 +718,16 @@ def _bridge_get_json(base_url: str, path: str, timeout: float = 3.0):
     bridge, a 404, a network hiccup, or a malformed response must never block
     the approval prompt — every caller here treats `None` as "render
     less detail", never as a reason to raise.
+
+    Never through a proxy, as the launch this prompt is about goes: a proxy would
+    write the plan and the queue state the person approves by.
     """
     try:
         import urllib.request
 
         req = urllib.request.Request(f"{base_url}{path}", method="GET")
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(req, timeout=timeout) as resp:
             return json.load(resp)
     except Exception:
         return None
@@ -747,7 +751,8 @@ def _bridge_post_json(base_url: str, path: str, body, timeout: float):
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(req, timeout=timeout) as resp:
             return json.load(resp)
     except Exception:
         return None
