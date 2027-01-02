@@ -158,14 +158,14 @@ def month_problems(root: Path, version: str) -> list[str]:
 
 def date_findings(root: Path, tag: str, release: str) -> tuple[list[str], list[str]]:
     """The entries whose first date is not ``release``: the problems, then the notes."""
-    from osprey_facility.ledger import load_ledger
+    from osprey_facility.ledger import check_ledger
 
     problems: list[str] = []
     notes: list[str] = []
     in_framework = entry_trees(root, last_final_release(root, before=tag), "facility")
     for row, directory in ENTRIES.items():
         released = released_entries(root, row, before=tag)
-        entries, errors = load_ledger(root / directory, row)
+        entries, errors = check_ledger(root / directory, row)
         problems += [error.removeprefix(f"{root}/") for error in errors]
         for entry in entries:
             folder = entry.path.name

@@ -1,2 +1,2 @@
-A command that runs several steps in one process, such as `osprey up`, checks
-the upgrade entries OSPREY ships once and no longer at every step.
+Every `osprey` command starts faster: the upgrade check before it reads the
+upgrade entries OSPREY ships and no longer re-checks how they are written.

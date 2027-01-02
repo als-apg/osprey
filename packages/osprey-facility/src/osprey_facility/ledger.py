@@ -60,7 +60,6 @@ import shutil
 import stat
 import sys
 import tempfile
-import time
 import types
 import uuid
 from collections.abc import Callable, Iterable
@@ -80,6 +79,7 @@ __all__ = [
     "PlanRefused",
     "PlanUndo",
     "apply_plan",
+    "check_ledger",
     "check_plan",
     "entries_between",
     "format_reached",
@@ -139,66 +139,35 @@ class LedgerEntry:
 def load_ledger(directory: Path, row: str) -> tuple[list[LedgerEntry], list[str]]:
     """Load every entry folder in ``directory``, the ledger of ``row``.
 
-    Returns the entries that meet the entry format, in format order, and every
-    error found, each starting with the folder it concerns. A missing directory
-    holds no entry. Hidden names are skipped; any other file beside the entry
-    folders is an error.
+    Returns the entries whose ``entry.yml`` meets the entry format, in format
+    order, and every error found, each starting with the folder it concerns. A
+    missing directory holds no entry. Hidden names are skipped; any other file
+    beside the entry folders is an error.
 
-    The answer is kept for the process and read again when anything below
-    ``directory`` has changed.
+    An entry that lacks a file of its kind is an error. What its examples hold
+    and what its code imports are not looked at: :func:`check_ledger` does that
+    where entries are written.
     """
+    return _load_ledger(directory, row, written=False)
+
+
+def check_ledger(directory: Path, row: str) -> tuple[list[LedgerEntry], list[str]]:
+    """Load the ledger of ``row`` as :func:`load_ledger` does, and check how each entry is written.
+
+    Beside what :func:`load_ledger` reports, the errors name an entry whose
+    example folders are incomplete or whose code imports what entry code may
+    not; such an entry is not among the entries returned.
+    """
+    return _load_ledger(directory, row, written=True)
+
+
+def _load_ledger(
+    directory: Path, row: str, *, written: bool
+) -> tuple[list[LedgerEntry], list[str]]:
     if row not in _ROWS:
         raise ValueError(f"row must be one of {', '.join(_ROWS)}, not {row!r}")
     if not directory.is_dir():
         return [], []
-    key = (str(directory), row)
-    state = _directory_state(directory)
-    held = _LOADED.get(key)
-    if state is not None and held is not None and held[0] == state:
-        return list(held[1]), list(held[2])
-    entries, errors = _load_ledger(directory, row)
-    if state is not None:
-        _LOADED[key] = (state, entries, errors)
-    return list(entries), list(errors)
-
-
-_State = tuple[tuple[str, int, int, int, int, int], ...]
-
-_LOADED: dict[tuple[str, str], tuple[_State, list[LedgerEntry], list[str]]] = {}
-"""What :func:`load_ledger` answered per directory and row, with the state it answered for."""
-
-_SETTLED_NS = 2_000_000_000
-"""How long ago the newest change below a directory must lie for its state to tell changes apart."""
-
-
-def _directory_state(directory: Path) -> _State | None:
-    """The name, mode, size, inode and both change times of everything below ``directory``.
-
-    None when something below it changed within the last two seconds: a file
-    rewritten at the same size inside one tick of the filesystem clock keeps its
-    modification time, so so young a state cannot say that nothing changed. None
-    also when a link is below it, whose target this does not look at.
-    """
-    found: list[tuple[str, int, int, int, int, int]] = []
-    newest = 0
-    for dirpath, dirnames, filenames in os.walk(directory, followlinks=False):
-        dirnames.sort()
-        for name in [dirpath, *(os.path.join(dirpath, name) for name in sorted(filenames))]:
-            held = os.lstat(name)
-            if stat.S_ISLNK(held.st_mode):
-                return None
-            newest = max(newest, held.st_mtime_ns, held.st_ctime_ns)
-            found.append(
-                (name, held.st_mode, held.st_size, held.st_ino, held.st_mtime_ns, held.st_ctime_ns)
-            )
-        if any(os.path.islink(os.path.join(dirpath, name)) for name in dirnames):
-            return None
-    if time.time_ns() - newest < _SETTLED_NS:
-        return None
-    return tuple(found)
-
-
-def _load_ledger(directory: Path, row: str) -> tuple[list[LedgerEntry], list[str]]:
     entries: list[LedgerEntry] = []
     errors: list[str] = []
     numbered: dict[int, list[Path]] = {}
@@ -216,7 +185,7 @@ def _load_ledger(directory: Path, row: str) -> tuple[list[LedgerEntry], list[str
             continue
         number = int(match.group(1))
         numbered.setdefault(number, []).append(child)
-        entry, problems = _check_folder(child, row, number, match.group(2))
+        entry, problems = _check_folder(child, row, number, match.group(2), written=written)
         errors.extend(f"{child}: {problem}" for problem in problems)
         if entry is not None and not problems:
             entries.append(entry)
@@ -279,7 +248,7 @@ def _check_sequence(directory: Path, numbered: dict[int, list[Path]]) -> list[st
 
 
 def _check_folder(
-    folder: Path, row: str, number: int, slug: str
+    folder: Path, row: str, number: int, slug: str, *, written: bool
 ) -> tuple[LedgerEntry | None, list[str]]:
     document, problems = _read_entry_file(folder / _ENTRY_FILE)
     if document is None:
@@ -338,7 +307,9 @@ def _check_folder(
 
     if kind in _KINDS:
         problems.extend(_check_slots(folder, kind))
-        problems.extend(_check_code(folder, kind, row))
+        if written:
+            problems.extend(_check_examples_of(folder, kind))
+            problems.extend(_check_code(folder, kind, row))
 
     if problems or not isinstance(kind, str) or not isinstance(note, str) or title is None:
         return None, problems
@@ -448,12 +419,15 @@ def _check_slots(folder: Path, kind: str) -> list[str]:
             problems.append(f"the entry is {kind}, so it holds `{slot}`; add it")
         elif kind != owner and present:
             problems.append(f"`{slot}` belongs only to {article} {owner} entry; remove it")
+    return problems
+
+
+def _check_examples_of(folder: Path, kind: str) -> list[str]:
     if kind == "notice":
         if (folder / "example").exists():
-            problems.append("a notice holds no `example/`; remove it")
-        return problems
-    problems.extend(_check_examples(folder / "example", kind))
-    return problems
+            return ["a notice holds no `example/`; remove it"]
+        return []
+    return _check_examples(folder / "example", kind)
 
 
 def _check_examples(example: Path, kind: str) -> list[str]:
