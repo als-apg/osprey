@@ -19,16 +19,20 @@ from osprey.mcp_server.workspace.execution.sandbox_executor import (
 from osprey.stores.artifact_manifest import collect_artifacts
 from tests.mcp_server._zones import zone_away_from_host
 
+# Saving any artifact imports matplotlib.
+pytestmark = pytest.mark.usefixtures("scanned_fonts")
 
-async def _run_in_sandbox(code, execution_folder, workspace_root, *, timeout=30):
-    """Execute ``code`` in the sandbox with the agent-data root at ``workspace_root``."""
+
+async def _run_in_sandbox(code, execution_folder, workspace_root, **limit):
+    """Execute ``code`` in the sandbox with the agent-data root at ``workspace_root``.
+
+    Without a ``timeout`` the sandbox's own limit holds, as it does for a tool.
+    """
     with patch(
         "osprey_connectors.workspace.resolve_agent_data_root",
         return_value=workspace_root,
     ):
-        return await execute_sandbox_code(
-            code=code, execution_folder=execution_folder, timeout=timeout
-        )
+        return await execute_sandbox_code(code=code, execution_folder=execution_folder, **limit)
 
 
 # ---------------------------------------------------------------------------

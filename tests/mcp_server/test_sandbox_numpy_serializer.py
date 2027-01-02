@@ -19,6 +19,9 @@ import pytest
 
 from osprey.mcp_server.workspace.execution.sandbox_executor import execute_sandbox_code
 
+# Saving any artifact imports matplotlib.
+pytestmark = pytest.mark.usefixtures("scanned_fonts")
+
 NPY_MIME = "application/octet-stream"
 NPY_TYPE = "file"
 
@@ -49,7 +52,6 @@ async def _run(code: str, execution_folder, workspace_root):
         return await execute_sandbox_code(
             code=textwrap.dedent(code),
             execution_folder=execution_folder,
-            timeout=60,
         )
 
 
