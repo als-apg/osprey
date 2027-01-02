@@ -650,22 +650,21 @@ Two layers enforce the set:
 
 .. note::
 
-   The workspace server's visualization sandbox is built from the same guard
-   with the verdict inverted: a path is refused unless it lies in a directory
-   the sandbox names. It intercepts the same entry points as the executor's
-   guard. Reads through ``io.open`` are the exception: they are checked for
-   secret files only. CPython routes ``pathlib`` through ``io.open``, so a
-   ``pathlib`` read of any other file passes. Plotting code can write to the
-   agent data directory, the run's execution folder and the temporary
-   directory. The rest of the project and the Python environment it runs on are
-   read-only to it, also when they lie in the temporary directory. The home
-   directory is not on the list: the sandbox keeps library caches, such as
-   matplotlib's font list, in the agent data directory and points
-   ``MPLCONFIGDIR``, ``XDG_CACHE_HOME`` and ``XDG_CONFIG_HOME`` there. A
-   ``matplotlibrc`` in the deployment root styles these plots. One in the home
-   directory, or in an ``MPLCONFIGDIR`` that the deployment sets, does not.
-   Plotting code names a style file by its path, such as
-   ``stylelib/own.mplstyle``.
+   The workspace server's plotting tools run without an approval prompt by
+   default, so their visualization sandbox inverts the verdict of this guard: a
+   path is refused unless it lies in a directory the sandbox names. Reads
+   through ``io.open``, which ``pathlib`` uses, are the exception: they are
+   checked for secret files only.
+
+   Plotting code can write to the agent data directory (in a web terminal
+   session, to that session's folder in it) and the temporary directory. The
+   rest of the project and the Python environment are read-only to it. The home
+   directory is not on the list, so library caches, such as matplotlib's font
+   list, go to a writable cache folder in the agent data directory, where the
+   sandbox points ``MPLCONFIGDIR``, ``XDG_CACHE_HOME`` and ``XDG_CONFIG_HOME``.
+   To style these plots, put a ``matplotlibrc`` in the deployment root; one in
+   the home directory or in the deployment's own ``MPLCONFIGDIR`` is not read.
+   Plotting code names a style file by path, such as ``stylelib/own.mplstyle``.
 
 .. _python-executor-secrets-zone:
 
