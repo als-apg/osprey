@@ -62,6 +62,30 @@ def test_step_records_fast_forward_flag_and_totals() -> None:
     assert tl.realtime_total == pytest.approx(2.5)
 
 
+def test_a_cut_step_counts_as_neither_fast_forward_nor_real_time() -> None:
+    clock = FakeClock(start=0.0, tick=0.0)
+    tl = _timeline(clock)
+    with step(tl, "hold"):
+        clock.now = 2.0
+    with step(tl, "save", cut=True):
+        clock.now = 6.0
+    assert [s.cut for s in tl.steps] == [False, True]
+    assert tl.cut_total == pytest.approx(4.0)
+    assert tl.realtime_total == pytest.approx(2.0)
+    assert tl.ff_total == 0.0
+
+
+def test_a_step_is_not_cut_and_fast_forward() -> None:
+    with pytest.raises(ValueError, match="one or the other"):
+        with step(_timeline(), "save", fast_forward=True, cut=True):
+            pass
+
+
+def test_a_timeline_saved_before_cuts_loads() -> None:
+    old = {"theme": "dark", "steps": [{"name": "focus", "start": 1.0, "end": 2.0}]}
+    assert Timeline.from_dict(old).steps[0].cut is False
+
+
 def test_step_calls_callbacks_around_body_in_order() -> None:
     events: list[str] = []
     tl = _timeline()
@@ -167,6 +191,7 @@ def test_timeline_json_shape(tmp_path: Path) -> None:
             "name": "focus",
             "caption": None,
             "fast_forward": False,
+            "cut": False,
             "start": 2.0,
             "end": 3.0,
             "error": None,

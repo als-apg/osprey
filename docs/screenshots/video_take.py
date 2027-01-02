@@ -509,7 +509,9 @@ class Take:
             video_overlay.set_caption(self.page, None)
             self.caption = None
 
-    def step(self, name: str, caption: str | None, fast_forward: bool = False) -> Any:
+    def step(
+        self, name: str, caption: str | None, fast_forward: bool = False, cut: bool = False
+    ) -> Any:
         return step(
             self.timeline,
             name,
@@ -517,6 +519,7 @@ class Take:
             fast_forward=fast_forward,
             on_enter=self._enter,
             on_exit=self._exit,
+            cut=cut,
         )
 
     # -- probes ------------------------------------------------------------

@@ -3,7 +3,8 @@
 The recorder captures some steps in real time and others (long agent turns) as
 fast-forward footage. :func:`timeline_speed` decides how much the fast-forward
 footage is sped up so the finished video lands near :data:`TARGET_S` (every
-second outside the fast-forward steps, gaps included, plays in real time), and
+second outside the fast-forward steps, gaps included, plays in real time, and a
+cut step takes no time at all), and
 :func:`build_ffconcat` turns the captured frames into an ffconcat list whose
 per-frame durations apply that speed-up; with an ``annotate`` callback it also
 splits the list at every real-clock second, so a burned-in clock is exact on
@@ -45,8 +46,8 @@ VIDEO_FILTER = f"fps={OUTPUT_FPS},scale=1920:1080:out_range=tv,format=yuv420p"
 POSTER_SEEK_S = 1.0
 
 
-# The length the fast-forward footage is fitted to, inside the 50-80 s window
-# the review listing checks.
+# The length the fast-forward footage is fitted to unless a video names its own
+# (``DocVideo.target_s``): inside the 50-80 s window the review listing checks.
 TARGET_S = 57.5
 
 
@@ -69,34 +70,52 @@ def _quote(path: Path | str) -> str:
     return "'" + str(path).replace("'", "'\\''") + "'"
 
 
-def timeline_speed(timeline: Timeline) -> float:
-    """The fast-forward speed-up the encoder uses for *timeline*.
+def timeline_speed(timeline: Timeline, target: float = TARGET_S) -> float:
+    """The fast-forward speed-up the encoder uses for *timeline*, cut to *target* seconds.
 
     Everything outside the fast-forward steps plays in real time, the gaps
-    between steps included, so the fast-forward footage fits into what they
-    leave of the target length.
+    between steps included, and the cut steps are left out, so the fast-forward
+    footage fits into what the rest leaves of the target length.
     """
     spans = [s for s in timeline.steps if s.start is not None and s.end is not None]
     if not spans:
         raise ValueError("timeline has no completed steps")
     recorded = max(s.end for s in spans) - min(s.start for s in spans)
-    return speed_factor(timeline.ff_total, recorded - timeline.ff_total)
+    realtime = recorded - timeline.ff_total - timeline.cut_total
+    return speed_factor(timeline.ff_total, realtime, target)
+
+
+def _spans(timeline: Timeline) -> tuple[list[tuple[float, float]], list[tuple[float, float]]]:
+    """The fast-forward spans and the cut spans of *timeline*'s completed steps."""
+    done = [s for s in timeline.steps if s.start is not None and s.end is not None]
+    fast = [(s.start, s.end) for s in done if s.fast_forward]
+    cut = [(s.start, s.end) for s in done if s.cut]
+    return fast, cut
 
 
 def _playback(
-    start: float, end: float, ff_spans: Sequence[tuple[float, float]], speed: float
+    start: float,
+    end: float,
+    ff_spans: Sequence[tuple[float, float]],
+    speed: float,
+    cut_spans: Sequence[tuple[float, float]] = (),
 ) -> float:
     """Playback seconds for the recorded interval ``[start, end]``.
 
-    Overlap with a fast-forward span plays at *speed*; everything else, real-time
-    steps and gaps between steps alike, plays at 1.
+    Overlap with a fast-forward span plays at *speed* and overlap with a cut span
+    takes no time; everything else, real-time steps and gaps between steps alike,
+    plays at 1.
     """
     length = end - start
     for span_start, span_end in ff_spans:
         overlap = min(end, span_end) - max(start, span_start)
         if overlap > 0:
             length -= overlap - overlap / speed
-    return length
+    for span_start, span_end in cut_spans:
+        overlap = min(end, span_end) - max(start, span_start)
+        if overlap > 0:
+            length -= overlap
+    return max(length, 0.0)
 
 
 # The step whose start the burned-in clock counts from: the first prompt.
@@ -129,8 +148,11 @@ def build_ffconcat(
     frames: Sequence[tuple[Path, float]],
     timeline: Timeline,
     annotate: Annotate | None = None,
+    target: float = TARGET_S,
 ) -> tuple[str, float]:
     """Return the ffconcat text for *frames* and the total output length in seconds.
+
+    The fast-forward footage is sped up so that the whole lands near *target* seconds.
 
     *frames* are ``(path, epoch_time)`` pairs in capture order. The video starts at
     the first step's start: the last frame captured before it is re-stamped to that
@@ -143,6 +165,9 @@ def build_ffconcat(
     The returned total is the sum of the durations as written, which is the exact
     length ffmpeg produces from the list.
 
+    A cut step's span is left out: the frames captured inside it are dropped and
+    the frame on screen when it begins ends there.
+
     With ``annotate``, each frame's interval is also split at every whole second
     of real time since the first prompt and at the fast-forward edges, and each
     piece is written as the frame ``annotate`` returns for its clock value and
@@ -153,8 +178,8 @@ def build_ffconcat(
         raise ValueError("timeline has no completed steps")
     t0 = min(s.start for s in spans)
     t_end = max(s.end for s in spans)
-    speed = timeline_speed(timeline)
-    ff_spans = [(s.start, s.end) for s in spans if s.fast_forward]
+    speed = timeline_speed(timeline, target)
+    ff_spans, cut_spans = _spans(timeline)
 
     ordered = sorted(frames, key=lambda f: f[1])
     before = [f for f in ordered if f[1] < t0]
@@ -165,7 +190,7 @@ def build_ffconcat(
         raise ValueError("no frames fall inside the recorded steps")
 
     origin = next((s.start for s in spans if s.name == CLOCK_ORIGIN_STEP), t0)
-    edges = sorted({t for span in ff_spans for t in span})
+    edges = sorted({t for span in (*ff_spans, *cut_spans) for t in span})
 
     lines = ["ffconcat version 1.0"]
     total = 0.0
@@ -174,12 +199,12 @@ def build_ffconcat(
     bounds = [t for _, t in kept[1:]] + [t_end]
     for (path, start), end in zip(kept, bounds, strict=True):
         if annotate is None:
-            pieces = [(start, end)]
+            pieces = [(start, end)] if _playback(start, end, (), 1.0, cut_spans) > 0 else []
         else:
             cuts = _clock_cuts(start, end, origin, edges)
             pieces = list(zip(cuts, cuts[1:], strict=False)) or [(start, end)]
         for a, b in pieces:
-            length = _playback(a, b, ff_spans, speed)
+            length = _playback(a, b, ff_spans, speed, cut_spans)
             shown = path
             if annotate is None:
                 duration = round(length, 6)
@@ -284,18 +309,21 @@ def encode_to_budget(
 POSTER_STEP = "rotate"
 
 
-def poster_frame(timeline: Timeline, poster_step: str = POSTER_STEP) -> int | None:
+def poster_frame(
+    timeline: Timeline, poster_step: str = POSTER_STEP, target: float = TARGET_S
+) -> int | None:
     """The output frame index of the poster: the last frame of the *poster_step* beat.
 
-    None when the timeline has no such beat; the poster is then the last frame.
+    *target* is the length the video was cut to. None when the timeline has no
+    such beat; the poster is then the last frame.
     """
     spans = [s for s in timeline.steps if s.start is not None and s.end is not None]
     step = next((s for s in spans if s.name == poster_step), None)
     if step is None:
         return None
     t0 = min(s.start for s in spans)
-    ff_spans = [(s.start, s.end) for s in spans if s.fast_forward]
-    end_out = _playback(t0, step.end, ff_spans, timeline_speed(timeline))
+    ff_spans, cut_spans = _spans(timeline)
+    end_out = _playback(t0, step.end, ff_spans, timeline_speed(timeline, target), cut_spans)
     return max(0, math.ceil(end_out * OUTPUT_FPS - 1e-6) - 1)
 
 

@@ -9,10 +9,12 @@ The recorder takes a :func:`log_mark` before a step and afterwards reads the
 hook debug lines written since with a :data:`HookLog` (:func:`record_log` for
 the project's record); :func:`find_asks` names the approval prompts among them
 and :func:`ask_record_count` counts every prompt, named or not.
+:func:`tool_input` reads what a gated call was given from the session's transcript.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -145,3 +147,29 @@ def find_asks(log: HookLog, mark: datetime) -> list[Ask]:
 def ask_record_count(log: HookLog, mark: datetime) -> int:
     """How many approval prompts the hooks logged since *mark*, named or not."""
     return len(ask_records(log(mark)))
+
+
+def tool_input(transcript: Path | None, tool_use_id: str | None) -> dict | None:
+    """The ``input`` of the ``tool_use`` block ``tool_use_id`` in the transcript, if any."""
+    if transcript is None or tool_use_id is None:
+        return None
+    try:
+        lines = Path(transcript).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        message = entry.get("message") if isinstance(entry, dict) else None
+        content = message.get("content") if isinstance(message, dict) else None
+        for block in content if isinstance(content, list) else []:
+            if (
+                isinstance(block, dict)
+                and block.get("type") == "tool_use"
+                and block.get("id") == tool_use_id
+            ):
+                given = block.get("input")
+                return given if isinstance(given, dict) else {}
+    return None

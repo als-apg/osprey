@@ -51,6 +51,8 @@ def test_video_named_finds_a_video_and_names_the_known_ones_otherwise() -> None:
         ({"storyboard": ()}, "empty storyboard"),
         ({"poster_step": "nope"}, "poster_step"),
         ({"init_sets": ("x.enabled",)}, "KEY=VALUE"),
+        ({"target_s": 5.0}, "outside its"),
+        ({"target_s": 500.0}, "outside its"),
         ({"layout": None}, "has no layout"),
         ({"layout": Layout(surface="tui", active="okf", tiles=())}, "layout surface"),
         ({"layout": Layout(surface="terminal", active="okf", tiles=())}, "layout surface"),

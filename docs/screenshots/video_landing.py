@@ -10,7 +10,6 @@ later ones.
 
 from __future__ import annotations
 
-import json
 import urllib.request
 from collections.abc import Callable
 from datetime import datetime
@@ -89,32 +88,6 @@ def _fetch_html(artifact_port: int, path: str, secret: str | None = None) -> str
     request = capture.artifact_request(artifact_port, path, secret)
     with urllib.request.urlopen(request, timeout=ARTIFACT_FETCH_TIMEOUT_S) as resp:
         return resp.read().decode("utf-8", "replace")
-
-
-def _tool_input(transcript: Path | None, tool_use_id: str | None) -> dict | None:
-    """The ``input`` of the ``tool_use`` block ``tool_use_id`` in the transcript, if any."""
-    if transcript is None or tool_use_id is None:
-        return None
-    try:
-        lines = Path(transcript).read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        return None
-    for line in lines:
-        try:
-            entry = json.loads(line)
-        except ValueError:
-            continue
-        message = entry.get("message") if isinstance(entry, dict) else None
-        content = message.get("content") if isinstance(message, dict) else None
-        for block in content if isinstance(content, list) else []:
-            if (
-                isinstance(block, dict)
-                and block.get("type") == "tool_use"
-                and block.get("id") == tool_use_id
-            ):
-                tool_input = block.get("input")
-                return tool_input if isinstance(tool_input, dict) else {}
-    return None
 
 
 class _PreviewReplaced(Exception):
@@ -334,7 +307,7 @@ class Landing:
         """
         tool_input: dict | None = None
         for _ in range(max(1, -(-ATTACH_BUDGET_MS // video_probes.POLL_MS))):
-            tool_input = _tool_input(self.transcript, approved.tool_use_id)
+            tool_input = video_check_approval.tool_input(self.transcript, approved.tool_use_id)
             if tool_input is not None:
                 break
             self.page.wait_for_timeout(video_probes.POLL_MS)
