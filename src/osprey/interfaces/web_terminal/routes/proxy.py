@@ -68,7 +68,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException
 from starlette.websockets import WebSocketState
-from websockets.asyncio.client import connect as _WebSocketConnect
+from websockets.exceptions import ConnectionClosed
 
 from osprey.apps.manifest import is_write_method
 from osprey.dispatch import DISPATCHER_MCP_PATH
@@ -114,6 +114,7 @@ from osprey.services.auth_sidecar.identity_headers import same_domain, same_valu
 from osprey.utils.http_proxy import HOP_BY_HOP
 from osprey.utils.launch_token import LAUNCH_TOKEN_HEADER
 from osprey.utils.owner_header import CALLER_HEADER, OWNER_HEADER, SESSION_HEADER, owner_from_header
+from osprey.utils.websocket_dial import DirectConnect
 from osprey_connectors import control_context
 from osprey_connectors.config import get_facility_timezone
 from osprey_connectors.identity import acting_identity
@@ -432,20 +433,6 @@ def _unarmed_refusal(scope: Request | WebSocket, application: str, what: str) ->
     login = str(getattr(scope.app.state, "terminal_user", "") or "").strip()
     who = f"login '{login}'" if login else "this login"
     return f"{what} refused: {who} does not arm application '{application}' for writes"
-
-
-class _RedirectRefusingConnect(_WebSocketConnect):
-    """An upstream websocket handshake that follows no redirect.
-
-    A handshake carrying the operator secret or a panel credential follows no
-    redirect: ``websockets`` re-sends ``additional_headers`` verbatim to every
-    redirect target, so following one could carry the credential off the host
-    the gate vouched for. The redirect surfaces as the exception it raised.
-    """
-
-    def process_redirect(self, exc: Exception) -> Exception | str:
-        """Decline every redirect by returning the exception unchanged."""
-        return exc
 
 
 #: The panel id the event dispatcher is published under.
@@ -3573,13 +3560,6 @@ async def proxy_panel_ws(panel_id: str, path: str, websocket: WebSocket):
         )
         return
 
-    try:
-        import websockets
-    except ImportError:
-        logger.error("websockets package not installed — cannot proxy WebSocket")
-        await websocket.close(code=4500, reason="WebSocket proxy unavailable")
-        return
-
     # No browser header is forwarded; this is the whole outbound header set:
     # the secret or a credential when the backend earns one, and the caller kind.
     upstream_headers = _terminal_secret_header(websocket, panel_id, backend_url)
@@ -3595,9 +3575,9 @@ async def proxy_panel_ws(panel_id: str, path: str, websocket: WebSocket):
     # each target — the ws↔ws analogue of the httpx redirect leak the HTTP path
     # guards against. When the secret is being carried, refuse to follow any
     # redirect so it cannot ride one off the loopback host the gate vouched for.
-    connect_type = _RedirectRefusingConnect if carries_credential else websockets.connect
-    connector = connect_type(
+    connector = DirectConnect(
         target,
+        follow_redirects=not carries_credential,
         additional_headers=upstream_headers,
         subprotocols=offered or None,
         open_timeout=UPSTREAM_OPEN_TIMEOUT,
@@ -3657,7 +3637,7 @@ async def proxy_panel_ws(panel_id: str, path: str, websocket: WebSocket):
                             await websocket.send_text(msg)
                         else:
                             await websocket.send_bytes(msg)
-                except websockets.ConnectionClosed:
+                except ConnectionClosed:
                     pass
 
             # Run both directions concurrently; when either side closes,

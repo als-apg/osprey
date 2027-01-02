@@ -2,8 +2,8 @@
 
 The proxy route suites each carried their own copy of the same upstream
 doubles and the same app boot. This module centralizes them: the websocket
-upstream (:class:`_FakeConnect` standing in for either connect type the proxy
-picks from, :func:`_patch_connect` installing it for both, and the
+upstream (:class:`_FakeConnect` standing in for the proxy's connect type,
+:func:`_patch_connect` installing it, and the
 :class:`_FakeUpstreamSocket` it opens), the streamed HTTP upstream
 (:class:`_FakeStreamResponse`), the header-case helper :func:`_lower`, and
 :func:`panel_app`, the whole app booted over a watched directory with the
@@ -52,12 +52,11 @@ class _FakeUpstreamSocket:
 
 
 class _FakeConnect:
-    """Stands in for a websocket connect type, recording the handshake arguments."""
+    """Stands in for the proxy's connect type, recording the handshake arguments."""
 
     def __init__(self):
         self.target = None
         self.kwargs = None
-        self.refuses_redirects = False
 
     def __call__(self, target, **kwargs):
         self.target = target
@@ -73,11 +72,8 @@ class _FakeConnect:
 
 @contextlib.contextmanager
 def _patch_connect(fake):
-    """Replace both connect types the WS proxy picks from with one *fake*."""
-    with (
-        patch("websockets.connect", fake),
-        patch("osprey.interfaces.web_terminal.routes.proxy._RedirectRefusingConnect", fake),
-    ):
+    """Replace the WS proxy's connect type with *fake*."""
+    with patch("osprey.interfaces.web_terminal.routes.proxy.DirectConnect", fake):
         yield fake
 
 
