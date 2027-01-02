@@ -255,6 +255,25 @@ def validate_sandbox_code(
 #: usable cores, so scikit-learn's clustering fails where they are refused.
 _CPU_LIMIT_ROOTS = (Path("/sys/fs/cgroup/cpu.max"), Path("/sys/fs/cgroup/cpu"))
 
+#: Where the operating system and its packages keep libraries and shared data.
+#: Libraries open what they find there: ctypes the shared library a compiler
+#: names, matplotlib the installed fonts, dateutil the time zones, which macOS
+#: keeps behind a link out of ``/usr/share``.
+_SYSTEM_ROOTS = tuple(
+    Path(root)
+    for root in (
+        "/lib",
+        "/lib64",
+        "/usr/lib",
+        "/usr/lib64",
+        "/usr/share",
+        "/usr/share/zoneinfo",
+        "/usr/local/lib",
+        "/usr/local/share",
+        "/System/Library",
+    )
+)
+
 
 def _python_environment_roots() -> tuple[Path, ...]:
     """The directories this interpreter, which also runs the child, imports from.
@@ -283,11 +302,12 @@ def _create_sandbox_wrapper(
     The wrapper:
       - Installs the shared allowlist filesystem guard
         (:func:`~osprey.services.python_executor.execution.fs_guard.render_fs_guard`
-        with ``default_deny=True``): reads of the Python environment and the
-        project tree are allowed, reads and writes under the execution folder,
-        workspace, cache root and tempdir are allowed, everything else raises
-        ``PermissionError``; the project and the Python environment stay
-        read-only below one of these; opening a ``.env`` file under
+        with ``default_deny=True``): reads of the project tree, the Python
+        environment and the system's libraries and shared data are allowed,
+        reads and writes under the execution folder, workspace, cache root and
+        tempdir are allowed, everything else raises ``PermissionError``; the
+        project and the Python environment stay read-only below one of these;
+        opening a ``.env`` file under
         ``secret_roots`` or a ``/proc/<...>/environ`` or ``cmdline`` raises
         ``PermissionError`` for reads too, including a ``Path.read_text``
       - Points the libraries' cache and config directories at ``cache_root``,
@@ -321,10 +341,10 @@ def _create_sandbox_wrapper(
         )
 
     # Allowlist posture: only what a root names is reachable. ``read_roots``
-    # carries the project tree and the Python environment (readable, refused
-    # writes); ``permitted_roots`` carries the zones sandboxed code may write,
-    # to which the child adds its tempdir. The nearest root decides, so both
-    # stay read-only when they lie below one of them. An import that cannot
+    # carries the project tree, the Python environment and the system's own
+    # files (readable, refused writes); ``permitted_roots`` carries the zones
+    # sandboxed code may write, to which the child adds its tempdir. The nearest
+    # root decides, so a read root stays read-only when it lies below one of them. An import that cannot
     # save its bytecode carries on without it.
     # ``io.open`` is patched for write modes only, which closes
     # ``Path.write_text`` while leaving every pathlib *read* exactly as it is.
@@ -343,7 +363,7 @@ def _create_sandbox_wrapper(
         read_roots=(
             project_root.resolve(),
             *_python_environment_roots(),
-            *(root.resolve() for root in _CPU_LIMIT_ROOTS),
+            *(root.resolve() for root in (*_CPU_LIMIT_ROOTS, *_SYSTEM_ROOTS)),
         ),
         # Reads of any Python environment are allowed — this covers
         # site-packages, stdlib, and data files some packages install into the

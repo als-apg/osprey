@@ -658,7 +658,8 @@ Two layers enforce the set:
 
    Plotting code can write to the agent data directory (in a web terminal
    session, to that session's folder in it) and the temporary directory. The
-   rest of the project and the Python environment are read-only to it. The home
+   rest of the project, the Python environment and the operating system's
+   libraries and shared data, such as fonts, are read-only to it. The home
    directory is not on the list, so library caches, such as matplotlib's font
    list, go to a writable cache folder in the agent data directory, where the
    sandbox points ``MPLCONFIGDIR``, ``XDG_CACHE_HOME`` and ``XDG_CONFIG_HOME``.

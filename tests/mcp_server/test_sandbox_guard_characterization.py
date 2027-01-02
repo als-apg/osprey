@@ -44,8 +44,10 @@ probe code aimed at the runtime guard. The matplotlib case does go through
 the public entry point, since its point is the real end-to-end render.
 """
 
+import ctypes.util
 import json
 import os
+import shutil
 import site
 import subprocess
 import sys
@@ -527,6 +529,74 @@ class TestCpuLimitIsReadable:
         assert f"DENIED: {_GUARD_PREFIX} write denied" in result.stdout
 
 
+_SYSTEM_DIRECTORIES = tuple(
+    directory
+    for directory in (Path("/usr/lib"), Path("/usr/share"), Path("/System/Library/CoreServices"))
+    if directory.is_dir()
+)
+
+
+class TestSystemFilesAreReadable:
+    """Libraries open the system's own libraries and data, often without saying so.
+
+    ``ctypes`` asks the linker for a library through ``/dev/null`` and then
+    opens what a C compiler names, matplotlib reads the installed fonts, and
+    dateutil the time zones.
+    """
+
+    @pytest.mark.parametrize("directory", _SYSTEM_DIRECTORIES, ids=str)
+    def test_a_system_file_can_be_read_and_not_written(self, sandbox: _Sandbox, directory: Path):
+        file = next(
+            path
+            for path in directory.rglob("*")
+            if path.is_file() and not path.is_symlink() and os.access(path, os.R_OK)
+        )
+        result = sandbox.run(
+            f"""
+            open({str(file)!r}, "rb").close()
+            print("READ")
+            try:
+                open({str(file)!r}, "ab").close()
+            except PermissionError as exc:
+                print("DENIED:", exc)
+            """
+        )
+        assert "READ" in result.stdout, result.stderr
+        assert f"DENIED: {_GUARD_PREFIX} write denied" in result.stdout
+
+    def test_the_null_device_can_be_opened_and_not_changed(self, sandbox: _Sandbox):
+        result = sandbox.run(
+            """
+            import subprocess, sys
+            open(os.devnull).close()
+            open(os.devnull, "w").close()
+            os.close(os.open(os.devnull, os.O_RDWR))
+            subprocess.run([sys.executable, "-c", ""], stdin=subprocess.DEVNULL, check=True)
+            print("OPENED")
+            try:
+                os.truncate(os.devnull, 0)
+            except PermissionError as exc:
+                print("DENIED:", exc)
+            """
+        )
+        assert "OPENED" in result.stdout, result.stderr
+        assert f"DENIED: {_GUARD_PREFIX}" in result.stdout
+
+    def test_a_library_is_found_as_it_is_outside_the_sandbox(self, sandbox: _Sandbox):
+        """scikit-learn looks up the C library this way before it can cluster."""
+        result = sandbox.run("import ctypes.util; print('FOUND', ctypes.util.find_library('c'))")
+        assert f"FOUND {ctypes.util.find_library('c')}\n" in result.stdout, result.stderr
+
+    @pytest.mark.skipif(
+        not hasattr(ctypes.util, "_findLib_gcc") or shutil.which("gcc") is None,
+        reason="needs Linux with a C compiler",
+    )
+    def test_a_library_is_found_through_the_compiler(self, sandbox: _Sandbox):
+        """The fallback for a library the linker cache does not list."""
+        result = sandbox.run("import ctypes.util; print('FOUND', ctypes.util._findLib_gcc('c'))")
+        assert f"FOUND {ctypes.util._findLib_gcc('c')}\n" in result.stdout, result.stderr
+
+
 class TestPythonEnvironmentIsReadOnly:
     """An installed package can be read and imported, never changed.
 
@@ -802,8 +872,23 @@ _OTHER_PLOTS = {
 }
 
 
+# The guard's functions are globals of the script the plot runs in. The load
+# figures psutil reads from /proc are no part of a plot.
+_RECORD_REFUSED_READS = """\
+refused_reads = set()
+_checked = _osprey_fs_check
+def _osprey_fs_check(candidate, is_write, *args, **kwargs):
+    try:
+        return _checked(candidate, is_write, *args, **kwargs)
+    except PermissionError:
+        if not is_write and not str(candidate).startswith("/proc/"):
+            refused_reads.add(str(candidate))
+        raise
+"""
+
+
 class TestEveryShippedLibraryPlots:
-    """With an empty HOME and an empty cache, every shipped library renders."""
+    """With an empty HOME, every shipped library renders."""
 
     def test_every_installed_allowed_library_has_a_plot(self):
         installed = {
@@ -813,8 +898,10 @@ class TestEveryShippedLibraryPlots:
         }
         assert installed - set(_MATPLOTLIB_PLOTS) - set(_OTHER_PLOTS) == set()
 
-    def test_all_render_without_a_write_below_home(self, sandbox: _Sandbox):
-        # One run for all of them, because every empty cache costs a font scan.
+    def test_all_render_and_are_refused_no_read_they_need(self, sandbox: _Sandbox, font_list: Path):
+        # A scan for fonts of its own is TestFontListIsKeptBetweenRuns' subject.
+        (sandbox.cache_root / "matplotlib").mkdir()
+        shutil.copy(font_list, sandbox.cache_root / "matplotlib")
         plots = {
             **{
                 name: f"fig, ax = plt.subplots()\n{code}\nfig = plt.gcf()"
@@ -823,19 +910,22 @@ class TestEveryShippedLibraryPlots:
             **_OTHER_PLOTS,
         }
         result = sandbox.run(
-            "import matplotlib.pyplot as plt\nimport numpy as np\n"
+            _RECORD_REFUSED_READS
+            + "import matplotlib.pyplot as plt\nimport numpy as np\n"
             + "".join(
                 f"{code}\nsave_artifact(fig, title={name!r}, description='d')\n"
                 f"print('RENDERED', {name!r})\n"
                 for name, code in plots.items()
             )
+            + "print('REFUSED', sorted(refused_reads))\n"
         )
         assert result.success, result.stderr
         rendered = [line for line in result.stdout.splitlines() if line.startswith("RENDERED")]
         assert rendered == [f"RENDERED {name}" for name in plots]
         assert list(sandbox.home_dir.rglob("*")) == []
         assert f"denied for '{sandbox.home_dir.resolve()}" not in result.stderr
-        assert len(list(sandbox.cache_root.glob("matplotlib/fontlist-*.json"))) == 1
+        # A library may swallow a refusal and plot on without what it asked for.
+        assert "REFUSED []\n" in result.stdout, result.stdout
 
 
 class TestTempDirInsideTheProject:

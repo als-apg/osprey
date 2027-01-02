@@ -775,10 +775,23 @@ def render_fs_guard(
             return _original
 
 
+        _OSPREY_FS_NULL = _osprey_os.devnull
+
+
+        def _osprey_fs_is_null(candidate):
+            """True for the null device, which subprocess opens to write and keeps nothing."""
+            try:
+                return _osprey_os.fsdecode(candidate) == _OSPREY_FS_NULL
+            except TypeError:
+                return False
+
+
         def _osprey_fs_wrap_open(dotted, write_modes_only):
             _original = _osprey_fs_capture(dotted)
 
             def _osprey_guarded_open(file, mode="r", *args, **kwargs):
+                if _osprey_fs_is_null(file):
+                    return _original(file, mode, *args, **kwargs)
                 _is_write = _osprey_fs_is_write_mode(mode)
                 if _is_write or not write_modes_only:
                     _osprey_fs_check(file, _is_write)
@@ -793,11 +806,12 @@ def render_fs_guard(
             _original = _osprey_fs_capture(dotted)
 
             def _osprey_guarded_os_open(path, flags, *args, **kwargs):
-                _osprey_fs_check(
-                    path,
-                    bool(flags & _OSPREY_FS_OS_WRITE_FLAGS),
-                    dir_fd=kwargs.get("dir_fd"),
-                )
+                if not _osprey_fs_is_null(path):
+                    _osprey_fs_check(
+                        path,
+                        bool(flags & _OSPREY_FS_OS_WRITE_FLAGS),
+                        dir_fd=kwargs.get("dir_fd"),
+                    )
                 return _original(path, flags, *args, **kwargs)
 
             return _osprey_guarded_os_open
