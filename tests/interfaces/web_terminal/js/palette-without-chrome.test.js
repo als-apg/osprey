@@ -79,7 +79,7 @@ describe('Log out', () => {
   test('is offered from the landing URL on <html>, with no logout button anywhere', async () => {
     document.documentElement.dataset.landingUrl = '/landing';
     expect(document.getElementById('logout-btn')).toBe(null);
-    const fetchMock = vi.fn(async () => ({ ok: true, status: 200 }));
+    const fetchMock = vi.fn(async () => Response.json({ status: 'ok' }));
     vi.stubGlobal('fetch', fetchMock);
     const assign = vi.fn();
     vi.stubGlobal('location', { origin: 'http://localhost:5000', assign });
@@ -104,7 +104,7 @@ describe('Log out', () => {
 
   test('Cancel in the dialog signs nobody out', async () => {
     document.documentElement.dataset.landingUrl = '/landing';
-    const fetchMock = vi.fn(async () => ({ ok: true, status: 200 }));
+    const fetchMock = vi.fn(async () => Response.json({ status: 'ok' }));
     vi.stubGlobal('fetch', fetchMock);
 
     await openPalette();

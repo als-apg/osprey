@@ -1276,6 +1276,12 @@ When you sign out, the browser goes to the landing page of the deployment. A
 deployment for one user has no **Sign out** row, and the OSPREY mark goes to
 the start page.
 
+If the server does not confirm the sign-out, for example because your login
+lapsed while the page was open, the page stays. A second dialog, *Sign-out not
+confirmed*, gives the reason. The agent may still be running. Click **Reload
+page** or press Escape, sign in if the login page opens, and sign out again.
+**Leave anyway** goes to the landing page and does not stop the agent.
+
 Where your preferences live
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
