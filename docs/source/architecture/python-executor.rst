@@ -525,10 +525,10 @@ deployment root, and the paths the profile names.
   build or, worse, survives as a rendered setting nobody wrote.
 - **The profile sources** --- what the build reads to produce that render:
 
-  - ``profile.yml``, with ``providers.yml``, ``triggers.yml`` and
-    ``.dockerignore`` beside it
-  - the ``facility/``, ``web/``, ``tiers/``, ``users/``, ``apps/``, ``profiles/``
-    and ``.osprey/`` directories
+  - ``profile.yml``, with ``providers.yml``, ``triggers.yml``,
+    ``matplotlibrc`` and ``.dockerignore`` beside it
+  - the ``facility/``, ``web/``, ``tiers/``, ``users/``, ``apps/``,
+    ``profiles/``, ``stylelib/`` and ``.osprey/`` directories
   - ``agent/`` and ``ops/`` whole, and the same entries at their former paths
     in a repository still at a :ref:`retired layout <profile-root-migration>`
 
@@ -664,6 +664,8 @@ Two layers enforce the set:
    ``MPLCONFIGDIR``, ``XDG_CACHE_HOME`` and ``XDG_CONFIG_HOME`` there. A
    ``matplotlibrc`` in the deployment root styles these plots. One in the home
    directory, or in an ``MPLCONFIGDIR`` that the deployment sets, does not.
+   Plotting code names a style file by its path, such as
+   ``stylelib/own.mplstyle``.
 
 .. _python-executor-secrets-zone:
 

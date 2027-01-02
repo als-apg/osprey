@@ -121,6 +121,7 @@ _DIRECTORY_KEYS = frozenset(
         ".osprey",
         "rules",
         "skills",
+        "stylelib",
         "agents",
         "commands",
         "output-styles",

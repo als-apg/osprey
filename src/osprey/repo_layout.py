@@ -405,6 +405,20 @@ ROOT_ENTRIES: tuple[RootEntry, ...] = (
         zone=Zone.SOURCE,
     ),
     RootEntry(
+        "matplotlibrc",
+        "matplotlibrc",
+        _FILE,
+        "The matplotlib style of the plotting tools' plots.",
+        zone=Zone.SOURCE,
+    ),
+    RootEntry(
+        "stylelib",
+        "stylelib",
+        _DIR,
+        "The matplotlib style files that plotting code names by path.",
+        zone=Zone.SOURCE,
+    ),
+    RootEntry(
         "scripts",
         "ops/scripts",
         _DIR,

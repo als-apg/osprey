@@ -36,6 +36,8 @@ EXAMPLE_ROOT_ENTRIES: tuple[str, ...] = (
     "personas/",  # retired-spelling
     "apps/",
     "profiles/",
+    "matplotlibrc",
+    "stylelib/",
     "scripts/",
     "watchdogs/",
     ".osprey/",
@@ -116,6 +118,8 @@ def test_executed_code_may_not_write_exactly_these_paths(deployment: Path) -> No
         "personas",  # retired-spelling
         "apps",
         "profiles",
+        "matplotlibrc",
+        "stylelib",
         "scripts",
         "watchdogs",
         ".osprey",
@@ -224,6 +228,8 @@ def test_image_staging_leaves_out_exactly_these_root_entries(
         "personas",  # retired-spelling
         "apps",
         "profiles",
+        "matplotlibrc",
+        "stylelib",
         "scripts",
         "watchdogs",
         ".osprey",
