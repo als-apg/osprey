@@ -583,7 +583,8 @@ def _rebuilt_line(session_id):
         token = (os.environ.get("OSPREY_PANEL_TOKEN") or "").strip()
         if token:
             request.add_header("Authorization", f"Bearer {token}")
-        answer = json.loads(urllib.request.urlopen(request, timeout=1).read())
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        answer = json.loads(opener.open(request, timeout=1).read())
     except Exception:
         return None
     return REBUILT_LINE if isinstance(answer, dict) and answer.get("rebuilt") is True else None
@@ -594,7 +595,8 @@ def _fetch_state():
     port = os.environ.get("OSPREY_WEB_PORT", _DEFAULT_WEB_PORT)
     try:
         target = _panels_target(f"http://127.0.0.1:{port}/api/panels")
-        response = urllib.request.urlopen(target, timeout=2)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        response = opener.open(target, timeout=2)
         return _workspace_state(json.loads(response.read()))
     except Exception:
         return None

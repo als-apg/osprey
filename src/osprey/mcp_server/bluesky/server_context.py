@@ -37,7 +37,6 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -282,7 +281,7 @@ def addressed_lane_key(lane: str | None = None) -> str:
 # HTTP boundary (patched in tests)
 # ---------------------------------------------------------------------------
 def _request_json(
-    request: Callable[..., httpx.Response],
+    method: str,
     path: str,
     *,
     lane: str | None = None,
@@ -291,9 +290,8 @@ def _request_json(
 ) -> tuple[int, Any]:
     """Shared core of the ``_http_*_json`` helpers: dispatch, parse, unreachable handling.
 
-    ``request`` is the ``httpx`` verb function to call. The public wrappers
-    below look it up (``httpx.get``/``httpx.post``/...) at call time, so tests
-    that patch those module attributes still intercept the request.
+    The bridge is a service of this deployment, so no request to it goes through
+    a proxy the environment names: a write carries the launch token.
 
     ``lane`` names which PLAN LANE the request is addressed to. Omitted — which
     is every call site that has no lane of its own — it means the ACTIVE lane:
@@ -318,7 +316,13 @@ def _request_json(
         make_error(REASON_UNKNOWN_LANE, str(exc), _UNKNOWN_LANE_HINTS)
     url = f"{base_url}{path}"
     try:
-        resp = request(url, timeout=_TIMEOUT if timeout is None else timeout, **kwargs)
+        resp = httpx.request(
+            method,
+            url,
+            timeout=_TIMEOUT if timeout is None else timeout,
+            trust_env=False,
+            **kwargs,
+        )
     except httpx.HTTPError as exc:
         make_error(
             "bluesky_bridge_unreachable",
@@ -344,7 +348,7 @@ def _http_get_json(path: str, *, lane: str | None = None) -> tuple[int, dict | l
     ``lane`` addresses one plan lane; omitted, it is the active lane (see
     :func:`_request_json`).
     """
-    return _request_json(httpx.get, path, lane=lane)
+    return _request_json("GET", path, lane=lane)
 
 
 def _http_post_json(
@@ -361,9 +365,7 @@ def _http_post_json(
     ``timeout`` overrides the shared :data:`_TIMEOUT` for this one request; see
     :func:`_request_json`.
     """
-    return _request_json(
-        httpx.post, path, lane=lane, json=payload, headers=headers, timeout=timeout
-    )
+    return _request_json("POST", path, lane=lane, json=payload, headers=headers, timeout=timeout)
 
 
 def _http_patch_json(
@@ -373,7 +375,7 @@ def _http_patch_json(
 
     Same unreachable-bridge/error-body contract as :func:`_http_get_json`.
     """
-    return _request_json(httpx.patch, path, lane=lane, json=payload, headers=headers)
+    return _request_json("PATCH", path, lane=lane, json=payload, headers=headers)
 
 
 def _http_delete_json(
@@ -383,7 +385,7 @@ def _http_delete_json(
 
     Same unreachable-bridge/error-body contract as :func:`_http_get_json`.
     """
-    return _request_json(httpx.delete, path, lane=lane, headers=headers)
+    return _request_json("DELETE", path, lane=lane, headers=headers)
 
 
 def _with_owner(headers: dict[str, str] | None) -> dict[str, str] | None:

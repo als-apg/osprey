@@ -212,7 +212,8 @@ def notify_notebook_edit(detail):
     operator a badge and nothing else.
     """
     with contextlib.suppress(Exception):
-        urllib.request.urlopen(_activity_request(detail), timeout=_ACTIVITY_TIMEOUT).close()
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        opener.open(_activity_request(detail), timeout=_ACTIVITY_TIMEOUT).close()
 
 
 def main():

@@ -83,7 +83,7 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # Launched as `uvicorn ...:app`, bypassing every Osprey entry point.
     configure_logging()
 
-    client = httpx.AsyncClient(timeout=_CLIENT_TIMEOUT, limits=_CLIENT_LIMITS)
+    client = httpx.AsyncClient(timeout=_CLIENT_TIMEOUT, limits=_CLIENT_LIMITS, trust_env=False)
     _app.state.client = client
     _app.state.optimizer_url = resolve_service_url()
     # The knob histories of the runs the panel opens first, read in a task of

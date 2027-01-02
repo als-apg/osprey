@@ -76,7 +76,7 @@ def dispatch(
         if base_url is None:
             return []
         async with httpx.AsyncClient(
-            base_url=base_url, timeout=_TIMEOUT_S, transport=transport
+            base_url=base_url, timeout=_TIMEOUT_S, transport=transport, trust_env=False
         ) as client:
             pool = await _pool_row(client)
             if pool.status is not Status.OK:

@@ -135,7 +135,9 @@ class ClickHouseBackend:
         self._user = user
         self._password = password
         self._owns_client = client is None
-        self._client = client if client is not None else httpx.Client(timeout=_TIMEOUT_S)
+        self._client = (
+            client if client is not None else httpx.Client(timeout=_TIMEOUT_S, trust_env=False)
+        )
         self._lock = threading.Lock()
         self._stamped: datetime | None = None
         self._version = 0

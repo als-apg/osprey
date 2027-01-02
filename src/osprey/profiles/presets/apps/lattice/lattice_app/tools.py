@@ -39,7 +39,7 @@ async def _panel_get(route: str, params: dict[str, Any], *, wait_s: float = 0.0)
     url = f"{web_terminal_url()}/panel/{APP_NAME}{route}"
     query = {key: value for key, value in params.items() if value is not None}
     try:
-        async with httpx.AsyncClient(timeout=wait_s + MARGIN_S) as client:
+        async with httpx.AsyncClient(timeout=wait_s + MARGIN_S, trust_env=False) as client:
             response = await client.get(url, params=query, headers=agent_panel_headers())
     except httpx.HTTPError as exc:
         make_error("unreachable", f"{route} could not be reached: {exc!r}")

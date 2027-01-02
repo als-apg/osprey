@@ -81,6 +81,7 @@ from osprey.mcp_server.sandbox_env import (
     scrub_sandbox_child_env,
 )
 from osprey.profiles.sidecar_panels import JUPYTER_PANEL_ID, SIDECAR_PANELS
+from osprey.utils.direct_http import open_direct
 
 logger = logging.getLogger(__name__)
 
@@ -372,7 +373,7 @@ def kernel_notebook_path(server_url: str, headers: Mapping[str, str], kernel_id:
         f"{server_url.rstrip('/')}/api/sessions", headers=dict(headers), method="GET"
     )
     try:
-        with urllib.request.urlopen(request, timeout=_SESSIONS_TIMEOUT) as response:
+        with open_direct(request, timeout=_SESSIONS_TIMEOUT) as response:
             sessions = json.loads(response.read())
     except (urllib.error.URLError, OSError, ValueError) as exc:
         logger.debug("%s did not answer api/sessions: %s", _NAME, exc)
@@ -752,7 +753,7 @@ class JupyterSidecar:
             method="GET",
         )
         try:
-            with urllib.request.urlopen(request, timeout=2) as response:
+            with open_direct(request, timeout=2) as response:
                 return int(response.status) == 200
         except (urllib.error.URLError, OSError):
             return False

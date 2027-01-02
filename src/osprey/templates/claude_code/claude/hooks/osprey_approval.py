@@ -627,7 +627,8 @@ def _focus_artifact(gallery_base_url: str, artifact_id: str, session_id=None) ->
             headers=headers,
             method="POST",
         )
-        urllib.request.urlopen(req, timeout=2)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        opener.open(req, timeout=2)
     except Exception:
         pass
 
@@ -4170,7 +4171,8 @@ def _app_state(entry, deadline) -> dict:
         method="GET",
     )
     try:
-        with urllib.request.urlopen(request, timeout=remaining) as resp:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(request, timeout=remaining) as resp:
             body = resp.read(_APP_STATE_MAX_BYTES + 1)
     except Exception as exc:
         raise _AppRefused("unreachable", "the application's state could not be read") from exc

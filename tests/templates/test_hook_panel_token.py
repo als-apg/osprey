@@ -22,7 +22,7 @@ So these tests pin the contract from the hook side:
   leave the session, the prompt, and the approval prompt unblocked.
 
 The hooks ship into built projects and run under a bare ``python3``, so the
-tests exercise them with a stubbed ``urlopen`` and never touch the network.
+tests exercise them with a stubbed opener and never touch the network.
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ def approval(monkeypatch):
 
 
 class _FakeResponse:
-    """A minimal ``urlopen`` answer: readable once, and a context manager."""
+    """A minimal answer: readable once, and a context manager."""
 
     def __init__(self, payload):
         self._data = json.dumps(payload).encode()
@@ -76,8 +76,8 @@ class _FakeResponse:
         return False
 
 
-def _record_urlopen(monkeypatch, request_module, *, raises=None):
-    """Stub ``urlopen`` on *request_module* and hand back the targets it saw.
+def _record_requests(monkeypatch, request_module, *, raises=None):
+    """Stub the openers of *request_module* and hand back the targets it saw.
 
     The two panel hooks import ``urllib.request`` at module scope, so their own
     binding is the one to patch. ``osprey_approval`` imports it inside the
@@ -86,14 +86,14 @@ def _record_urlopen(monkeypatch, request_module, *, raises=None):
     """
     seen = []
 
-    # The hook under test passes the timeout by keyword to urlopen.
-    def _fake(target, timeout=None):  # noqa: ARG001
+    # The hook under test passes the timeout by keyword.
+    def _fake(_opener, target, timeout=None):  # noqa: ARG001
         seen.append(target)
         if raises is not None:
             raise raises
         return _FakeResponse({"enabled": [], "custom": []})
 
-    monkeypatch.setattr(request_module, "urlopen", _fake)
+    monkeypatch.setattr(request_module.OpenerDirector, "open", _fake)
     return seen
 
 
@@ -105,14 +105,14 @@ def _unauthorized():
 
 
 def _authorization_of(target):
-    """The ``Authorization`` header on a urlopen target, or None for a bare URL."""
+    """The ``Authorization`` header on a request target, or None for a bare URL."""
     if isinstance(target, str):
         return None
     return target.get_header("Authorization")
 
 
 def _url_of(target):
-    """The URL a urlopen target addresses, whether it is a string or a Request."""
+    """The URL a request target addresses, whether it is a string or a Request."""
     return target if isinstance(target, str) else target.full_url
 
 
@@ -153,7 +153,7 @@ BLANK_TOKENS = ("", "   ", "\t\n")
 def test_panels_context_sends_bearer_when_token_set(monkeypatch):
     """A set token becomes ``Authorization: Bearer <token>`` on the GET."""
     monkeypatch.setenv(TOKEN_ENV, "s3cret-panel-token")
-    seen = _record_urlopen(monkeypatch, panels.urllib.request)
+    seen = _record_requests(monkeypatch, panels.urllib.request)
 
     assert _run_panels(monkeypatch) == 0
     assert len(seen) == 1
@@ -164,7 +164,7 @@ def test_panels_context_sends_bearer_when_token_set(monkeypatch):
 
 def test_panels_context_sends_no_header_when_token_unset(monkeypatch):
     """No token in the environment -> no ``Authorization`` header at all."""
-    seen = _record_urlopen(monkeypatch, panels.urllib.request)
+    seen = _record_requests(monkeypatch, panels.urllib.request)
 
     assert _run_panels(monkeypatch) == 0
     assert len(seen) == 1
@@ -176,7 +176,7 @@ def test_panels_context_sends_no_header_when_token_unset(monkeypatch):
 def test_panels_context_sends_no_header_for_blank_token(monkeypatch, value):
     """A blank token is absent, not a credential: still no header."""
     monkeypatch.setenv(TOKEN_ENV, value)
-    seen = _record_urlopen(monkeypatch, panels.urllib.request)
+    seen = _record_requests(monkeypatch, panels.urllib.request)
 
     assert _run_panels(monkeypatch) == 0
     assert _authorization_of(seen[0]) is None
@@ -185,7 +185,7 @@ def test_panels_context_sends_no_header_for_blank_token(monkeypatch, value):
 def test_panels_context_strips_a_padded_token(monkeypatch):
     """Surrounding whitespace is trimmed, not sent — the server trims too."""
     monkeypatch.setenv(TOKEN_ENV, "  s3cret-panel-token\n")
-    seen = _record_urlopen(monkeypatch, panels.urllib.request)
+    seen = _record_requests(monkeypatch, panels.urllib.request)
 
     assert _run_panels(monkeypatch) == 0
     assert _authorization_of(seen[0]) == "Bearer s3cret-panel-token"
@@ -193,7 +193,7 @@ def test_panels_context_strips_a_padded_token(monkeypatch):
 
 def test_panels_context_reads_token_at_call_time(monkeypatch):
     """The token is read per call, so a value exported after import is used."""
-    seen = _record_urlopen(monkeypatch, panels.urllib.request)
+    seen = _record_requests(monkeypatch, panels.urllib.request)
     assert _run_panels(monkeypatch) == 0
 
     monkeypatch.setenv(TOKEN_ENV, "arrived-later")
@@ -206,7 +206,7 @@ def test_panels_context_reads_token_at_call_time(monkeypatch):
 def test_panels_context_fails_open_on_401(monkeypatch, capsys):
     """A refused fetch drops the live parts and never blocks the session."""
     monkeypatch.setenv(TOKEN_ENV, "wrong-token")
-    _record_urlopen(monkeypatch, panels.urllib.request, raises=_unauthorized())
+    _record_requests(monkeypatch, panels.urllib.request, raises=_unauthorized())
 
     assert _run_panels(monkeypatch) == 0
     assert capsys.readouterr().out == ""
@@ -215,7 +215,7 @@ def test_panels_context_fails_open_on_401(monkeypatch, capsys):
 def test_workspace_delta_sends_bearer_when_token_set(monkeypatch, tmp_path):
     """The delta hook authenticates both of its calls the same way."""
     monkeypatch.setenv(TOKEN_ENV, "s3cret-panel-token")
-    seen = _record_urlopen(monkeypatch, delta.urllib.request)
+    seen = _record_requests(monkeypatch, delta.urllib.request)
 
     assert _run_delta(monkeypatch, tmp_path) == 0
     assert [(r.get_method(), _url_of(r).rsplit("/api/", 1)[1]) for r in seen] == [
@@ -227,7 +227,7 @@ def test_workspace_delta_sends_bearer_when_token_set(monkeypatch, tmp_path):
 
 def test_workspace_delta_sends_no_header_when_token_unset(monkeypatch, tmp_path):
     """No token -> the delta hook's GET carries no ``Authorization``."""
-    seen = _record_urlopen(monkeypatch, delta.urllib.request)
+    seen = _record_requests(monkeypatch, delta.urllib.request)
 
     assert _run_delta(monkeypatch, tmp_path) == 0
     assert _authorization_of(seen[0]) is None
@@ -237,7 +237,7 @@ def test_workspace_delta_sends_no_header_when_token_unset(monkeypatch, tmp_path)
 def test_workspace_delta_sends_no_header_for_blank_token(monkeypatch, tmp_path, value):
     """A blank token sends no header rather than a blank bearer."""
     monkeypatch.setenv(TOKEN_ENV, value)
-    seen = _record_urlopen(monkeypatch, delta.urllib.request)
+    seen = _record_requests(monkeypatch, delta.urllib.request)
 
     assert _run_delta(monkeypatch, tmp_path) == 0
     assert _authorization_of(seen[0]) is None
@@ -246,7 +246,7 @@ def test_workspace_delta_sends_no_header_for_blank_token(monkeypatch, tmp_path, 
 def test_workspace_delta_strips_a_padded_token(monkeypatch, tmp_path):
     """Surrounding whitespace is trimmed, not sent."""
     monkeypatch.setenv(TOKEN_ENV, " s3cret-panel-token ")
-    seen = _record_urlopen(monkeypatch, delta.urllib.request)
+    seen = _record_requests(monkeypatch, delta.urllib.request)
 
     assert _run_delta(monkeypatch, tmp_path) == 0
     assert _authorization_of(seen[0]) == "Bearer s3cret-panel-token"
@@ -255,7 +255,7 @@ def test_workspace_delta_strips_a_padded_token(monkeypatch, tmp_path):
 def test_workspace_delta_fails_open_on_401(monkeypatch, tmp_path, capsys):
     """A 401 reads as an unknown workspace: silent, exit 0, prompt unblocked."""
     monkeypatch.setenv(TOKEN_ENV, "wrong-token")
-    _record_urlopen(monkeypatch, delta.urllib.request, raises=_unauthorized())
+    _record_requests(monkeypatch, delta.urllib.request, raises=_unauthorized())
 
     assert _run_delta(monkeypatch, tmp_path) == 0
     assert capsys.readouterr().out == ""
@@ -269,7 +269,7 @@ def test_workspace_delta_fails_open_on_401(monkeypatch, tmp_path, capsys):
 def test_focus_artifact_sends_bearer_when_token_set(approval, monkeypatch):
     """The focus POST carries the bearer alongside its JSON content type."""
     monkeypatch.setenv(TOKEN_ENV, "s3cret-panel-token")
-    seen = _record_urlopen(monkeypatch, urllib.request)
+    seen = _record_requests(monkeypatch, urllib.request)
 
     approval._focus_artifact("http://127.0.0.1:10200", "artifact-7")
 
@@ -283,7 +283,7 @@ def test_focus_artifact_sends_bearer_when_token_set(approval, monkeypatch):
 
 def test_focus_artifact_sends_no_header_when_token_unset(approval, monkeypatch):
     """No token -> no ``Authorization``; the content type is untouched."""
-    seen = _record_urlopen(monkeypatch, urllib.request)
+    seen = _record_requests(monkeypatch, urllib.request)
 
     approval._focus_artifact("http://127.0.0.1:10200", "artifact-7")
 
@@ -295,7 +295,7 @@ def test_focus_artifact_sends_no_header_when_token_unset(approval, monkeypatch):
 def test_focus_artifact_sends_no_header_for_blank_token(approval, monkeypatch, value):
     """A blank token is not a credential: the header stays off."""
     monkeypatch.setenv(TOKEN_ENV, value)
-    seen = _record_urlopen(monkeypatch, urllib.request)
+    seen = _record_requests(monkeypatch, urllib.request)
 
     approval._focus_artifact("http://127.0.0.1:10200", "artifact-7")
 
@@ -305,7 +305,7 @@ def test_focus_artifact_sends_no_header_for_blank_token(approval, monkeypatch, v
 def test_focus_artifact_strips_a_padded_token(approval, monkeypatch):
     """Surrounding whitespace is trimmed, not sent."""
     monkeypatch.setenv(TOKEN_ENV, "\t s3cret-panel-token ")
-    seen = _record_urlopen(monkeypatch, urllib.request)
+    seen = _record_requests(monkeypatch, urllib.request)
 
     approval._focus_artifact("http://127.0.0.1:10200", "artifact-7")
 
@@ -315,6 +315,6 @@ def test_focus_artifact_strips_a_padded_token(approval, monkeypatch):
 def test_focus_artifact_swallows_401(approval, monkeypatch):
     """A gallery that refuses the focus call never breaks the approval prompt."""
     monkeypatch.setenv(TOKEN_ENV, "wrong-token")
-    _record_urlopen(monkeypatch, urllib.request, raises=_unauthorized())
+    _record_requests(monkeypatch, urllib.request, raises=_unauthorized())
 
     assert approval._focus_artifact("http://127.0.0.1:10200", "artifact-7") is None

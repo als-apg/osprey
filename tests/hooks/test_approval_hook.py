@@ -3599,11 +3599,11 @@ def focus_posts(monkeypatch):
         monkeypatch.delenv(name, raising=False)
     bodies: list[dict] = []
 
-    def _urlopen(req, timeout=None):  # noqa: ARG001
+    def _open(_opener, req, timeout=None):  # noqa: ARG001
         assert req.full_url.endswith("/api/focus")
         bodies.append(json.loads(req.data.decode()))
 
-    monkeypatch.setattr(urllib.request, "urlopen", _urlopen)
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", _open)
     return bodies
 
 
@@ -3665,10 +3665,10 @@ def test_approval_focus_in_a_host_terminal_keeps_the_session(approval, focus_pos
 def test_approval_focus_swallows_a_failing_gallery(approval, monkeypatch):
     import urllib.request
 
-    def _refuse(req, timeout=None):  # noqa: ARG001
+    def _refuse(_opener, req, timeout=None):  # noqa: ARG001
         raise OSError("refused")
 
-    monkeypatch.setattr(urllib.request, "urlopen", _refuse)
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", _refuse)
 
     assert approval._focus_artifact("http://127.0.0.1:1", "art-1", _FOCUS_SESSION) is None
 

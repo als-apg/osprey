@@ -7,7 +7,7 @@ and seeds the workspace snapshot that the UserPromptSubmit delta hook diffs
 against. It is a stdlib-only, fail-open hook: any unreachable web terminal or
 parse error must leave the session unblocked (silent, exit 0). These tests
 cover the string builders and snapshot helpers as pure functions, and the
-``main`` envelope/fail-open behavior with a stubbed ``urlopen`` (no real HTTP).
+``main`` envelope/fail-open behavior with a stubbed request (no real HTTP).
 """
 
 from __future__ import annotations
@@ -32,10 +32,10 @@ class _FakeResponse:
         return self._data
 
 
-def _stub_urlopen(monkeypatch, *, payload=None, raises=None, bad_body=False):
-    """Point the hook's urlopen at a fake response, an error, or garbage body."""
+def _stub_open(monkeypatch, *, payload=None, raises=None, bad_body=False):
+    """Point the hook's request at a fake response, an error, or garbage body."""
 
-    def _fake(url, timeout=None):  # noqa: ARG001 - urlopen takes the url positionally and timeout by keyword
+    def _fake(_opener, url, timeout=None):  # noqa: ARG001
         if raises is not None:
             raise raises
         if bad_body:
@@ -47,7 +47,7 @@ def _stub_urlopen(monkeypatch, *, payload=None, raises=None, bad_body=False):
             return _Bad()
         return _FakeResponse(payload or {})
 
-    monkeypatch.setattr(panels.urllib.request, "urlopen", _fake)
+    monkeypatch.setattr(panels.urllib.request.OpenerDirector, "open", _fake)
 
 
 def _stub_stdin(monkeypatch, payload):
@@ -385,7 +385,7 @@ def test_tile_line_omitted_when_never_reported():
 
 
 def test_main_emits_additional_context_envelope(monkeypatch, capsys):
-    _stub_urlopen(
+    _stub_open(
         monkeypatch,
         payload={
             "enabled": ["bluesky"],
@@ -405,15 +405,15 @@ def test_main_emits_additional_context_envelope(monkeypatch, capsys):
 
 
 def test_main_empty_inventory_writes_nothing(monkeypatch, capsys):
-    _stub_urlopen(monkeypatch, payload={"enabled": [], "custom": []})
+    _stub_open(monkeypatch, payload={"enabled": [], "custom": []})
     rc = panels.main()
     assert rc == 0
     assert capsys.readouterr().out == ""
 
 
 def test_main_fails_open_when_web_terminal_down(monkeypatch, capsys):
-    """urlopen raising (terminal unreachable) -> silent, exit 0."""
-    _stub_urlopen(monkeypatch, raises=ConnectionRefusedError("down"))
+    """the request raising (terminal unreachable) -> silent, exit 0."""
+    _stub_open(monkeypatch, raises=ConnectionRefusedError("down"))
     rc = panels.main()
     assert rc == 0
     assert capsys.readouterr().out == ""
@@ -421,7 +421,7 @@ def test_main_fails_open_when_web_terminal_down(monkeypatch, capsys):
 
 def test_main_fails_open_on_unparseable_body(monkeypatch, capsys):
     """A 200 response with a non-JSON body must not crash the session start."""
-    _stub_urlopen(monkeypatch, bad_body=True)
+    _stub_open(monkeypatch, bad_body=True)
     rc = panels.main()
     assert rc == 0
     assert capsys.readouterr().out == ""
@@ -432,11 +432,11 @@ def test_main_uses_configured_web_port(monkeypatch):
     monkeypatch.setenv("OSPREY_WEB_PORT", "9123")
     seen = {}
 
-    def _fake(url, timeout=None):  # noqa: ARG001 - urlopen takes the url positionally and timeout by keyword
+    def _fake(_opener, url, timeout=None):  # noqa: ARG001
         seen["url"] = url
         return _FakeResponse({"enabled": [], "custom": []})
 
-    monkeypatch.setattr(panels.urllib.request, "urlopen", _fake)
+    monkeypatch.setattr(panels.urllib.request.OpenerDirector, "open", _fake)
     panels.main()
     assert "127.0.0.1:9123/api/panels" in seen["url"]
 
@@ -460,7 +460,7 @@ _TILE_LINE = "Open tiles: [terminal], [lattice], [artifacts]; active artifacts."
 
 
 def test_main_appends_tile_state_to_context(monkeypatch, capsys):
-    _stub_urlopen(monkeypatch, payload=_TILED_PAYLOAD)
+    _stub_open(monkeypatch, payload=_TILED_PAYLOAD)
     _stub_stdin(monkeypatch, {"session_id": "sess-1"})
 
     assert panels.main() == 0
@@ -472,7 +472,7 @@ def test_main_appends_tile_state_to_context(monkeypatch, capsys):
 
 def test_main_omits_tile_state_when_never_reported(monkeypatch, capsys):
     payload = dict(_TILED_PAYLOAD, layout=None, rev=0, layout_age_s=None, layout_dock=None)
-    _stub_urlopen(monkeypatch, payload=payload)
+    _stub_open(monkeypatch, payload=payload)
     _stub_stdin(monkeypatch, {"session_id": "sess-1"})
 
     assert panels.main() == 0
@@ -489,7 +489,7 @@ def test_main_omits_tile_state_when_never_reported(monkeypatch, capsys):
 )
 def test_main_omits_tile_line_for_dockless_client(monkeypatch, capsys, temp_snapshot_dir, unknown):
     """A dock-less reporter must not turn into a claim about what is on screen."""
-    _stub_urlopen(monkeypatch, payload=dict(_TILED_PAYLOAD, **unknown))
+    _stub_open(monkeypatch, payload=dict(_TILED_PAYLOAD, **unknown))
     _stub_stdin(monkeypatch, {"session_id": "sess-1"})
 
     assert panels.main() == 0
@@ -503,7 +503,7 @@ def test_main_omits_tile_line_for_dockless_client(monkeypatch, capsys, temp_snap
 
 
 def test_main_seeds_snapshot_from_stdin_session_id(monkeypatch, capsys, temp_snapshot_dir):
-    _stub_urlopen(monkeypatch, payload=_TILED_PAYLOAD)
+    _stub_open(monkeypatch, payload=_TILED_PAYLOAD)
     _stub_stdin(monkeypatch, {"session_id": "sess-1"})
 
     assert panels.main() == 0
@@ -527,7 +527,7 @@ def test_main_overwrites_stale_snapshot_on_resume(monkeypatch, capsys, temp_snap
     stale = temp_snapshot_dir / "osprey-workspace-sess-1.json"
     stale.write_text(json.dumps({"tiles": ["gone"], "active": "gone", "visible": ["gone"]}))
 
-    _stub_urlopen(monkeypatch, payload=_TILED_PAYLOAD)
+    _stub_open(monkeypatch, payload=_TILED_PAYLOAD)
     _stub_stdin(monkeypatch, {"session_id": "sess-1"})
     assert panels.main() == 0
     capsys.readouterr()
@@ -537,7 +537,7 @@ def test_main_overwrites_stale_snapshot_on_resume(monkeypatch, capsys, temp_snap
 
 def test_main_without_session_id_still_emits_context(monkeypatch, capsys, temp_snapshot_dir):
     """No usable stdin: skip the snapshot, keep every context line."""
-    _stub_urlopen(monkeypatch, payload=_TILED_PAYLOAD)
+    _stub_open(monkeypatch, payload=_TILED_PAYLOAD)
     _stub_stdin(monkeypatch, "{truncated")
 
     assert panels.main() == 0
@@ -549,7 +549,7 @@ def test_main_without_session_id_still_emits_context(monkeypatch, capsys, temp_s
 
 def test_main_writes_no_snapshot_when_web_terminal_down(monkeypatch, capsys, temp_snapshot_dir):
     """No live state means nothing honest to record — the delta hook reseeds."""
-    _stub_urlopen(monkeypatch, raises=ConnectionRefusedError("down"))
+    _stub_open(monkeypatch, raises=ConnectionRefusedError("down"))
     _stub_stdin(monkeypatch, {"session_id": "sess-1"})
 
     assert panels.main() == 0
@@ -560,7 +560,7 @@ def test_main_writes_no_snapshot_when_web_terminal_down(monkeypatch, capsys, tem
 def test_main_keeps_surface_line_when_web_terminal_down(monkeypatch, capsys):
     """Reading stdin must not cost the env-derived line when the fetch fails."""
     monkeypatch.setenv("OSPREY_WEB_UX", "terminal")
-    _stub_urlopen(monkeypatch, raises=ConnectionRefusedError("down"))
+    _stub_open(monkeypatch, raises=ConnectionRefusedError("down"))
     _stub_stdin(monkeypatch, {"session_id": "sess-1"})
 
     assert panels.main() == 0
@@ -652,7 +652,7 @@ def test_a_dock_report_with_a_null_layout_and_no_pop_outs_is_known_empty():
 
 def test_main_names_the_detached_agent_pane(monkeypatch, capsys, temp_snapshot_dir):
     payload = dict(_TILED_PAYLOAD, layout=None, layout_dock=True, popouts=["terminal"])
-    _stub_urlopen(monkeypatch, payload=payload)
+    _stub_open(monkeypatch, payload=payload)
     _stub_stdin(monkeypatch, {"session_id": "sess-1"})
 
     assert panels.main() == 0
@@ -713,7 +713,7 @@ def test_no_person_means_no_user_line(env):
 @pytest.mark.usefixtures("no_person")
 def test_main_tells_two_logins_of_one_image_apart(monkeypatch, capsys):
     """The same hook bytes in the same image name whoever's container runs them."""
-    _stub_urlopen(monkeypatch, raises=ConnectionRefusedError("down"))
+    _stub_open(monkeypatch, raises=ConnectionRefusedError("down"))
     seen = []
     for login, person in (("alovelace", "Ada Lovelace"), ("bob", "bob")):
         monkeypatch.setenv("OSPREY_TERMINAL_USER", login)
@@ -730,7 +730,7 @@ def test_main_puts_the_user_line_first(monkeypatch, capsys):
     monkeypatch.setenv("OSPREY_TERMINAL_USER", "alovelace")
     monkeypatch.setenv("OSPREY_TERMINAL_PERSON", "Ada Lovelace")
     monkeypatch.setenv("OSPREY_WEB_UX", "terminal")
-    _stub_urlopen(monkeypatch, payload=_TILED_PAYLOAD)
+    _stub_open(monkeypatch, payload=_TILED_PAYLOAD)
     _stub_stdin(monkeypatch, {"session_id": "sess-1"})
 
     assert panels.main() == 0
@@ -743,7 +743,7 @@ def test_main_puts_the_user_line_first(monkeypatch, capsys):
 def test_main_shared_card_session_gets_no_user_line(monkeypatch, capsys):
     """A shared card is not a person: its container carries no person, so no line."""
     monkeypatch.setenv("OSPREY_TERMINAL_USER", "ops-review")
-    _stub_urlopen(monkeypatch, raises=ConnectionRefusedError("down"))
+    _stub_open(monkeypatch, raises=ConnectionRefusedError("down"))
 
     assert panels.main() == 0
     assert capsys.readouterr().out == ""
@@ -835,7 +835,7 @@ def test_an_unusable_stamp_says_nothing(raw):
 def test_main_names_who_started_a_shared_login_session(monkeypatch, capsys):
     monkeypatch.setenv("OSPREY_TERMINAL_USER", "ops")
     monkeypatch.setenv("OSPREY_SIGNED_IN", json.dumps({"login": _OPS, "person": _ALICE}))
-    _stub_urlopen(monkeypatch, raises=ConnectionRefusedError("down"))
+    _stub_open(monkeypatch, raises=ConnectionRefusedError("down"))
     _stub_stdin(monkeypatch, {"session_id": "sess-1"})
 
     assert panels.main() == 0

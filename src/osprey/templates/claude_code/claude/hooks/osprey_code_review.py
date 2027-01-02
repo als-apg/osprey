@@ -159,9 +159,8 @@ def _activity_request(tool, kind, detail):
 def notify_activity(tool, kind, detail):
     """Post one notice to the operator's activity strip; a failure costs only the notice."""
     with contextlib.suppress(Exception):
-        urllib.request.urlopen(
-            _activity_request(tool, kind, detail), timeout=_ACTIVITY_TIMEOUT
-        ).close()
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        opener.open(_activity_request(tool, kind, detail), timeout=_ACTIVITY_TIMEOUT).close()
 
 
 def _parse_deadline(argv) -> float:

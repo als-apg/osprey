@@ -26,7 +26,7 @@ from osprey.port_layout import default_port
 # These tests drive the posters themselves, so they opt out of the conftest
 # stub that blocks notify_* POSTs from leaving the process. Nothing here can
 # reach a live web terminal: every socket-level call targets a dead port or a
-# patched ``urlopen``.
+# patched ``open_direct``.
 pytestmark = pytest.mark.real_http_posters
 
 
@@ -77,9 +77,9 @@ def test_web_terminal_url_env_overrides_config(patch_config, monkeypatch):
 
 
 def test_post_json_sends_encoded_payload():
-    with patch("urllib.request.urlopen") as urlopen:
+    with patch("osprey.utils.direct_http.open_direct") as opened:
         http.post_json("http://localhost:1/api", {"a": 1})
-    req = urlopen.call_args.args[0]
+    req = opened.call_args.args[0]
     assert req.method == "POST"
     assert req.data == b'{"a": 1}'
     assert req.headers["Content-type"] == "application/json"
@@ -90,7 +90,7 @@ def test_post_json_swallows_unreachable():
     # Assert on the module logger, not caplog: full-suite logging reconfiguration
     # can cut propagation to the root logger, making caplog order-dependent.
     with (
-        patch("urllib.request.urlopen", side_effect=OSError("connection refused")),
+        patch("osprey.utils.direct_http.open_direct", side_effect=OSError("connection refused")),
         patch.object(http, "logger") as mock_logger,
     ):
         assert http.post_json("http://localhost:1/api", {"a": 1}) is None
@@ -109,7 +109,7 @@ def test_post_json_with_response_success():
     resp.read.return_value = b'{"ok": true}'
     cm = MagicMock()
     cm.__enter__.return_value = resp
-    with patch("urllib.request.urlopen", return_value=cm):
+    with patch("osprey.utils.direct_http.open_direct", return_value=cm):
         status, body = http._post_json_with_response("http://x/y", {"k": "v"})
     assert status == 200
     assert body == {"ok": True}
@@ -119,7 +119,7 @@ def test_post_json_with_response_http_error_parses_body():
     """On an HTTPError the status code and parsed error body are returned."""
     err = urllib.error.HTTPError(url="http://x/y", code=403, msg="Forbidden", hdrs=None, fp=None)
     err.read = lambda: b'{"detail": "not allowed"}'
-    with patch("urllib.request.urlopen", side_effect=err):
+    with patch("osprey.utils.direct_http.open_direct", side_effect=err):
         status, body = http._post_json_with_response("http://x/y", {})
     assert status == 403
     assert body == {"detail": "not allowed"}
@@ -129,7 +129,7 @@ def test_post_json_with_response_http_error_unparseable_body():
     """A non-JSON error body degrades to an empty dict, keeping the status code."""
     err = urllib.error.HTTPError(url="http://x/y", code=500, msg="ISE", hdrs=None, fp=None)
     err.read = lambda: b"<html>not json</html>"
-    with patch("urllib.request.urlopen", side_effect=err):
+    with patch("osprey.utils.direct_http.open_direct", side_effect=err):
         status, body = http._post_json_with_response("http://x/y", {})
     assert status == 500
     assert body == {}
@@ -137,7 +137,7 @@ def test_post_json_with_response_http_error_unparseable_body():
 
 def test_post_json_with_response_unreachable_raises():
     """Connection-level failures propagate (caller distinguishes them)."""
-    with patch("urllib.request.urlopen", side_effect=urllib.error.URLError("down")):
+    with patch("osprey.utils.direct_http.open_direct", side_effect=urllib.error.URLError("down")):
         with pytest.raises(urllib.error.URLError):
             http._post_json_with_response("http://x/y", {})
 
@@ -208,7 +208,7 @@ def test_notify_panel_register_passes_health_endpoint():
 
 
 def _panels_response(payload: bytes) -> MagicMock:
-    """Build a urlopen context-manager mock returning *payload*."""
+    """Build an ``open_direct`` context-manager mock returning *payload*."""
     resp = MagicMock()
     resp.read.return_value = payload
     cm = MagicMock()
@@ -225,10 +225,12 @@ def test_fetch_panels_returns_payload_with_freshness_fields():
     )
     with (
         patch.object(http, "web_terminal_url", return_value="http://wt"),
-        patch("urllib.request.urlopen", return_value=_panels_response(body)) as urlopen,
+        patch(
+            "osprey.utils.direct_http.open_direct", return_value=_panels_response(body)
+        ) as opened,
     ):
         data = http.fetch_panels()
-    assert urlopen.call_args.args[0].full_url == "http://wt/api/panels"
+    assert opened.call_args.args[0].full_url == "http://wt/api/panels"
     assert data is not None
     assert data["layout"] == {"tile": "t1", "tabs": ["lattice"], "showing": "lattice"}
     assert data["rev"] == 3
@@ -240,7 +242,10 @@ def test_fetch_panels_tolerates_server_without_freshness_fields():
     """An older server omitting the fields is not an error — keys are absent."""
     with (
         patch.object(http, "web_terminal_url", return_value="http://wt"),
-        patch("urllib.request.urlopen", return_value=_panels_response(b'{"enabled": []}')),
+        patch(
+            "osprey.utils.direct_http.open_direct",
+            return_value=_panels_response(b'{"enabled": []}'),
+        ),
     ):
         data = http.fetch_panels()
     assert data == {"enabled": []}
@@ -251,7 +256,7 @@ def test_fetch_panels_unreachable_returns_none():
     """An unreachable web terminal yields None rather than raising."""
     with (
         patch.object(http, "web_terminal_url", return_value="http://wt"),
-        patch("urllib.request.urlopen", side_effect=OSError("connection refused")),
+        patch("osprey.utils.direct_http.open_direct", side_effect=OSError("connection refused")),
         patch.object(http, "logger") as mock_logger,
     ):
         assert http.fetch_panels() is None
@@ -262,7 +267,7 @@ def test_fetch_panels_non_object_payload_returns_none():
     """A JSON body that is not an object is treated as unusable."""
     with (
         patch.object(http, "web_terminal_url", return_value="http://wt"),
-        patch("urllib.request.urlopen", return_value=_panels_response(b"[1, 2]")),
+        patch("osprey.utils.direct_http.open_direct", return_value=_panels_response(b"[1, 2]")),
     ):
         assert http.fetch_panels() is None
 
@@ -448,9 +453,9 @@ def panel_token(monkeypatch):
 
 def test_post_json_sends_bearer_when_token_set(panel_token):
     panel_token("panel-secret")
-    with patch("urllib.request.urlopen") as urlopen:
+    with patch("osprey.utils.direct_http.open_direct") as opened:
         http.post_json("http://localhost:1/api", {"a": 1})
-    req = urlopen.call_args.args[0]
+    req = opened.call_args.args[0]
     assert req.get_header("Authorization") == "Bearer panel-secret"
     # The header is additive: the JSON content type is still declared.
     assert req.headers["Content-type"] == "application/json"
@@ -469,9 +474,9 @@ def test_post_json_sends_bearer_when_token_set(panel_token):
 )
 def test_post_json_omits_authorization_when_token_unset_or_blank(panel_token, blank):
     panel_token(blank)
-    with patch("urllib.request.urlopen") as urlopen:
+    with patch("osprey.utils.direct_http.open_direct") as opened:
         http.post_json("http://localhost:1/api", {"a": 1})
-    req = urlopen.call_args.args[0]
+    req = opened.call_args.args[0]
     assert req.get_header("Authorization") is None
 
 
@@ -486,12 +491,12 @@ def test_bearer_survives_the_process_closing_its_own_carrier(panel_token):
     from osprey.interfaces.web_auth import close_env_carriers
 
     panel_token("panel-secret")
-    with patch("urllib.request.urlopen") as urlopen:
+    with patch("osprey.utils.direct_http.open_direct") as opened:
         http.post_json("http://localhost:1/api", {})
         close_env_carriers()
         assert "OSPREY_PANEL_TOKEN" not in __import__("os").environ
         http.post_json("http://localhost:1/api", {})
-        after = urlopen.call_args.args[0].get_header("Authorization")
+        after = opened.call_args.args[0].get_header("Authorization")
     assert after == "Bearer panel-secret"
 
 
@@ -506,12 +511,12 @@ def test_latch_never_invents_a_token(panel_token):
 def test_post_json_reads_token_at_request_time(panel_token):
     """The token is read per request, never captured once at import."""
     panel_token("first")
-    with patch("urllib.request.urlopen") as urlopen:
+    with patch("osprey.utils.direct_http.open_direct") as opened:
         http.post_json("http://localhost:1/api", {})
-        first = urlopen.call_args.args[0].get_header("Authorization")
+        first = opened.call_args.args[0].get_header("Authorization")
         panel_token("second")
         http.post_json("http://localhost:1/api", {})
-        second = urlopen.call_args.args[0].get_header("Authorization")
+        second = opened.call_args.args[0].get_header("Authorization")
     assert (first, second) == ("Bearer first", "Bearer second")
 
 
@@ -522,7 +527,7 @@ def test_post_json_401_stays_silent_and_non_fatal(panel_token):
         url="http://localhost:1/api", code=401, msg="Unauthorized", hdrs=None, fp=None
     )
     with (
-        patch("urllib.request.urlopen", side_effect=err),
+        patch("osprey.utils.direct_http.open_direct", side_effect=err),
         patch.object(http, "logger") as mock_logger,
     ):
         assert http.post_json("http://localhost:1/api", {"a": 1}) is None
@@ -537,9 +542,9 @@ def test_post_json_with_response_sends_bearer(panel_token):
     resp.read.return_value = b"{}"
     cm = MagicMock()
     cm.__enter__.return_value = resp
-    with patch("urllib.request.urlopen", return_value=cm) as urlopen:
+    with patch("osprey.utils.direct_http.open_direct", return_value=cm) as opened:
         http._post_json_with_response("http://x/y", {"k": "v"})
-    req = urlopen.call_args.args[0]
+    req = opened.call_args.args[0]
     assert req.get_header("Authorization") == "Bearer panel-secret"
     assert req.headers["Content-type"] == "application/json"
 
@@ -551,9 +556,9 @@ def test_post_json_with_response_omits_authorization_when_token_unset(panel_toke
     resp.read.return_value = b"{}"
     cm = MagicMock()
     cm.__enter__.return_value = resp
-    with patch("urllib.request.urlopen", return_value=cm) as urlopen:
+    with patch("osprey.utils.direct_http.open_direct", return_value=cm) as opened:
         http._post_json_with_response("http://x/y", {})
-    assert urlopen.call_args.args[0].get_header("Authorization") is None
+    assert opened.call_args.args[0].get_header("Authorization") is None
 
 
 def test_post_json_with_response_401_returns_status(panel_token):
@@ -561,11 +566,11 @@ def test_post_json_with_response_401_returns_status(panel_token):
     panel_token("stale")
     err = urllib.error.HTTPError(url="http://x/y", code=401, msg="Unauthorized", hdrs=None, fp=None)
     err.read = lambda: b'{"detail": "missing or invalid panel token"}'
-    with patch("urllib.request.urlopen", side_effect=err) as urlopen:
+    with patch("osprey.utils.direct_http.open_direct", side_effect=err) as opened:
         status, body = http._post_json_with_response("http://x/y", {})
     assert status == 401
     assert body == {"detail": "missing or invalid panel token"}
-    assert urlopen.call_count == 1
+    assert opened.call_count == 1
 
 
 def test_notify_panel_register_surfaces_401_detail(panel_token):
@@ -591,10 +596,12 @@ def test_fetch_panels_sends_bearer(panel_token):
     panel_token("panel-secret")
     with (
         patch.object(http, "web_terminal_url", return_value="http://wt"),
-        patch("urllib.request.urlopen", return_value=_panels_response(b"{}")) as urlopen,
+        patch(
+            "osprey.utils.direct_http.open_direct", return_value=_panels_response(b"{}")
+        ) as opened,
     ):
         http.fetch_panels()
-    req = urlopen.call_args.args[0]
+    req = opened.call_args.args[0]
     assert req.full_url == "http://wt/api/panels"
     assert req.get_method() == "GET"
     assert req.get_header("Authorization") == "Bearer panel-secret"
@@ -604,10 +611,12 @@ def test_fetch_panels_omits_authorization_when_token_unset(panel_token):
     panel_token(None)
     with (
         patch.object(http, "web_terminal_url", return_value="http://wt"),
-        patch("urllib.request.urlopen", return_value=_panels_response(b"{}")) as urlopen,
+        patch(
+            "osprey.utils.direct_http.open_direct", return_value=_panels_response(b"{}")
+        ) as opened,
     ):
         http.fetch_panels()
-    assert urlopen.call_args.args[0].get_header("Authorization") is None
+    assert opened.call_args.args[0].get_header("Authorization") is None
 
 
 def test_fetch_panels_401_returns_none_silently(panel_token):
@@ -618,12 +627,12 @@ def test_fetch_panels_401_returns_none_silently(panel_token):
     )
     with (
         patch.object(http, "web_terminal_url", return_value="http://wt"),
-        patch("urllib.request.urlopen", side_effect=err) as urlopen,
+        patch("osprey.utils.direct_http.open_direct", side_effect=err) as opened,
         patch.object(http, "logger") as mock_logger,
     ):
         assert http.fetch_panels() is None
     assert mock_logger.warning.called
-    assert urlopen.call_count == 1
+    assert opened.call_count == 1
 
 
 def test_fetch_panels_header_failure_degrades_to_none():

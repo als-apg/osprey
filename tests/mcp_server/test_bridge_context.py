@@ -176,7 +176,7 @@ def test_http_get_json_unreachable_raises_error_envelope(tmp_path, monkeypatch):
     _write_config(tmp_path, {"bluesky": {"bridge_url": "http://127.0.0.1:8600"}})
     initialize_server_context()
 
-    with patch("httpx.get", side_effect=httpx.ConnectError("connection refused")):
+    with patch("httpx.request", side_effect=httpx.ConnectError("connection refused")):
         with pytest.raises(ToolError) as exc_info:
             _http_get_json("/runs")
 
@@ -191,7 +191,7 @@ def test_http_post_json_unreachable_raises_error_envelope(tmp_path, monkeypatch)
     _write_config(tmp_path, {"bluesky": {"bridge_url": "http://127.0.0.1:8600"}})
     initialize_server_context()
 
-    with patch("httpx.post", side_effect=httpx.ConnectError("connection refused")):
+    with patch("httpx.request", side_effect=httpx.ConnectError("connection refused")):
         with pytest.raises(ToolError) as exc_info:
             _http_post_json("/runs/abc/launch", {}, headers={"X-Launch-Token": "t"})
 
@@ -212,7 +212,7 @@ def test_http_post_json_uses_the_shared_timeout_by_default(tmp_path, monkeypatch
     initialize_server_context()
 
     response = httpx.Response(200, json={}, request=httpx.Request("POST", "http://x"))
-    with patch("httpx.post", return_value=response) as post:
+    with patch("httpx.request", return_value=response) as post:
         _http_post_json("/queue/start", {})
 
     assert post.call_args.kwargs["timeout"] == _TIMEOUT
@@ -229,7 +229,7 @@ def test_http_post_json_accepts_a_per_call_timeout_override(tmp_path, monkeypatc
     initialize_server_context()
 
     response = httpx.Response(200, json={}, request=httpx.Request("POST", "http://x"))
-    with patch("httpx.post", return_value=response) as post:
+    with patch("httpx.request", return_value=response) as post:
         _http_post_json("/queue/abort", {}, timeout=120.0)
 
     assert post.call_args.kwargs["timeout"] == 120.0
@@ -244,7 +244,7 @@ def test_http_get_json_success_returns_status_and_body(tmp_path, monkeypatch):
     initialize_server_context()
 
     fake_response = httpx.Response(200, json={"runs": []}, request=httpx.Request("GET", "http://x"))
-    with patch("httpx.get", return_value=fake_response):
+    with patch("httpx.request", return_value=fake_response):
         status, body = _http_get_json("/runs")
 
     assert status == 200

@@ -130,17 +130,8 @@ class _Bridges:
             return SimpleNamespace(status_code=200, json=lambda body=body: body)
         raise AssertionError(f"request to an unknown bridge: {url}")
 
-    def get(self, url: str, timeout: float | None = None, **kwargs: Any) -> SimpleNamespace:  # noqa: ARG002 - the HTTP transport signature
-        return self._respond("GET", url, kwargs.get("headers"))
-
-    def post(self, url: str, timeout: float | None = None, **kwargs: Any) -> SimpleNamespace:  # noqa: ARG002 - the HTTP transport signature
-        return self._respond("POST", url, kwargs.get("headers"))
-
-    def patch(self, url: str, timeout: float | None = None, **kwargs: Any) -> SimpleNamespace:  # noqa: ARG002 - the HTTP transport signature
-        return self._respond("PATCH", url, kwargs.get("headers"))
-
-    def delete(self, url: str, timeout: float | None = None, **kwargs: Any) -> SimpleNamespace:  # noqa: ARG002 - the HTTP transport signature
-        return self._respond("DELETE", url, kwargs.get("headers"))
+    def request(self, method: str, url: str, **kwargs: Any) -> SimpleNamespace:
+        return self._respond(method, url, kwargs.get("headers"))
 
     # -- assertions helpers -------------------------------------------------
     def urls(self, path: str) -> list[str]:

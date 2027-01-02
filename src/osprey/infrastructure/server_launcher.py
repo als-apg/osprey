@@ -158,14 +158,18 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 def _probe_opener(*extra: urllib.request.BaseHandler) -> urllib.request.OpenerDirector:
-    """Build the opener the adoption probes use, redirect-following removed.
+    """Build the opener the adoption probes use: no redirect followed, no proxy asked.
 
     ``build_opener`` drops a default handler when a supplied one subclasses it,
     so passing :class:`_NoRedirectHandler` replaces the redirect-following
-    default rather than stacking on top of it. *extra* handlers let a test
+    default rather than stacking on top of it. The empty ``ProxyHandler`` replaces
+    the one that reads the environment: a proxy would be handed the operator secret,
+    and its answer is not the listener's. *extra* handlers let a test
     substitute the transport without rebuilding the rest of the chain.
     """
-    return urllib.request.build_opener(_NoRedirectHandler(), *extra)
+    return urllib.request.build_opener(
+        _NoRedirectHandler(), urllib.request.ProxyHandler({}), *extra
+    )
 
 
 class ServerLauncher:

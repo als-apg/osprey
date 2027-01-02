@@ -32,7 +32,7 @@ async def _panel_call(method: str, route: str, **kwargs: Any) -> dict[str, Any]:
     """Call one backend route through the panel door and answer its JSON object."""
     url = f"{web_terminal_url()}/panel/{APP_NAME}{route}"
     try:
-        async with httpx.AsyncClient(timeout=TIMEOUT_S) as client:
+        async with httpx.AsyncClient(timeout=TIMEOUT_S, trust_env=False) as client:
             response = await client.request(method, url, headers=agent_panel_headers(), **kwargs)
     except httpx.HTTPError as exc:
         make_error("unreachable", f"{route} could not be reached: {exc}")

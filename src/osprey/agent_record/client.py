@@ -313,6 +313,7 @@ class RecordClient:
                 headers=headers,
                 auth=(self.login, self._password),
                 timeout=timeout,
+                trust_env=False,
             )
         except httpx.TimeoutException:
             return ClientAnswer.failed(f"agent-record did not answer within {timeout:g} s")

@@ -92,7 +92,7 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     # import from a library path.
     configure_logging()
 
-    client = httpx.AsyncClient(timeout=15.0)
+    client = httpx.AsyncClient(timeout=15.0, trust_env=False)
     _app.state.client = client
     # Resolved via the shared osprey.bluesky_bridge_connection helper so this
     # sidecar and the Bluesky MCP server agree on which bridge instance to talk

@@ -84,10 +84,12 @@ def _run(monkeypatch, event, session_id=CLEARED, **extra):
     return turn_state.main()
 
 
-def _no_urlopen(monkeypatch):
+def _no_requests(monkeypatch):
     calls = []
     monkeypatch.setattr(
-        turn_state.urllib.request, "urlopen", lambda *a, **k: calls.append(a) or None
+        turn_state.urllib.request.OpenerDirector,
+        "open",
+        lambda _opener, *a, **k: calls.append(a) or None,
     )
     return calls
 
@@ -100,7 +102,7 @@ def _no_urlopen(monkeypatch):
 @pytest.mark.parametrize("source", ["startup", "resume", "clear"])
 def test_a_session_start_writes_the_payload_transcript(monkeypatch, root, source, capsys):
     _cli_env(monkeypatch)
-    posts = _no_urlopen(monkeypatch)
+    posts = _no_requests(monkeypatch)
 
     assert _run(monkeypatch, "SessionStart", source=source) == 0
 
@@ -165,7 +167,7 @@ def test_a_web_process_writes_no_pointer(monkeypatch, root):
     _cli_env(monkeypatch)
     monkeypatch.setenv("OSPREY_SESSION_ID", "33333333-3333-4333-8333-333333333333")
     monkeypatch.setenv("OSPREY_WEB_PORT", "9")
-    posts = _no_urlopen(monkeypatch)
+    posts = _no_requests(monkeypatch)
 
     assert _run(monkeypatch, "SessionStart", source="clear") == 0
 

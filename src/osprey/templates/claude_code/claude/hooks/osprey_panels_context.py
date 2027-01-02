@@ -558,7 +558,8 @@ def main():
         inventory = None
         tile_line = None
         try:
-            req = urllib.request.urlopen(_panels_target(f"{base}/api/panels"), timeout=2)
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            req = opener.open(_panels_target(f"{base}/api/panels"), timeout=2)
             data = json.loads(req.read())
             inventory = _build_inventory(data)
             state = _workspace_state(data)
