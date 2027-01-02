@@ -9,7 +9,8 @@ Catches three classes of drift between profile inputs and rendered ``.claude/`` 
    ``.claude/settings.json`` ``permissions.allow`` **or** ``permissions.ask``.
    Approval-gated tools (e.g. ``mcp__python__execute``) render into
    ``permissions.ask`` by design — they are available to the agent, just
-   subject to an approval prompt. An exact-literal ``permissions.deny`` entry
+   subject to an approval prompt. An application's confirm tool is on neither
+   list, because its hook asks for it; ``hook_config.json`` backs it. An exact-literal ``permissions.deny`` entry
    removes a tool from the backed set (deny wins at runtime). A tool in neither
    allow nor ask — or one explicitly denied — is a real drift: the agent thinks
    it has a tool the MCP gateway will refuse.
@@ -145,6 +146,16 @@ def _split_tools(value: Any) -> list[str]:
     return [t.strip() for t in str(value).split(",") if t.strip()]
 
 
+def _confirm_tools(project_dir: Path) -> set[str]:
+    """The render's application confirm tools, by full name, from ``hook_config.json``."""
+    path = project_dir / ".claude" / "hooks" / "hook_config.json"
+    try:
+        confirms = json.loads(path.read_text(encoding="utf-8")).get("app_confirms")
+    except (OSError, ValueError, AttributeError):
+        return set()
+    return set(confirms) if isinstance(confirms, dict) else set()
+
+
 def validate_agent_tools_against_permissions(project_dir: Path) -> list[str]:
     """Return a list of error strings; empty list ⇒ artifacts are coherent.
 
@@ -156,7 +167,8 @@ def validate_agent_tools_against_permissions(project_dir: Path) -> list[str]:
       - Each literal ``mcp__<server>__<tool>`` must appear in
         ``.claude/settings.json`` ``permissions.allow`` **or** ``permissions.ask``
         (the latter covers approval-gated tools, which are backed but prompt on
-        use), and must not be matched by any ``permissions.deny`` entry,
+        use) or be an application's confirm tool, which is on neither list
+        because its hook asks for it, and must not be matched by any ``permissions.deny`` entry,
         literal or ``*`` namespace glob (deny wins at runtime). A tool that is
         unbacked or explicitly denied is reported.
     """
@@ -181,7 +193,7 @@ def validate_agent_tools_against_permissions(project_dir: Path) -> list[str]:
         for key in ("allow", "ask")
         for entry in permissions.get(key, [])
         if isinstance(entry, str)
-    }
+    } | _confirm_tools(project_dir)
     # deny wins at runtime, including a namespace glob such as ``mcp__plugin_*``,
     # so a tool any deny entry matches is not actually backed.
     deny_entries: list[str] = [

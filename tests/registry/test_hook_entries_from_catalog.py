@@ -24,6 +24,10 @@ PINNED: dict[str, tuple[str, int]] = {
         'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/osprey_approval.py" --budget 30',
         30,
     ),
+    "_APPROVAL_CONFIRM": (
+        'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/osprey_approval.py" --budget 30',
+        30,
+    ),
     "_WRITES_CHECK": (
         'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/osprey_writes_check.py"',
         5,

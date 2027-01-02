@@ -3,8 +3,8 @@
 ``tools.confirm`` is projected as the server's ``confirms:``. The tests pin
 the key's path through the loader, the persisted config and the registry, and
 the two renders: on a ``never`` render and an ``allowed`` one alike the tool is
-asked for, is no write, carries the approval hook alone, and has its
-declaration in ``hook_config.json``.
+on no permission list, is no write, carries the approval hook alone, which
+blocks the call when it fails, and has its declaration in ``hook_config.json``.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from osprey.cli.build_profile_load import _parse_profile
 from osprey.cli.templates import claude_code
 from osprey.cli.templates.manager import TemplateManager
 from osprey.registry.mcp import (
-    _APPROVAL_PREFLIGHT,
+    _APPROVAL_CONFIRM,
     _custom_server_from_spec,
     facility_write_tools,
     governed_write_tools,
@@ -139,9 +139,7 @@ def test_a_confirm_tool_is_asked_for_and_carries_the_approval_hook_alone() -> No
     assert sdef.confirms == ("propose_screen",)
     assert sdef.permissions_ask == ["propose_screen"]
     assert sdef.permissions_allow == ["share_status"]
-    assert [(rule.matcher, rule.hooks) for rule in sdef.hooks_pre] == [
-        (TOOL, [_APPROVAL_PREFLIGHT])
-    ]
+    assert [(rule.matcher, rule.hooks) for rule in sdef.hooks_pre] == [(TOOL, [_APPROVAL_CONFIRM])]
 
 
 def test_a_confirm_tool_is_no_write_and_is_side_effecting() -> None:
@@ -209,18 +207,21 @@ def _render(tmp_path, tier: str):
 
 
 @pytest.mark.parametrize("tier", ["never", "allowed"])
-def test_every_tier_renders_the_confirm_tool_asked_and_declared(tmp_path, tier) -> None:
+def test_every_tier_leaves_the_confirm_tool_to_its_hook(tmp_path, tier) -> None:
     project_dir, ctx = _render(tmp_path, tier)
 
     assert TOOL not in claude_code._rendered_deny_list(ctx)
     assert TOOL not in ctx["facility_write_tools"]
     settings = json.loads((project_dir / ".claude" / "settings.json").read_text())
-    assert TOOL in settings["permissions"]["ask"]
+    # An `ask` rule is what the dialog would show, in place of the hook's text.
+    assert TOOL not in settings["permissions"]["ask"]
     assert TOOL not in settings["permissions"]["allow"]
     assert TOOL not in settings["permissions"]["deny"]
     (rule,) = [r for r in settings["hooks"]["PreToolUse"] if r["matcher"] == TOOL]
-    commands = [hook["command"] for hook in rule["hooks"]]
-    assert len(commands) == 1 and "osprey_approval.py" in commands[0]
+    (hook,) = rule["hooks"]
+    assert "osprey_approval.py" in hook["command"]
+    # No rule asks when the hook cannot, so a hook that fails refuses the call.
+    assert hook["onFailure"] == "block"
 
     hook_config = json.loads((project_dir / ".claude" / "hooks" / "hook_config.json").read_text())
     assert hook_config["app_confirms"] == {

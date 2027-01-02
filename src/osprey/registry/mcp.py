@@ -12,7 +12,7 @@ import copy
 import logging
 import re
 from collections.abc import Callable, Collection, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -54,11 +54,17 @@ RENDERED_CONFIG_ENV_VALUE = f"{{project_root}}/{RENDERED_CONFIG_RELPATH}"
 
 @dataclass
 class HookEntry:
-    """A single hook command."""
+    """A single hook command.
+
+    ``blocks_on_failure`` renders ``onFailure: "block"``: a hook that crashes,
+    cannot start or runs out of time refuses the call. Unset, the harness lets
+    the call go on as if the hook had said nothing.
+    """
 
     type: str = "command"
     command: str = ""
     timeout: int = 5
+    blocks_on_failure: bool = False
 
 
 @dataclass
@@ -153,8 +159,11 @@ class ServerDefinition:
     app: str | None = None
     # An application server's confirm tools (``mcp_servers.<n>.confirms``),
     # bare names: each acts outside the control system, so no write hook gates
-    # it, and the approval hook puts every call of it to a person. ``()`` for
-    # every other server.
+    # it, and the approval hook puts every call of it to a person. A subset of
+    # ``permissions_ask``, so every side-effect consumer counts them; the
+    # settings render leaves them out of the static ``ask`` list, whose rule
+    # the prompt would show in place of the hook's text. ``()`` for every other
+    # server.
     confirms: tuple[str, ...] = ()
 
     def withheld_optional_tools(self, ctx: Mapping) -> frozenset[str]:
@@ -223,6 +232,10 @@ _APPROVAL = _approval_entry(5)
 #: these two buy the budget it needs. Every other prompt answers from data the
 #: hook already holds and keeps the default.
 _APPROVAL_PREFLIGHT = _approval_entry(30)
+#: Approval for an application's confirm tool. The settings render leaves the
+#: tool off the static ``ask`` list, so this hook is the only thing that asks:
+#: where it fails, the call is refused instead of going on unasked.
+_APPROVAL_CONFIRM = replace(_APPROVAL_PREFLIGHT, blocks_on_failure=True)
 _WRITES_CHECK = HookEntry(
     command=_hook_command("hooks/writes-check"),
     timeout=5,
@@ -2454,7 +2467,7 @@ def _custom_server_from_spec(name: str, spec: dict) -> ServerDefinition | None:
     # tool, so the headless and plan-mode floors read it as side-effecting.
     confirms = _spec_confirms(name, spec, writes)
     hooks_pre.extend(
-        HookRule(matcher=f"mcp__{name}__{tool}", hooks=[_APPROVAL_PREFLIGHT]) for tool in confirms
+        HookRule(matcher=f"mcp__{name}__{tool}", hooks=[_APPROVAL_CONFIRM]) for tool in confirms
     )
     if pre_presets:
         resolved = [HOOK_PRESETS[preset] for preset in pre_presets]
@@ -2723,14 +2736,25 @@ def _server_to_dict(sdef: ServerDefinition, ctx: dict) -> dict:
         # A custom server's declared write tools (bare names); None when it has
         # no list. facility_write_tools reads the gated rules, this the intent.
         "writes": list(sdef.writes) if sdef.writes is not None else None,
+        # An application server's confirm tools (bare names), which the settings
+        # render leaves off the static `ask` list.
+        "confirms": list(sdef.confirms),
     }
 
 
 def _hook_rule_to_dict(rule: HookRule) -> dict:
-    """Convert a HookRule to a plain dict."""
+    """Convert a HookRule to a plain dict; ``on_failure`` is there only where it is set."""
     return {
         "matcher": rule.matcher,
-        "hooks": [{"type": h.type, "command": h.command, "timeout": h.timeout} for h in rule.hooks],
+        "hooks": [
+            {
+                "type": h.type,
+                "command": h.command,
+                "timeout": h.timeout,
+                **({"on_failure": "block"} if h.blocks_on_failure else {}),
+            }
+            for h in rule.hooks
+        ],
     }
 
 

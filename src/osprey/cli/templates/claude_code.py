@@ -1896,6 +1896,11 @@ def build_claude_code_context(
     #   policy, and the ones with no stated policy are named in
     #   hook_config.json, where the hook steps aside for them and the chat
     #   offers one allow for the group. A stated policy is honoured as stated.
+    #
+    # An application's confirm tools leave `ask` too, for another reason: the
+    # hook asks on every call, but where a rule matches as well the prompt
+    # shows the rule and drops the hook's text. Their hook entry blocks the
+    # call when the hook fails, which is what the rule was there for.
     approval_policy = _approval_policy_reader(config)
     session_groups: list[dict[str, Any]] = []
     for srv in ctx["servers"]:
@@ -1910,8 +1915,9 @@ def build_claude_code_context(
             and not rule_carries_writes_check(rule["hooks"])
         ]
         session = [t for t in srv.get("session_ask") or [] if t in approval_only]
+        confirms = srv.get("confirms") or []
         for tool in approval_only:
-            if tool in session or approval_policy(tool)[1] == "skip":
+            if tool in session or tool in confirms or approval_policy(tool)[1] == "skip":
                 _unask(prefix + tool)
         standing = [t for t in session if approval_policy(t) == (None, "always")]
         if standing:
