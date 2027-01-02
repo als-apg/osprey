@@ -78,7 +78,14 @@ describe('the content of a form', () => {
       description: 'Buncher and solenoid',
       variables: {
         phase: { setpoint: 'A:SP', readback: 'A:RB', min: -5, max: 5, step_size: 0.5 },
-        'B:SP': { min: 0, max: 1, step_size: 0.01, units: 'A', readback_tolerance: 0.2 },
+        'B:SP': {
+          min: 0,
+          max: 1,
+          step_size: 0.01,
+          max_step: 0.05,
+          units: 'A',
+          readback_tolerance: 0.2,
+        },
       },
       observables: {
         orbit: { reduce: 'rms', channels: ['BPM:{01..72}:X'], direction: 'MINIMIZE' },
@@ -89,6 +96,26 @@ describe('the content of a form', () => {
       presets: { fine: { variables: ['phase'] } },
     };
     expect(contentOf(formOf(content, 'va'))).toEqual(content);
+  });
+
+  test('a largest change per write is sent as a number, and not at all once it is empty', () => {
+    const form = filled();
+    form.knobs[0].maxStep = ' 0.25 ';
+    form.knobs[1].maxStep = ' ';
+    const { variables } = contentOf(form);
+    expect(variables['H:SP'].max_step).toBe(0.25);
+    expect(variables['V:SP']).not.toHaveProperty('max_step');
+    const stored = formOf(contentOf(form), 'va');
+    expect(stored.knobs.map((k) => k.maxStep)).toEqual(['0.25', '']);
+    stored.knobs[0].maxStep = '';
+    expect(contentOf(stored).variables['H:SP']).not.toHaveProperty('max_step');
+  });
+
+  test('a stored null is an empty largest change', () => {
+    const knob = { min: 0, max: 1, step_size: 0.1, max_step: null };
+    const form = formOf({ name: 'x', variables: { A: knob } }, 'va');
+    expect(form.knobs[0].maxStep).toBe('');
+    expect(contentOf(form).variables.A).not.toHaveProperty('max_step');
   });
 
   test('another channel for a knob with its own name keeps the name', () => {
@@ -143,10 +170,20 @@ describe('the checks before a save', () => {
     [{ step: '0' }, 'step'],
     [{ min: '1' }, 'range'],
     [{ step: '5' }, 'step'],
+    [{ maxStep: 'small' }, 'max_step'],
+    [{ maxStep: '0' }, 'max_step'],
+    [{ maxStep: '-1' }, 'max_step'],
   ])('a knob with %o is marked at its %s', (over, field) => {
     const form = filled();
     Object.assign(form.knobs[0], over);
     expect(fields(checkForm(form))).toEqual([`${form.knobs[0].id}:${field}`]);
+  });
+
+  test('a largest change below the step or above the range is accepted', () => {
+    const form = filled();
+    form.knobs[0].maxStep = '0.01';
+    form.knobs[1].maxStep = '50';
+    expect(checkForm(form)).toEqual([]);
   });
 
   test('a step as large as the range fits, whatever the rounding', () => {
@@ -200,6 +237,19 @@ describe('the field a refusal belongs to', () => {
       [{ loc: ['body', 'variables', 'H:SP', 'step_size'], msg: 'Input should be greater than 0' }],
       (f) => `${f.knobs[0].id}:step`,
     ],
+    [
+      [
+        {
+          loc: ['body'],
+          msg: "Value error, variable 'V:SP': max_step must be a finite positive number, got 0.0",
+        },
+      ],
+      (f) => `${f.knobs[1].id}:max_step`,
+    ],
+    [
+      [{ loc: ['body', 'variables', 'H:SP', 'max_step'], msg: 'Input should be a valid number' }],
+      (f) => `${f.knobs[0].id}:max_step`,
+    ],
     [[{ loc: ['body', 'name'], msg: 'String should match pattern' }], () => 'name'],
     [[{ loc: ['query', 'target'], msg: 'Field required' }], () => 'target'],
     [
@@ -247,7 +297,7 @@ describe('the range offered round the current value', () => {
     [-0.0123, null, { min: -0.0128, max: -0.0118, step: 0.00005 }],
     [10, limits(), { min: 9.5, max: 10, step: 0.05 }],
     [0, limits({ low: -5, high: 5 }), { min: -0.1, max: 0.1, step: 0.01 }],
-    [100, limits({ high: null, largest_step: 2 }), { min: 99, max: 101, step: 0.1 }],
+    [100, limits({ high: null, largest_step: 2 }), { min: 95, max: 105, step: 0.5 }],
   ])('%d within %o', (value, verdict, range) => {
     const offered = offerRange(value, verdict).range;
     // One step of slack: the ends lie on the grid of the step.

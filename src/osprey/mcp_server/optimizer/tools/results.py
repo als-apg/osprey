@@ -42,6 +42,8 @@ async def get_result(run_id: str) -> str:
 
     This can be large (every evaluated record of the run). Start from list_results, and from get_job with ``detail="summary"`` on the run's producing job for its best and initial points; read the full run only when the records themselves are needed.
 
+    ``interrupted_move`` says where the run left the knobs when a move was stopped; get_job describes when it is set and its fields.
+
     Args:
         run_id: ``<environment>/<timestamp>``, as list_results gives it.
     """

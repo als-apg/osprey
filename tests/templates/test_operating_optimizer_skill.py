@@ -40,6 +40,31 @@ def test_it_says_the_agent_cannot_start_resume_or_restore():
     assert "nothing is restored" in text
 
 
+def test_it_says_where_a_stopped_run_can_leave_the_machine():
+    text = re.sub(r"\s+", " ", _render({"optimizer"}))
+    after = text[text.index("## After a cancel or a failure") :]
+    assert "last setpoints written, which can lie between two points" in after
+    assert "`interrupted_move`" in after
+    assert "check the machine" in after
+
+
+def test_a_knob_counts_as_not_written_only_when_no_write_to_it_is_uncertain():
+    text = re.sub(r"\s+", " ", _render({"optimizer"}))
+    after = text[text.index("## After a cancel or a failure") :]
+    assert "may or may not have landed. Ask the operator to check that knob" in after
+    assert "`last_written` is null and `uncertain` is false: this move did not write" in after
+    assert "does not mean that none was stopped" in after
+
+
+def test_what_the_operator_is_told_of_a_draft_has_its_writes():
+    text = re.sub(r"\s+", " ", _render({"optimizer"}))
+    told = text[text.index("everything they would approve") :]
+    assert "largest change per write (`max_steps`)" in told
+    assert "`writes`" in told
+    assert "`held_variables`" in told
+    assert "except in a plugin environment" in told
+
+
 def test_every_tool_it_names_is_an_optimizer_tool():
     from osprey.mcp_server.optimizer import server, tools
 

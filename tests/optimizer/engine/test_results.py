@@ -15,14 +15,17 @@ import pytest
 
 from osprey_optimizer import results
 from osprey_optimizer.models.config import OptimizationConfig
+from osprey_optimizer.models.state import KnobLeft, MoveReport
 from osprey_optimizer.models.types import Direction
 from osprey_optimizer.optimization.surrogate.constructor import unpack_model_bundle
 from osprey_optimizer.results import (
     _load_model_metadata,
     _read_config_metadata,
+    build_run_details,
     initialize_results_dir,
     load_results,
     save_early_results,
+    save_interrupted_move,
     save_optimization_results,
     save_uploaded_model,
     scan_model_files,
@@ -427,6 +430,42 @@ class TestLoadResults:
         _, _, config_dict = load_results(str(run_dir))
         assert config_dict["snapshots"]["initial"] == {"var1": 0.5}
         assert config_dict["snapshots"]["other"] == {"a": 1}
+
+
+_REPORT = MoveReport(
+    known=True,
+    between_points=True,
+    cause="write_failed",
+    knobs=[KnobLeft(name="x", last_written=1.5, uncertain=True)],
+    detail="The move stopped.",
+)
+
+
+class TestInterruptedMove:
+    """The report of a stopped move, kept beside a run's results."""
+
+    def test_the_details_carry_the_first_report_saved(self, tmp_path: Path) -> None:
+        run_dir = _save(tmp_path)
+        save_interrupted_move(run_dir, _REPORT)
+        save_interrupted_move(run_dir, MoveReport.worker_ended())
+        assert build_run_details(str(run_dir)).interrupted_move == _REPORT
+
+    @pytest.mark.parametrize(
+        ("content", "warned"),
+        [
+            pytest.param(None, False, id="no report"),
+            pytest.param("{}", True, id="damaged"),
+            pytest.param("not json", True, id="not json"),
+        ],
+    )
+    def test_the_details_carry_none(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture, content: str | None, warned: bool
+    ) -> None:
+        run_dir = _save(tmp_path)
+        if content is not None:
+            (run_dir / "interrupted_move.json").write_text(content)
+        assert build_run_details(str(run_dir)).interrupted_move is None
+        assert ("Failed to read the interrupted move" in caplog.text) is warned
 
 
 def test_read_config_metadata_non_str_objective_name_raises(tmp_path: Path) -> None:

@@ -263,6 +263,22 @@ def test_a_plugin_no_longer_enabled_is_not_run(plugin, monkeypatch) -> None:
         snapshot.build_checked("plug", dict(TARGET))
 
 
+def test_a_file_environment_takes_the_runs_largest_changes_and_not_the_limits(limits) -> None:
+    limits({"A:SP": {"writable": True, "min_value": -5.0, "max_value": 5.0, "max_step": 0.5}})
+    snapshot = _snapshot()
+    of_run = snapshot.build_checked("alpha", dict(TARGET), max_steps={"a": 2.0, "b": None})
+    assert {n: v.max_step for n, v in of_run.variables.items()} == {"a": 2.0, "b": None}
+    now = snapshot.build(dict(TARGET))
+    assert {n: v.max_step for n, v in now.variables.items()} == {"a": 0.5, "b": None}
+
+
+def test_a_plugin_is_built_from_an_unchanged_configuration(plugin) -> None:
+    plugin(variables=_knob(max_step=1.0))
+    env = _snapshot("plug").build_checked("plug", dict(TARGET), max_steps={"a": 0.1})
+    assert env.config == TARGET
+    assert env.variables["a"].max_step == 1.0
+
+
 def test_a_snapshot_serves_no_other_name() -> None:
     with pytest.raises(ValueError, match="checked on environment 'alpha', not 'beta'"):
         _snapshot().build_checked("beta", dict(TARGET))
@@ -424,6 +440,56 @@ def test_a_change_after_the_checks_does_not_reach_the_run(
     assert (run["environment"], run["environment_id"]) == ("alpha", "alpha")
     details = api.client.get(f"/results/{run['run_id']}").json()
     assert (details["environment_id"], details["channels"]) == ("alpha", {"a": "A:SP", "b": "B:SP"})
+
+
+@pytest.fixture
+def connector_plugin(plugin, monkeypatch) -> list[dict[str, Any]]:
+    """Installs a plugin built on the core's environment; the configurations it is made from."""
+    from osprey_optimizer.environments.connector_env import ConnectorEnvironment
+
+    seen: list[dict[str, Any]] = []
+    knob = {"setpoint": "A:SP", "min": -5, "max": 5, "step_size": 0.5, "max_step": 0.5}
+    spec = EnvironmentFile.model_validate(_content(name="plug", variables={"a": knob}))
+
+    class OnTheCore(ConnectorEnvironment):
+        def __init__(self, config: dict[str, Any]) -> None:
+            seen.append(dict(config))
+            super().__init__({**config, "spec": spec})
+
+    plugin()
+    entry_point = SimpleNamespace(name="plug", load=lambda: OnTheCore, dist=None)
+    monkeypatch.setattr(plugin_registry, "entry_points", lambda group: [entry_point])
+    EnvironmentRegistry.reset()
+    return seen
+
+
+@pytest.mark.parametrize("on_complete", ["restore", "apply_best"])
+def test_a_plugin_run_makes_one_write_per_move(
+    worker, machine, connector_plugin, tmp_path, on_complete
+) -> None:
+    """Also of a move farther than the plugin's own largest change per write."""
+    snapshot = _snapshot("plug")
+    connector_plugin.clear()
+    config = OptimizationConfig(
+        environment_name="plug",
+        objective_name="obj",
+        algorithm="random",
+        variables=["a"],
+        variable_overrides={"a": {"min": -5, "max": 5, "step_size": 0.5}},
+        n_initial_samples=3,
+        n_iterations=2,
+        on_complete=on_complete,
+        max_steps={"a": 0.5},
+        writes=6,
+        **TARGET,
+    )
+    run_dir = tmp_path / "results" / "plug" / "run"
+    run_dir.mkdir(parents=True)
+    worker("job", config.model_dump(), str(run_dir), None, snapshot.model_dump(mode="json"))
+
+    # Three first evaluations, two more, and the last move.
+    assert len(machine.writes) == 6
+    assert connector_plugin == [{**TARGET, "execution_mode": None}] * 3
 
 
 def test_a_worker_handed_no_environment_writes_nothing(api, worker, machine) -> None:

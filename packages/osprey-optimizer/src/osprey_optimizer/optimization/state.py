@@ -11,6 +11,7 @@ from redis.commands.core import Script
 
 from osprey_optimizer.models.enums import JobStatus
 from osprey_optimizer.models.protocols import JobStateReader, JobStateWriter
+from osprey_optimizer.models.state import MoveReport
 from osprey_optimizer.models.types import DIRECTIONS, Direction
 from osprey_optimizer.utils import redis_client
 from osprey_optimizer.utils.job_keys import state_prefix
@@ -156,6 +157,18 @@ class _OptimizationState(RedisStateStore):
     def get_write_authorization(self) -> dict[str, Any] | None:
         """Get the run's write authorization state, or None before it asks for one."""
         return self._load_typed("write_authorization", dict)
+
+    def set_interrupted_move(self, report: MoveReport | None) -> None:
+        """Set the report of the move the run was stopped inside, or None to clear."""
+        self._save_to_redis("interrupted_move", report)
+
+    def get_interrupted_move(self) -> MoveReport | None:
+        """Get the report of the move the run was stopped inside, or None when there is none.
+
+        A worker that ended without an outcome is reported by the side that ends its
+        job, through ``JobTracker.end_job``.
+        """
+        return self._load_typed("interrupted_move", MoveReport)
 
     def get_start_notice(self) -> str | None:
         """Get the draft's warning that the run may not move from its start, if any.
@@ -368,6 +381,7 @@ class OptimizationStateReader(JobStateReader, Protocol):
     def get_metadata(self) -> dict[str, Any] | None: ...
     def get_available_snapshots(self) -> dict[str, dict[str, float]]: ...
     def get_write_authorization(self) -> dict[str, Any] | None: ...
+    def get_interrupted_move(self) -> MoveReport | None: ...
     def get_start_notice(self) -> str | None: ...
 
 
@@ -387,6 +401,7 @@ class OptimizationStateWriter(OptimizationStateReader, JobStateWriter, Protocol)
     def save_metadata(self, metadata: dict[str, Any]) -> None: ...
     def save_snapshot(self, name: str, data: dict[str, float]) -> None: ...
     def set_write_authorization(self, state: dict[str, Any] | None) -> None: ...
+    def set_interrupted_move(self, report: MoveReport | None) -> None: ...
 
 
 def get_optimization_writer(job_id: str) -> OptimizationStateWriter:

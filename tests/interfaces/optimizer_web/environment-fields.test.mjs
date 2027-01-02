@@ -108,7 +108,7 @@ describe('the limits of a channel', () => {
       limits({ largest_step: 0.5 }),
       'known',
       'ok',
-      ['per write: 0.5'],
+      ['Largest change per write: 0.5, from the channel limits.'],
     ],
     ['no known limits', NO_LIMITS, 'none', 'warn', ['Writes are allowed', 'whole range']],
     [
@@ -252,6 +252,99 @@ describe('the range of a knob', () => {
     type('#opt-env-k1-channel', 'H:SP');
     expect(range()).toEqual(['', '', '']);
     expect($('[data-row="k1"]').textContent).toContain('outside the limits');
+  });
+});
+
+describe('the largest change per write', () => {
+  const fold = () =>
+    /** @type {HTMLDetailsElement} */ (/** @type {unknown} */ ($('[data-row="k1"] details')));
+  const status = () => $('[data-row="k1"] > .opt-env-status').textContent;
+  /** A stored knob with this largest change. @param {number} [max_step] */
+  const stored = (max_step) => ({
+    ...STORED,
+    variables: { 'H:SP': { min: 0, max: 1, step_size: 0.1, max_step } },
+  });
+
+  test('is behind a closed fold; a value or a reason opens it', () => {
+    expect(mount(stored()).form.knobs[0].maxStep).toBe('');
+    expect(fold().open).toBe(false);
+    expect(fold().querySelector('summary')?.textContent).toBe('Largest change per write');
+    expect(fold().contains($('#opt-env-k1-max_step'))).toBe(true);
+    const { issues, draw } = mount(stored());
+    issues['k1:max_step'] = ['Enter a number above 0.'];
+    draw();
+    expect(fold().open).toBe(true);
+    expect($('[data-field="k1:max_step"] .opt-field-issue').textContent).toContain('above 0');
+    mount(stored(0.2));
+    expect(fold().open).toBe(true);
+    expect($('#opt-env-k1-max_step').value).toBe('0.2');
+  });
+
+  test('a fold the operator opened or closed stays so when the rows are drawn again', () => {
+    const { draw } = mount(stored());
+    for (const open of [true, false]) {
+      fold().open = open;
+      fold().dispatchEvent(new Event('toggle'));
+      draw();
+      expect(fold().open).toBe(open);
+    }
+  });
+
+  test('typed, it is in the form, marks it changed and leaves the offered range alone', () => {
+    const { form, touch, asked } = mount();
+    type('#opt-env-k1-max_step', '0.2');
+    expect(form.knobs[0]).toMatchObject({ maxStep: '0.2', offered: true });
+    expect(touch).toHaveBeenCalledOnce();
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  /** The limits' largest step, what is typed, the lines of the fold, the line under the channel. */
+  /** @type {[number|null, string, string[], string][]} */
+  const APPLIES = [
+    [null, '', ['channel limits: none', 'whole range'], 'whole range'],
+    [null, '0.2', ['channel limits: none', 'The environment’s value applies'], 'per write: 0.2.'],
+    [
+      0.5,
+      '',
+      ['channel limits: 0.5', 'The channel limits’ value applies'],
+      'per write: 0.5, from the channel limits.',
+    ],
+    [0.5, '0.2', ['channel limits: 0.5', 'The environment’s value applies'], 'per write: 0.2.'],
+    [
+      0.5,
+      '0.8',
+      ['channel limits: 0.5', 'The channel limits’ value applies'],
+      'per write: 0.5, from the channel limits.',
+    ],
+    [0.5, '0.5', ['channel limits: 0.5', 'The two are equal'], 'per write: 0.5'],
+    [0.5, '-1', ['channel limits: 0.5', 'The smaller'], 'per write: 0.5'],
+  ];
+
+  test.each(APPLIES)(
+    'limits %j, typed %j: the fold says which applies',
+    (step, typed, lines, line) => {
+      const { limits: answers, rows } = mount(stored());
+      answers['H:SP'] = { verdict: limits({ largest_step: step }) };
+      rows.refresh();
+      type('#opt-env-k1-max_step', typed);
+      for (const words of lines) expect(fold().textContent).toContain(words);
+      expect(status()).toContain(line);
+    }
+  );
+
+  test.each([
+    ['not asked for', undefined],
+    ['awaited', null],
+    ['not answered', { error: 'service down' }],
+    ['unreadable', { verdict: limits({ state: 'unreadable', low: null, high: null }) }],
+  ])('limits %s: no value is stated for them, only the rule', (_name, answer) => {
+    const { limits: answers, rows } = mount(stored(0.2));
+    answers['H:SP'] = answer;
+    rows.refresh();
+    expect(fold().textContent).not.toContain('In the channel limits');
+    expect(fold().textContent).toContain(
+      'The smaller of this value and the channel limits applies'
+    );
   });
 });
 

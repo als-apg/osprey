@@ -26,7 +26,8 @@ const HOW_A_RUN_WORKS = Object.freeze([
   ],
   [
     'Run',
-    'Each step writes the knobs, lets the machine settle and reads the objective. You can pause or cancel.',
+    'Each evaluation moves the knobs to a point, in one write or more, lets the machine settle ' +
+      'and reads the objective. You can pause or cancel.',
   ],
   ['End', `The end action runs, for example "Apply best". ${STOP_WORDS.ahead}`],
 ]);

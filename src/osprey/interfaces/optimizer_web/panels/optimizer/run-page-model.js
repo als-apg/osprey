@@ -26,7 +26,9 @@ import {
   directionWords,
   endWords,
   instantText,
+  knobSentences,
   methodLabel,
+  stoppedMove,
 } from './words.js';
 
 /**
@@ -175,7 +177,8 @@ export function nowSentence(screen) {
 
 /**
  * The line under the sentence: how the run picks its point now, or what the
- * operator can expect.
+ * operator can expect. A run that stopped inside a move says where it left
+ * the knobs.
  *
  * @param {Screen} screen
  * @returns {string|null}
@@ -184,6 +187,8 @@ export function methodLine(screen) {
   const kind = runKind(screen);
   const config = screen.config;
   const { done = 0, total = null } = screen.figures || {};
+  const move = stoppedMove(screen.job?.interrupted_move);
+  if (move) return move.lines.join(' ');
   if (kind === 'waiting') {
     const scope = authorizationScope(screen.job?.write_authorization);
     if (scope?.state !== 'awaiting') return 'Nothing is written until the writes are approved.';
@@ -232,8 +237,8 @@ export function heldLine(screen, { seenAt = null, now = Date.now() } = {}) {
 
 /**
  * The words of the cancel confirmation. It says what a cancel leaves on the
- * machine: the last point written, with nothing restored; before the writes
- * are approved, that nothing has been written.
+ * machine: the last setpoints written, with nothing restored; before the
+ * writes are approved, that nothing has been written.
  *
  * @param {Screen} screen
  * @returns {{ title: string, text: string, keep: string, confirm: string }}
@@ -319,21 +324,30 @@ export function waitFacts(scope, sessionOwner) {
 /**
  * Where the knobs are, as far as the records prove it. The runner writes a
  * point, lets the machine settle and reads it, and only then records it: the
- * knobs can already be at the next point while the last record is older.
+ * knobs can already be at the next point, or on the way to it, while the last
+ * record is older. A run that stopped inside a move says what the service
+ * reports of each knob.
  *
  * @param {Screen} screen
- * @returns {string}
+ * @param {Record<string, import('./approval-model.js').VariableMetadata>|null} [variables]
+ *   the environment's knobs, for their names and units
+ * @returns {string[]}  one line each
  */
-export function machineNow(screen) {
+export function machineNow(screen, variables = null) {
+  const move = stoppedMove(screen.job?.interrupted_move, variables);
+  if (move) return [...move.lines, ...knobSentences(move)];
   const kind = runKind(screen);
   const done = screen.figures?.done ?? 0;
-  if (kind === 'waiting') return 'As before the run. Nothing has been written.';
-  if (kind === 'cancelling') return STOP_WORDS.now;
+  if (kind === 'waiting') return ['As before the run. Nothing has been written.'];
+  if (kind === 'cancelling') return [STOP_WORDS.now];
   const last = done
     ? `Evaluation ${done} is the last one recorded.`
     : 'No evaluation is recorded yet; the first one writes the setpoints as found, moved onto the step grid.';
-  if (kind === 'paused') return `${last} ${pauseWords(screen).held}`;
-  return `${last} The knobs can already be at the next point: the run writes it before its reading is recorded.`;
+  if (kind === 'paused') return [last, pauseWords(screen).held];
+  return [
+    last,
+    'The knobs can already be at the next point, or on the way to it: the run writes before a reading is recorded.',
+  ];
 }
 
 /** The write authorization's state in the operator's words. */

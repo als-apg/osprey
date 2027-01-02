@@ -653,6 +653,15 @@ def test_an_optimizer_stop_names_the_job_on_one_line(approval, tool, verb):
     assert line.startswith(f"{verb} optimizer job j1\\x0aApproval policy: skip:")
 
 
+def test_an_optimizer_cancel_says_where_the_machine_can_stand(approval):
+    """A cancel can stop a move of several writes, so no evaluated point is promised."""
+    (line,) = approval._CALL_DESCRIBERS["cancel_job"]({"job_id": "j1"}, {})
+
+    assert "cannot be undone" in line
+    assert "last setpoints written, which can lie between two points" in line
+    assert "evaluated" not in line
+
+
 # --------------------------------------------------------------------------
 # _describe_manual_fire: which trigger a fire would start
 # --------------------------------------------------------------------------

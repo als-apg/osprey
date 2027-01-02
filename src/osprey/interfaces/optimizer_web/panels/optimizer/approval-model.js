@@ -59,12 +59,17 @@ export const DEFAULT_OBSERVABLE_DIRECTION = 'MAXIMIZE';
  * @typedef {{ type: string, value: number }} ConstraintSpec
  * `environment_id`, `environment_revision`: the environment and its content the
  * service made the draft from. `held_variables`: the setpoint of each knob the
- * draft's model holds.
+ * draft's model holds. `max_steps`, `writes`: the largest change per write of
+ * each knob the run writes (null for none) and the most writes it makes, both
+ * set by the service when it stores the draft; a config stored before the
+ * service recorded them has neither.
  * @typedef {{
  *   environment_name?: string|null,
  *   environment_id?: string|null,
  *   environment_revision?: string|null,
  *   held_variables?: Record<string, number>|null,
+ *   max_steps?: Record<string, number|null>|null,
+ *   writes?: number|null,
  *   control_target?: string|null,
  *   execution_mode?: string|null,
  *   preset?: string|null,
@@ -101,7 +106,7 @@ export const DEFAULT_OBSERVABLE_DIRECTION = 'MAXIMIZE';
 
 /**
  * The initial-sample count a start will use, mirroring the service's
- * `_resolve_n_initial`: an explicit value (at least 1) wins, except that a
+ * `OptimizationConfig.initial_evaluations`: an explicit value (at least 1) wins, except that a
  * Bayesian run on a pre-trained model defaults to 1; a null count on a
  * Bayesian run is max(2, n_vars + 1); every other algorithm defaults to 1.
  *
@@ -186,8 +191,9 @@ export function rangePercent(min, max, safetyMin, safetyMax) {
 
 /**
  * One row per tuned variable of the stored draft, with its resolved bounds and
- * step, the environment's per-write limit and the window's share of the
- * safety range.
+ * step, the largest change per write the draft records and the window's share
+ * of the safety range. `maxStep` is null when the draft records none, or no
+ * value for the knob: the environment's value of today is not the draft's.
  *
  * @param {OptimizationConfig} config
  * @param {EnvironmentDetails|null} env
@@ -202,7 +208,7 @@ export function variableRows(config, env) {
       min: o.min ?? null,
       max: o.max ?? null,
       step: o.step_size ?? null,
-      maxStep: meta?.max_step ?? null,
+      maxStep: config.max_steps?.[name] ?? null,
       units: meta?.units || '',
       rangePct: rangePercent(o.min, o.max, meta?.min_value, meta?.max_value),
       unresolved: o.min == null || o.max == null || o.step_size == null,
@@ -545,8 +551,8 @@ const APPROVAL_SURFACES = Object.freeze({
 
 /**
  * What a run's write authorization covers, read from the job's
- * `write_authorization` record: the writes it allows (`steps`, the
- * evaluations plus one completion write unless the run holds), the channels
+ * `write_authorization` record: the writes it allows (`steps`, one or
+ * more for each evaluation and for the completion), the channels
  * and the range of each, who owns it and its request id, and once granted
  * where it was approved (`approver`, a surface) and when it expires
  * (`expires_at_ns`, as milliseconds since the epoch). A field the record does

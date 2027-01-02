@@ -153,7 +153,7 @@ function waitingCard(state, screen, scope, { objective, env }) {
     b(`${n} knob${n === 1 ? '' : 's'}`),
     target ? h('span', null, ' on the ', b(target)) : null,
     scope?.steps == null ? '' : `, up to ${scope.steps} times`,
-    ', each only inside its search window. After each write it reads ',
+    ', each only inside its search window. At each point it tries, it reads ',
     b(objective || config.objective_name || 'the objective'),
     seek ? `, looking for the ${seek} value. ` : '. ',
     endWords(config.on_complete).sentence

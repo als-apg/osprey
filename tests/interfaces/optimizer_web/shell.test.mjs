@@ -9,7 +9,7 @@ import { cwd } from 'node:process';
 
 import { describe, test, expect, beforeEach, vi } from 'vitest';
 
-import { envDetails, runningJob, storedConfig } from './_fixtures.mjs';
+import { envDetails, movedReport, runningJob, storedConfig } from './_fixtures.mjs';
 import { approvalEnvKey } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/approval-model.js';
 import {
   chipDetails,
@@ -22,6 +22,7 @@ import {
   initialState,
   reduce,
 } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/store.js';
+import { STOP_WORDS } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/words.js';
 import { pauseWords } from '../../../src/osprey/interfaces/optimizer_web/panels/optimizer/run-page-model.js';
 
 /** @typedef {import('../../../src/osprey/interfaces/optimizer_web/panels/optimizer/store.js').StoreEvent} StoreEvent */
@@ -230,18 +231,61 @@ describe('chipDetails', () => {
     });
     expect(approval).toBe('Declined by dave.');
     expect(text).toBe('The run ended. Declined by dave. Nothing was written.');
-    expect(text).not.toContain('last point written');
+    expect(text).not.toContain('last setpoints written');
   });
 
-  test('a run stopped after its writes keeps the last point written', () => {
+  test('a run stopped after its writes keeps the last setpoints written', () => {
     const withdrawn = { state: 'ended', reason: 'auth_revoked', detail: 'Stopped by dave.' };
     const ended = stopped({ status: 'error', write_authorization: withdrawn });
     expect(ended.approval).toBe('Its write approval was withdrawn. Stopped by dave.');
     expect(ended.text).toContain('Stopped by dave.');
-    expect(ended.text).toContain('the last point written');
+    expect(ended.text).toContain('the last setpoints written');
     const failed = stopped({ status: 'error', error_message: 'boom' });
-    expect(failed.text).toMatch(/^The run stopped with an error\. .*last point written/);
-    expect(stopped({ status: 'cancelled' }).text).toMatch(/^The run was cancelled\. .*last point/);
+    expect(failed.text).toMatch(/^The run stopped with an error\. .*last setpoints written/);
+    expect(stopped({ status: 'cancelled' }).text).toMatch(
+      /^The run was cancelled\. .*last setpoints/
+    );
+  });
+
+  const REPORT = movedReport();
+
+  test('a run stopped inside a move says so, with a row per knob', () => {
+    for (const status of ['cancelled', 'error', 'cancelling']) {
+      const state = run(RUN({ status, interrupted_move: REPORT }));
+      const { text, rows } = chipDetails(state, deriveScreen(state));
+      expect(text).toMatch(/between two points/);
+      expect(text).not.toContain('last setpoints written');
+      const row = rows.find((r) => r.label === 'phase_a');
+      expect(row?.value).toMatch(/last written 3\.96/);
+    }
+  });
+
+  test('a run whose worker ended without an outcome names no setpoint', () => {
+    const lost = { ...REPORT, known: false, between_points: false, knobs: [] };
+    const { text } = stopped({ status: 'error', interrupted_move: lost });
+    expect(text).toMatch(/Check the machine/);
+    expect(text).not.toMatch(/last setpoints|between/);
+  });
+
+  test('a stored run whose job is gone says it from its results', () => {
+    const state = run([
+      { type: 'poll/job', job: null, at: 0 },
+      { type: 'select', selection: { kind: 'run', runId: 'r1' } },
+      {
+        type: 'past/loaded',
+        runId: 'r1',
+        details: { config: storedConfig(), data_records: [], interrupted_move: REPORT },
+        job: null,
+        error: null,
+      },
+    ]);
+    const { text, rows } = chipDetails(state, deriveScreen(state));
+    expect(text).toMatch(/between two points/);
+    expect(rows.map((r) => r.label)).toContain('phase_a');
+  });
+
+  test('a cancel under way says what it leaves', () => {
+    expect(stopped({ status: 'cancelling' }).text).toBe(STOP_WORDS.now);
   });
 
   test('a run cancelled before its writes were approved wrote nothing', () => {

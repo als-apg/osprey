@@ -173,6 +173,18 @@ export function modelText(config, models) {
 }
 
 /**
+ * How many writes a run of a stored config makes at most, as the service
+ * counted them for the draft; null when the config does not record it.
+ *
+ * @param {OptimizationConfig} config
+ * @returns {string|null}
+ */
+export function writesText({ writes }) {
+  if (writes == null) return null;
+  return writes === 0 ? 'No writes' : `Up to ${writes} write${writes === 1 ? '' : 's'}`;
+}
+
+/**
  * The flags of a stored config: what changes what a run does to the machine,
  * or what a start needs. `fields` holds a flag by the key of the field it
  * marks (`data-field` of its row in the settings), `knobs` by knob name. The
@@ -235,7 +247,7 @@ function knobList(config, env, flags) {
       const unit = r.units ? ` ${r.units}` : '';
       const flag = flags[r.name] ?? null;
       const meta = [`step ${fmt(r.step)}`];
-      if (r.maxStep != null) meta.push(`at most ${fmt(r.maxStep)} per write`);
+      if (r.maxStep != null) meta.push(`largest change per write ${fmt(r.maxStep)}`);
       if (r.rangePct != null) meta.push(`${r.rangePct.toFixed(1)} % of the safe range`);
       return h(
         'div',
@@ -377,7 +389,12 @@ export function configSections(config, env, models, { environmentLabel = null, m
         },
         planned == null
           ? null
-          : { key: 'evaluations', label: 'Evaluations', value: String(planned) },
+          : {
+              key: 'evaluations',
+              label: 'Evaluations',
+              value: String(planned),
+              raw: writesText(config),
+            },
       ])
     ),
     configSection(

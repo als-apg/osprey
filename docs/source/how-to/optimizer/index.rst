@@ -86,7 +86,8 @@ A draft holds everything a run will do. Saving it writes nothing to the machine.
    ones you want left alone. Open a knob to narrow its range with **From** and
    **To**, or to change its **Step**. The range has to include the present
    setpoint, or the run will not start. The panel shows what
-   :ref:`the channel limits allow <optimizer-channel-limits>` for each knob.
+   :ref:`the channel limits allow <optimizer-channel-limits>` for each knob, and
+   its :ref:`largest change per write <optimizer-largest-change>`.
 
 #. Open **Search** and set the **Method** to **Bayesian (EI)**, which picks
    each point from the readings so far. The default, **Random search**, does
@@ -116,12 +117,12 @@ Review and start
 ----------------
 
 The review shows the draft as it is stored: what the run does to the machine,
-each knob with its range and present value, and the limits on that target. A
-run on **Live** is marked **Real machine**.
+each knob with its range and present value, its largest change per write if it
+has one, the most writes the run may need, and the limits on that target. A run
+on **Live** is marked **Real machine**.
 
-Read the ranges first, because the run may write any value on the grid inside
-them. **Edit draft** goes back to the set-up. When the draft is right, click
-**Start run**.
+Read the ranges first, because the run may write any value inside them. **Edit
+draft** goes back to the set-up. When the draft is right, click **Start run**.
 
 If the draft changed after you were shown it, **Start run** is held until you
 confirm **I have looked at the new version**. An unstarted draft is kept for 10
@@ -133,6 +134,10 @@ Approve the writes
 The run now asks for a :ref:`write authorization <web-terminal-approve-program>`:
 these channels, inside these ranges, this many writes. The example asks for 23
 writes, one for each evaluation and one to apply the best point.
+
+With a largest change per write, each of these moves may take several writes,
+and the request names the most the run may need. If the range is ten times the
+largest change, the example asks for 276. The run usually makes fewer.
 
 Click **Review write request** in the panel, check the request in the web
 terminal's dialog, and click **Approve**. The approval covers every write of the
@@ -151,12 +156,14 @@ best so far, the value before the run and where each knob is.
 
 - **Pause** lets a step under way finish. If the initial samples are not done,
   the run takes the rest of them first. **Resume** carries on.
-- **Cancel run** asks once more, then stops the run.
+- **Cancel run** asks once more, then stops the run, also on the way between two
+  points.
 
 .. warning::
 
    A run that is cancelled or fails does not put anything back, whatever you
-   chose under **When it ends**. The machine keeps the last point written.
+   chose under **When it ends**. The machine keeps the last setpoints written,
+   which can lie between two points.
 
 Read the result
 ---------------
@@ -165,6 +172,11 @@ When the run ends, the panel says how it ended and what it left on the machine.
 **Objective**, **Knobs** and **Evaluations** show the same run as a chart, as
 the start, best and end value of each knob, and as a table. **Compare with…**
 draws an earlier run with the same environment and objective behind this one.
+
+If a run with a largest change per write stopped on the way to a point, the panel
+gives the last value written to each knob, and says so where a write may or may
+not have landed. If it says **Check the machine**, it does not know where the run
+left the knobs.
 
 **Run again** makes a new draft from the same settings and starts nothing. Past
 runs stay in the list on the left. Right-click one for **Download data** and
@@ -178,8 +190,13 @@ you want the starting values back, choose **Restore start**.
 
 After any other end, read the starting values in the run's **Knobs** view, or
 ask the agent, which can show what a restore would write. Then set them as you
-would any other setpoint. The optimizer service can also write them back in one
-step for a program that has its token (:ref:`profile-optimizer`).
+would any other setpoint. An environment's largest change per write does not
+apply there, so go in small steps yourself where the machine needs it.
+
+The optimizer service can also write the starting values back, for a program that
+has its token (:ref:`profile-optimizer`). A knob with a largest change per write
+then goes back in several writes. Do not start a run while a program sets knobs
+this way: the optimizer does not refuse it.
 
 Let the agent prepare a run
 ===========================

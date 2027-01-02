@@ -30,6 +30,7 @@ from osprey_optimizer.models.enums import AlgorithmType
 from osprey_optimizer.models.exceptions import (
     ControlSystemUnreachableError,
     EvaluationError,
+    MoveInterrupted,
     WriteRefusedError,
 )
 from osprey_optimizer.models.protocols import OptimizerProtocol
@@ -45,6 +46,9 @@ from .best_point import (
 )
 
 logger = logging.getLogger(__name__)
+
+_PHASE_FAILURES = (ControlSystemUnreachableError, EvaluationError, WriteRefusedError)
+"""The errors a phase reports as its failure; a cancel is not one."""
 
 
 @dataclass
@@ -292,8 +296,12 @@ def run_optimization_phase(
                 best_value=best_value,
             ),
         )
-    except (ControlSystemUnreachableError, EvaluationError, WriteRefusedError) as exc:
+    except _PHASE_FAILURES as exc:
         _emit_phase_failed(context, algorithm, exc)
+        raise
+    except MoveInterrupted as stopped:
+        if isinstance(stopped.__cause__, _PHASE_FAILURES):
+            _emit_phase_failed(context, algorithm, stopped.__cause__)
         raise
 
     return PhaseResult(data=data)

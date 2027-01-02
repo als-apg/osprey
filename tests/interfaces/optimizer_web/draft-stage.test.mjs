@@ -47,6 +47,12 @@ describe('what a run does to the machine', () => {
     expect(text(leadParts(config, env, [none]))).toBe(text(leadParts(plain, env, [])));
   });
 
+  test('it settles and reads once at each point, not after each write', () => {
+    const said = text(leadParts(storedConfig(), env, []));
+    expect(said).toContain('At each point it lets the machine settle and reads Charge');
+    expect(said).not.toMatch(/each write/i);
+  });
+
   test('when a run may write is said for a grant by the switch as well as by a person', () => {
     // A run writes its own grant while the owner's switch stands at "allowed".
     expect(BEFORE_A_WRITE).toMatch(/switch/);

@@ -39,7 +39,7 @@ function pickerFor(
   const draw = () => picker.render({ form: f, env, presets, values, issues, limits });
   document.body.replaceChildren(picker.el);
   draw();
-  return { el: picker.el, form: f, onChange, onPreset, draw };
+  return { el: picker.el, picker, form: f, onChange, onPreset, draw };
 }
 
 /** @param {ParentNode} root @param {string} id */
@@ -226,6 +226,24 @@ describe('the knob picker', () => {
     expect(/** @type {HTMLDetailsElement} */ (t.el.querySelector('.opt-pick-more')).open).toBe(
       true
     );
+  });
+
+  test('a knob shows the smaller of the two largest changes, again after an answer', () => {
+    /** @type {any} */
+    let answer = null;
+    const env = envDetails();
+    const t = pickerFor(env, { limits: () => answer });
+    const row = () => t.el.querySelector('[data-limits-of="phase_a"]')?.textContent;
+    const known = { state: 'known', low: -200, high: 200, writable: true, reason: null };
+    expect(row()).toBe('Reading its limits.');
+    answer = { verdict: { ...known, largest_step: null } };
+    t.picker.limits();
+    expect(row()).toContain('Largest change per write: 20.');
+    answer = { verdict: { ...known, largest_step: 5 } };
+    t.picker.limits();
+    expect(row()).toContain('Largest change per write: 5, from the channel limits.');
+    // The window's own line does not name another value beside it.
+    expect(t.el.querySelector('.opt-pick-opts')?.textContent).not.toContain('per write');
   });
 
   test('the value now of a knob shows in its window only when it was read', () => {

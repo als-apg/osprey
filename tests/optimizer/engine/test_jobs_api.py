@@ -35,6 +35,7 @@ from osprey_optimizer.optimization.state import (
     get_optimization_reader,
     get_optimization_writer,
 )
+from osprey_optimizer.services.draft_resolution import draft_max_steps, draft_writes
 from osprey_optimizer.utils.job_keys import (
     config_key,
     meta_key,
@@ -75,6 +76,7 @@ def make_opt_reader(**overrides: object) -> MagicMock:
         "total_evaluations": 0,
         "write_authorization": None,
         "start_notice": None,
+        "interrupted_move": None,
         "available_snapshots": {
             "initial": {"var1": 0.0, "obj": 0.3},
             "target": {"obj": 1.0},
@@ -143,13 +145,14 @@ def patched_job_state(status: JobStatus, logs: str = "") -> Generator[MagicMock]
     reader.get_error_message.return_value = None
     reader.get_write_authorization.return_value = None
     reader.get_start_notice.return_value = None
+    reader.get_interrupted_move.return_value = None
     with patch(f"{_JS}.get_optimization_reader", return_value=reader):
         yield reader
 
 
 def make_gate_config(**overrides: Any) -> OptimizationConfig:
     """A resolved single-variable config that passes the start gates."""
-    return OptimizationConfig(
+    config = OptimizationConfig(
         environment_revision="r1",
         environment_name="als_injector_sim",
         control_target="va",
@@ -158,6 +161,10 @@ def make_gate_config(**overrides: Any) -> OptimizationConfig:
         variable_overrides={"var1": VariableOverride(min=0.0, max=10.0, step_size=0.1)},
         **overrides,
     )
+    env = MockEnvironment()
+    config.max_steps = draft_max_steps(config, env)
+    config.writes = draft_writes(config, env)
+    return config
 
 
 @contextmanager

@@ -2,9 +2,10 @@
 /**
  * The review's summary of a stored draft, read in a few seconds: one row per
  * fact, label and value (the machine, the environment, the objective, each
- * knob, the method, the evaluations, what happens at the end, what must
- * hold). Under it, every stored value by section (config-sections.js) in one
- * folder, closed until it is opened.
+ * knob with its window, its step and its largest change per write, the method,
+ * the evaluations with the most writes the run makes, what happens at the end,
+ * what must hold). Under it, every stored value by section
+ * (config-sections.js) in one folder, closed until it is opened.
  *
  * Every value comes from the stored config as approval-model.js and
  * config-sections.js read it, and so does every flag: each flag of
@@ -31,6 +32,7 @@ import {
   modelText,
   observableLabel,
   targetLabel,
+  writesText,
 } from './config-sections.js';
 import { fmt, h } from './hyperscript.js';
 import { knobLabel } from './knob-bar.js';
@@ -92,8 +94,8 @@ export function placeFlags(fields) {
 }
 
 /**
- * One row per knob, with its window and its step, or one row that says there
- * is none.
+ * One row per knob, with its window, its step and its largest change per write
+ * (each when the draft has it), or one row that says there is no knob.
  *
  * @param {OptimizationConfig} config
  * @param {EnvironmentDetails|null} env
@@ -115,6 +117,7 @@ function knobRows(config, env, flags) {
       value: title,
       tip: channel ? `${title} (${channel})` : title,
       range: r.step == null ? range : `${range} · step ${fmt(r.step)}`,
+      more: r.maxStep == null ? null : `Largest change per write: ${fmt(r.maxStep)}${unit}`,
       flags: flags[r.name] ? [flags[r.name]] : [],
     };
   });
@@ -188,6 +191,7 @@ export function glanceRows(config, env, models, { environmentLabel = null, moved
             first == null
               ? String(planned)
               : `${planned}, including ${first} first ${first === 1 ? 'try' : 'tries'}`,
+          more: writesText(config),
           flags: [],
         },
     { row: 'end', label: 'At the end', value: end.short, tip: end.sentence || null, flags: [] },

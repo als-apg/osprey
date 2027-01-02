@@ -356,3 +356,55 @@ async def test_a_change_to_an_environment_from_the_agents_server_is_refused(
     (sent,) = optimizer.requests
     assert not [name for name in sent.headers if name.startswith(("x-osprey", "x-launch"))]
     assert "secret" not in str(sent.headers)
+
+
+# What the agent reads of a tool: the answer's fields it has to know about.
+_DESCRIBED_FIELDS = [
+    ("get_job", "interrupted_move"),
+    ("cancel_job", "interrupted_move"),
+    ("get_result", "interrupted_move"),
+    ("get_job_config", "held_variables"),
+    ("get_job_config", "max_steps"),
+    ("get_job_config", "writes"),
+    ("create_draft", "max_steps"),
+    ("update_draft", "max_steps"),
+    ("get_environment", "max_step"),
+    ("get_environment", "max_steps"),
+]
+
+
+def _descriptions() -> dict[str, str]:
+    return {tool.name: tool.description for tool in asyncio.run(mcp.list_tools())}
+
+
+@pytest.mark.parametrize(("name", "field"), _DESCRIBED_FIELDS)
+def test_a_tool_describes_the_field(name, field):
+    assert f"``{field}``" in _descriptions()[name]
+
+
+def test_the_described_fields_are_the_services_own():
+    from osprey_optimizer.models.api import HistoricalRunDetails, JobResponse
+    from osprey_optimizer.models.config import OptimizationConfig
+    from osprey_optimizer.models.protocols import VariableMetadata
+    from osprey_optimizer.models.state import KnobLeft, MoveReport
+
+    assert "interrupted_move" in JobResponse.model_fields
+    assert "interrupted_move" in HistoricalRunDetails.model_fields
+    assert {"held_variables", "max_steps", "writes"} <= set(OptimizationConfig.model_fields)
+    assert "max_step" in VariableMetadata.model_fields
+    described = set(re.findall(r"``(\w+)``", _descriptions()["get_job"]))
+    assert {*MoveReport.model_fields, *KnobLeft.model_fields} <= described
+
+
+def test_the_cancel_tool_promises_no_evaluated_point():
+    text = _descriptions()["cancel_job"]
+    assert "last setpoints written, which can lie between two points" in text
+    assert "evaluated" not in text
+
+
+def test_the_job_tool_says_what_a_null_does_not():
+    """A null last value is no proof that nothing landed, a null report none that no move stopped."""
+    text = _descriptions()["get_job"]
+    assert "null: no write of this move is known to have landed" in text
+    assert "even a move of one write" in text
+    assert "Null does not say that no move was stopped" in text

@@ -13,12 +13,24 @@
 
 import { facilityDayKey, formatFacilityTime } from '/design-system/js/facility-time.js';
 import { fmt } from './hyperscript.js';
+import { knobLabel } from './knob-bar.js';
 
 /**
  * @typedef {'ok'|'err'|'warn'} EndedTone
  * @typedef {{ kind: 'completed'|'failed'|'cancelled', word: string, tone: EndedTone }} Ending
  * @typedef {{ tone: string, label: string }} Chip
  * @typedef {{ word: string, seek: string, better: string }} DirectionWords
+ *
+ * The service's `interrupted_move`: a move of several writes that stopped
+ * before it was finished. `last_written` is the last value the move is known
+ * to have written to the knob (null: none); `uncertain`: a write after it may
+ * or may not have landed. With `known` false nothing else holds.
+ * @typedef {{ name: string, last_written: number|null, uncertain: boolean }} KnobLeft
+ * @typedef {{ known: boolean, between_points: boolean, cause: string,
+ *   knobs: KnobLeft[], detail: string }} MoveReport
+ * The same in words: one fact per line, then each knob's name and what is
+ * known of its writes.
+ * @typedef {{ lines: string[], knobs: [string, string][] }} StoppedMove
  */
 
 /** Every `AlgorithmType`, in the operator's words. */
@@ -79,17 +91,75 @@ export function endWords(onComplete) {
 
 /**
  * What a cancel or a failure leaves, whatever the end action: no write
- * follows the stop and nothing restores by itself. `ahead`: before a run;
+ * follows the stop and nothing restores by itself. A stop inside a move of
+ * several writes leaves the knobs on the way: what the service then reports
+ * is said by {@link stoppedMove}, not by these. `ahead`: before a run;
  * `now`: while a cancel is asked or under way; `after`: once the run has
  * stopped; `short`: the value of a settings row.
  */
 export const STOP_WORDS = Object.freeze({
   ahead:
-    'If the run is cancelled or fails, nothing is restored: the machine keeps the last point written.',
-  now: 'The machine keeps the last point written. Nothing is restored.',
-  after: 'The machine keeps the last point written. Nothing was restored.',
-  short: 'Keeps the last point written',
+    'If the run is cancelled or fails, nothing is restored: the machine keeps the last setpoints written, which can lie between two points.',
+  now: 'The machine keeps the last setpoints written, which can lie between two points. Nothing is restored.',
+  after: 'The machine keeps the last setpoints written. Nothing was restored.',
+  short: 'Keeps the last setpoints written',
 });
+
+/**
+ * Where a run that stopped inside a move left the knobs, as the service
+ * reports it. Two points are named only when the report says so, and no
+ * setpoint when it does not know.
+ *
+ * @param {MoveReport|null|undefined} report
+ * @param {Record<string, { description?: string|null, units?: string|null }>|null} [variables]
+ *   the environment's knobs, for their names and units
+ * @returns {StoppedMove|null}  null without a report
+ */
+export function stoppedMove(report, variables = null) {
+  if (!report) return null;
+  if (!report.known) {
+    return {
+      lines: ['Where the run left the knobs is not known.', 'Check the machine.'],
+      knobs: [],
+    };
+  }
+  let where = 'The run stopped inside a move of the knobs.';
+  if (report.between_points) {
+    where = report.knobs.some((k) => k.uncertain)
+      ? 'The run may have left the knobs between two points.'
+      : 'The run left the knobs between two points.';
+  }
+  return {
+    lines: [where, 'It wrote nothing after the stop.'],
+    knobs: report.knobs.map((knob) => {
+      const meta = variables?.[knob.name];
+      return [knobLabel(knob.name, meta).title, knobLeftText(knob, meta?.units || '')];
+    }),
+  };
+}
+
+/**
+ * @param {KnobLeft} knob
+ * @param {string} units
+ * @returns {string}
+ */
+function knobLeftText({ last_written, uncertain }, units) {
+  if (last_written === null) {
+    return uncertain ? 'a write may or may not have landed' : 'not written in this move';
+  }
+  const last = `last written ${fmt(last_written)}${units ? `\u00a0${units}` : ''}`;
+  return uncertain ? `${last}; a later write may or may not have landed` : last;
+}
+
+/**
+ * A stopped move's knobs as sentences, one per knob.
+ *
+ * @param {StoppedMove} move
+ * @returns {string[]}
+ */
+export function knobSentences(move) {
+  return move.knobs.map(([name, left]) => `${name}: ${left}.`);
+}
 
 /**
  * When a run may write: only after a person starts it, and only under a

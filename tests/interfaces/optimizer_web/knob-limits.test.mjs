@@ -2,7 +2,8 @@
  * Tests for what the limits say of each knob (knob-limits.js), in the review
  * before a start and in the set-up: one rendered assertion per state; an
  * answer that is missing, failed or still awaited is never drawn as "no known
- * limits"; a changed target, a saved draft and a refused start ask again, and
+ * limits"; the largest change per write is the draft's in the review and the
+ * smaller of the environment's and the limits' in the set-up; a changed target, a saved draft and a refused start ask again, and
  * a late answer to an earlier question is dropped; the reasons of a refused
  * start stand at the knobs they name; an environment that changed, is gone or
  * cannot be used is said.
@@ -23,26 +24,29 @@ const NO_LIMITS = verdict({ state: 'none', low: null, high: null, largest_step: 
 /** How the panel says that a channel has no known limits. */
 const NONE_KNOWN = /no known limits/i;
 
-/** One per state: its verdict, its kind, and what the line says. */
+/**
+ * One per state: its verdict, its kind, and what the line says of phase_a, for
+ * which the environment names a largest change per write of 20.
+ */
 /** @type {[string, any, string, string[]][]} */
 const STATES = [
   [
     'known limits with a largest step',
     verdict({ low: 0, high: 10, largest_step: 0.5 }),
     'known',
-    ['limits known', '0 to 10', 'Largest step per write: 0.5'],
+    ['limits known', '0 to 10', 'Largest change per write: 0.5, from the channel limits'],
   ],
   [
     'known limits that name no largest step',
     verdict({ largest_step: null }),
     'known',
-    ['limits known', 'One write may cross the whole range'],
+    ['limits known', 'Largest change per write: 20.'],
   ],
   [
     'no known limits',
     NO_LIMITS,
     'none',
-    ['no known limits', 'Writes are allowed', 'One write may cross the whole range'],
+    ['no known limits', 'Writes are allowed', 'Largest change per write: 20.'],
   ],
   [
     'writes refused',
@@ -111,7 +115,9 @@ const click = (root, id) => /** @type {HTMLElement} */ (root.querySelector(`#${i
 describe('the limits in the review', () => {
   test.each(STATES)('%s', async (_name, answer, kind, words) => {
     const channelStates = answering({ 'A:SP': answer, 'B:SP': KNOWN_LIMITS });
-    const t = mountWith(mountReviewView, draft(), { channelStates });
+    // As the service stores it for this state.
+    const max_steps = { phase_a: answer.largest_step ?? 20, sol_b: 20 };
+    const t = mountWith(mountReviewView, draft({ max_steps }), { channelStates });
     await flush();
     const row = rowOf(t.inspector, 'phase_a');
     expect(kindOf(row)).toBe(kind);
@@ -119,6 +125,31 @@ describe('the limits in the review', () => {
     expect(row.textContent).toContain('A:SP');
     if (kind !== 'none') expect(row.textContent).not.toMatch(NONE_KNOWN);
     expect(channelStates).toHaveBeenCalledExactlyOnceWith('va', ['A:SP', 'B:SP']);
+  });
+
+  /** What the review says of phase_a on `answer`. @param {any} config @param {any} answer */
+  async function saysOf(config, answer, details = envDetails()) {
+    const channelStates = answering({ 'A:SP': answer, 'B:SP': answer });
+    const t = mountWith(mountReviewView, draft(config, details), { channelStates });
+    await flush();
+    return rowOf(t.inspector, 'phase_a').textContent;
+  }
+  const WHOLE = 'One write may cross the whole range';
+
+  test("the largest change per write is the draft's, not what the sources say today", async () => {
+    const config = { max_steps: { phase_a: 7, sol_b: null } };
+    expect(await saysOf(config, KNOWN_LIMITS)).toContain('Largest change per write: 7.');
+    expect(await saysOf({ max_steps: { phase_a: null, sol_b: null } }, NO_LIMITS)).toContain(WHOLE);
+  });
+
+  test('a run that only reads, and a draft without the field, never claim "whole range" for a knob with a largest change', async () => {
+    const readonly = { execution_mode: 'readonly', max_steps: { phase_a: null, sol_b: null } };
+    for (const config of [readonly, { max_steps: null }, { max_steps: undefined }]) {
+      expect(await saysOf(config, NO_LIMITS)).toContain('Largest change per write: 20.');
+      expect(await saysOf(config, verdict({ largest_step: 5 }))).toContain(
+        'Largest change per write: 5, from the channel limits.'
+      );
+    }
   });
 
   test('an answer still awaited, failed or without the channel is not "no known limits"', async () => {
@@ -271,6 +302,29 @@ describe('a refused start', () => {
     expect(channelStates).toHaveBeenCalledTimes(2);
   });
 
+  test('a largest change or a write count that differs from the draft is shown as the service says it', async () => {
+    const step =
+      "Variable 'phase_a': its largest change per write is now 5.0, the draft shows 20.0; " +
+      'update the draft and review again';
+    const writes =
+      'The run needs up to 40000 writes, the draft shows 36; update the draft and review again';
+    const t = mountWith(mountReviewView, draft());
+    await flush();
+    t.apply({
+      type: 'start/answered',
+      error: `Machine not ready to start: ${step}; ${writes}; sol_b: setpoint unavailable`,
+    });
+    await flush();
+    const notice = t.inspector.querySelector('[data-notice="refused"]');
+    expect([...(notice?.querySelectorAll('div') || [])].map((d) => d.textContent)).toEqual([
+      step,
+      writes,
+      'sol_b: setpoint unavailable',
+    ]);
+    expect(rowOf(t.inspector, 'phase_a').textContent).toContain(step);
+    expect(rowOf(t.inspector, 'phase_a').textContent).not.toContain('40000');
+  });
+
   test('its reasons are split where one begins, and other refusals are left whole', () => {
     expect(refusalReasons('write authorization refused: a; b', ['b'])).toEqual([
       'write authorization refused: a; b',
@@ -332,6 +386,15 @@ describe('the limits in the set-up', () => {
     expect(kindOf(row)).toBe(kind);
     for (const text of words) expect(row.textContent).toContain(text);
     if (kind !== 'none') expect(row.textContent).not.toMatch(NONE_KNOWN);
+  });
+
+  test('one write may cross the whole range only when neither source names a largest change', async () => {
+    const channelStates = answering({ 'A:SP': NO_LIMITS, 'B:SP': NO_LIMITS });
+    const t = mountWith(mountSetupView, setUp(), { channelStates });
+    await flush();
+    const whole = 'One write may cross the whole range';
+    expect(rowOf(t.inspector, 'phase_a').textContent).not.toContain(whole);
+    expect(rowOf(t.inspector, 'sol_b').textContent).toContain(whole);
   });
 
   test('without a target nothing is asked, and the set-up says why', () => {

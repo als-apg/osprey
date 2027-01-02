@@ -9,12 +9,16 @@ expiry and a lease the run renews. The machine's switch can stay off.
 writes, spelled exactly as written: each tuned variable's setpoint with the
 run's resolved window, and each fixed feature at the one value it is written
 with. A run whose window goes beyond the environment's range, or that writes a
-knob the channel limits refuse, asks for nothing. The steps are the resolved evaluations (``n_initial + n_iterations``),
-each one ``write_multiple_channels`` call, plus one for the completion write:
-``apply_best`` and an explicitly set ``restore`` are one step each, and
-``hold`` writes nothing (``completion: none``). An evaluation whose objective is
-re-measured re-reads it without writing again, so it spends one step however
-many tries it takes.
+knob the channel limits refuse, asks for nothing. A step is one
+``write_multiple_channels`` call. The run makes one move per resolved evaluation
+(``n_initial + n_iterations``) and one to complete: ``apply_best`` and an
+explicitly set ``restore`` are one move each, and ``hold`` writes nothing
+(``completion: none``). A move is one step, or, where a knob has a largest change
+per write and the environment travels, as many as a move across the widest
+window may take (:func:`writes_per_move`). An evaluation whose objective is
+re-measured re-reads it without writing again, so it moves once however many
+tries it takes. One authorization holds only so many steps
+(:func:`most_writes`); a run that needs more is refused.
 
 **How it is had** (:meth:`RunAuthorization.acquire`). While the owner's
 switch for the machine stands at ``allowed`` the run writes its own grant
@@ -47,14 +51,17 @@ machine where it is.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from osprey_optimizer.environments.connector_env import travels
 from osprey_optimizer.environments.limits_state import limits_refusals
+from osprey_optimizer.environments.travel import writes_needed
 from osprey_optimizer.environments.write_authority import WriteAuthority
 from osprey_optimizer.models.config import OnComplete
 from osprey_optimizer.models.exceptions import (
@@ -71,14 +78,21 @@ __all__ = [
     "ASK_INSTEAD",
     "EXPIRES_S",
     "LEASE_S",
+    "LEDGER_BUDGET_BYTES",
     "POLL_S",
     "WAIT_S",
     "Completion",
     "RunAuthorization",
     "WritePlan",
     "completion_for",
+    "keep_lease",
+    "longest_life_s",
+    "most_writes",
     "retire_self_issued",
+    "run_writes",
     "write_plan",
+    "writes_per_move",
+    "writes_refusal",
 ]
 
 Completion = Literal["none", "apply_best", "restore"]
@@ -94,6 +108,9 @@ _EXPIRY_MARGIN_S = 60.0
 WAIT_S = float(os.environ.get("OPTIMIZER_AUTHORIZATION_WAIT_S", 15 * 60))
 #: How long one renewal of the run's lease lasts; the heartbeat renews at a third of it.
 LEASE_S = 60.0
+#: How large an authorization's ledger may grow: half of what the connectors read
+#: back. They read it whole before every write and refuse the write past that.
+LEDGER_BUDGET_BYTES = 8 * 1024 * 1024
 #: How often a waiting run looks for its grant.
 POLL_S = 2.0
 
@@ -111,6 +128,64 @@ def completion_for(on_complete: OnComplete) -> Completion:
     return "none" if on_complete == "hold" else on_complete
 
 
+def most_writes(channels: Iterable[str]) -> int:
+    """The most writes one authorization for *channels* may hold.
+
+    The smaller of the connectors' step ceiling and the number of writes whose
+    ledger stays within :data:`LEDGER_BUDGET_BYTES`: it names every channel in
+    every write.
+    """
+    from osprey_connectors import write_authorization as wa
+
+    # Each number as wide as it gets, encoded as the connectors write the file.
+    now = time.time_ns()
+    step = wa.LedgerStep(n=wa.MAX_STEPS, at_ns=now, channels=tuple({str(c) for c in channels}))
+
+    def size(writes: int) -> int:
+        ledger = wa.Ledger(
+            authorization="f" * 32,
+            holder_pid=2**31,
+            holder_start="9" * 32,
+            pid_ns="9" * 32,
+            lease_until_ns=now,
+            steps=(step,) * writes,
+        )
+        return len(json.dumps(ledger.to_payload(), indent=2, sort_keys=True)) + 1
+
+    first, each = size(1), size(2) - size(1)
+    return min(wa.MAX_STEPS, max(0, 1 + (LEDGER_BUDGET_BYTES - first) // each))
+
+
+def writes_refusal(writes: int, channels: Iterable[str]) -> str | None:
+    """Why a run may not make *writes* writes to *channels*, or ``None``."""
+    most = most_writes(channels)
+    if writes <= most:
+        return None
+    return (
+        f"The run needs up to {writes} writes; one authorization for its channels allows at "
+        f"most {most}. Run fewer evaluations, or narrow the windows of the variables with a "
+        "largest change per write."
+    )
+
+
+def writes_per_move(env: EnvironmentProtocol, windows: Mapping[str, tuple[float, float]]) -> int:
+    """The most writes one move inside *windows* takes; 1 in an environment that does not travel.
+
+    A held knob stays where it is, so it never adds a write.
+    """
+    if not travels(env):
+        return 1
+    return writes_needed(
+        {name: high - low for name, (low, high) in windows.items()},
+        {name: env.variables[name].max_step for name in windows},
+    )
+
+
+def run_writes(evaluations: int, completion: Completion, per_move: int) -> int:
+    """The most writes a run makes: a move per evaluation and one for its completion."""
+    return (evaluations + (0 if completion == "none" else 1)) * per_move
+
+
 @dataclass(frozen=True)
 class WritePlan:
     """What a run asks to write: its channels and ranges, its evaluations and its completion."""
@@ -120,11 +195,12 @@ class WritePlan:
     evaluations: int
     completion: Completion
     label: str = ""
+    writes_per_move: int = 1
 
     @property
     def steps(self) -> int:
-        """The write calls the run makes: one per evaluation, plus its completion's."""
-        return self.evaluations + (0 if self.completion == "none" else 1)
+        """The most write calls the run makes (:func:`run_writes`)."""
+        return run_writes(self.evaluations, self.completion, self.writes_per_move)
 
 
 def write_plan(
@@ -191,7 +267,51 @@ def write_plan(
         evaluations=evaluations,
         completion=completion_for(on_complete),
         label=label,
+        writes_per_move=writes_per_move(env, windows),
     )
+
+
+def longest_life_s() -> float:
+    """How long an authorization may last: just under the connectors' ceiling."""
+    from osprey_connectors import write_authorization as wa
+
+    return wa.MAX_EXPIRES_S - _EXPIRY_MARGIN_S
+
+
+def keep_lease(
+    authority: WriteAuthority, lease_s: float, *, owner: str | None, lost: str
+) -> IntervalThread:
+    """Renew the lease of the authorization *authority* names, at a third of *lease_s*.
+
+    The thread it answers runs until it is stopped. A renewal that fails ends
+    *authority* with the reason it failed for, and with *lost* as the detail.
+    """
+    from osprey_connectors import write_authorization as wa
+
+    grant_id = authority.authorization
+    if grant_id is None:
+        raise ValueError("there is no lease to renew: the authority names no authorization")
+
+    def renew() -> None:
+        if authority.ended is not None or wa.renew_lease(grant_id, owner=owner):
+            return
+        reason = "auth_lease_lapsed"
+        try:
+            wa.approved_grant(grant_id, owner=owner)
+        except wa.AuthorizationRefused as refused:
+            reason = refused.reason
+        except Exception:  # the lease is what failed; that is the reason given
+            logger.debug("Could not read why %s lapsed", grant_id, exc_info=True)
+        authority.end(reason, lost)
+
+    heartbeat = IntervalThread(
+        renew,
+        interval=lease_s / 3,
+        name=f"write-authorization-lease-{grant_id}",
+        swallow_errors=True,
+    )
+    heartbeat.start()
+    return heartbeat
 
 
 def retire_self_issued(grant: Any) -> None:
@@ -291,8 +411,8 @@ class RunAuthorization:
     def acquire(self, plan: WritePlan) -> None:
         """Hold an authorization for *plan* before the run's first write.
 
-        A plan of more steps than one authorization may allow
-        (:data:`~osprey_connectors.write_authorization.MAX_STEPS`) ends the run
+        A plan of more steps than one authorization may allow (:func:`most_writes`)
+        ends the run
         :data:`~osprey_optimizer.models.exceptions.AUTHORIZATION_TOO_MANY_STEPS`
         before anything is issued or asked for.
 
@@ -315,14 +435,10 @@ class RunAuthorization:
             reason=None,
             detail=None,
         )
-        if plan.steps > wa.MAX_STEPS:
-            raise self.end(
-                AUTHORIZATION_TOO_MANY_STEPS,
-                f"The run needs {plan.steps} write(s); one authorization allows at most "
-                f"{wa.MAX_STEPS}. Run fewer evaluations.",
-            )
+        if refusal := writes_refusal(plan.steps, plan.channels):
+            raise self.end(AUTHORIZATION_TOO_MANY_STEPS, refusal)
         # Under the ceiling by a margin, so an approver's lagging clock still reads it.
-        expires_s = min(EXPIRES_S, wa.MAX_EXPIRES_S - _EXPIRY_MARGIN_S)
+        expires_s = min(EXPIRES_S, longest_life_s())
         expires_at_ns = time.time_ns() + int(expires_s * 1e9)
         try:
             grant = wa.self_issue(
@@ -429,31 +545,12 @@ class RunAuthorization:
             grant.approver.surface,
             grant.steps,
         )
-        self._heartbeat = IntervalThread(
-            self._renew,
-            interval=LEASE_S / 3,
-            name=f"write-authorization-lease-{grant.id}",
-            swallow_errors=True,
+        self._heartbeat = keep_lease(
+            self._authority,
+            LEASE_S,
+            owner=self._owner,
+            lost="The lease could not be renewed; the run makes no further write.",
         )
-        self._heartbeat.start()
-
-    def _renew(self) -> None:
-        """One heartbeat: renew the lease, or end the authority with the reason it lapsed."""
-        from osprey_connectors import write_authorization as wa
-
-        grant_id = self._grant_id
-        if grant_id is None or self._authority.ended is not None:
-            return
-        if wa.renew_lease(grant_id, owner=self._owner):
-            return
-        reason = "auth_lease_lapsed"
-        try:
-            wa.approved_grant(grant_id, owner=self._owner)
-        except wa.AuthorizationRefused as refused:
-            reason = refused.reason
-        except Exception:  # the lease is what failed; that is the reason given
-            logger.debug("Could not read why %s lapsed", grant_id, exc_info=True)
-        self.end(reason, "The lease could not be renewed; the run makes no further write.")
 
     # -- the end ------------------------------------------------------------
 

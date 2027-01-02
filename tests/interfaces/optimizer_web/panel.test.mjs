@@ -26,7 +26,8 @@ const INDEX = `${cwd()}/src/osprey/interfaces/optimizer_web/panels/optimizer/ind
 
 /**
  * @typedef {{ status: string, revision: string, config: any, start_notice?: string|null,
- *   write_authorization?: any, data?: any[] }} StubJob
+ *   write_authorization?: any, data?: any[],
+ *   interrupted_move?: any }} StubJob
  */
 
 /** The sidecar stub: a mutable world, and every request it saw. */
@@ -166,6 +167,7 @@ function sidecar() {
         job_type: 'optimization',
         start_notice: job.start_notice ?? null,
         write_authorization: job.write_authorization ?? null,
+        interrupted_move: job.interrupted_move ?? null,
         // A started job has read one evaluation, unless the test says otherwise.
         data: job.data ?? (job.status === 'created' ? null : [{ charge: 1, phase_a: 0, sol_b: 3 }]),
       });
@@ -390,10 +392,11 @@ test('a draft replacing the one on screen is shown at once and must be reviewed'
 
 test("the review reads the draft's own environment, not the set-up's picker", async () => {
   const { start, world, panel } = await bootPanel();
-  const perWrite = () => $('#inspector [data-knob="phase_a"]')?.textContent;
-  expect(perWrite()).toContain('at most 20 per write');
+  const knob = () => $('#inspector [data-knob="phase_a"]')?.textContent;
+  expect(knob()).toContain('10.0 % of the safe range');
+  expect(knob()).toContain('largest change per write 20');
   // The operator opens the set-up and points it at another environment, then
-  // leaves it: the review keeps the per-write limits read for the draft's.
+  // leaves it: the review keeps the safe range read for the draft's.
   const linac = gate();
   world.held['/environments/linac'] = linac.promise;
   button('#edit-draft-btn')?.click();
@@ -404,7 +407,8 @@ test("the review reads the draft's own environment, not the set-up's picker", as
   expect($('#env-text')?.textContent).toBe('Linac');
   button('#opt-su-discard')?.click();
   await vi.waitFor(() => expect(screenId()).toBe('review'));
-  expect(perWrite()).toContain('at most 20 per write');
+  expect(knob()).toContain('10.0 % of the safe range');
+  expect(knob()).toContain('largest change per write 20');
   expect(field('direction')?.textContent).not.toContain('Not verified');
   expect(start()?.disabled).toBe(false);
   linac.open();
@@ -645,6 +649,25 @@ describe('a run', () => {
     button('[data-control="pause"]')?.click();
     await settle();
     expect(posts(calls)).toEqual([]);
+  });
+
+  test('a failed write that stops a move says so and where each knob was left', async () => {
+    const { world, panel } = await bootRun();
+    Object.assign(world.jobs.j1, {
+      status: 'error',
+      error_message: 'gateway down',
+      interrupted_move: {
+        known: true,
+        between_points: true,
+        cause: 'write_failed',
+        knobs: [{ name: 'phase_a', last_written: 3.96, uncertain: true }],
+        detail: 'The move stopped.',
+      },
+    });
+    await panel.poller.now();
+    await vi.waitFor(() => expect(screenId()).toBe('failed'));
+    expect($('[data-part="outcome"]')?.textContent).toMatch(/may have left .* between two points/);
+    expect($('[data-part="knobs-left"]')?.textContent).toMatch(/3\.96.*may or may not have landed/);
   });
 
   test('a run that starts elsewhere while a new set-up is open: the set-up stays, one click shows the run', async () => {
