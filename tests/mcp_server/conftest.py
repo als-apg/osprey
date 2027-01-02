@@ -10,6 +10,7 @@ objects. To call the original async function in tests, use the `.fn` attribute:
 
 import asyncio
 import json
+import os
 import sys
 from contextlib import contextmanager
 from unittest.mock import AsyncMock
@@ -286,6 +287,31 @@ def _block_web_terminal_posts(request, monkeypatch):
 
     monkeypatch.setattr(_http, "post_json", lambda *args, **kwargs: None)
     monkeypatch.setattr(_http, "_post_json_with_response", _unreachable)
+
+
+#: The message that waits in the server's input; see :func:`waiting_message`.
+WAITING_MESSAGE = b'{"jsonrpc": "2.0", "id": 7, "method": "ping"}\n'
+
+
+@pytest.fixture
+def waiting_message():
+    """A protocol message that waits in this process's own standard input.
+
+    A stdio MCP server reads its messages from fd 0, which a child process
+    inherits unless it is given another one. The value is a function that reads
+    what still waits there: :data:`WAITING_MESSAGE`, unless a child took it.
+    """
+    saved = os.dup(0)
+    read_end, write_end = os.pipe()
+    os.write(write_end, WAITING_MESSAGE)
+    os.close(write_end)
+    os.dup2(read_end, 0)
+    os.close(read_end)
+    try:
+        yield lambda: os.read(0, 1024)
+    finally:
+        os.dup2(saved, 0)
+        os.close(saved)
 
 
 @pytest.fixture

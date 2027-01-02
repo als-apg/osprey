@@ -7,9 +7,10 @@ by the run's own deadline, or by :data:`CANCEL_DRAIN_CAP_S` when the run has
 none), kill it only when that bound runs out, and re-raise. The in-flight marker
 outlives the child, and the execution record the child wrote is kept.
 
-Every child here is a stub script run by the test interpreter in place of the
+Most children here are a stub script run by the test interpreter in place of the
 wrapped one; it announces its phases by creating files in the execution folder
-and waits on files the test creates. Every test cancels through an anyio
+and waits on files the test creates. The later sections run real wrapped scripts.
+Every test cancels through an anyio
 ``CancelScope``, never ``task.cancel()``, and a test that cancels a running
 child does so only once the spawn call has handed that child to the executor. No test asserts wall time: the
 ``fail_after`` bounds are hang guards, and "was not killed" is read off the
@@ -20,10 +21,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import fcntl
 import json
 import signal
 import sys
 import textwrap
+import time
 from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -37,6 +40,7 @@ from osprey.mcp_server.python_executor import executor
 from osprey.mcp_server.python_executor.executor import INFLIGHT_FILE_PREFIX, INFLIGHT_FILE_SUFFIX
 from osprey.services.python_executor.execution.wrapper import ExecutionWrapper
 from osprey_connectors import posture_store
+from tests.mcp_server.conftest import WAITING_MESSAGE
 
 #: Hang guard for every wait in this module; never an assertion about speed.
 HANG_GUARD_S = 60.0
@@ -108,12 +112,20 @@ def _stub(folder: Path, markers: Path, on_sigint: str, *, ignore_sigint: bool = 
 
 
 class _Run:
-    """One ``_execute_via_local`` call against a stub child, cancelled from outside."""
+    """One ``_execute_via_local`` call against a stub child, cancelled from outside.
 
-    def __init__(self, folder: Path, markers: Path, spawned: list[Any]) -> None:
+    With *code* the child is the real wrapped script of a readonly run instead.
+    """
+
+    def __init__(
+        self, folder: Path, markers: Path, spawned: list[Any], code: str | None = None
+    ) -> None:
         self.folder = folder
         self.markers = markers
         self.spawned = spawned
+        self.submitted = (
+            ("print('never runs')", "readwrite") if code is None else (code, "readonly")
+        )
         self.outcome: dict[str, Any] = {}
         #: Set when the spawn call hands the child to the executor; made by
         #: :meth:`cancel` inside its event loop.
@@ -147,6 +159,18 @@ class _Run:
     def go(self, name: str) -> None:
         (self.folder / name).write_text("", encoding="utf-8")
 
+    def finish(self) -> Any:
+        """Run without a cancel and return the executor's result."""
+
+        async def main() -> Any:
+            self.handed_over = anyio.Event()
+            with anyio.fail_after(HANG_GUARD_S):
+                return await executor._execute_via_local(
+                    *self.submitted, {"timeout": 600}, self.folder
+                )
+
+        return anyio.run(main)
+
     def cancel(
         self,
         timeout: float | None,
@@ -163,7 +187,7 @@ class _Run:
             async def runner() -> None:
                 with scope:
                     self.outcome["result"] = await executor._execute_via_local(
-                        "print('never runs')", "readwrite", {"timeout": timeout}, self.folder
+                        *self.submitted, {"timeout": timeout}, self.folder
                     )
                 self.outcome["cancelled_caught"] = scope.cancelled_caught
 
@@ -208,23 +232,26 @@ def make_run(
     monkeypatch: pytest.MonkeyPatch,
     isolated: None,  # noqa: ARG001 - its setup
 ) -> Iterator[Callable[..., _Run]]:
-    """Build a :class:`_Run` whose child is the stub for *on_sigint*.
+    """Build a :class:`_Run` whose child is the stub for *on_sigint*, or the wrapped *code*.
 
     A child a failing test left behind is killed at teardown: every stub loops
     forever until it is interrupted.
     """
     spawned: list[Any] = []
 
-    def _make(on_sigint: str = "os._exit(0)", *, ignore_sigint: bool = False) -> _Run:
+    def _make(
+        on_sigint: str = "os._exit(0)", *, ignore_sigint: bool = False, code: str | None = None
+    ) -> _Run:
         folder = tmp_path / "execution_cancel"
         (folder / "figures").mkdir(parents=True)
         markers = target_state.state_dir()
-        script = _stub(folder, markers, on_sigint, ignore_sigint=ignore_sigint)
-        monkeypatch.setattr(
-            ExecutionWrapper, "create_wrapper", lambda self, code, execution_folder: script
-        )
+        if code is None:
+            script = _stub(folder, markers, on_sigint, ignore_sigint=ignore_sigint)
+            monkeypatch.setattr(
+                ExecutionWrapper, "create_wrapper", lambda self, code, execution_folder: script
+            )
         real_exec = executor.asyncio.create_subprocess_exec
-        run = _Run(folder, markers, spawned)
+        run = _Run(folder, markers, spawned, code)
 
         async def spy_exec(*args: Any, **kwargs: Any) -> Any:
             proc = await real_exec(*args, **kwargs)
@@ -552,3 +579,280 @@ def test_a_run_whose_result_cannot_be_built_raises_its_error(
 
     assert isinstance(outcome.get("error"), RuntimeError)
     assert str(outcome["error"]) == "artifact store unavailable"
+
+
+# ---------------------------------------------------------------------------
+# Standard input
+# ---------------------------------------------------------------------------
+
+
+def test_input_ends_at_once_and_takes_no_message_of_the_server(
+    make_run: Callable[..., _Run], waiting_message: Callable[[], bytes]
+) -> None:
+    """A script that asks is told that nobody can answer, not given a protocol message."""
+    run = make_run(code="print('Proceed?')\ninput()\nprint('went on')")
+
+    result = run.finish()
+
+    assert (result.success, result.stdout) == (False, "Proceed?\n")
+    assert "EOFError" in result.stderr
+    assert waiting_message() == WAITING_MESSAGE
+
+
+# ---------------------------------------------------------------------------
+# Processes that the script forked
+# ---------------------------------------------------------------------------
+
+#: What each script below starts with. ``work(name)`` holds a file lock for as
+#: long as its process lives. Left alone it ends after 30 s and then says so, so
+#: a worker that was ended with its run is told from one that ran on.
+_WORK = textwrap.dedent(
+    """
+    import fcntl, multiprocessing, os, signal, time
+    from concurrent.futures import ProcessPoolExecutor
+
+    fork = multiprocessing.get_context("fork")
+    type = "orbit scan"  # a script may use such a name
+
+    def note(name):
+        (_execution_dir / name).touch()
+
+    def wait_for(*names):
+        while not all((_execution_dir / name).exists() for name in names):
+            time.sleep(0.01)
+
+    def work(name):
+        lock = open(_execution_dir / f"{name}.lock", "w")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        note(f"{name}.working")
+        end = time.monotonic() + 30
+        while time.monotonic() < end:
+            time.sleep(0.01)
+        note(f"{name}.finished")
+
+    """
+)
+
+#: The ways a script gets a forked process, each with a worker of that name.
+_WAYS = {
+    "os.fork": """
+if os.fork() == 0:
+    work("os.fork")
+    os._exit(0)
+""",
+    "fork of a fork": """
+if os.fork() == 0:
+    if os.fork() == 0:
+        work("fork of a fork")
+    os._exit(0)
+""",
+    "setsid": """
+if os.fork() == 0:
+    os.setsid()
+    work("setsid")
+    os._exit(0)
+""",
+    "process": """
+fork.Process(target=work, args=("process",)).start()
+""",
+    "daemon process": """
+fork.Process(target=work, args=("daemon process",), daemon=True).start()
+""",
+    "pool": """
+pool = fork.Pool(1)
+pool.apply_async(work, ("pool",))
+""",
+    "executor": """
+executor = ProcessPoolExecutor(1, mp_context=fork)
+executor.submit(work, "executor")
+""",
+}
+
+#: The ways a run ends, each with what its script does once the workers are there.
+_ENDS = {
+    "stopped": "while True: time.sleep(0.05)",
+    "stopped, ignores SIGINT": """
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+while True: time.sleep(0.05)
+""",
+    "at its time limit": "while True: time.sleep(0.05)",
+    "done": "print('done')",
+    "failed": "raise ValueError('boom')",
+    "killed from outside": "os.kill(os.getpid(), signal.SIGKILL)",
+}
+
+
+def _outlived(folder: Path, *names: str) -> list[str]:
+    """The workers of *names* that did their whole work, once every one of them is gone."""
+    deadline = time.monotonic() + HANG_GUARD_S
+    for name in names:
+        with (folder / f"{name}.lock").open() as lock:
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    assert time.monotonic() < deadline, f"{name} is still running"
+                    time.sleep(0.02)
+    return [name for name in names if (folder / f"{name}.finished").exists()]
+
+
+def _workers_started(*names: str) -> Callable[[_Run], Awaitable[None]]:
+    """A wait for the workers of *names*, and for the executor to hold the script's process."""
+
+    async def started(run: _Run) -> None:
+        assert run.handed_over is not None
+        for name in names:
+            await run.wait_for(f"{name}.working")
+        await run.handed_over.wait()
+
+    return started
+
+
+@pytest.mark.parametrize("end", _ENDS)
+def test_no_forked_process_outlives_its_run(
+    make_run: Callable[..., _Run], monkeypatch: pytest.MonkeyPatch, end: str
+) -> None:
+    """However a run ends, and however its workers were made, they end with it."""
+    names = [f"{name}.working" for name in _WAYS]
+    run = make_run(code=f"{_WORK}{''.join(_WAYS.values())}\nwait_for(*{names})\n{_ENDS[end]}\n")
+    started = _workers_started(*_WAYS)
+
+    if end.startswith("stopped"):
+        monkeypatch.setattr(executor, "CANCEL_DRAIN_CAP_S", 3.0)
+        run.cancel(timeout=None, before_cancel=started)
+    elif end == "at its time limit":
+        real_wait_for = asyncio.wait_for
+
+        async def limit(pipes: Any, timeout: float) -> Any:  # noqa: ARG001 - the real signature
+            """Reach the time limit as soon as the workers are there."""
+            reading = asyncio.ensure_future(pipes)
+            await started(run)
+            return await real_wait_for(reading, 0)
+
+        monkeypatch.setattr(executor.asyncio, "wait_for", limit)
+        assert run.finish().failure_kind == executor.FAILURE_KIND_TIMEOUT
+    else:
+        assert run.finish().success is (end == "done")
+
+    assert _outlived(run.folder, *_WAYS) == []
+
+
+@pytest.mark.parametrize(
+    "waiting",
+    [
+        pytest.param(
+            """
+with ProcessPoolExecutor(1, mp_context=fork) as pool:
+    pool.submit(work, "a").result()
+""",
+            id="with-executor",
+        ),
+        pytest.param(
+            """
+with fork.Pool(4) as pool:
+    pool.map(work, ["a"])
+""",
+            id="with-pool-of-idle-workers",
+        ),
+        pytest.param(
+            """
+pool = fork.Pool(1)
+try:
+    pool.map(work, ["a", "b", "c"], chunksize=1)
+finally:
+    pool.close()
+    pool.join()
+""",
+            id="pool-closed-and-joined",
+        ),
+        pytest.param(
+            """
+worker = fork.Process(target=work, args=("a",))
+worker.start()
+try:
+    worker.join()
+finally:
+    worker.join()
+""",
+            id="process-joined",
+        ),
+        pytest.param(
+            """
+from multiprocessing.pool import ThreadPool
+
+# Its locks are made for the default start method. Where that is not fork, as on
+# macOS, they start a helper program, which a readonly run refuses.
+multiprocessing.set_start_method("fork", force=True)
+threads = ThreadPool(2)
+worker = fork.Process(target=work, args=("a",))
+worker.start()
+try:
+    worker.join()
+finally:
+    threads.map(note, ["restored"])
+""",
+            id="cleans-up-with-its-threads",
+        ),
+        pytest.param(
+            """
+worker = fork.Process(target=work, args=("a",))
+worker.start()
+try:
+    worker.join()
+finally:
+    with fork.Pool(2) as pool:
+        pool.map(note, ["restored"])
+""",
+            id="cleans-up-with-new-workers",
+        ),
+        pytest.param(
+            """
+import asyncio
+
+async def scan():
+    with ProcessPoolExecutor(1, mp_context=fork) as pool:
+        await asyncio.get_running_loop().run_in_executor(pool, work, "a")
+
+asyncio.run(scan())
+""",
+            id="in-asyncio-run",
+        ),
+    ],
+)
+def test_a_stop_ends_the_workers_that_the_script_waits_for(
+    make_run: Callable[..., _Run], waiting: str
+) -> None:
+    """A stop does not wait for the work, and the script's own clean-up still runs."""
+    code = f"try:\n{textwrap.indent(waiting, '    ')}\nfinally:\n    note('cleaned up')\n"
+    run = make_run(code=_WORK + code)
+
+    run.cancel(timeout=600, before_cancel=_workers_started("a"))
+
+    assert _outlived(run.folder, "a") == []
+    assert not (run.folder / "b.lock").exists()
+    assert (run.folder / "cleaned up").exists()
+    assert run.proc.returncode == 0  # exited by itself: never killed
+    assert _record(run.folder)["error_type"] == "KeyboardInterrupt"
+
+
+def test_a_script_that_ends_before_its_worker_says_so(make_run: Callable[..., _Run]) -> None:
+    """The run is over with its script; the cut work is named, not passed off as done."""
+    run = make_run(
+        code=_WORK
+        + textwrap.dedent(
+            """
+            fork.Process(target=work, args=("a",), name="orbit-scan").start()
+            wait_for("a.working")
+            print("done")
+            """
+        )
+    )
+
+    result = run.finish()
+
+    assert _outlived(run.folder, "a") == []
+    assert (result.success, result.stdout) == (True, "done\n")
+    (line,) = result.stderr.splitlines()
+    assert "orbit-scan" in line
+    assert "join" in line

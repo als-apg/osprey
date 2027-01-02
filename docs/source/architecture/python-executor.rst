@@ -197,7 +197,8 @@ Ten safety layers are applied in sequence:
    leaves.
 
 9. **Process isolation**---code always runs in a separate subprocess, never
-   inside the MCP server process.
+   inside the MCP server process. Its standard input is empty: a script cannot
+   ask a question there, and ``input()`` raises ``EOFError`` at once.
 
 10. **Execution timeout**---configurable via
     ``python_executor.execution_timeout_seconds`` (default 600 s). A
@@ -305,6 +306,16 @@ client at all, so they are refused in ``readonly`` runs too:
 
 ``os.fork`` is deliberately left working: forking alone cannot start a new
 program, and the ``exec`` half of every fork-and-exec is already refused.
+A forked process, such as a ``multiprocessing`` worker, ends with its run, in
+every mode: when the script ends, is stopped or reaches the time limit. The run
+waits up to 5 seconds for that; a worker inside one long C call ends when the
+call returns. When the script ended by itself, the run's stderr names the workers
+that were still running, so a script waits for its workers before it ends.
+
+After a stop the workers and their pools are gone, and a worker's own ``finally``
+does not run, so a script that puts setpoints back does it in its own process. A
+program that a ``readwrite`` script starts, for example through a library that
+uses ``subprocess``, is not ended with the run.
 
 .. note::
 

@@ -305,3 +305,186 @@ def test_sigint_plain_script_skips_blocking_atexit(child: Callable[..., _Child])
     metadata = run.metadata()
     assert metadata["error_type"] == "KeyboardInterrupt"
     assert metadata["success"] is False
+
+
+def test_sigint_leaves_the_record_of_a_script_that_took_the_names(
+    child: Callable[..., _Child],
+) -> None:
+    """The script gives the names of the modules that the end of the run uses to its data."""
+    code = _PREAMBLE + textwrap.dedent(
+        """
+        from pathlib import Path
+        announce = Path(_workdir, "work.ready").touch
+        print("two readings")
+        signal = json = os = sys = traceback = Path = [0.5, 1.0]
+        announce()
+        while True:
+            time.sleep(0.01)
+        """
+    )
+    run = child(code, deployment=True)
+    run.interrupt_at("work")
+    run.drain()
+
+    assert run.proc.returncode == 0
+    metadata = run.metadata()
+    assert (metadata["error_type"], metadata["stdout"]) == ("KeyboardInterrupt", "two readings\n")
+
+
+def test_a_script_can_interrupt_one_of_its_workers(child: Callable[..., _Child]) -> None:
+    """The worker gets the ``KeyboardInterrupt``; the other one and the script run on."""
+    code = textwrap.dedent(
+        """
+        import multiprocessing, os, signal
+
+        fork = multiprocessing.get_context("fork")
+
+        def work(ready, go):
+            try:
+                ready.set()
+                go.wait()
+            except KeyboardInterrupt:
+                os._exit(7)
+            os._exit(0)
+
+        go = fork.Event()
+        ready = [fork.Event(), fork.Event()]
+        workers = [fork.Process(target=work, args=(event, go)) for event in ready]
+        for worker, event in zip(workers, ready):
+            worker.start()
+            event.wait()
+        os.kill(workers[0].pid, signal.SIGINT)
+        workers[0].join()
+        go.set()
+        workers[1].join()
+        print([worker.exitcode for worker in workers])
+        """
+    )
+    run = child(code, deployment=True)
+    run.drain()
+
+    metadata = run.metadata()
+    assert (metadata["success"], metadata["stdout"]) == (True, "[7, 0]\n"), metadata
+
+
+def test_the_lock_waits_for_a_worker_that_takes_a_second_to_leave(
+    child: Callable[..., _Child],
+) -> None:
+    """No other guarded run starts beside a worker that leaves within the 5 s it gets.
+
+    The worker sits in C calls that keep the interpreter to themselves, so it can
+    only leave between two of them.
+    """
+    code = textwrap.dedent(
+        """
+        import ctypes, fcntl, multiprocessing, os, time
+
+        workdir = os.environ["WRAPPER_INTERRUPT_WORKDIR"]
+        ready = os.path.join(workdir, "work.ready")
+
+        def work():
+            alive = open(os.path.join(workdir, "alive"), "w")
+            fcntl.flock(alive, fcntl.LOCK_EX)
+            open(ready, "w").close()
+            for _ in range(30):
+                ctypes.PyDLL(None).usleep(900_000)
+
+        multiprocessing.get_context("fork").Process(target=work, daemon=True).start()
+        while not os.path.exists(ready):
+            time.sleep(0.01)
+        """
+    )
+    run = child(code, deployment=True)
+    deadline = time.monotonic() + CHILD_TIMEOUT_S
+    while not (run.workdir / "work.ready").exists():
+        assert run.proc.poll() is None, run.proc.communicate()
+        assert time.monotonic() < deadline, "the worker did not start"
+        time.sleep(0.01)
+    while not _lock_is_free(lock_path("live", run.workdir)):
+        assert time.monotonic() < deadline, "the run lock was never freed"
+        time.sleep(0.001)
+    worker_is_gone = _lock_is_free(run.workdir / "alive")
+
+    assert worker_is_gone
+    run.drain()
+    assert run.metadata()["success"] is True
+
+
+@pytest.mark.parametrize("stopped", [True, False], ids=["stopped", "done"])
+def test_a_worker_that_cannot_leave_in_time_is_named(
+    child: Callable[..., _Child], stopped: bool
+) -> None:
+    """A worker inside one long C call outlives the wait, and the run says so.
+
+    The script cuts the wait of its run short, so that the test does not take it.
+    """
+    code = _PREAMBLE + textwrap.dedent(
+        f"""
+        import ctypes, multiprocessing, select
+        select.select = lambda *ends, wait=select.select: wait(*ends[:3], ends[3] and 0.2)
+
+        def work(ready):
+            null = os.open(os.devnull, os.O_RDWR)
+            os.dup2(null, 1)
+            os.dup2(null, 2)
+            ready.set()
+            ctypes.PyDLL(None).sleep({int(CHILD_TIMEOUT_S)})
+
+        fork = multiprocessing.get_context("fork")
+        ready = fork.Event()
+        worker = fork.Process(target=work, args=(ready,), name="long-call")
+        worker.start()
+        ready.wait()
+        with open(os.path.join(_workdir, "worker.pid"), "w") as handle:
+            handle.write(str(worker.pid))
+        hold("work")
+        while {stopped}:
+            time.sleep(0.01)
+        """
+    )
+    run = child(code, deployment=True)
+    try:
+        if stopped:
+            run.interrupt_at("work")
+        else:
+            (run.workdir / "work.go").touch()
+        run.drain()
+    finally:
+        os.kill(int((run.workdir / "worker.pid").read_text()), signal.SIGKILL)
+
+    metadata = run.metadata()
+    assert metadata["success"] is not stopped
+    assert "Still running 5 s after they were told to end: long-call." in metadata["stderr"]
+
+
+def test_a_stop_in_asyncio_run_cancels_the_main_task_alone(child: Callable[..., _Child]) -> None:
+    """The coroutine cleans up in a loop that still runs, with its other tasks alive."""
+    code = _PREAMBLE + textwrap.dedent(
+        """
+        import asyncio
+
+        async def answer(questions):
+            while True:
+                (await questions.get()).set_result("restored")
+
+        async def scan():
+            questions = asyncio.Queue()
+            helper = asyncio.create_task(answer(questions))
+            open(os.path.join(_workdir, "work.ready"), "w").close()
+            try:
+                await asyncio.sleep(3600)
+            except asyncio.CancelledError:
+                reply = asyncio.get_running_loop().create_future()
+                questions.put_nowait(reply)
+                print(await asyncio.wait_for(reply, 5))
+                raise
+
+        asyncio.run(scan())
+        """
+    )
+    run = child(code, deployment=True)
+    run.interrupt_at("work")
+    run.drain()
+
+    metadata = run.metadata()
+    assert (metadata["error_type"], metadata["stdout"]) == ("KeyboardInterrupt", "restored\n")

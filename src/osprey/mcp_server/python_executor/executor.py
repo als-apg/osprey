@@ -1471,6 +1471,9 @@ async def _execute_via_local(
             proc = await asyncio.create_subprocess_exec(
                 python_bin,
                 str(script_path),
+                # This server reads its protocol messages from its own standard
+                # input: a script that asked there would take one as its answer.
+                stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=str(project_root),
@@ -1590,14 +1593,15 @@ async def _interrupt_and_drain(
     MCP cancels a tool call through an anyio cancel scope that re-cancels on
     every await, so the whole sequence runs shielded. ``SIGINT`` lets the
     wrapped script end the way an interrupted one does, a run's own clean
-    exit: the wrapper records the interrupt in the execution record and
-    releases the run lock. Both pipes are read into
+    exit: the wrapper ends the processes that the script forked, records the
+    interrupt in the execution record and releases the run lock. The forked
+    processes end with a killed child as well. Both pipes are read into
     buffers for the whole wind-down, so an echo larger than a pipe buffer
     cannot wedge the child and nothing read is lost when a wait is cut short.
 
-    The wait is on the child's exit, not on its pipes: a descendant that
-    inherited them (a detached EPICS helper) may hold them open long after the
-    child is gone. The bound is the time left to the run's deadline — zero when
+    The wait is on the child's exit, not on its pipes: a program that inherited
+    them (a detached EPICS helper) may hold them open long after the child is
+    gone. The bound is the time left to the run's deadline — zero when
     that deadline has already passed, so such a child is killed at once — or
     :data:`CANCEL_DRAIN_CAP_S` when the run has no finite deadline. A child
     still alive at the bound is killed and reaped. Once it has exited the pipes
