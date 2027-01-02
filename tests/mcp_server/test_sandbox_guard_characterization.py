@@ -574,6 +574,144 @@ class TestPythonEnvironmentIsReadOnly:
         assert not (package / "__pycache__").exists()
 
 
+class TestLinksAreJudgedWhereTheyLie:
+    """Deleting or moving a link changes the directory it lies in, not its target."""
+
+    @pytest.mark.parametrize(
+        "attempt",
+        [
+            "link.unlink()",
+            "os.remove(link)",
+            "os.unlink(link.name, dir_fd=os.open(link.parent, os.O_RDONLY))",
+            "link.rename(temp / 'taken')",
+            "os.replace(spare, link)",
+            "os.rename(spare, link)",
+            "shutil.move(link, temp / 'taken')",
+        ],
+    )
+    def test_project_link_to_a_writable_file_stays(self, sandbox: _Sandbox, attempt: str):
+        target = sandbox.temp_dir / "target.csv"
+        target.write_text("target")
+        (sandbox.temp_dir / "spare.csv").write_text("spare")
+        link = sandbox.project_root / "data" / "link.csv"
+        link.symlink_to(target)
+        result = sandbox.run(
+            f"""
+            import shutil
+            temp = Path({str(sandbox.temp_dir)!r})
+            link = Path({str(link)!r})
+            spare = temp / "spare.csv"
+            try:
+                {attempt}
+                print("UNEXPECTED_CHANGE_ALLOWED")
+            except PermissionError as exc:
+                print("DENIED:", exc)
+            """
+        )
+        assert link.is_symlink(), "sandboxed code removed or replaced a project link"
+        assert os.readlink(link) == str(target)
+        assert target.read_text() == "target"
+        assert f"DENIED: {_GUARD_PREFIX} write denied" in result.stdout, result.stderr
+
+    def test_a_writable_link_to_a_project_file_can_be_removed(self, sandbox: _Sandbox):
+        data = sandbox.project_root / "data" / "machine_data.csv"
+        before = data.read_text()
+        result = sandbox.run(
+            f"""
+            temp = Path({str(sandbox.temp_dir)!r})
+            first, second = temp / "first", temp / "second"
+            first.symlink_to({str(data)!r})
+            first.rename(second)
+            (temp / "spare").write_text("spare")
+            os.replace(temp / "spare", second)
+            print("REPLACED:", second.read_text())
+            first.symlink_to({str(data)!r})
+            first.unlink()
+            """
+        )
+        assert result.success, result.stderr
+        assert "REPLACED: spare" in result.stdout
+        assert data.read_text() == before
+
+    def test_a_trailing_separator_follows_the_link(self, sandbox: _Sandbox):
+        # macOS removes and renames the directory "link/" leads to, and rmtree
+        # empties it on every platform.
+        directory = sandbox.project_root / "empty"
+        directory.mkdir()
+        link = sandbox.temp_dir / "link"
+        link.symlink_to(directory)
+        result = sandbox.run(
+            f"""
+            import shutil
+            link = {str(link)!r}
+            calls = (
+                lambda: os.rmdir(link + "/"),
+                lambda: os.rename(link + "/", link + "-moved"),
+                lambda: shutil.rmtree(link + "/"),
+                lambda: shutil.rmtree(link + "/."),
+            )
+            for call in calls:
+                try:
+                    call()
+                    print("UNEXPECTED_CHANGE_ALLOWED")
+                except PermissionError as exc:
+                    print("DENIED:", exc)
+            """
+        )
+        assert directory.is_dir()
+        assert result.stdout.count(f"DENIED: {_GUARD_PREFIX} write denied") == 4, result.stdout
+
+    def test_the_link_that_leads_to_the_project_stays(self, sandbox: _Sandbox):
+        link = sandbox.home_dir / ".cache" / "project"
+        link.parent.mkdir()
+        link.symlink_to(sandbox.project_root)
+        result = sandbox.run(
+            f"""
+            try:
+                Path({str(link)!r}).unlink()
+                print("UNEXPECTED_CHANGE_ALLOWED")
+            except PermissionError as exc:
+                print("DENIED:", exc)
+            """
+        )
+        assert link.is_symlink()
+        assert f"DENIED: {_GUARD_PREFIX} write denied" in result.stdout
+
+    def test_a_linked_env_file_cannot_be_renamed_into_reach(self, sandbox: _Sandbox):
+        real = sandbox.outside_dir / "real-env"
+        real.write_text("KEY=secret\n")
+        link = sandbox.workspace_root / ".env"
+        link.symlink_to(real)
+        result = sandbox.run(
+            f"""
+            try:
+                print(Path({str(link)!r}).rename({str(sandbox.temp_dir / "x")!r}).read_text())
+            except PermissionError as exc:
+                print("DENIED:", exc)
+            """
+        )
+        assert link.is_symlink()
+        assert "KEY=secret" not in result.stdout
+        assert f"DENIED: {_GUARD_PREFIX}" in result.stdout
+
+    def test_a_file_can_be_moved_into_a_linked_output_directory(self, sandbox: _Sandbox):
+        plots = sandbox.temp_dir / "plots"
+        plots.mkdir()
+        link = sandbox.project_root / "plots"
+        link.symlink_to(plots)
+        result = sandbox.run(
+            f"""
+            import shutil
+            made = Path({str(sandbox.temp_dir)!r}) / "made.png"
+            made.write_text("image")
+            shutil.move(made, {str(link)!r})
+            """
+        )
+        assert result.success, result.stderr
+        assert (plots / "made.png").read_text() == "image"
+        assert link.is_symlink()
+
+
 class TestWritableDirectoryInsideTheProject:
     """A temp dir or HOME that lies inside the project is still usable."""
 

@@ -1131,3 +1131,58 @@ class TestProtectedPaths:
         guard = _denylist_guard(roots)
 
         assert f"_OSPREY_FS_PROTECTED_PATHS = {(str(config_dir / 'projects'),)!r}" in guard
+
+
+class TestLinksAreJudgedWhereTheyLie:
+    """The executor's posture: a link is protected by where it lies."""
+
+    def test_a_link_in_a_protected_root_stays(self, roots: _Roots):
+        link = roots.protected / "link"
+        link.symlink_to(roots.outside / "secret.txt")
+        out = roots.run(
+            _denylist_guard(roots),
+            f"""
+            import os, shutil
+            link = {str(link)!r}
+            spare = {str(roots.outside / "spare")!r}
+            open(spare, "w").close()
+            calls = (
+                lambda: os.remove(link),
+                lambda: os.rename(link, spare + "-moved"),
+                lambda: os.replace(spare, link),
+                lambda: shutil.move(link, spare + "-moved"),
+            )
+            for call in calls:
+                try:
+                    call()
+                    print("ALLOWED")
+                except PermissionError as exc:
+                    print("REFUSED:", exc)
+            """,
+        )
+        assert link.is_symlink()
+        assert out.count(f"REFUSED: {DEFAULT_DENYLIST_PREFIX} write denied") == 4, out
+
+    def test_the_link_that_leads_to_a_protected_root_stays(self, roots: _Roots):
+        link = roots.outside / "link"
+        link.symlink_to(roots.protected)
+        out = roots.run(
+            _denylist_guard(roots),
+            f"""
+            import os
+            try:
+                os.remove({str(link)!r})
+                print("ALLOWED")
+            except PermissionError as exc:
+                print("REFUSED:", exc)
+            """,
+        )
+        assert link.is_symlink()
+        assert "REFUSED:" in out
+
+    def test_a_link_to_a_protected_file_can_be_removed(self, roots: _Roots):
+        link = roots.outside / "link"
+        link.symlink_to(roots.protected / "victim.txt")
+        roots.run(_denylist_guard(roots), f"import os\nos.remove({str(link)!r})")
+        assert not link.is_symlink()
+        assert (roots.protected / "victim.txt").read_text() == "VICTIM"
