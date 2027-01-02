@@ -815,6 +815,28 @@ def test_retry_non_dict_payload_returns_400(app):
     assert "payload must be an object" in resp.json()["detail"]
 
 
+def test_retry_of_a_disabled_trigger_returns_409_and_starts_no_run(app):
+    """The dashboard's Fire and Re-fire stop at Disable, as a webhook does."""
+    submitted: list[str] = []
+
+    async def _submit(name, _fn):
+        submitted.append(name)
+        return "run-1"
+
+    headers = {"Authorization": "Bearer secret"}
+    server.mcp._dispatcher_pool.submit = _submit  # type: ignore[attr-defined]
+    with TestClient(app) as client:
+        client.put("/trigger/deploy/status", json={"status": "disabled"}, headers=headers)
+        refused = client.post("/retry/deploy", json={"payload": {}}, headers=headers)
+        assert submitted == []
+        client.put("/trigger/deploy/status", json={"status": "active"}, headers=headers)
+        taken = client.post("/retry/deploy", json={"payload": {}}, headers=headers)
+    assert refused.status_code == 409
+    assert refused.json()["detail"] == "Trigger 'deploy' is disabled"
+    assert taken.status_code == 202
+    assert submitted == ["deploy"]
+
+
 def test_retry_queue_full_returns_429(app):
     """When the pool is saturated, /retry surfaces 429 from QueueFullError."""
     from osprey.dispatch.pool import QueueFullError

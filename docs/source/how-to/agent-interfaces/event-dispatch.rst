@@ -583,6 +583,10 @@ trigger, cancelling a run, clearing the run history, and enabling or disabling
 a trigger. There is no narrower per-trigger token. Hand it only to the web
 terminal and to the bridges that fire triggers.
 
+A disabled trigger starts no run from any source. **Fire** and **Re-fire** in the
+EVENTS panel are off for it, and the dispatcher refuses the request with 409.
+Enable the trigger first.
+
 The dispatcher records who asked, but it does not check it. A fire or re-fire
 made from the web terminal carries your account name, added by the terminal's
 panel proxy. The dispatcher stores it as ``owner`` on the trigger's history
