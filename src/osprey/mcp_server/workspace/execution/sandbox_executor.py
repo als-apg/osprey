@@ -251,6 +251,11 @@ def validate_sandbox_code(
 # ---------------------------------------------------------------------------
 # Wrapper generation
 # ---------------------------------------------------------------------------
+#: The kernel's CPU limits (cgroup v2, then v1). joblib opens them to count the
+#: usable cores, so scikit-learn's clustering fails where they are refused.
+_CPU_LIMIT_ROOTS = (Path("/sys/fs/cgroup/cpu.max"), Path("/sys/fs/cgroup/cpu"))
+
+
 def _python_environment_roots() -> tuple[Path, ...]:
     """The directories this interpreter, which also runs the child, imports from.
 
@@ -328,7 +333,11 @@ def _create_sandbox_wrapper(
         # fallback: that rule resolves to `<repo>/var` under the four-zone
         # layout, and a default here would let a caller that forgot to resolve
         # the root get the wrong answer silently rather than a TypeError.
-        read_roots=(project_root.resolve(), *_python_environment_roots()),
+        read_roots=(
+            project_root.resolve(),
+            *_python_environment_roots(),
+            *(root.resolve() for root in _CPU_LIMIT_ROOTS),
+        ),
         # Reads of any Python environment are allowed — this covers
         # site-packages, stdlib, and data files some packages install into the
         # venv's share/ directory (e.g. xyzservices used by bokeh).

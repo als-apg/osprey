@@ -504,6 +504,26 @@ class TestProjectAndThePythonEnvironment:
         assert f"DENIED: {_GUARD_PREFIX} write denied" in result.stdout, result.stderr
 
 
+class TestCpuLimitIsReadable:
+    """joblib opens the kernel's CPU limit before scikit-learn can cluster."""
+
+    @pytest.mark.skipif(
+        not Path("/sys/fs/cgroup/cpu.max").exists(), reason="needs a Linux cgroup v2 CPU limit"
+    )
+    def test_the_cpu_limit_can_be_read_and_not_written(self, sandbox: _Sandbox):
+        result = sandbox.run(
+            """
+            print("READ:", bool(open("/sys/fs/cgroup/cpu.max").read()))
+            try:
+                open("/sys/fs/cgroup/cpu.max", "w").close()
+            except PermissionError as exc:
+                print("DENIED:", exc)
+            """
+        )
+        assert "READ: True" in result.stdout, result.stderr
+        assert f"DENIED: {_GUARD_PREFIX} write denied" in result.stdout
+
+
 class TestPythonEnvironmentIsReadOnly:
     """An installed package can be read and imported, never changed.
 
