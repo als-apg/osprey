@@ -23,6 +23,7 @@ import asyncio
 import json
 import logging
 import os
+import site
 import sys
 import time
 import uuid
@@ -250,6 +251,18 @@ def validate_sandbox_code(
 # ---------------------------------------------------------------------------
 # Wrapper generation
 # ---------------------------------------------------------------------------
+def _python_environment_roots() -> tuple[Path, ...]:
+    """The directories this interpreter, which also runs the child, imports from.
+
+    Named as roots because they can lie below a directory the sandbox may
+    write: uv keeps interpreters and tools under ``~/.local/share/uv``, and the
+    user site is ``~/.local/lib``.
+    """
+    return tuple(
+        Path(root).resolve() for root in (sys.prefix, sys.base_prefix, site.getusersitepackages())
+    )
+
+
 def _create_sandbox_wrapper(
     user_code: str,
     execution_folder: Path,
@@ -268,8 +281,8 @@ def _create_sandbox_wrapper(
         with ``default_deny=True``): reads of the Python environment and the
         project tree are allowed, reads and writes under the execution folder,
         workspace, tempdir and the HOME cache dirs are allowed, everything else
-        raises ``PermissionError``; a project below the tempdir or a HOME cache
-        dir stays read-only; opening a ``.env`` file under
+        raises ``PermissionError``; the project and the Python environment stay
+        read-only below the tempdir or a HOME cache dir; opening a ``.env`` file under
         ``secret_roots`` or a ``/proc/<...>/environ`` or ``cmdline`` raises
         ``PermissionError`` for reads too, including a ``Path.read_text``
       - Binds ``_data_path`` to ``data_path`` when given, before the user code runs
@@ -300,10 +313,11 @@ def _create_sandbox_wrapper(
         )
 
     # Allowlist posture: only what a root names is reachable. ``read_roots``
-    # carries the project tree (readable data files, refused writes);
-    # ``permitted_roots`` carries the two zones sandboxed code may write. The
-    # nearest root decides, so the project stays read-only when it lies below
-    # one of the writable directories the child adds.
+    # carries the project tree and the Python environment (readable, refused
+    # writes); ``permitted_roots`` carries the two zones sandboxed code may
+    # write. The nearest root decides, so both stay read-only when they lie
+    # below one of the writable directories the child adds. An import that
+    # cannot save its bytecode carries on without it.
     # ``io.open`` is patched for write modes only, which closes
     # ``Path.write_text`` while leaving every pathlib *read* exactly as it is.
     fs_guard = render_fs_guard(
@@ -314,10 +328,10 @@ def _create_sandbox_wrapper(
         # fallback: that rule resolves to `<repo>/var` under the four-zone
         # layout, and a default here would let a caller that forgot to resolve
         # the root get the wrong answer silently rather than a TypeError.
-        read_roots=(project_root.resolve(),),
-        # Read-only access to the Python environment is always allowed — this
-        # covers site-packages, stdlib, and data files some packages install
-        # into the venv's share/ directory (e.g. xyzservices used by bokeh).
+        read_roots=(project_root.resolve(), *_python_environment_roots()),
+        # Reads of any Python environment are allowed — this covers
+        # site-packages, stdlib, and data files some packages install into the
+        # venv's share/ directory (e.g. xyzservices used by bokeh).
         bypass_prefixes=("site-packages", "lib/python", sys.prefix),
         patch_targets=SANDBOX_PATCH_TARGETS,
         write_modes_only_targets=SANDBOX_WRITE_MODES_ONLY_TARGETS,

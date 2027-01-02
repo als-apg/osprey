@@ -47,6 +47,7 @@ the public entry point, since its point is the real end-to-end render.
 
 import json
 import os
+import site
 import subprocess
 import sys
 import textwrap
@@ -501,6 +502,76 @@ class TestProjectAndThePythonEnvironment:
         assert target.read_text() == "original"
         assert "READ: original" in result.stdout
         assert f"DENIED: {_GUARD_PREFIX} write denied" in result.stdout, result.stderr
+
+
+class TestPythonEnvironmentIsReadOnly:
+    """An installed package can be read and imported, never changed.
+
+    What a plot writes there by itself is bytecode, and the import system
+    carries on without it when the write is refused.
+    """
+
+    _ATTEMPTS = (
+        "open(module, 'w').close()",
+        "module.write_text('changed')",
+        "module.unlink()",
+        "module.rename(module.with_name('taken.py'))",
+        "shutil.rmtree(module.parent)",
+        "(module.parent / 'planted.py').write_text('new')",
+    )
+
+    def _assert_unchanged(self, sandbox: _Sandbox, module: Path) -> None:
+        module.parent.mkdir(parents=True)
+        module.write_text("original")
+        for attempt in self._ATTEMPTS:
+            result = sandbox.run(
+                f"""
+                import shutil
+                module = Path({str(module)!r})
+                print("READ:", open(module).read())
+                try:
+                    {attempt}
+                    print("UNEXPECTED_CHANGE_ALLOWED")
+                except PermissionError as exc:
+                    print("DENIED:", exc)
+                """
+            )
+            assert module.exists(), attempt
+            assert module.read_text() == "original", attempt
+            assert sorted(p.name for p in module.parent.iterdir()) == [module.name], attempt
+            assert f"DENIED: {_GUARD_PREFIX}" in result.stdout, (attempt, result.stderr)
+            assert "READ: original" in result.stdout
+
+    def test_environment_outside_every_root(self, sandbox: _Sandbox, tmp_path: Path):
+        self._assert_unchanged(
+            sandbox, tmp_path / "venv" / "lib" / "python3.13" / "site-packages" / "pkg" / "mod.py"
+        )
+
+    @pytest.mark.parametrize("attribute", ["prefix", "base_prefix"])
+    def test_interpreter_installed_below_a_writable_directory(
+        self, sandbox: _Sandbox, monkeypatch: pytest.MonkeyPatch, attribute: str
+    ):
+        # uv keeps its interpreters and tools below ~/.local/share/uv.
+        installed = sandbox.home_dir / ".local" / "share" / "uv" / "installed"
+        monkeypatch.setattr(sys, attribute, str(installed))
+        self._assert_unchanged(sandbox, installed / "lib" / "python3.13" / "pkg" / "mod.py")
+
+    def test_user_site_packages(self, sandbox: _Sandbox, monkeypatch: pytest.MonkeyPatch):
+        user_site = sandbox.home_dir / ".local" / "lib" / "python3.13" / "site-packages"
+        monkeypatch.setattr(site, "getusersitepackages", lambda: str(user_site))
+        self._assert_unchanged(sandbox, user_site / "pkg" / "mod.py")
+
+    def test_a_package_without_bytecode_still_imports(self, sandbox: _Sandbox, tmp_path: Path):
+        package = tmp_path / "venv" / "lib" / "python3.13" / "site-packages"
+        package.mkdir(parents=True)
+        (package / "uncompiled_module.py").write_text("VALUE = 42\n")
+        sandbox.env["PYTHONPATH"] = str(package)
+        sandbox.env.pop("PYTHONDONTWRITEBYTECODE", None)
+        sandbox.env.pop("PYTHONPYCACHEPREFIX", None)
+        result = sandbox.run("import uncompiled_module\nprint('VALUE:', uncompiled_module.VALUE)")
+        assert result.success, result.stderr
+        assert "VALUE: 42" in result.stdout
+        assert not (package / "__pycache__").exists()
 
 
 class TestWritableDirectoryInsideTheProject:

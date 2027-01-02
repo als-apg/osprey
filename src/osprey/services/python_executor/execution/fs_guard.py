@@ -22,7 +22,8 @@ Two postures, spelled precisely:
 
 ``default_deny=True`` (sandbox)
     Reads are allowed under ``bypass_prefixes`` (the Python environment) and
-    under ``read_roots`` (the project tree — readable data, refused writes).
+    under ``read_roots`` (the project tree and the interpreter's own
+    directories — readable, refused writes).
     Reads *and* writes are allowed under ``permitted_roots``. Everything else
     raises ``PermissionError``. Where a read root and a permitted root both
     hold a path, the nearest one decides a write: a project below a writable
@@ -309,11 +310,9 @@ def render_fs_guard(
     :param protected_roots: Denylist posture only — writes landing here are
         refused.
     :param read_roots: Allowlist posture only — readable, writes refused
-        unless a permitted root lies nearer to the path. Checked ahead of the
-        bypass markers.
+        unless a permitted root lies nearer to the path.
     :param bypass_prefixes: Markers matched by *containment* against the
-        resolved path; a hit allows the call in any mode, except a write a
-        read root refuses. The sandbox passes
+        resolved path; a hit allows a read and never a write. The sandbox passes
         ``('site-packages', 'lib/python', sys.prefix)``, which mixes substring
         markers with a true prefix — containment subsumes both, and the only
         paths it additionally admits embed the venv prefix mid-path.
@@ -673,15 +672,16 @@ def render_fs_guard(
                 # Not a filesystem path at all. Nothing to refuse.
                 return
             if is_write:
-                # Ahead of the bypass markers and the permitted roots, so
-                # neither carves a protected path back out.
+                # Ahead of the permitted roots, so none carves a protected
+                # path back out.
                 _osprey_fs_protected_check(path, contains)
                 if _OSPREY_FS_DEFAULT_DENY:
                     _osprey_fs_read_root_check(path, contains)
-            path_str = str(path)
-            for _marker in _OSPREY_FS_BYPASS:
-                if _marker and _marker in path_str:
-                    return
+            else:
+                path_str = str(path)
+                for _marker in _OSPREY_FS_BYPASS:
+                    if _marker and _marker in path_str:
+                        return
             if _osprey_fs_under(path, _OSPREY_FS_PERMITTED):
                 return
             if _OSPREY_FS_DEFAULT_DENY:
