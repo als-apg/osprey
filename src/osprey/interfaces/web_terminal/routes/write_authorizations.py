@@ -25,8 +25,11 @@ posture route's envelope, ``{detail: {reason, phrase?, ceiling?}}``:
   this terminal's own connector, steps, expiry, lease, holder, label, the
   completion the run will perform, and that a write the limits refuse still
   costs its step; plus the locks that would refuse the approval.
-* ``POST /api/terminal/write-authorizations`` ``{request_id, session_id?}`` —
-  approve. Shaped like ``POST /api/terminal/posture``:
+* ``POST /api/terminal/write-authorizations`` ``{request_id, view_id, session_id?}`` —
+  approve, on the card that carried ``view_id``: a card from before the login's
+  record last changed, by a stop or otherwise, approves nothing, and neither
+  does one whose request the program has written again since. Shaped like
+  ``POST /api/terminal/posture``:
   the login is the acting identity, the login's ceiling is checked (``tier_caps`` for ``never`` or
   ``unknown``), then the locks no gesture lifts (``tier_never``,
   ``readonly_run``), then every channel against its limits on the target (422
@@ -59,6 +62,8 @@ Every gesture files one audit line, as the posture route's do.
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import logging
 import os
 import re
@@ -72,6 +77,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
+from osprey import control_view
 from osprey import write_authorization as approval
 from osprey.interfaces.web_terminal.config_view import (
     TIER_UNKNOWN,
@@ -104,6 +110,25 @@ REASON_ALREADY_APPROVED = "already_approved"
 REASON_ALREADY_ANSWERED = "already_answered"
 REASON_NOT_TAKEN = "not_taken"
 REASON_GRANT_MISSING = "authorization_missing"
+#: The word the switch route refuses with for the same cause.
+REASON_STOPPED_SINCE = "stopped_since"
+REASON_REQUEST_CHANGED = "request_changed"
+
+#: An approval on a card from before the record last changed.
+CARD_OUTDATED_PHRASE = (
+    "This card is out of date, for example because of a stop. Nothing was approved. "
+    "Select the request again to review it."
+)
+#: An approval of a request that is not the one the card showed.
+REQUEST_CHANGED_PHRASE = (
+    "The program changed this request after the card was read. Nothing was approved. "
+    "Select the request again to review it."
+)
+#: An approval that such a change overtook while it was being written.
+APPROVAL_WITHDRAWN_PHRASE = (
+    "A change arrived during the approval, for example a stop, so the approval was withdrawn. "
+    "The program must ask again."
+)
 
 #: How long reading the current values for a card or an approval may take, in
 #: all: a machine that does not answer leaves them without values, not waiting.
@@ -120,10 +145,12 @@ _ENVELOPE_FIELDS = frozenset({"phrase", "ceiling"})
 
 
 class ApproveRequest(BaseModel):
-    """``POST /api/terminal/write-authorizations``: which request, from which session."""
+    """``POST /api/terminal/write-authorizations``: which request, on which view of it."""
 
     request_id: str
     session_id: str | None = None
+    #: The card's ``view_id``, sent back as it was.
+    view_id: str | None = None
 
 
 class RevokeRequest(BaseModel):
@@ -206,6 +233,7 @@ class _Facts:
     config: Any
     configured: tuple[str, ...]
     ceiling: str
+    view_id: str | None
     lock: posture_store.WriteVerdict | None = None
     request: wa.WriteRequest | None = None
     request_problem: str | None = None
@@ -251,6 +279,16 @@ def _read_request(request_id: str) -> tuple[wa.WriteRequest | None, str | None]:
         return None, REASON_REQUEST_UNREADABLE
 
 
+def _request_digest(request: wa.WriteRequest) -> str:
+    """The name of what *request* asks for: every field of it.
+
+    A holder can write its request file again under the same id. The card's
+    ``view_id`` is the record's and this one, joined by a dot.
+    """
+    text = json.dumps(request.to_payload(), sort_keys=True)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def _declined_phrase(grant: wa.Grant | None) -> str | None:
     """``Declined by <login>.`` for a declined request's grant; ``None`` for any other."""
     by = approval.declined_by(grant)
@@ -279,6 +317,7 @@ def _configured_targets(config_path: Path | None) -> tuple[str, ...]:
 
 def _facts(config_path: Path | None, request_id: str) -> _Facts:
     """Render, ceiling, locks and the request. BLOCKING."""
+    seen = control_view.view_id()  # before everything else a card shows
     login = acting_identity()
     config = rendered_config(config_path)
     section = section_of(config)
@@ -287,6 +326,7 @@ def _facts(config_path: Path | None, request_id: str) -> _Facts:
         config=config,
         configured=posture_routes._configured_target_names(section),
         ceiling=login_tier(section, login),
+        view_id=seen,
     )
     facts.request, facts.request_problem = _read_request(request_id)
     if facts.request is None:
@@ -469,6 +509,7 @@ async def get_write_request(request_id: str, request: Request):
         current=current,
     )
     body = approval.card(facts.request, checks, current=current)
+    body["view_id"] = facts.view_id and f"{facts.view_id}.{_request_digest(facts.request)}"
     refusal = None
     if facts.request.target not in facts.configured:
         refusal = {"reason": posture_routes.POSTURE_REASON_UNKNOWN_TARGET}
@@ -491,11 +532,16 @@ async def approve_write_authorization(body: ApproveRequest, request: Request):
     * **400** ``invalid_session_id``, ``invalid_request_id``, ``unknown_target``.
     * **404** ``request_missing``; **422** ``request_unreadable``.
     * **403** ``owner_mismatch`` — the request names another login.
+    * **409** ``request_changed`` with ``phrase`` — the request is not the one
+      the card showed: the program wrote it again.
     * **403** ``tier_caps`` with ``ceiling`` — the login's ceiling is
       ``never`` or ``unknown``; ``tier_never`` / ``readonly_run`` with
       ``phrase`` — a lock no gesture lifts.
     * **503** ``limits_unavailable``; **422** ``writes_refused`` /
       ``not_writable`` / ``not_numeric`` / ``outside_limits`` with ``phrase``.
+    * **409** ``stopped_since`` with ``phrase`` — the login's record was written
+      after the card was read, by a stop or otherwise; **422** ``page_outdated``
+      with ``phrase`` — no ``view_id`` at all.
     * **409** ``auth_overlap`` (another program holds a channel of it),
       ``already_approved``, ``already_answered`` with ``phrase`` (declined
       already); **410** ``auth_expired``.
@@ -528,6 +574,9 @@ async def approve_write_authorization(body: ApproveRequest, request: Request):
     wanted = facts.request
     if wanted.owner != login:
         raise refuse(403, REASON_OWNER_MISMATCH)
+    record_seen, _, request_seen = (body.view_id or "").partition(".")
+    if body.view_id is not None and request_seen != _request_digest(wanted):
+        raise refuse(409, REASON_REQUEST_CHANGED, phrase=REQUEST_CHANGED_PHRASE)
     # Judged on the one parsed request the grant is then issued from, so
     # nothing the holder writes after this read reaches the grant.
     if wanted.target not in facts.configured:
@@ -551,7 +600,20 @@ async def approve_write_authorization(body: ApproveRequest, request: Request):
         raise refuse(status, problem.reason, phrase=problem.detail)
 
     try:
-        grant = await run_in_threadpool(lambda: wa.approve_request(wanted, surface="chip"))
+        grant = await run_in_threadpool(
+            lambda: approval.approve_on_view(wanted, seen=record_seen or None, surface="chip")
+        )
+    except approval.ViewOutdated as exc:
+        if exc.withdrawn:
+            posture_routes._push_control_context(app)
+            raise refuse(409, REASON_STOPPED_SINCE, phrase=APPROVAL_WITHDRAWN_PHRASE) from exc
+        if "view_id" not in body.model_fields_set:
+            raise refuse(
+                422,
+                posture_routes.REASON_PAGE_OUTDATED,
+                phrase=posture_routes.PAGE_OUTDATED_PHRASE,
+            ) from exc
+        raise refuse(409, REASON_STOPPED_SINCE, phrase=CARD_OUTDATED_PHRASE) from exc
     except wa.AuthorizationRefused as exc:
         status = {"auth_overlap": 409, "auth_expired": 410}.get(exc.reason, 503)
         phrase = refusal_phrase(exc.reason)

@@ -168,10 +168,9 @@ import { AGENT_ACTIVITY_FRAME } from './activity-format.js';
  * @property {{state: string, at?: string}|null} last_posture_realign
  * @property {{start: string|null, start_refused: string|null, detail: string}|null} [no_target]
  *   set while the login has no control target (its record is outside its own targets)
- * @property {string|null} switch_epoch  the login's switch epoch as read, a
- *   decimal string kept opaque (nanoseconds exceed a JS number's exact range);
- *   a turn-on carries it back unchanged so a stop that landed since refuses it
- *   (C-POST)
+ * @property {string|null} view_id  which write of the login's record this is,
+ *   opaque; a turn-on carries it back unchanged, so a stop that landed since
+ *   refuses it (C-POST)
  * @property {boolean} any_armed  whether any machine's switch is armed for this
  *   login — what enables "Turn all writes off"
  * @property {number} [write_requests_waiting]  how many programs' write
@@ -511,9 +510,8 @@ function onChipClick() {
  * the body itself and unwraps the sentence.
  *
  * A refusal keeps its status and its `detail` beside the sentence: the posture
- * route answers `{detail: {reason, phrase?, epoch?, stamped?, taken?}}`, and a
- * stamped 409 is retried with the epoch it carries, which a message alone
- * could not say.
+ * route answers `{detail: {reason, phrase?, taken?}}`, and what a gesture does
+ * next follows from the reason, which a message alone could not say.
  *
  * @param {string} path
  * @param {{method?: string, json?: any, signal?: AbortSignal}} [opts]
@@ -558,56 +556,39 @@ export class TargetRequestError extends Error {
 /* ---- the switch gesture (C-POST) ---- */
 
 /**
- * What a turn-on a stop overtook says. The 409 carries no phrase of its own:
+ * What a turn-on made on an old view says. The 409 carries no phrase of its own:
  * it is an answer about the request, and the operator is owed the next step.
  */
 export const STOPPED_SINCE_SENTENCE =
-  'Writes were turned off after this turn-on began — nothing was turned on. Click again to turn them on.';
+  'This view was out of date, for example because of a stop. Nothing was turned on. Click again to turn writes on.';
 
 /**
- * POST one switch gesture: `{session_id, target, state, epoch, waived}`, where
- * `epoch` is the `switch_epoch` string the chip read (`null` when it read none),
- * sent back exactly as read: it is never turned into a number. `waived` says the
- * confirm was skipped; the route refuses it on a move no confirm may be skipped
- * for.
+ * POST one switch gesture: `{session_id, target, state, view_id, waived}`, where
+ * `view_id` is the one of the view the operator clicked on, sent back exactly as
+ * read (`null` when it read none). `waived` says the confirm was skipped; the
+ * route refuses it on a move no confirm may be skipped for.
  *
- * A 409 that says it just STAMPED the record's first epoch is retried once
- * with that epoch and the same `waived` — the route never retries itself. Any
- * other 409 is a stop that landed after the gesture began, and is thrown: a
- * turn-on never silently re-arms after a stop.
+ * Nothing here repeats a refused gesture: a turn-on never silently re-arms
+ * after a stop.
  * @param {string|null} sessionId
  * @param {string} target  a configured target name, or `all` (off only)
  * @param {'off'|'asked'|'allowed'} position
- * @param {string|null} epoch
+ * @param {string|null} viewId
  * @param {boolean} [waived]
- * @returns {Promise<any>} the route's `{target, state, switch_epoch}`
- * @throws {TargetRequestError} the refusal, after at most one retry
+ * @returns {Promise<any>} the route's `{target, state}`
+ * @throws {TargetRequestError} the refusal
  */
-export async function postSwitch(sessionId, target, position, epoch, waived = false) {
-  /** @param {string|null} at */
-  const send = (at) =>
-    targetRequest('/api/terminal/posture', {
-      method: 'POST',
-      json: { session_id: sessionId, target, state: position, epoch: at, waived },
-    });
-  try {
-    return await send(epoch);
-  } catch (err) {
-    const detail = err instanceof TargetRequestError ? err.detail : null;
-    const stamped =
-      err instanceof TargetRequestError &&
-      err.status === 409 &&
-      detail?.stamped === true &&
-      typeof detail.epoch === 'string';
-    if (!stamped) throw err;
-    return send(detail.epoch);
-  }
+export function postSwitch(sessionId, target, position, viewId, waived = false) {
+  return targetRequest('/api/terminal/posture', {
+    method: 'POST',
+    json: { session_id: sessionId, target, state: position, view_id: viewId, waived },
+  });
 }
 
 /**
  * The sentence a refused switch gesture shows, and whether the confirm that
- * raised it should close. The route's `phrase` wins; a 409 is a stop that
- * overtook the gesture (the dialog's question no longer holds); a 503 on a
+ * raised it should close. The route's `phrase` wins; a 409 is a gesture on an
+ * old view (the dialog's question no longer holds); a 503 on a
  * stop is the stop sentence even with no phrase — the one thing the operator
  * must not miss is that writes are still on.
  * @param {unknown} err

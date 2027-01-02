@@ -6,11 +6,12 @@ import asyncio
 import json
 import logging
 import os
-import re
+import threading
 import time
 import uuid
-from collections.abc import Callable, Mapping, Sequence
-from contextlib import suppress
+from collections import Counter
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
@@ -19,9 +20,10 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 import yaml
 from fastapi import APIRouter, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel, StrictBool, field_validator
+from pydantic import BaseModel, StrictBool
 from starlette.concurrency import run_in_threadpool
 
+from osprey import control_view
 from osprey.agent_runner.clean_env import add_panel_token
 from osprey.agent_runner.launcher import NoConversationWatch, build_session_argv
 from osprey.audit.posture import OSPREY_AGENT_DATA_ROOT
@@ -106,21 +108,12 @@ SWITCH_OFF = control_context.SWITCH_POSITIONS[0]
 _POSITION_RANK = {position: rank for rank, position in enumerate(control_context.SWITCH_POSITIONS)}
 
 
-#: The one spelling of a switch epoch on the wire: a canonical decimal string.
-_WIRE_EPOCH = re.compile(r"0|[1-9][0-9]{0,19}")
-
-#: What a turn-on whose ``epoch`` is not that spelling is told (422).
-EPOCH_FORMAT_PHRASE = "epoch must be the switch_epoch string the posture read returned, or null"
-
-
-def wire_epoch(epoch: int | None) -> str | None:
-    """A record's ``switch_epoch`` as the posture API carries it: a decimal string.
-
-    The record keeps integer nanoseconds, which exceed the 2**53 a browser's
-    JSON numbers hold exactly; a number would come back rounded and every
-    turn-on would read as overtaken by a stop. A string travels unchanged.
-    """
-    return None if epoch is None else str(epoch)
+#: A turn-on or an approval that carries no ``view_id`` at all (422): the page
+#: was opened before the terminal asked for one.
+REASON_PAGE_OUTDATED = "page_outdated"
+PAGE_OUTDATED_PHRASE = (
+    "This page was opened before the terminal was updated. Nothing was changed; reload the page."
+)
 
 
 class PostureRequest(BaseModel):
@@ -128,10 +121,9 @@ class PostureRequest(BaseModel):
 
     ``state`` is a ``Literal`` so an unknown value is a 422 naming the field
     before any handler code runs: it decides whether a machine moves, and a
-    silent coercion would be the worst failure here. ``epoch`` is the
-    ``switch_epoch`` the chip read, or ``null`` when it read none, as the
-    decimal string the read returned (see :func:`wire_epoch`): a number is a
-    422, never coerced.
+    silent coercion would be the worst failure here. ``view_id`` is the one the
+    chip read, sent back as it was, or ``null`` when it read none: a widening
+    needs it, a stop and a narrowing do not.
 
     ``target`` names one configured control target, or :data:`ALL_TARGETS`
     (only with ``off``). A plain string for the reason given on
@@ -144,15 +136,8 @@ class PostureRequest(BaseModel):
     session_id: str | None = None
     target: str
     state: Literal["off", "asked", "allowed"]
-    epoch: str | None = None
+    view_id: str | None = None
     waived: StrictBool = False
-
-    @field_validator("epoch", mode="before")
-    @classmethod
-    def _epoch_is_a_decimal_string(cls, value: Any) -> Any:
-        if value is None or (isinstance(value, str) and _WIRE_EPOCH.fullmatch(value)):
-            return value
-        raise ValueError(EPOCH_FORMAT_PHRASE)
 
 
 class TargetRequest(BaseModel):
@@ -1947,7 +1932,7 @@ POSTURE_REASON_INVALID_SESSION = "invalid_session_id"
 _TURN_ON_LOCKS = frozenset({"readonly_run", "tier_never"})
 
 #: The optional keys a posture refusal may carry beside ``reason`` (C-POST).
-_POSTURE_REFUSAL_FIELDS = frozenset({"phrase", "epoch", "stamped", "taken", "ceiling"})
+_POSTURE_REFUSAL_FIELDS = frozenset({"phrase", "taken", "ceiling"})
 
 
 @dataclass(frozen=True)
@@ -1955,9 +1940,9 @@ class _PostureRequestFacts:
     """Everything ``POST /api/terminal/posture`` decides on before it writes.
 
     Read in one worker-thread hop: the render parse, the record and a
-    widening's lock verdict and ceiling. The switch write itself is a second
-    hop and is a compare-and-swap on the record, so nothing decided here can be
-    overtaken by a stop that lands in between.
+    widening's lock verdict and ceiling. The switch write is a second hop
+    (:func:`_move_switch`), which compares the person's view with the record
+    again, so a stop that lands in between refuses the widening.
     """
 
     #: Target names this render configures — the 400's vocabulary.
@@ -1968,6 +1953,8 @@ class _PostureRequestFacts:
     lock: posture_store.WriteVerdict | None
     #: Where the machine stands now; ``None`` for all-off or an unreadable record.
     before: str | None = None
+    #: The target the record is on; ``None`` without a usable record.
+    control_target: str | None = None
     #: The login's ceiling (:func:`~osprey.interfaces.web_terminal.config_view.login_tier`)
     #: for a widening, else ``None``.
     ceiling: str | None = None
@@ -2015,8 +2002,77 @@ def _posture_post_facts(
         record_status=status,
         lock=lock,
         before=before,
+        control_target=None if record is None else record.target,
         ceiling=ceiling,
     )
+
+
+class _Stops:
+    """The stops this terminal writes, counted so a move can tell one overtook it.
+
+    Counting waits for nothing, so it never holds a stop up.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._begun: Counter[str] = Counter()
+        self._ended: Counter[str] = Counter()
+
+    @contextmanager
+    def writing(self, target: str) -> Iterator[None]:
+        """Count one stop of *target*, or of all, around its write."""
+        with self._lock:
+            self._begun[target] += 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._ended[target] += 1
+
+    def begun(self, target: str) -> int:
+        """How many stops that reach *target* have begun."""
+        with self._lock:
+            return self._begun[target] + self._begun[ALL_TARGETS]
+
+    def ended(self, target: str) -> int:
+        """How many stops that reach *target* have ended."""
+        with self._lock:
+            return self._ended[target] + self._ended[ALL_TARGETS]
+
+
+_stops = _Stops()
+
+
+def _move_switch(
+    target: str, state: Literal["off", "asked", "allowed"], seen: str | None, control_target: str
+) -> control_context.ControlContext | None:
+    """Write the person's move, a widening only on the view *seen*. BLOCKING.
+
+    A view that is not current goes in with no epoch, which is what the writer
+    refuses a widening for and lets a narrowing pass with. A stop is written at
+    once, with nothing read or compared before it.
+
+    The writer takes the record lock after the view was compared, and a stop
+    can land between the two. When one of this terminal's stops was under way
+    during the move, the machine is turned off again and the move refused. A
+    stop from another terminal of the same login is not seen here.
+
+    Raises:
+        StoppedSince: The view was old, or a stop overtook the move.
+        As :func:`~osprey.control_view.epoch_if_current` and
+        :func:`~osprey_connectors.control_context.set_switch`.
+    """
+    targets: Sequence[str] | Literal["all"] = ALL_TARGETS if target == ALL_TARGETS else [target]
+    if state == SWITCH_OFF:
+        with _stops.writing(target):
+            return control_context.set_switch(targets, state)
+    ended = _stops.ended(target)
+    epoch = control_view.epoch_if_current(seen, control_target)
+    stored = control_context.set_switch(targets, state, epoch=epoch)
+    if stored is not None and _stops.begun(target) != ended:
+        control_context.set_switch(targets, SWITCH_OFF)
+        raise control_context.StoppedSince(epoch=stored.switch_epoch)
+    return stored
 
 
 def _posture_gesture(login: str, target: str, before: str | None, to: str, waived: bool) -> str:
@@ -2043,8 +2099,8 @@ def _refuse_posture(
 ) -> HTTPException:
     """File one refusal line for a posture gesture and build its C-POST answer.
 
-    The posture route's own envelope, ``{detail: {reason, phrase?, epoch?,
-    stamped?, taken?, ceiling?}}`` — never the target route's ``{error, message}``, which
+    The posture route's own envelope, ``{detail: {reason, phrase?, taken?,
+    ceiling?}}`` — never the target route's ``{error, message}``, which
     :func:`_refuse_gesture` keeps. Returned rather than raised, like that
     helper, so the control flow visibly leaves at the caller's ``raise``.
 
@@ -2056,15 +2112,12 @@ def _refuse_posture(
         raise TypeError(f"Not a C-POST refusal field: {sorted(unknown)}")
     from osprey.audit.envelope import DECISION_REFUSED
 
-    audit = f"{gesture} outcome={reason}"
-    if "epoch" in fields:
-        audit += f" epoch={fields['epoch']} stamped={str(fields.get('stamped')).lower()}"
     _record_control_gesture(
         session_key,
         subject=AUDIT_SUBJECT_POSTURE_SET,
         decision=DECISION_REFUSED,
         reason=reason,
-        detail=audit,
+        detail=f"{gesture} outcome={reason}",
     )
     return HTTPException(status_code=status_code, detail={"reason": reason, **fields})
 
@@ -2129,8 +2182,8 @@ async def set_terminal_posture(body: PostureRequest, request: Request):
     **Nothing is respawned**: every write path reads the switch at write time.
 
     A move is a **widening** when it ranks above where the machine stands; only
-    a widening meets the 403s and the epoch. The ladder, in order (every non-200
-    is ``{detail: {reason, ...}}``):
+    a widening meets the 403s and the ``view_id``. The ladder, in order (every
+    non-200 is ``{detail: {reason, ...}}``):
 
     * **400** ``invalid_session_id`` (a session id outside the key grammar),
       ``bulk_on_refused`` (``all`` with anything but ``off``), ``unknown_target``.
@@ -2142,16 +2195,11 @@ async def set_terminal_posture(body: PostureRequest, request: Request):
     * **503** — no usable record: a stop answers ``not_taken`` with
       :data:`STOP_NOT_TAKEN_PHRASE`, any other move ``record_unavailable``; a
       record that could not be written answers ``not_taken`` (``taken: false``).
-    * **409** ``stopped_since`` with ``epoch`` and ``stamped`` — the widening's
-      epoch is not the record's. A null epoch is sent as ``0``, so an
-      epoch-less record is stamped and the chip retries once with ``epoch``.
-      The server never retries.
-    * **422** — ``epoch`` is neither null nor a decimal string
-      (:data:`EPOCH_FORMAT_PHRASE`).
-    * **200** ``{target, state, switch_epoch}``.
-
-    Every epoch on this route, in and out, is a decimal string
-    (:func:`wire_epoch`); it is compared as an integer only here.
+    * **409** ``stopped_since`` — the record was written after the view the
+      widening was made on, by a stop or otherwise. Nobody repeats it but the
+      person, on the view the chip reads next.
+    * **422** ``page_outdated`` with ``phrase`` — a widening with no ``view_id``.
+    * **200** ``{target, state}``.
 
     Every outcome files one audit line (:func:`_posture_gesture`) and the
     outcome; a session-less gesture is the Lab bar's surface.
@@ -2209,30 +2257,29 @@ async def set_terminal_posture(body: PostureRequest, request: Request):
     if facts.record_status != "ok":
         raise _posture_not_taken(session_id, gesture=gesture, state=body.state, record_missing=True)
 
-    targets: Sequence[str] | Literal["all"] = (
-        ALL_TARGETS if body.target == ALL_TARGETS else [body.target]
-    )
-    # A chip that read no epoch sends null; 0 is never a record's epoch, so the
-    # sentinel reaches ``set_switch``'s stamping branch on an epoch-less record.
-    epoch = 0 if body.epoch is None else int(body.epoch)
     try:
         stored = await run_in_threadpool(
-            partial(control_context.set_switch, targets, body.state, epoch=epoch)
+            _move_switch, body.target, body.state, body.view_id, cast(str, facts.control_target)
         )
     except control_context.StoppedSince as exc:
         if exc.epoch is None:  # the record went away after the status read
             raise _posture_not_taken(
                 session_id, gesture=gesture, state=body.state, record_missing=True
             ) from exc
-        if exc.stamped:
-            _push_control_context(app)
+        if "view_id" not in body.model_fields_set:
+            raise _refuse_posture(
+                session_id,
+                status_code=422,
+                gesture=gesture,
+                reason=REASON_PAGE_OUTDATED,
+                phrase=PAGE_OUTDATED_PHRASE,
+            ) from exc
         raise _refuse_posture(
-            session_id,
-            status_code=409,
-            gesture=gesture,
-            reason=exc.reason,
-            epoch=wire_epoch(exc.epoch),
-            stamped=exc.stamped,
+            session_id, status_code=409, gesture=gesture, reason=exc.reason
+        ) from exc
+    except control_context.RecordUnavailable as exc:  # it broke after the status read
+        raise _posture_not_taken(
+            session_id, gesture=gesture, state=body.state, record_missing=True
         ) from exc
     except ValueError as exc:  # a name the switch vocabulary does not know
         raise _refuse_posture(
@@ -2258,11 +2305,7 @@ async def set_terminal_posture(body: PostureRequest, request: Request):
         detail=f"{gesture} outcome=switch_set",
     )
     logger.info("Switch %s for %s by %s", body.state, body.target, login)
-    return {
-        "target": body.target,
-        "state": body.state,
-        "switch_epoch": wire_epoch(stored.switch_epoch),
-    }
+    return {"target": body.target, "state": body.state}
 
 
 # ── The control-target roster the header chip renders ────────────────────────
@@ -2935,10 +2978,10 @@ def _posture_view(
 
     **One resolution for what this function reads itself.** The record is read
     once here and every fact this body draws from it — the target, the
-    generation, the switch, its epoch, ``last_switch``, the owner — comes from
-    that one read; the fleet is listed once and the server rows, the
-    reachability and the display metadata all come from that one listing. The
-    render is read once and memoized by ``config.yml``'s signature besides
+    generation, the switch, ``last_switch``, the owner — comes from that one
+    read, with ``view_id`` taken before it; the fleet is listed once and the
+    server rows, the reachability and the display metadata all come from that
+    one listing. The render is read once and memoized by ``config.yml``'s signature besides
     (:func:`~osprey.interfaces.web_terminal.config_view.rendered_config`).
 
     **The write columns are the verdict's.** Each row carries
@@ -2958,6 +3001,7 @@ def _posture_view(
     config = rendered_config(config_path)
     derive_path = str(config_path) if config_path else None
     section = section_of(config)
+    seen = control_view.view_id()
     record, record_status = control_context.read_record_status()
     reports = _live_reports()
     login = acting_identity()
@@ -3047,7 +3091,7 @@ def _posture_view(
         # ``write_reason``: an operator must not be told the deployment is
         # read-only when a record simply failed to resolve.
         "readonly_run": readonly_run,
-        "switch_epoch": None if record is None else wire_epoch(record.switch_epoch),
+        "view_id": None if record is None else seen,
         # The programs' requests that wait on this login's approval: the
         # sidebar's count, and what the approve card lists.
         "write_requests_waiting": requests_waiting,
@@ -3140,9 +3184,9 @@ async def get_terminal_posture(request: Request, session_id: str | None = None):
       all.
     * ``readonly_run`` — the whole deployment was started read-only. Stated
       outright, so a client never has to infer it from the rows' reasons.
-    * ``switch_epoch`` — the record's epoch as a decimal string, which the chip
-      sends back unchanged with a turn-on (C-POST); ``null`` for no record or an
-      epoch-less one.
+    * ``view_id`` — which write of the record this answer shows, opaque; the
+      chip sends it back unchanged with a turn-on (C-POST). ``null`` for no
+      usable record.
     * ``write_requests_waiting`` — how many programs' write-authorization
       requests wait on this login's approval: named its owner, not approved
       or declined, not expired. The sidebar shows the count; the requests are

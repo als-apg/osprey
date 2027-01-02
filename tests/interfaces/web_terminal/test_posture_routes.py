@@ -11,14 +11,14 @@ What the tests below pin:
   a ``never`` tier (an app render is one), a read-only run, or a position above
   the login's ceiling; a narrowing or a stop is never refused for those, for a
   follower terminal, or for a run in flight.
-* **The epoch is a compare-and-swap on widenings.** A chip that read no epoch
-  sends null; an epoch-less record is stamped and answers 409 ``stamped``, the
-  retry lands; a widening that raced a stop stays off. A narrowing ignores it.
+* **A widening counts only on a current view.** It carries the ``view_id`` it
+  was made on; any later write of the record, a stop of one machine included,
+  refuses it 409. A stop and a narrowing need no view.
 * **No usable record is a 503, never a 409 loop or a 200** — and a stop that
   did not take says writes are still on, never that they are refused.
 * **One envelope, one audit line.** Every non-200 is exactly
-  ``{detail: {reason, phrase?, epoch?, stamped?, taken?, ceiling?}}``, and every
-  outcome files one ledger line.
+  ``{detail: {reason, phrase?, taken?, ceiling?}}``, and every outcome files one
+  ledger line.
 * **Runs keep what they started with; off reaches them.** A turn-on lands
   while a sandbox run is going and that run's next write stays pinned; the
   next run writes; a stop refuses the running sandbox's next write.
@@ -38,6 +38,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 import yaml
 
+from osprey import control_view
 from osprey.audit import posture as audit_posture
 from osprey.deployment.web_terminals.login_tiers import LOGIN_TIERS_KEY
 from osprey.interfaces.web_terminal import config_view, control_context_owner
@@ -81,7 +82,7 @@ STOP_SENTENCE = (
 )
 
 #: Every key a C-POST refusal may carry.
-ENVELOPE_KEYS = {"reason", "phrase", "epoch", "stamped", "taken", "ceiling"}
+ENVELOPE_KEYS = {"reason", "phrase", "taken", "ceiling"}
 
 
 # -- render shapes ----------------------------------------------------------
@@ -204,12 +205,6 @@ def epoch_now():
     return None if record is None else record.switch_epoch
 
 
-def wire_now():
-    """The record's epoch as the route carries it: a decimal string, or ``None``."""
-    epoch = epoch_now()
-    return None if epoch is None else str(epoch)
-
-
 def make_epochless():
     """Rewrite the record with no ``switch_epoch``, as a file from before epochs."""
     path = control_context.record_path()
@@ -219,11 +214,17 @@ def make_epochless():
     control_context.invalidate_cache()
 
 
+def read_view(client):
+    """The ``view_id`` a page that reads now would act on."""
+    return client.get("/api/terminal/posture").json()["view_id"]
+
+
 def post_switch(
-    client, *, session_id=SESSION_A, target="standin", state="asked", epoch="read", waived=None
+    client, *, session_id=SESSION_A, target="standin", state="asked", view="read", waived=None
 ):
-    """POST C-POST's body. ``epoch="read"`` sends the record's epoch, as the chip does."""
-    body = {"target": target, "state": state, "epoch": wire_now() if epoch == "read" else epoch}
+    """POST C-POST's body. ``view="read"`` acts on the record as it is now."""
+    seen = control_view.view_id() if view == "read" else view
+    body = {"target": target, "state": state, "view_id": seen}
     if waived is not None:
         body["waived"] = waived
     if session_id is not None:
@@ -232,13 +233,8 @@ def post_switch(
 
 
 def turn_on(client, target="standin", state="asked", **kwargs):
-    """The chip's widening: send the epoch read, retry once when the 409 stamped."""
-    response = post_switch(client, target=target, state=state, **kwargs)
-    if response.status_code == 409 and response.json()["detail"]["stamped"]:
-        response = post_switch(
-            client, target=target, state=state, epoch=response.json()["detail"]["epoch"]
-        )
-    return response
+    """The chip's widening, on the record as it is now."""
+    return post_switch(client, target=target, state=state, **kwargs)
 
 
 def assert_envelope(response, status, **expected):
@@ -289,16 +285,6 @@ class TestGrammar:
         response = post_switch(client, state=bad)
         assert response.status_code == 422
         assert isinstance(response.json()["detail"], list)
-
-    @pytest.mark.parametrize(
-        "bad", [True, 5, 1.5, [], "", "-1", "+1", "01", "1e3", " 5", "5 ", "0x1f", "1" * 21]
-    )
-    def test_the_epoch_is_a_decimal_string_or_null(self, client, bad):
-        """Never coerced: a number, ``true`` or any other spelling is a 422 that says so."""
-        response = post_switch(client, epoch=bad)
-        assert response.status_code == 422, response.text
-        assert websocket_routes.EPOCH_FORMAT_PHRASE in response.text
-        assert switch_now() == {}
 
     @pytest.mark.parametrize("bad", ["true", 1, 0, "yes"])
     def test_waived_is_a_strict_bool(self, client, bad):
@@ -355,12 +341,7 @@ class TestTheGesture:
         response = turn_on(client, "standin", state)
 
         assert response.status_code == 200, response.text
-        assert response.json() == {
-            "target": "standin",
-            "state": state,
-            "switch_epoch": wire_now(),
-        }
-        assert isinstance(response.json()["switch_epoch"], str)
+        assert response.json() == {"target": "standin", "state": state}
         assert switch_now() == {"standin": state}
 
     def test_off_disarms_only_that_machine(self, client):
@@ -370,7 +351,7 @@ class TestTheGesture:
         response = post_switch(client, target="standin", state="off")
 
         assert response.status_code == 200, response.text
-        assert response.json() == {"target": "standin", "state": "off", "switch_epoch": wire_now()}
+        assert response.json() == {"target": "standin", "state": "off"}
         assert switch_now() == {"va": "asked"}
 
     def test_all_off_clears_every_machine_and_moves_the_epoch(self, client):
@@ -496,23 +477,20 @@ class TestOffIsNeverRefused:
 
 
 class TestNarrowingIsNeverRefused:
-    """Less is always allowed: the locks and the epoch stand only before a widening."""
+    """Less is always allowed: the locks and the view stand only before a widening."""
 
     @pytest.fixture
     def at_allowed(self, client):
         assert turn_on(client, "standin", "allowed").status_code == 200
         return client
 
-    def test_it_lands_with_a_stale_epoch(self, at_allowed):
+    @pytest.mark.parametrize("view", ["an-old-view", None])
+    def test_it_lands_on_an_old_view_and_on_none(self, at_allowed, view):
         epoch = epoch_now()
-        response = post_switch(at_allowed, state="asked", epoch=str(epoch - 1))
+        response = post_switch(at_allowed, state="asked", view=view)
         assert response.status_code == 200, response.text
         assert switch_now() == {"standin": "asked"}
         assert epoch_now() == epoch
-
-    def test_it_lands_with_a_null_epoch(self, at_allowed):
-        assert post_switch(at_allowed, state="asked", epoch=None).status_code == 200
-        assert switch_now() == {"standin": "asked"}
 
     @pytest.mark.parametrize(
         ("writes", "name"),
@@ -538,7 +516,7 @@ class TestNarrowingIsNeverRefused:
 
     def test_a_no_op_at_the_same_position_meets_no_lock(self, at_allowed, monkeypatch):
         monkeypatch.setenv("OSPREY_EXECUTION_MODE", "readonly")
-        response = post_switch(at_allowed, state="allowed", epoch="1")
+        response = post_switch(at_allowed, state="allowed", view="an-old-view")
         assert response.status_code == 200, response.text
         assert switch_now() == {"standin": "allowed"}
 
@@ -552,15 +530,11 @@ class TestNarrowingIsNeverRefused:
 class TestWidenings:
     """Up one step or two, from the record the route read."""
 
-    def test_asked_to_allowed_widens_and_needs_the_epoch(self, client):
+    def test_asked_to_allowed_widens_and_needs_the_view(self, client):
+        seen = read_view(client)
         assert turn_on(client, "standin", "asked").status_code == 200
-        epoch = epoch_now()
         assert_envelope(
-            post_switch(client, state="allowed", epoch=str(epoch - 1)),
-            409,
-            reason="stopped_since",
-            epoch=str(epoch),
-            stamped=False,
+            post_switch(client, state="allowed", view=seen), 409, reason="stopped_since"
         )
         assert switch_now() == {"standin": "asked"}
         assert post_switch(client, state="allowed").status_code == 200
@@ -585,7 +559,7 @@ class TestWidenings:
         write_payload(path, payload)
         control_context.invalidate_cache()
 
-        assert post_switch(client, state="asked", epoch="1").status_code == 200
+        assert post_switch(client, state="asked", view=None).status_code == 200
         assert switch_now() == {"standin": "asked"}
         assert json.loads(path.read_text(encoding="utf-8"))["switch"] == {"standin": "asked"}
 
@@ -862,100 +836,103 @@ class TestTheLoginsOwnTierLock:
         assert config_view.login_tier(section, "alice") == deployment
 
 
-# -- the epoch --------------------------------------------------------------
+# -- the view a move is made on ----------------------------------------------
 
 
-class TestEpoch:
+class TestView:
+    """A widening counts only on a view read after the last write of the record."""
+
+    @pytest.mark.parametrize("stopped", ["standin", "va", "all"])
+    @pytest.mark.parametrize("before", ["off", "allowed"])
     @pytest.mark.parametrize("state", ["asked", "allowed"])
-    def test_a_null_epoch_on_an_epochless_record_stamps_then_the_retry_lands(self, client, state):
-        make_epochless()
-        assert epoch_now() is None
+    def test_a_move_made_before_a_stop_turns_nothing_on(self, client, stopped, before, state):
+        """Also where the old view showed more than the move asks for, or off already."""
+        if before != "off":
+            assert turn_on(client, "standin", before).status_code == 200
+        seen = read_view(client)
+        assert post_switch(client, target=stopped, state="off", view=None).status_code == 200
+        if stopped == "va":
+            assert post_switch(client, state="off", view=None).status_code == 200
 
-        first = post_switch(client, state=state, epoch=None)
-
-        assert first.status_code == 409, first.text
-        detail = first.json()["detail"]
-        assert set(detail) == {"reason", "epoch", "stamped"}
-        assert detail["reason"] == "stopped_since"
-        assert detail["stamped"] is True
-        assert isinstance(detail["epoch"], str)
-        assert detail["epoch"] == wire_now()
+        assert_envelope(post_switch(client, state=state, view=seen), 409, reason="stopped_since")
         assert switch_now() == {}
 
-        second = post_switch(client, state=state, epoch=detail["epoch"])
-        assert second.status_code == 200, second.text
+        # The person looks again: the same move lands.
+        assert post_switch(client, state=state, view=read_view(client)).status_code == 200
         assert switch_now() == {"standin": state}
 
-    @pytest.mark.parametrize("state", ["asked", "allowed"])
-    def test_a_stale_epoch_is_an_unstamped_409_carrying_the_records(self, client, state):
-        on_disk = epoch_now()
-        assert on_disk is not None
-        assert_envelope(
-            post_switch(client, state=state, epoch=str(on_disk - 1)),
-            409,
-            reason="stopped_since",
-            epoch=str(on_disk),
-            stamped=False,
-        )
+    def test_a_stop_of_a_machine_already_off_makes_a_view_old(self, client):
+        seen = read_view(client)
+        assert post_switch(client, state="off").status_code == 200
+        assert post_switch(client, view=seen).status_code == 409
         assert switch_now() == {}
 
-    @pytest.mark.parametrize("state", ["asked", "allowed"])
-    def test_a_null_epoch_on_a_record_with_one_is_unstamped(self, client, state):
-        """The sentinel 0 never matches a real epoch: the chip re-reads."""
-        assert_envelope(
-            post_switch(client, state=state, epoch=None),
-            409,
-            reason="stopped_since",
-            epoch=wire_now(),
-            stamped=False,
-        )
+    def test_a_read_changes_nothing(self, client):
+        seen = read_view(client)
+        assert isinstance(seen, str)
+        assert read_view(client) == seen
+        assert post_switch(client, view=seen).status_code == 200
 
-    def test_a_turn_on_that_raced_a_stop_leaves_nothing_on(self, client):
-        """The chip read an epoch; a stop of everything landed; the turn-on stays off."""
-        seen = wire_now()
-        assert post_switch(client, target="all", state="off").status_code == 200
-
-        response = post_switch(client, epoch=seen)
-
-        assert response.status_code == 409
-        assert response.json()["detail"]["stamped"] is False
+    def test_a_view_that_named_nothing_turns_nothing_on(self, client):
+        assert_envelope(post_switch(client, view=None), 409, reason="stopped_since")
         assert switch_now() == {}
 
-    def test_a_nanosecond_epoch_round_trips_from_the_read_to_the_turn_on(self, client, monkeypatch):
-        """An epoch with nanosecond digits comes back from the read exactly as stored.
-
-        Above 2**53 a JSON number reaches a browser rounded, and the turn-on
-        it sends back no longer matches: every gesture answered 409. A clock
-        with non-zero low digits, as on Linux, pins the string on every host.
-        """
-        ns = 4102444800123456789
-        assert int(float(ns)) != ns, "the pin needs an epoch a double cannot hold"
-        monkeypatch.setattr(control_context.time, "time_ns", lambda: ns)
-        assert post_switch(client, target="all", state="off").status_code == 200
-        assert epoch_now() == ns
-
-        read = client.get("/api/terminal/posture", params={"session_id": SESSION_A})
-        assert read.status_code == 200, read.text
-        assert read.json()["switch_epoch"] == str(ns)
-
-        response = post_switch(client, epoch=read.json()["switch_epoch"])
-
-        assert response.status_code == 200, response.text
-        assert response.json()["switch_epoch"] == str(ns)
+    def test_a_record_with_no_epoch_takes_the_second_look(self, client):
+        make_epochless()
+        assert post_switch(client, view=read_view(client)).status_code == 409
+        assert switch_now() == {}
+        assert post_switch(client, view=read_view(client)).status_code == 200
         assert switch_now() == {"standin": "asked"}
 
-    def test_the_server_never_retries(self, client, monkeypatch):
-        calls = []
-        real = control_context.set_switch
+    def test_a_page_from_before_the_field_can_stop_and_narrow_but_not_widen(self, client):
+        def old_page(state):
+            body = {"session_id": SESSION_A, "target": "standin", "state": state, "epoch": "1"}
+            return client.post("/api/terminal/posture", json=body)
 
-        def counting(*args, **kwargs):
-            calls.append(kwargs.get("epoch"))
-            return real(*args, **kwargs)
+        assert_envelope(
+            old_page("asked"),
+            422,
+            reason="page_outdated",
+            phrase=websocket_routes.PAGE_OUTDATED_PHRASE,
+        )
+        assert switch_now() == {}
+        assert turn_on(client, "standin", "allowed").status_code == 200
+        assert old_page("asked").status_code == 200
+        assert switch_now() == {"standin": "asked"}
+        assert old_page("off").status_code == 200
+        assert switch_now() == {}
 
-        monkeypatch.setattr(control_context, "set_switch", counting)
-        make_epochless()
-        assert post_switch(client, epoch=None).status_code == 409
-        assert calls == [0]
+    @pytest.mark.parametrize(
+        ("stopped", "left"),
+        [("standin", {}), ("all", {}), ("va", {"standin": "asked"})],
+    )
+    def test_a_stop_between_the_comparison_and_the_write_wins(
+        self, client, monkeypatch, stopped, left
+    ):
+        """The view was current when it was compared; the stop was written after that."""
+        compare = control_view.epoch_if_current
+
+        def compare_then_stop(*args, **kwargs):
+            epoch = compare(*args, **kwargs)
+            websocket_routes._move_switch(stopped, "off", None, "live")
+            # As the writer sees it when the stop did not move the epoch.
+            return epoch if stopped != "all" else epoch_now()
+
+        monkeypatch.setattr(control_view, "epoch_if_current", compare_then_stop)
+        response = post_switch(client)
+        assert response.status_code == (200 if left else 409), response.text
+        assert switch_now() == left
+
+        # A stop that has ended does not refuse the next move.
+        monkeypatch.setattr(control_view, "epoch_if_current", compare)
+        assert post_switch(client, state="allowed").status_code == 200
+        assert switch_now() == {"standin": "allowed"}
+
+    def test_a_stop_compares_nothing(self, client, monkeypatch):
+        """Nothing that can fail or wait stands before the write of a stop."""
+        monkeypatch.setattr(control_view, "epoch_if_current", MagicMock(side_effect=OSError))
+        for target in ("standin", "all"):
+            assert post_switch(client, target=target, state="off", view=None).status_code == 200
 
 
 # -- no usable record -------------------------------------------------------
@@ -979,9 +956,9 @@ class TestNoUsableRecord:
     @pytest.mark.parametrize("which", ["missing", "unreadable"])
     def test_on_answers_record_unavailable(self, request, which):
         client = request.getfixturevalue(which)
-        for epoch in (None, "0", "12345"):
+        for view in ("read", None, "an-old-view"):
             assert_envelope(
-                post_switch(client, epoch=epoch),
+                post_switch(client, view=view),
                 503,
                 reason="record_unavailable",
                 phrase=refusal_phrase("record_unavailable"),
@@ -1107,18 +1084,12 @@ class TestAudit:
         assert "to=off targets=all" in line["detail"]
         assert " target=" not in line["detail"]
 
-    def test_the_stamped_409_files_one_gesture_line(self, client, ledger):
-        make_epochless()
-        assert post_switch(client, epoch=None).status_code == 409
-        line = _assert_one_line(ledger, decision="refused", reason="stopped_since", state="asked")
-        assert "stamped=true" in line["detail"]
-
     @pytest.mark.parametrize(
         ("kwargs", "status", "reason"),
         [
             ({"target": "all", "state": "asked"}, 400, "bulk_on_refused"),
             ({"target": "banana", "state": "asked"}, 400, "unknown_target"),
-            ({"epoch": "1"}, 409, "stopped_since"),
+            ({"view": "an-old-view"}, 409, "stopped_since"),
         ],
     )
     def test_each_refusal_files_one_refused_line(self, client, ledger, kwargs, status, reason):

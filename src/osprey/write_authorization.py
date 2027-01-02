@@ -24,6 +24,10 @@ limits or that none are known, and its current value when the surface read one;
 the steps, the expiry, the lease, the holder, the label and the completion the
 run will perform; and that a write the limits refuse still costs its step,
 because the step is spent before the connector's own checks run.
+
+**On which view it counts** (:func:`approve_on_view`): only on one that was read
+after the owner's record last changed. A stop pressed while the person was
+reading is a change.
 """
 
 from __future__ import annotations
@@ -31,17 +35,24 @@ from __future__ import annotations
 import math
 import numbers
 import time
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal
 
+from osprey import control_view
+from osprey_connectors import control_context
+from osprey_connectors.identity import acting_identity
 from osprey_connectors.write_authorization import (
+    AUTHORIZATIONS_DIR_NAME,
+    AuthorizationRefused,
     ChannelRange,
     Grant,
     WriteRequest,
+    approve_request,
     list_grants,
+    revoke_grants,
 )
 
 if TYPE_CHECKING:
@@ -51,6 +62,8 @@ __all__ = [
     "LIMITS_COST_SENTENCE",
     "ApprovalRefused",
     "ChannelCheck",
+    "ViewOutdated",
+    "approve_on_view",
     "card",
     "check_channels",
     "declined_by",
@@ -239,6 +252,55 @@ def refusal(checks: list[ChannelCheck]) -> ApprovalRefused | None:
             f"{', '.join(names)}: {detail.rstrip('.')}." for detail, names in addresses.items()
         ),
     )
+
+
+class ViewOutdated(Exception):
+    """The owner's record changed after the view an approval was made on.
+
+    Attributes:
+        withdrawn: Whether the change landed during the approval, so that a
+            grant was written and is revoked: the program must ask again.
+            ``False`` when nothing was written.
+    """
+
+    def __init__(self, *, withdrawn: bool) -> None:
+        self.withdrawn = withdrawn
+        super().__init__("The control-context record changed after this view of it")
+
+
+def approve_on_view(
+    request: WriteRequest,
+    *,
+    seen: str | None,
+    surface: Literal["chip", "cli"],
+    record_file: Path | None = None,
+    peers: Iterable[Path] | None = None,
+) -> Grant:
+    """Issue the grant for *request* if *seen* is still the owner's record. BLOCKING.
+
+    Every approval by a person goes through here. *seen* is the
+    :func:`~osprey.control_view.view_id` the surface read before it showed the
+    request; the other arguments are
+    :func:`~osprey_connectors.write_authorization.approve_request`'s. That
+    function takes the record lock itself, so the record is looked at again
+    after the grant is written, and a change in between revokes the grant.
+
+    Raises:
+        ViewOutdated: *seen* is not the record on disk.
+        As :func:`~osprey_connectors.write_authorization.approve_request`.
+    """
+    try:
+        epoch = control_view.epoch_if_current(seen, request.target, record_file)
+    except control_context.RecordUnavailable as exc:
+        raise AuthorizationRefused("record_unavailable") from exc
+    if epoch is None:
+        raise ViewOutdated(withdrawn=False)
+    grant = approve_request(request, surface=surface, record_file=record_file, peers=peers)
+    if control_view.view_id(record_file) != seen:
+        directory = None if record_file is None else record_file.parent / AUTHORIZATIONS_DIR_NAME
+        revoke_grants(by=acting_identity(), directory=directory, ids=[grant.id])
+        raise ViewOutdated(withdrawn=True)
+    return grant
 
 
 def _clock(at_ns: int) -> str:

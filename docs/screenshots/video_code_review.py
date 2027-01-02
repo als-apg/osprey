@@ -180,20 +180,22 @@ CAPTIONS = (
 ARM_JS = """
 async (sessionId) => {
   const query = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : '';
-  const read = await (await fetch(`/api/terminal/posture${query}`)).json();
-  const send = (epoch) => fetch('/api/terminal/posture', {
+  const read = async () => (await fetch(`/api/terminal/posture${query}`)).json();
+  const send = (view) => fetch('/api/terminal/posture', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
-      session_id: sessionId, target: read.control_target, state: 'asked', epoch, waived: false,
+      session_id: sessionId, target: view.control_target, state: 'asked',
+      view_id: view.view_id, waived: false,
     }),
   });
-  let answer = await send(read.switch_epoch);
+  let view = await read();
+  let answer = await send(view);
   if (answer.status === 409) {
-    const body = await answer.json();
-    answer = await send(body.detail?.epoch ?? null);
+    view = await read();
+    answer = await send(view);
   }
-  return { status: answer.status, target: read.control_target };
+  return { status: answer.status, target: view.control_target };
 }
 """
 

@@ -466,13 +466,13 @@ def web(tmp_path_factory, config_path, module_environment):  # noqa: ARG001 - th
 def post_switch(client, target: str, state: str):
     """The chip's switch gesture for *target*, as the chip sends it.
 
-    A move to an armed position names the ``switch_epoch`` the chip read, which
+    A move to an armed position names the ``view_id`` the chip read, which
     is the GET's answer at that moment; a turn-off needs none.
     """
     body: dict = {"session_id": SESSION_ID, "target": target, "state": state}
     if state != "off":
         posture_view = client.get("/api/terminal/posture", params={"session_id": SESSION_ID})
-        body["epoch"] = posture_view.json()["switch_epoch"]
+        body["view_id"] = posture_view.json()["view_id"]
     return client.post("/api/terminal/posture", json=body)
 
 

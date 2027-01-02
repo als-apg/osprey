@@ -55,9 +55,9 @@
  * the whole surface — its words (the machine's kind, `writes off`/`asked`/
  * `allowed`/`locked`, the turn-on sentence) and its gestures (the three-option
  * off/asked/allowed control, narrowing at once, widening through the confirm,
- * turning all writes off, the one stamped retry, the stop-not-taken sentence)
- * are the hub's, from `control-target-chip.js`,
- * `control-target-popover.js` and `control-target-facts.js`. Every switch
+ * turning all writes off, the stop-not-taken sentence) are the hub's, from
+ * `control-target-chip.js`, `control-target-popover.js` and
+ * `control-target-facts.js`. Every switch
  * posts C-POST with the `session_id` the read echoed, which on this page is
  * `null`: the Lab page reads without a session, as any page does.
  *

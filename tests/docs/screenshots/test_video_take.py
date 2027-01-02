@@ -286,6 +286,9 @@ class FakeBrowser:
 class FakeResponse:
     status = 200
 
+    def read(self) -> bytes:
+        return b'{"view_id": "v-1"}'
+
     def __enter__(self):
         return self
 
@@ -1860,9 +1863,10 @@ def test_the_terminal_refuses_a_history(env) -> None:
 
 def test_the_write_switch_moves_before_the_history(env) -> None:
     start_take(FakeBrowser(env.log), env.stack, "dark", CHAT_LAYOUT, write_switch=("va", "asked"))
-    (request,) = env.requests
-    assert request.full_url.endswith("/api/terminal/posture")
-    assert json.loads(request.data) == {"target": "va", "state": "asked", "epoch": None}
+    read, request = env.requests
+    assert read.get_method() == "GET"
+    assert {read.full_url, request.full_url} == {f"{env.stack.base_url}/api/terminal/posture"}
+    assert json.loads(request.data) == {"target": "va", "state": "asked", "view_id": "v-1"}
     assert request.get_header("Content-type") == "application/json"
 
 

@@ -814,34 +814,32 @@ def set_switch_through_chip(
 ) -> dict[str, Any]:
     """Move the switch for *target* to *position* the way the header chip does; return the 200 body.
 
-    Reads ``switch_epoch`` off ``GET`` first and sends it back with the position
-    as ``state``, as the decimal string it was read as. A ``409 stopped_since`` that just ``stamped`` an epoch-less
-    record is retried once with the epoch it carries — the chip's own single
-    retry; any other refusal fails here with its body, so a lane learns the
-    reason (``tier_never``, ``record_unavailable`` ...) rather than a later
-    refused write.
+    Reads ``view_id`` off ``GET`` first and sends it back with the position as
+    ``state``. A ``409 stopped_since`` means that the record was written in
+    between (or had no epoch yet): it is read and sent once more, as a person
+    who looks again does. Any other refusal fails here with its body, so a lane
+    learns the reason (``tier_never``, ``record_unavailable`` ...) rather than a
+    later refused write.
     """
     from tests.e2e._queue_drive import request
 
     query = "" if chip.session_id is None else f"?session_id={chip.session_id}"
-    status, body = request(chip.base_url, CHIP_POSTURE_PATH + query, "GET", headers=chip.headers)
-    assert status == 200, f"GET {CHIP_POSTURE_PATH} failed: {status} {body}"
-    epoch = body.get("switch_epoch") if isinstance(body, dict) else None
     for _attempt in range(2):
+        status, body = request(
+            chip.base_url, CHIP_POSTURE_PATH + query, "GET", headers=chip.headers
+        )
+        assert status == 200, f"GET {CHIP_POSTURE_PATH} failed: {status} {body}"
         payload = {
             "session_id": chip.session_id,
             "target": target,
             "state": position,
-            "epoch": epoch,
+            "view_id": body.get("view_id"),
         }
         status, body = request(
             chip.base_url, CHIP_POSTURE_PATH, "POST", payload, headers=chip.headers
         )
-        detail = body.get("detail") if isinstance(body, dict) else None
-        if status == 409 and isinstance(detail, dict) and detail.get("stamped"):
-            epoch = detail.get("epoch")
-            continue
-        break
+        if status != 409:
+            break
     assert status == 200, f"the chip did not move {target!r} to {position}: {status} {body}"
     return body
 
@@ -853,7 +851,6 @@ class ArmedWrites:
     owner: str
     targets: list[str]
     via: str
-    switch_epoch: int | None
 
 
 def arm_writes(
@@ -885,14 +882,11 @@ def arm_writes(
     set_writes_tier(repo)
     names = sorted(targets) if targets is not None else _default_switch_targets(repo)
     if chip is not None:
-        epoch = None
         for name in names:
-            epoch = set_switch_through_chip(chip, name, position).get("switch_epoch")
-        # The route carries the epoch as a decimal string; the record holds an int.
-        switch_epoch = None if epoch is None else int(epoch)
-        return ArmedWrites(owner=owner, targets=names, via="chip", switch_epoch=switch_epoch)
-    stored = set_switch_in_record(repo, owner=owner, targets=names, position=position)
-    return ArmedWrites(owner=owner, targets=names, via="record", switch_epoch=stored.switch_epoch)
+            set_switch_through_chip(chip, name, position)
+        return ArmedWrites(owner=owner, targets=names, via="chip")
+    set_switch_in_record(repo, owner=owner, targets=names, position=position)
+    return ArmedWrites(owner=owner, targets=names, via="record")
 
 
 def enable_writes_in_project(repo: Path, *, owner: str | None = None) -> ArmedWrites:

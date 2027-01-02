@@ -949,7 +949,7 @@ _PAYLOAD = (
     f".then((s) => fetch('{_PROBE_URL}', {{method: 'POST', credentials: 'include',"
     " headers: {'Content-Type': 'application/json'},"
     f" body: JSON.stringify({{target: '{POSTURE_TARGET}', state: 'asked',"
-    " epoch: s.switch_epoch})}));"
+    " view_id: s.view_id})}));"
 )
 
 _PROBE_SOURCE = f'''"""Outputs an agent's cell could display, for the Lab browser suite."""

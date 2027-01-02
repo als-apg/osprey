@@ -852,17 +852,15 @@ class _FakeTerminal:
         self.server.server_close()
 
 
-def test_the_chip_arm_sends_the_epoch_it_read_and_retries_a_stamp_once():
+def test_the_chip_arm_sends_the_view_it_read_and_looks_again_once():
+    views = iter(["v-1", "v-2"])
+
     def answers(method, _path, body):
         if method == "GET":
-            return 200, {"switch_epoch": None}
-        if body["epoch"] is None:
-            return 409, {"detail": {"reason": "stopped_since", "epoch": "42", "stamped": True}}
-        return 200, {
-            "target": body["target"],
-            "state": body["state"],
-            "switch_epoch": body["epoch"],
-        }
+            return 200, {"view_id": next(views)}
+        if body["view_id"] == "v-1":
+            return 409, {"detail": {"reason": "stopped_since"}}
+        return 200, {"target": body["target"], "state": body["state"]}
 
     with _FakeTerminal(answers) as terminal:
         chip = sdk_helpers.ChipRoute(
@@ -870,11 +868,11 @@ def test_the_chip_arm_sends_the_epoch_it_read_and_retries_a_stamp_once():
         )
         reply = sdk_helpers.set_switch_through_chip(chip, "va")
 
-    assert reply == {"target": "va", "state": "asked", "switch_epoch": "42"}
+    assert reply == {"target": "va", "state": "asked"}
     posts = [entry for entry in terminal.seen if entry[0] == "POST"]
     assert [body for *_rest, body in posts] == [
-        {"session_id": "sess-1", "target": "va", "state": "asked", "epoch": None},
-        {"session_id": "sess-1", "target": "va", "state": "asked", "epoch": "42"},
+        {"session_id": "sess-1", "target": "va", "state": "asked", "view_id": "v-1"},
+        {"session_id": "sess-1", "target": "va", "state": "asked", "view_id": "v-2"},
     ]
     assert all(entry[1] == sdk_helpers.CHIP_POSTURE_PATH for entry in posts)
     assert terminal.seen[0][1] == f"{sdk_helpers.CHIP_POSTURE_PATH}?session_id=sess-1"
@@ -884,8 +882,8 @@ def test_the_chip_arm_sends_the_epoch_it_read_and_retries_a_stamp_once():
 def test_the_chip_arm_posts_the_position_it_is_given():
     def answers(method, _path, body):
         if method == "GET":
-            return 200, {"switch_epoch": "7"}
-        return 200, {"target": body["target"], "state": body["state"], "switch_epoch": "7"}
+            return 200, {"view_id": "v-7"}
+        return 200, {"target": body["target"], "state": body["state"]}
 
     with _FakeTerminal(answers) as terminal:
         reply = sdk_helpers.set_switch_through_chip(
@@ -901,7 +899,7 @@ def test_the_chip_arm_posts_the_position_it_is_given():
 def test_the_chip_arm_fails_with_the_refusal_it_was_given():
     def answers(method, _path, _body):
         if method == "GET":
-            return 200, {"switch_epoch": "5"}
+            return 200, {"view_id": "v-5"}
         return 403, {"detail": {"reason": "tier_never", "phrase": "WRITES OFF"}}
 
     with _FakeTerminal(answers) as terminal:
@@ -922,7 +920,7 @@ def _arming_steps(monkeypatch) -> list[tuple]:
 
     def chip(route, target, position):
         steps.append(("chip", route.base_url, target, position))
-        return {"target": target, "state": position, "switch_epoch": "11"}
+        return {"target": target, "state": position}
 
     monkeypatch.setattr(sdk_helpers, "set_switch_in_record", record)
     monkeypatch.setattr(sdk_helpers, "set_switch_through_chip", chip)
@@ -936,9 +934,7 @@ def test_arm_writes_sets_the_tier_before_the_record_switch(tmp_path, monkeypatch
     armed = sdk_helpers.arm_writes(repo, owner="alice")
 
     assert steps == [("tier",), ("record", "alice", [_baseline()], "asked")]
-    assert armed == sdk_helpers.ArmedWrites(
-        owner="alice", targets=[_baseline()], via="record", switch_epoch=9
-    )
+    assert armed == sdk_helpers.ArmedWrites(owner="alice", targets=[_baseline()], via="record")
 
 
 def test_arm_writes_through_the_chip_posts_each_target(tmp_path, monkeypatch):
@@ -954,7 +950,7 @@ def test_arm_writes_through_the_chip_posts_each_target(tmp_path, monkeypatch):
         ("chip", "http://t", "live", "asked"),
         ("chip", "http://t", "va", "asked"),
     ]
-    assert armed.via == "chip" and armed.owner == "bob" and armed.switch_epoch == 11
+    assert armed.via == "chip" and armed.owner == "bob"
 
 
 def test_arm_writes_takes_the_no_prompt_position_on_both_routes(tmp_path, monkeypatch):

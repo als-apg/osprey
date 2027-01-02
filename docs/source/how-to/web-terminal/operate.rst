@@ -826,7 +826,9 @@ What can go wrong:
     writable, or does not list it and ``limits_checking.mode`` is not
     ``optional``;
   - the limits cannot be read;
-  - another program already holds one of the channels on this target.
+  - another program already holds one of the channels on this target;
+  - a stop, or a switch to another target, came after you opened the request.
+    Select the request again and review it.
 
 - A program that issued its own authorization while your write switch stood at
   *allowed* is listed under **Programs** too, marked self-issued, and an
@@ -869,8 +871,9 @@ so a stray Enter changes nothing.
 - Tick *Don't ask again on any target* to skip the confirmation for every
   move to *asked* or *allowed*, the live machine included.
 - Shift-click, or *Ask again* in the popover, brings it back.
-- If a stop lands while you are confirming, the move does not take effect.
-  The chip re-reads and you click again.
+- The move counts only on the view that you clicked on. If a stop, or a switch
+  to another target, came after that view, the move does not take effect. The
+  chip re-reads and you click again.
 
 **Nothing is restarted.** Every gate reads the write switch at the moment of the
 write.
