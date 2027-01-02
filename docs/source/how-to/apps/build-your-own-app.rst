@@ -589,7 +589,7 @@ Every call of a confirm tool is put to the person at the terminal:
 - **Only a person answers.** A dispatch job never runs the tool, and neither
   does a session whose permission mode shows no prompt; each is refused with a
   sentence saying so. The write switch's *allowed* position does not answer
-  for it either.
+  for it either. Where the approval hook itself fails, the call is refused.
 - **Recorded.** The question and its answer go to the agent record as an
   approval does, with ``approver: human``.
 

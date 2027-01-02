@@ -88,6 +88,17 @@ def test_ask_gated_tool_passes(tmp_path):
     assert validate_agent_tools_against_permissions(project) == []
 
 
+def test_a_confirm_tool_passes_on_no_list(tmp_path):
+    """An application's confirm tool is on no permission list: its hook asks for it."""
+    project = _write_project(tmp_path, allow=[], ask=[], agent_tools="mcp__share__propose, Read")
+    hooks_dir = project / ".claude" / "hooks"
+    hooks_dir.mkdir(parents=True)
+    (hooks_dir / "hook_config.json").write_text(
+        json.dumps({"app_confirms": {"mcp__share__propose": {"app": "share"}}}), encoding="utf-8"
+    )
+    assert validate_agent_tools_against_permissions(project) == []
+
+
 def test_tool_in_neither_list_fails(tmp_path):
     """A tool in neither allow nor ask is unbacked and must be reported."""
     project = _write_project(

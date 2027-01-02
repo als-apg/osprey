@@ -231,6 +231,9 @@
             "type": "{{ h.type }}",
             "command": {{ h.command | replace("python3 ", '"' ~ current_python_env ~ '" ') | tojson }},
             "timeout": {{ h.timeout }}
+{%- if h.on_failure is defined %},
+            "onFailure": {{ h.on_failure | tojson }}
+{%- endif %}
           }{% if not loop.last %},{% endif %}
 {%- endfor %}
         ]
